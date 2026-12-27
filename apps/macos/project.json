@@ -1,0 +1,30 @@
+{
+  "name": "macos",
+  "projectType": "application",
+  "sourceRoot": "apps/macos/Sources",
+  "implicitDependencies": ["core", "assets"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        { "projects": ["core"], "target": "build" },
+        { "projects": ["assets"], "target": "verify" }
+      ],
+      "outputs": ["{workspaceRoot}/dist/mac/PetVerse.app"],
+      "options": { "command": "bash apps/macos/build.sh" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": { "command": "bash apps/macos/test.sh --built" }
+    },
+    "start": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["build"],
+      "options": { "command": "open dist/mac/PetVerse.app" }
+    }
+  }
+}

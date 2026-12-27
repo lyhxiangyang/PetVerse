@@ -1,0 +1,193 @@
+import AppKit
+import QuartzCore
+
+extension SelfTest {
+    private func bitmap(_ size: CGSize, scale: Int = 2) throws -> NSBitmapImageRep {
+        let rep = try require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0), "无法建立离屏位图")
+        rep.size = size
+        return rep
+    }
+
+    /// Redraw an owned AppKit view into a fresh bitmap, never reading display pixels.
+    private func capture(_ view: NSView, dark: Bool = false) throws -> NSBitmapImageRep {
+        let window = try require(view.window, "自有视图没有窗口")
+        let saved = window.appearance
+        defer { window.appearance = saved }
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let rep = try bitmap(view.bounds.size)
+        view.layoutSubtreeIfNeeded()
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            view.cacheDisplay(in: view.bounds, to: rep)
+        }
+        return rep
+    }
+
+    private func write(_ rep: NSBitmapImageRep, _ name: String) throws {
+        let data = try require(rep.representation(using: .png, properties: [:]), "PNG 编码失败")
+        try data.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
+    }
+
+    func export(_ view: NSView, _ name: String, dark: Bool = false) throws {
+        try write(capture(view, dark: dark), name)
+    }
+
+    func exportScene(_ bubble: InteractionView, pet: PetView) throws {
+        let speech = try require(capture(bubble).cgImage, "互动视图绘制失败")
+        let animal = try require(capture(pet).cgImage, "宠物视图绘制失败")
+        let canvas = try bitmap(CGSize(width: 396, height: 324))
+        let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "无法绘制互动预览")
+        let cg = context.cgContext
+        cg.draw(animal, in: CGRect(x: 150, y: 14, width: 96, height: 96))
+        cg.draw(speech, in: CGRect(origin: CGPoint(x: 23, y: 110), size: bubble.bounds.size))
+        try write(canvas, "interaction-with-pet")
+    }
+
+    func testSprites() throws {
+        var unknown = PvFrame()
+        unknown.action = 99
+        unknown.tile = 47
+        try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
+        let sheet = try bitmap(CGSize(width: 8 * 118, height: 240))
+        let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
+        let cg = graphics.cgContext
+        for (row, size) in [96, 104].enumerated() {
+            let originY = row == 0 ? 120 : 0
+            cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
+            cg.fill(CGRect(x: 0, y: originY, width: 8 * 118, height: 120))
+            for scale in [1, 2] {
+                for tile in 0..<47 {
+                    let sprite = try require(art.sprite(tile: tile, pixels: size * scale), "缺少图块 \(tile)")
+                    let n = sprite.side
+                    let corners = [0, n - 1]
+                    for x in corners {
+                        for y in corners {
+                            try expect(sprite.alpha(column: x, row: y) == 0, "图块 \(tile) 边角不透明")
+                        }
+                    }
+                    // Low landing poses can have a hole at the exact center.
+                    // Verify area and a distributed, usable torso instead.
+                    var visible = 0, body = 0
+                    let middle = n / 4 ..< (3 * n) / 4
+                    for row in 0..<n {
+                        for x in 0..<n where sprite.alpha(column: x, row: row) > 127 {
+                            visible += 1
+                            if middle.contains(x) && middle.contains(row) { body += 1 }
+                        }
+                    }
+                    try expect(visible > n * n / 8 && body > n * n / 20,
+                               "图块 \(tile) 缺少足够的可见区域或躯干")
+                }
+            }
+            for (index, range) in Artwork.ranges.enumerated() {
+                let sprite = try require(art.sprite(tile: range.lowerBound, pixels: size * 2), "动作预览帧缺失")
+                cg.draw(sprite.image, in: CGRect(x: index * 118 + (118 - size) / 2, y: originY + 8,
+                                                 width: size, height: size))
+            }
+        }
+        try write(sheet, "actions")
+        facts["atlas_frames"] = 47
+        facts["sizes_pt"] = [96, 104]
+        facts["render_scales"] = [1, 2]
+    }
+
+    /// A guard window above both test panels bounds the hit query. All three are
+    /// below the desktop itself. No events are injected, no display is captured
+    /// and no other application's window list is consulted.
+    func testNativeHit() throws {
+        let low = Int(CGWindowLevelForKey(.minimumWindow))
+        let desktop = Int(CGWindowLevelForKey(.desktopWindow))
+        try expect(low + 3 < desktop, "没有可用的隐藏测试层级")
+        let area = try require(NSScreen.screens.first?.visibleFrame, "需要 macOS 图形会话")
+        // macOS can scale the desktop plane about its center during a Space
+        // transition. Keep fixtures near that center, away from the scaled
+        // edges, and separate concurrent runs into small non-overlapping slots.
+        let slot = Int(ProcessInfo.processInfo.processIdentifier)
+        let dx = area.width >= 410 ? (slot % 3 - 1) * 136 : 0
+        let dy = area.height >= 410 ? ((slot / 3) % 3 - 1) * 136 : 0
+        let rect = CGRect(x: area.midX.rounded() - 48 + CGFloat(dx),
+                          y: area.midY.rounded() - 48 + CGFloat(dy),
+                          width: 96, height: 96)
+        let pet = PetView()
+        let upper = PetPanel(view: pet)
+        let lower = PetPanel(view: NSView(frame: pet.bounds))
+        let guardWindow = PetPanel(view: NSView(frame: pet.bounds))
+        let windows = [lower, upper, guardWindow]
+        defer { for window in windows { window.orderOut(nil); window.close() } }
+        for (index, window) in windows.enumerated() {
+            window.level = NSWindow.Level(low + index + 1)
+            // Exclude the fixtures from Space transitions and desktop scaling.
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+            window.setFrame(window === upper ? rect : rect.insetBy(dx: -16, dy: -16), display: false)
+            if window !== upper { window.backgroundColor = .black }
+            try expect(window.level.rawValue < desktop && !window.canBecomeKey, "测试层级或焦点设置错误")
+            if window !== upper {
+                window.orderFrontRegardless()
+                window.display()
+            }
+        }
+        var samples: [[CGPoint]] = []
+        for i in 0..<20 {
+            let x = i % 4, y = i / 4
+            samples.append([CGPoint(x: 4 + x, y: 87 + y), CGPoint(x: 46 + x, y: 46 + y)])
+        }
+        func target(_ point: CGPoint) -> Int {
+            NSWindow.windowNumber(at: upper.convertPoint(toScreen: point),
+                                  belowWindowWithWindowNumber: guardWindow.windowNumber)
+        }
+        // Establish that the lower surface has actually been committed before
+        // inserting the sprite. No hit on the sprite itself is ever retried.
+        CATransaction.flush()
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        let points = samples.flatMap { $0 }
+        while !points.allSatisfy({ target($0) == lower.windowNumber }) {
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                throw PetError.test("WindowServer 未能建立自有测试层，尚未开始透明命中检测")
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        facts["windowserver_control_samples"] = points.count
+        let scale = upper.backingScaleFactor
+        let sprite = try require(art.sprite(tile: 0, pixels: Int(96 * scale)), "命中检测图块缺失")
+        var transparent = 0
+        var opaque = 0
+        for left in [false, true] {
+            pet.display(sprite: sprite, left: left)
+            upper.display()
+            if !upper.isVisible { upper.orderFrontRegardless() }
+            CATransaction.flush()
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.16))
+            for (i, pair) in samples.enumerated() {
+                for (index, point) in pair.enumerated() {
+                    let body = index == 1
+                    try expect((pet.hitTest(point) === pet) == body, "自有视图逐像素命中错误")
+                    let actual = target(point)
+                    let owner = actual == upper.windowNumber ? "桌宠" : (actual == lower.windowNumber ?
+                        "下层自有窗口" : (actual == 0 ? "未命中任何窗口" : "未命中自有窗口"))
+                    try expect(actual == (body ? upper : lower).windowNumber,
+                               "\(body ? "身体" : "透明区")意外命中结果为\(owner)，样本 \(i)，镜像 \(left)")
+                    if body { opaque += 1 } else { transparent += 1 }
+                }
+            }
+            // Also compare non-symmetric interior gaps against an actual 2x draw.
+            let retina = try require(art.sprite(tile: 0, pixels: 192), "2x 图块缺失")
+            pet.display(sprite: retina, left: left)
+            let image = try capture(pet)
+            let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
+            var mismatch = 0
+            for row in 0..<192 {
+                for x in 0..<192 {
+                    let point = CGPoint(x: (CGFloat(x) + 0.5) / 2, y: 96 - (CGFloat(row) + 0.5) / 2)
+                    let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
+                    if drawn != retina.contains(point, in: pet.bounds, left: left) { mismatch += 1 }
+                }
+            }
+            try expect(mismatch == 0, "镜像后绘制和命中不一致，共 \(mismatch) 个像素")
+        }
+        facts["windowserver_clear_passes"] = transparent
+        facts["windowserver_body_hits"] = opaque
+        facts["compared_alpha_pixels"] = 2 * 192 * 192
+    }
+}

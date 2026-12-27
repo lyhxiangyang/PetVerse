@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo "PetVerse for macOS 需要 macOS 14 及以上和 Swift 工具链。" >&2
+  exit 1
+fi
+
+header=libs/contracts/pet_core.h
+library=target/release/libpet_core.a
+assets=assets/starmoon
+# Explicit opt-in for local integration while dependencies are in separate worktrees.
+if [[ -n "${PV_EXCHANGE:-}" ]]; then
+  header="$PV_EXCHANGE/pet_core.h"
+  library="$PV_EXCHANGE/libpet_core.a"
+  assets="$PV_EXCHANGE/starmoon"
+fi
+for input in "$header" "$library" "$assets/manifest.json" "$assets/atlas.png" "$assets/portrait.png"; do
+  if [[ ! -s "$input" ]]; then
+    echo "缺少 $input，请先构建 core 并核对 assets/starmoon。" >&2
+    exit 1
+  fi
+done
+
+mkdir -p dist/mac
+scratch="$(mktemp -d "$PWD/dist/mac/.build.XXXXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+bundle="$scratch/PetVerse.app"
+resources="$bundle/Contents/Resources"
+mkdir -p "$resources" "$bundle/Contents/MacOS"
+cp apps/macos/Info.plist "$bundle/Contents/Info.plist"
+/usr/bin/plutil -lint "$bundle/Contents/Info.plist"
+/usr/bin/ditto --norsrc --noextattr --noacl "$assets" "$resources/starmoon"
+
+xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization \
+  -module-name PetVerse -import-objc-header "$header" apps/macos/Sources/*.swift \
+  "$library" -liconv -framework AppKit -framework CoreGraphics -framework ImageIO \
+  -o "$bundle/Contents/MacOS/PetVerse"
+
+xcrun swift apps/macos/Icon.swift "$resources/starmoon/portrait.png" "$scratch/PetVerse.iconset"
+/usr/bin/iconutil -c icns "$scratch/PetVerse.iconset" -o "$resources/PetVerse.icns"
+/usr/bin/codesign --force --sign - --timestamp=none "$bundle"
+/usr/bin/codesign --verify --strict "$bundle"
+rm -rf dist/mac/PetVerse.app
+mv "$bundle" dist/mac/PetVerse.app
+echo "已构建 dist/mac/PetVerse.app"
