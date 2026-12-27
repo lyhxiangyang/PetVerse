@@ -1,0 +1,57 @@
+PetVerse 专有许可与商业授权声明
+PetVerse Proprietary License · All rights reserved
+
+Copyright © 2026 PetVerse 各相关权利人
+项目主页 https://github.com/lyhxiangyang/PetVerse
+
+一、适用范围
+
+本声明适用于 PetVerse 权利人有权许可的项目内容，包括源代码、程序、文档、
+界面设计、星月龙猫的角色美术、动画、图集、动作配置和特效等。项目公开
+供查看，未授予开源许可。除下列明确许可及依法享有的权利外，保留所有权利。
+
+二、个人免费试玩
+
+个人可以从本项目官方 GitHub Releases 免费下载原版试玩包，在本人使用的
+设备上安装和运行，限个人非商业体验。欢迎分享官方项目或下载页的链接。
+这一许可不包括再分发安装包、修改程序或在其他项目中复用素材。
+
+三、二次开发与分发
+
+未经相关权利人事先明确书面许可，不得基于本项目内容进行二次开发、修改、
+移植、改编、制作衍生版本，或复制分发、重新打包、转售、再许可本项目内容。
+不得提取角色、图集或动作等素材用于其他作品或产品。免费发布、注明出处或
+保留原名称均不替代授权。
+
+四、商业使用须事先付费授权
+
+任何商业使用，包括在收费产品、商业服务、企业业务、广告推广或商业发行中
+使用本项目内容，均须事先与相关权利人签订书面商业许可协议，并按约付费后
+方可在约定范围内使用。授权对象、用途、版本、期限、费用及生效条件以书面
+协议为准。商业授权不自动包含二次开发、素材复用、再分发或再许可权。
+此类权利须在协议中逐项明确授予。
+
+如需洽谈，请在 https://github.com/lyhxiangyang/PetVerse/issues/new
+以「商业授权咨询」为标题联系维护者 @lyhxiangyang，仅简述拟使用的内容与
+用途。该页面公开，请勿填写联系方式、合同、密钥或保密信息。提交咨询、
+收到回复或自行付款本身均不代表已获授权。
+
+五、权利边界
+
+本声明不限制适用法律允许无需许可的行为，不影响 GitHub 服务条款在其
+平台功能范围内授予的权利，包括查看和在站内创建分支副本（Fork）。
+公开可见或 Fork 本身不构成额外的二次开发、分发或商业许可。
+第三方组件及其原有权利声明按各自条款执行，不适用本项目的专有许可限制。
+本许可不授予对第三方内容的额外权利。
+
+English summary
+
+The official, unmodified PetVerse demo may be downloaded and run for personal,
+non-commercial evaluation at no charge. No open-source license is granted.
+Modification, derivative development, redistribution, repackaging, sublicensing
+and asset reuse require prior, express written permission. Commercial use
+requires a separate written license and payment as agreed. Commercial licensing
+does not by itself grant modification, redistribution or asset reuse rights.
+Rights granted under applicable law, the GitHub Terms of Service and third-party
+licenses remain unaffected. Contact @lyhxiangyang via the project issue tracker
+for licensing inquiries. Do not post confidential information in public issues.
