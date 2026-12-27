@@ -37,10 +37,13 @@ try {
 }
 
 $report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
+$previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-150',
+              'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 8 -or $report.tiles -ne 47 -or $report.replies -lt 12 -or
-    $report.reopens -ne 3 -or $report.pngs -ne 8) { throw 'Incomplete self-test report.' }
-foreach ($name in @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-150')) {
+    $report.actions -ne 14 -or $report.tiles -ne 95 -or $report.replies -lt 12 -or
+    $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
+    $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+foreach ($name in $previews) {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
     if ($bytes.Length -lt 512 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') {
         throw "Missing or invalid image: $name.png"

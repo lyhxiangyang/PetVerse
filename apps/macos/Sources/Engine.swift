@@ -123,8 +123,14 @@ final class Engine {
         step(0)
     }
 
-    func release(velocity: CGFloat) {
-        pv_release(handle, velocity)
+    func release(velocity: CGPoint) {
+        pv_release_2d(handle, velocity.x, velocity.y)
+        step(0)
+    }
+
+    func cancelDrag() {
+        // Losing capture is not an invitation to attach to the nearest edge.
+        pv_release(handle, 0)
         step(0)
     }
 

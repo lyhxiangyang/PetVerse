@@ -14,14 +14,93 @@ CHECK_LAYOUT(sizeof(PvFrame) == 56, "PvFrame ABI v1");
 CHECK_LAYOUT(offsetof(PvFrame, action) == 24, "action offset");
 CHECK_LAYOUT(offsetof(PvFrame, reduced) == 52, "reduced offset");
 
+static unsigned char seen[95];
+
 static PvFrame read_frame(void *s, uint32_t ms) {
     PvFrame f;
-    static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47};
+    static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95};
     assert(pv_step(s, ms, &f) == 0);
-    assert(f.action >= 1 && f.action <= 8);
+    assert(f.action >= 1 && f.action <= 14);
     assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
-    assert(f.mood <= 100 && f.facing_left <= 1);
+    assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
+    if (f.adopted) seen[f.tile] = 1;
     return f;
+}
+
+static void sample(void *s, uint32_t action, int count, uint32_t interval) {
+    for (int i = 0; i < count; ++i)
+        assert(read_frame(s, i ? interval : 0).action == action);
+}
+
+/* Exercise the linked core on a negative-origin desktop. No host-side physics
+ * or test-only hooks. Every real tile must cross the C boundary. */
+static void test_motion(void *s) {
+    PvFrame f;
+    pv_event(s, 4);
+    sample(s, 1, 4, 250);
+    pv_event(s, 3);
+    sample(s, 2, 4, 250);
+    pv_event(s, 2);
+    sample(s, 3, 10, 42);
+    pv_event(s, 1);
+    sample(s, 4, 17, 42);
+    const uint32_t mood = read_frame(s, 0).mood;
+    pv_drag(s, -500, 0);
+    sample(s, 5, 5, 42);
+    pv_release_2d(s, 0, 0);
+    sample(s, 6, 4, 42);
+    assert(read_frame(s, 41).action == 7);
+    sample(s, 7, 8, 42);
+    for (int i = 0; i < 400; ++i) {
+        f = read_frame(s, 10);
+        assert(f.x == -500);
+        if (f.action == 8) break;
+    }
+    sample(s, 8, 9, 42);
+
+    pv_drag(s, -500, 624);
+    pv_release_2d(s, 640, -640);
+    pv_release_2d(s, -640, 640); /* A second up event cannot redirect a throw. */
+    f = read_frame(s, 400);
+    assert(f.action == 7 && f.x == -460 && f.y == 496 && !f.facing_left);
+    f = read_frame(s, 400);
+    assert(f.action == 8 && f.x == -420 && f.y == 624);
+
+    pv_drag(s, -995, -25);
+    pv_release(s, 0);
+    assert(read_frame(s, 0).action == 6);
+    pv_drag(s, -995, -25);
+    pv_release_2d(s, 0, 0);
+    sample(s, 14, 8, 167);
+    f = read_frame(s, 2830);
+    assert(f.action == 14 && f.y == -30 && f.x == -995);
+    assert(read_frame(s, 1).action == 6);
+
+    for (uint32_t right = 0; right < 2; ++right) {
+        const double edge = right ? -96 : -1000;
+        pv_drag(s, edge + (right ? -5 : 5), 224);
+        pv_release_2d(s, 20, 10);
+        sample(s, 12, 8, 250);
+        f = read_frame(s, 250);
+        assert(f.action == 13 && f.facing_left == right && f.x == edge && f.y == 224);
+        sample(s, 13, 8, 84);
+        f = read_frame(s, 2745);
+        assert(f.action == 13 && f.facing_left == right && f.x == edge && f.y < 624);
+        f = read_frame(s, 1);
+        assert(f.action == 8 && f.x == edge && f.y == 624);
+    }
+
+    /* Each adoption has its own seed. The bounded repeat rule ensures all
+     * three stationary actions turn up within five first impressions. */
+    for (int i = 0; i < 5; ++i) {
+        pv_event(s, 13);
+        f = read_frame(s, 3000);
+        assert(f.action >= 9 && f.action <= 11 && f.y == 624);
+        sample(s, f.action, 8, f.action == 11 ? 250 : 125);
+        assert(read_frame(s, f.action == 11 ? 250 : 125).action == 1);
+    }
+    assert(read_frame(s, 0).mood == mood);
+    for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
 }
 
 int main(void) {
@@ -32,6 +111,7 @@ int main(void) {
     assert(pv_version() == 1);
     assert(!pv_open(NULL) && !pv_open("") && !pv_open("\xff"));
     assert(pv_step(NULL, 0, &f) != 0);
+    pv_release_2d(NULL, 100, -100);
     pv_close(NULL);
     s = pv_open(":memory:");
     assert(s && pv_step(s, 0, NULL) != 0);
@@ -92,7 +172,8 @@ int main(void) {
     pv_event(s, 10);
     f = read_frame(s, 0);
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
+    test_motion(s);
     pv_close(s);
-    puts("C ABI v1 OK (12 functions, 8 actions, 12 replies)");
+    puts("C ABI v1 OK (13 functions, 14 actions, 95 tiles, 12 replies)");
     return 0;
 }

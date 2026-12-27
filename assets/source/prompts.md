@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程，离线重建使用已整理的 [透明分层源图](poses.png)。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png) 和 [15 地面姿势](ground.png)。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -119,4 +119,47 @@ Use case: identity-preserve. Asset type: transparent 2 x 2 animation sprite shee
 Image 1 is the EDIT TARGET. Make FOUR new landing poses of only the TOP LEFT standing dragon-kitten of Image 1. Image 2 is the approved reference for its 3D silky plush look, colors and standing pose A. Match the exact view, lighting, tail star on the left, folded lilac bat wing on the back and face to the RIGHT, head dimensions and four paws of the top left standing pose of Image 1. Stay at the same scale throughout, the four paws keep the same contact positions on an invisible ground line in ALL four frames, no growing or shrinking, no speed effects. Each should still face an identical right three-quarter direction.
 Make a pronounced squash and recover landing cycle by bending the LEGS, moving the round baby head, and following through with the curling tail, still on FOUR FEET and with the belly above the ground. Top left: just touched down, four feet still almost straight, wings lifted slightly, eyes alert, head a little lowered looking at the floor. Top right: strong LOW landing crouch with all legs bent, muzzle LOW close above the front paws, ears back and eyes squeezed shut in a cute smile, plump tail still curved up behind the body. Bottom left: starts to straighten up on partially bent knees, shoulder rising, both honey eyes half open, gaze forward, folded wings. Bottom right: all four paws down, standing with head lifted back up high, both big amber almond eyes open, looking upward to the right like first reference, golden star-tipped tail curling over back.
 Retain the short gold horns and curved gold moon with tiny gold dots, lilac bib and cheeks, deep indigo violet soft dense fine hair, little W mouth and blush. Entire figures centered each within its own quadrant with clear empty transparent space between. 2 rows, 2 columns, on one square canvas. Genuine transparency zero alpha outside fur. No glow, no shadow, no floor, no human, no letters or text, no gridlines or border, no objects.
+```
+
+## v0.2.0 的参考关系
+
+参考素材来自本仓库 `7a1b95a`。使用 [portrait.png](../starmoon/portrait.png)（SHA-256 `0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72`）和 [poses.png](poses.png)（`627d8835a4602a0b753ea4a736c99f0bb7e328cc8ab64398cda14dc38a9b0ae7`）。以下三次均使用内置生成，未使用外部 API 或第三方美术素材。离线打包读取入选的两张原尺寸透明源图，提示词不参与构建。
+
+## 13 双爪挂顶、探头、攀爬
+
+依次输入头像和分层源图。保留四格 [edges.png](edges.png)（SHA-256 `4256ee8cf13f9febb99c71d3e5de32341988d5095c9adda84499a3b2814fa399`）。挂顶姿态把两只前爪套准到同一接触线。探头只保留露出边界的头、前爪和肩。攀爬两格分别用于屈膝与换脚，交替松爪和抓边由分层脚本补齐。
+
+```text
+Use case: identity-preserve. Asset type: ONE square transparent 2x2 production key pose sheet. Image 1 is our approved baby pet portrait, face and materials. Image 2 is the same character's existing sprite sheet, reference only. Create 4 separate new poses of EXACTLY this tiny plush pet, one in each equally-sized invisible quadrant. No other creatures. Precise luxurious 3D fine furry fibers in deep indigo-purple, pale lilac fluffy muzzle chest and fingertips, blush, very large head, two round ears, two short golden curved horns, puffy metallic-gold crescent opening to screen RIGHT and tiny gold freckles, shiny amber eyes with dark pupils and whites, a tiny W smile. Short baby limbs, two little lilac bat wings, one thick purple curling tail with one golden 5-point star on its very tip. Each is a clean cutout with clear space on all four sides. True fully transparent background. Soft lighting like image 1, no cast shadows outside.
+TOP LEFT: HANGING by BOTH FRONT PAWS high OVERHEAD from the same invisible horizontal ledge, front view. Both arms stretch straight UP left and right of face, two curled lilac furry gripping paws clearly ABOVE both horns at the SAME HEIGHT, far apart. Round belly and both little hind feet dangling down, tail sweeps down to right, star on end. Looking upwards with small delighted open mouth. Paws are highest part, no visible ledge or bar!
+TOP RIGHT: PEEKING AROUND a vertical corner. Lean the head inquisitively to screen RIGHT, huge gleaming eyes looking toward the right, one little front paw above the other on the LEFT as if holding the same INVISIBLE vertical edge at the left of its chest. Head and both eyes to the RIGHT of the paws. Body leans diagonally, peeking around the corner. No actual corner or wall, just creature.
+BOTTOM TWO: two successive frames of the pet CLIMBING DOWN an INVISIBLE vertical wall on the LEFT of the pet. Upright in profile facing screen LEFT with body and star-tipped tail hanging off towards the RIGHT, face turned a little to us, eyes looking down, both front paws stretched out LEFT at different heights to grip the same invisible vertical edge. Hind feet braced against same invisible wall, knees bent. Show TWO distinct forelimbs, staggered, one above the other. Hugging the edge like a koala. BOTTOM LEFT: near forepaw grips HIGH by ear, far paw low at chest height, near hind knee tucked, far hind foot stretched lower. BOTTOM RIGHT: take a step DOWN: near front paw now reaches LOW, far front paw grips HIGH, near hind foot extended downward, far knee tucked. Keep both bodies same dimensions, position and view. No visible wall.
+Every figure entirely visible, complete, even margins around all edges including gripping paws, no overlap. Absolutely NO objects, no ledges, no bars, no lines, no text, no labels, no borders, no effects, no floor, no shadows or halos, no checkerboard. Empty space between the separate plush sprites is genuinely transparent.
+```
+
+## 14 地面动作排姿
+
+依次输入头像和分层源图。初稿（SHA-256 `cccdf0344eea7fa137017e3f22f0a7e589f15c5cb2bbb29028ce1e1a2d23e209`）的角形和额饰与原画有差异，仅为 15 提供姿势参考，不参与打包。
+
+```text
+Use case: identity-preserve. Asset type: ONE WIDE transparent 3-column, 2-row animation key pose sheet. Image 1 is our baby pet identity and fur reference, Image 2 is the existing action guide. Make SIX clear isolated new poses of this exact original pet. Each centered in one equally sized invisible square with a generous margin. Two rows of three. Full bodies, show every paw, horn and tail tip, no overlap.
+Keep reference's very large round baby head, two round ears, two small golden horns, plush gold crescent opening to screen RIGHT with tiny gold freckles on both sides, expressive large honey amber eyes with whites, tiny W smile, blushing cheeks. Tactile 3D fine silky fur in rich deep indigo-violet, pale lilac fluffy cheeks, chest, toes, tiny pale lilac folded bat wings. Short chubby legs. ONE purple fluffy curling tail with ONE gold 5 point star attached to its end in every figure. Camera eye level, same lighting, size, proportions and floor height. No accessories, no lettering.
+Read LEFT to RIGHT:
+TOP LEFT: Same quadruped STANDING with its body facing RIGHT and high curling tail to the left as Image 2 top left, but baby has turned its whole FACE to look curiously directly at the viewer with both ears pricked up, eyes wide and little surprised 'o' mouth. Keep all four paws on ground.
+TOP MIDDLE: Identical four paws and torso facing right. Turn head to glance BACK over shoulder toward the LEFT at the raised star on its tail, tilting ears and smiling.
+TOP RIGHT: Sitting up on its round haunches with hind paw pads showing, three-quarter view toward right. Gazes with fascination to the RIGHT at the golden star of its OWN TAIL curling round from its bottom UP ON THE RIGHT at eye level. Raises one little front paw toward the star to play with it. ONE star on tail only.
+BOTTOM LEFT: Same seated playing pose as top right, leans to the right to actually TAP the star on its own tail with a front paw extended to the right, eyes joyfully squeezed shut. Its thick purple tail curls UP at the right, gold star at tip is still visible.
+BOTTOM MIDDLE: Lying flat on belly facing RIGHT, head up but sleepy half-lidded eyes, both front paws stretched forward to RIGHT. Curved star-tipped tail on left curled around flank, tiny wings relaxed and folded. This is a quiet little cat about to nap.
+BOTTOM RIGHT: Same lying baby now fast ASLEEP, chin RESTING DOWN on its two extended paws, closed eyes curved in sweet sleepy smile. Horns tilt forward, ears lowered. Plump sleeping body and tail curl to the LEFT, tail star lies on ground beside it. Make the whole pose low and horizontal.
+Make SIX full detailed 3D furry plush cutouts. True empty TRANSPARENT alpha between sprites and outside all shapes, no cast shadows, no glow, no extra stars, no scenery, no floor or rug, no text, no lines, no grid or background, no cropping.
+```
+
+## 15 张望、拨尾星和休息
+
+依次输入头像、14 和 13。保留六格 [ground.png](ground.png)（SHA-256 `5c139141454ac209a0f9f7f3533d9414f32582c3536fd02ef0e06c45d10d6525`）。采用两种视线、抬爪与拨到星尖、半睁眼与伏睡。按各格轮廓裁切，脚底套准到 y = 250。挂顶时另从 01 的尾尖提取原有星星部件。星芒由离线脚本绘制。
+
+```text
+Use case: identity-preserve. Image 1 is the exact approved character and plush material. Image 2 is our guide for SIX POSES ONLY. Recreate the exact deep indigo baby from Image 1 in ALL SIX distinct poses from Image 2. Match Image 1's face, its stubby CURVED furry yellow-gold horns bending IN towards each other, its honey-amber round eyes with whites, plush gold raised crescent with 3 gold dots on each side on the FOREHEAD (never on cheeks), fluffy lilac cheeks, lilac toes, pink paw pads, and its deeply saturated blue-violet fur with bright rim highlights on long individual silky hairs. Image 3 shows this same character from some other angles. The first image is the correct face, eyes, shininess, fur and colors, NOT the second one. Keep Image 1's wing and star shapes, no accessories.
+Three columns by two rows on a wide canvas, SIX COMPLETE separate plush cutouts with an even transparent margin all around, plenty of space between figures. Exactly follow the actions of Image 2, top left standing on all fours and face turned to camera with little o expression, top center same standing looking back at star to LEFT, top right sitting and raising paw to play with its own tail star to the RIGHT. Bottom left same sitting with eyes shut happily tapping the star on right, bottom center LYING down with sleepy eyes half shut, bottom right fast ASLEEP chin on paws and eyes closed. One attached GOLD STAR on the end of the purple tail of each creature. Each baby stays entirely within its own cell.
+Clean transparent background, alpha ZERO outside the fur contours. Absolutely no backdrop, no light or star glow or shadow outside the figures, no gradient, no decorations, no grid or letters or words, no cropping.
 ```

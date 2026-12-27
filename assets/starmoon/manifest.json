@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "id": "H.starmoon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "cell": 256,
   "columns": 8,
-  "rows": 6,
+  "rows": 12,
   "actions": [
     {
       "id": "idle.stand",
@@ -69,6 +69,54 @@
       "count": 5,
       "fps": 24,
       "loop": false
+    },
+    {
+      "id": "idle.look",
+      "code": 9,
+      "start": 47,
+      "count": 8,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "h.starplay",
+      "code": 10,
+      "start": 55,
+      "count": 8,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "idle.rest",
+      "code": 11,
+      "start": 63,
+      "count": 8,
+      "fps": 4,
+      "loop": false
+    },
+    {
+      "id": "edge.peek",
+      "code": 12,
+      "start": 71,
+      "count": 8,
+      "fps": 4,
+      "loop": true
+    },
+    {
+      "id": "edge.climb",
+      "code": 13,
+      "start": 79,
+      "count": 8,
+      "fps": 12,
+      "loop": true
+    },
+    {
+      "id": "edge.hang",
+      "code": 14,
+      "start": 87,
+      "count": 8,
+      "fps": 6,
+      "loop": true
     }
   ],
   "facing": "right",
@@ -79,7 +127,7 @@
     "land": 350
   },
   "sha256": {
-    "atlas.png": "8019bf0f3c62a2a2ebecff465cf5b608d8ce80838fd1c98e31b482504365818c",
+    "atlas.png": "65b2a7c5a45c66fc013d34cedf9d56f85ae1a35ede9d2c761acf4402403f092c",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }

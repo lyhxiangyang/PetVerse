@@ -1,0 +1,404 @@
+use super::motion::{AREA, pet, step};
+use crate::{PvFrame, action::Action, pet::Pet, physics::Bounds, store::Preferences};
+
+fn release(p: &mut Pet, x: f64, y: f64, vx: f64, vy: f64) -> PvFrame {
+    p.drag(x, y);
+    p.release_2d(vx, vy);
+    step(p, 0)
+}
+
+#[test]
+fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
+    for size in [96, 104] {
+        let body = f64::from(size) * 5. / 6.;
+        let floor = AREA.bottom - f64::from(size);
+        for sign in [-1., 1.] {
+            let mut p = pet(4);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            let start = release(&mut p, 400., floor, sign * 1e12, -1e12);
+            assert_eq!((start.action, start.x, start.y), (6, 400., floor));
+            assert_eq!(start.facing_left, u32::from(sign < 0.));
+            for ms in 1..=800 {
+                let f = step(&mut p, 1);
+                let t = f64::from(ms) / 1_000.;
+                assert!((f.x - (400. + sign * body * t / 0.8)).abs() < 1e-9);
+                assert!((f.y - (floor + body * (10. * t * t - 8. * t))).abs() < 1e-9);
+                if ms == 400 {
+                    assert!((floor - f.y - 1.6 * body).abs() < 1e-9);
+                }
+                assert_eq!(
+                    f.action,
+                    if ms < 167 {
+                        6
+                    } else if ms < 800 {
+                        7
+                    } else {
+                        8
+                    }
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
+    let mut p = pet(99);
+    for (vx, vy) in [
+        (239.99, 0.),
+        (160., -160.),
+        (f64::NAN, -640.),
+        (640., f64::INFINITY),
+    ] {
+        release(&mut p, 400., 200., vx, vy);
+        let f = step(&mut p, 100);
+        assert_eq!((f.x, f.y), (400., 208.));
+    }
+    release(&mut p, 400., 200., 119.99, -240.);
+    let up = step(&mut p, 100);
+    assert_eq!((up.x, up.y), (400., 184.));
+    release(&mut p, 400., 200., 120., 240.);
+    let down = step(&mut p, 100);
+    assert!(down.x > 400. && down.y == 232.);
+    assert_eq!(release(&mut p, 0., 0., 240., 0.).action, 6);
+    assert!(step(&mut p, 250).x > 0.);
+    assert_eq!(release(&mut p, 10.01, 10.01, 0., 0.).action, 6);
+    assert_eq!(release(&mut p, 5., 614., 0., 0.).action, 8);
+    assert_eq!(release(&mut p, 5., 600., 0., 0.).action, 12);
+    assert_eq!(step(&mut p, 2_000).action, 6);
+    assert_eq!(step(&mut p, 180).action, 8);
+}
+
+#[test]
+fn fast_releases_never_bounce_teleport_or_attach_to_a_wall() {
+    for size in [96, 104] {
+        let mut p = pet(19);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let body = f64::from(size) * 5. / 6.;
+        let right = AREA.end(f64::from(size));
+        let floor = AREA.floor(f64::from(size));
+        for x in [0., 4., 450., right - 4., right] {
+            for y in [0., 2., 70., 400., floor - 2., floor] {
+                for vx in [-1e8, -300., 300., 1e8] {
+                    for vy in [-1e8, -400., 0., 400., 1e8] {
+                        let mut prev = release(&mut p, x, y, vx, vy);
+                        let mut descending = vy >= 0.;
+                        for _ in 0..120 {
+                            if prev.action == 8 {
+                                break;
+                            }
+                            let f = step(&mut p, 16);
+                            assert!((6..=8).contains(&f.action));
+                            assert!((0.0..=right).contains(&f.x) && (0.0..=floor).contains(&f.y));
+                            assert!((f.x - x).abs() <= body + 1e-9 && y - f.y <= 1.6 * body + 1e-9);
+                            assert!((f.x - prev.x) * vx >= 0.);
+                            assert!((f.x - prev.x).abs() <= 4. * body * 0.016 + 1e-9);
+                            assert!(!descending || f.y >= prev.y);
+                            descending |= f.y > prev.y;
+                            prev = f;
+                        }
+                        assert_eq!((prev.action, prev.y), (8, floor));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_corner_grips_the_ceiling_before_releasing_into_a_straight_drop() {
+    let mut p = pet(1);
+    let f = release(&mut p, 5., 10., 0., 0.);
+    assert_eq!((f.action, f.y), (14, 10.));
+    assert!((0.0..10.).contains(&step(&mut p, 60).y));
+    assert_eq!(step(&mut p, 65).y, 0.);
+    let end = step(&mut p, 3_874);
+    assert_eq!((end.action, end.tile, end.x, end.y), (14, 94, 5., 0.));
+    assert_eq!(step(&mut p, 1).action, 6);
+    assert_eq!(step(&mut p, 167).action, 7);
+    let f = step(&mut p, 3_200);
+    assert_eq!((f.action, f.x, f.y), (8, 5., 624.));
+}
+
+#[test]
+fn peek_and_alternating_paws_are_mirrored_and_pause_on_each_grip() {
+    for (x, target, left) in [(10., 0., 0), (894., 904., 1)] {
+        let mut p = pet(2);
+        let start = release(&mut p, x, 224., 0., 0.);
+        assert_eq!((start.action, start.x, start.facing_left), (12, x, left));
+        assert_eq!(step(&mut p, 125).x, target);
+        assert_eq!(step(&mut p, 1_874).tile, 78);
+        let mut f = step(&mut p, 1);
+        for t in 0..3_334 {
+            assert_eq!((f.action, f.facing_left, f.x), (13, left, target));
+            let phase = (t * 3) % 1_000;
+            if phase < 250 {
+                assert_eq!(f.y, 224. + 40. * f64::from(t * 3 / 1_000));
+            }
+            let prev = f;
+            f = step(&mut p, 1);
+            assert!((prev.y..=prev.y + 0.25).contains(&f.y));
+        }
+        assert_eq!((f.action, f.x, f.y), (8, target, 624.));
+    }
+}
+
+#[test]
+fn same_events_replay_identically_at_different_render_rates() {
+    fn replay(pattern: &[u32]) -> Vec<PvFrame> {
+        let mut p = pet(412);
+        let mut trace = Vec::new();
+        let mut intervals = pattern.iter().copied().cycle();
+        let mut sample = |p: &mut Pet, mut remaining: u32| {
+            while remaining > 0 {
+                let chunk = remaining.min(intervals.next().unwrap());
+                p.advance(chunk);
+                remaining -= chunk;
+            }
+            p.frame()
+        };
+        for (x, y, vx, vy) in [
+            (450., 620., -600., -640.),
+            (898., 100., 10., 10.),
+            (8., 2., 0., 0.),
+            (2., 223., 0., 0.),
+            (3., 34., 455., 347.),
+        ] {
+            trace.push(release(&mut p, x, y, vx, vy));
+            for dt in [
+                83, 42, 42, 166, 333, 167, 1_166, 1, 125, 2_123, 2_250, 3_999,
+            ] {
+                trace.push(sample(&mut p, dt));
+            }
+        }
+        for _ in 0..1_800 {
+            trace.push(sample(&mut p, 500));
+        }
+        trace
+    }
+    let expected = replay(&[1]);
+    for action in [2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14] {
+        assert!(
+            expected.iter().any(|f| f.action == action),
+            "action {action}"
+        );
+    }
+    for pattern in [
+        &[8, 8, 9][..],
+        &[16, 17, 17],
+        &[33, 33, 34],
+        &[1, 120, 7, 1_400, 4_999],
+    ] {
+        let actual = replay(pattern);
+        for (i, (a, b)) in actual.iter().zip(&expected).enumerate() {
+            assert_eq!(a, b, "sample {i} at intervals {pattern:?}");
+        }
+    }
+}
+
+#[test]
+fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
+    for seed in 0..64 {
+        let mut p = pet(seed);
+        let profile = p.profile.clone();
+        release(&mut p, 400., 624., 0., 0.);
+        assert_eq!(step(&mut p, 3_349).action, 1);
+        let mut f = step(&mut p, 1);
+        assert!((9..=11).contains(&f.action));
+        let mut last = 0;
+        let mut previous = 0;
+        let mut seen = 0;
+        let mut gap = 0;
+        for _ in 0..2_375 {
+            assert_eq!((f.x, f.y, f.mood), (400., 624., profile.mood));
+            assert!(matches!(f.action, 1 | 2 | 9..=11));
+            if f.action >= 9 && f.action != previous {
+                assert_ne!(last, f.action);
+                last = f.action;
+                seen |= 1 << (f.action - 9);
+                gap = 0;
+            }
+            gap += 125;
+            assert!(gap <= 33_125, "no idle gesture for {gap}ms");
+            previous = f.action;
+            f = step(&mut p, 125);
+        }
+        assert_eq!(seen, 0b111);
+        assert_eq!(p.profile, profile);
+        assert_eq!(p.replies, [0; 3]);
+        assert!(p.reward_due());
+    }
+}
+
+#[test]
+fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
+    let mut p = pet(8);
+    let mut f = release(&mut p, 904., 200., 0., 0.);
+    assert_eq!(f.next_ms, 250);
+    f = release(&mut p, 450., 0., 0., 0.);
+    for tile in (87..95).cycle().take(24) {
+        assert_eq!((f.action, f.tile), (14, tile));
+        assert!((166..=167).contains(&f.next_ms));
+        f = step(&mut p, f.next_ms);
+    }
+    assert_eq!(f.action, 6);
+    p.recover();
+    p.preferences(Preferences {
+        size: 104,
+        ..p.profile.prefs
+    });
+    f = step(&mut p, 3_000);
+    assert!((9..=11).contains(&f.action));
+    let mut clips = 0;
+    for _ in 0..2_000 {
+        if (9..=11).contains(&f.action) {
+            let start = 47 + 8 * (f.action - 9);
+            for tile in start..start + 8 {
+                assert_eq!(f.tile, tile);
+                f = step(&mut p, f.next_ms);
+            }
+            assert_eq!(f.action, 1);
+            clips += 1;
+        }
+        assert!(f.next_ms > 0);
+        f = step(&mut p, f.next_ms);
+    }
+    assert!(clips >= 10);
+}
+
+#[test]
+fn a_happier_pet_is_more_likely_to_play_with_its_star() {
+    let playful = |mood| {
+        (0..512)
+            .filter(|&seed| {
+                let mut p = pet(seed);
+                p.profile.mood = mood;
+                step(&mut p, 3_000).action == 10
+            })
+            .count()
+    };
+    assert!(playful(100) > playful(0));
+}
+
+#[test]
+fn reducing_motion_suppresses_throws_and_clears_existing_momentum() {
+    let mut p = pet(10);
+    release(&mut p, 400., 400., -600., -600.);
+    let f = step(&mut p, 300);
+    p.preferences(Preferences {
+        reduced: true,
+        ..p.profile.prefs
+    });
+    let rest = step(&mut p, 4_500);
+    assert_eq!((rest.x, rest.y, rest.next_ms), (f.x, 624., 0));
+    let floor = release(&mut p, 300., 624., 640., -640.);
+    assert_eq!((floor.action, floor.y), (8, 624.));
+    release(&mut p, 300., 300., 640., -640.);
+    let drop = step(&mut p, 100);
+    assert_eq!((drop.x, drop.y), (300., 308.));
+}
+
+#[test]
+fn paused_reduced_and_chat_sessions_cancel_edge_and_idle_timers() {
+    for (x, y, age) in [
+        (0., 240., 500),
+        (904., 240., 2_500),
+        (320., 5., 1_500),
+        (320., 624., 3_350),
+    ] {
+        for kind in 0..3 {
+            let mut p = pet(2);
+            release(&mut p, x, y, 0., 0.);
+            let before = step(&mut p, age);
+            assert!((9..=14).contains(&before.action));
+            if kind == 2 {
+                p.chat(true);
+            } else {
+                p.preferences(Preferences {
+                    paused: kind == 0,
+                    reduced: kind == 1,
+                    size: 96,
+                });
+            }
+            let still = step(&mut p, 4_500);
+            assert_eq!((still.action, still.y, still.next_ms), (1, 624., 0));
+            assert_eq!(still.x, before.x);
+            assert_eq!(step(&mut p, 3_721), still);
+            assert_eq!(step(&mut p, u32::MAX), still);
+            assert_eq!(release(&mut p, 0., 0., 0., 0.).action, 6);
+            assert_eq!(step(&mut p, 4_500).next_ms, 0);
+            if kind == 2 {
+                p.chat(false);
+            } else {
+                p.preferences(Preferences {
+                    paused: false,
+                    reduced: false,
+                    size: 96,
+                });
+            }
+            let awake = step(&mut p, 4_999);
+            assert_eq!((awake.action, awake.x, awake.next_ms), (1, 0., 250));
+        }
+    }
+}
+
+#[test]
+fn drag_recover_resize_display_and_sleep_discard_stale_paths() {
+    let display = Bounds {
+        left: -1_320.,
+        top: -780.,
+        right: -20.,
+        bottom: -60.,
+    };
+    for (x, y, vx, vy, age, action) in [
+        (0., 100., 0., 0., 200, 12),
+        (904., 100., 0., 0., 2_222, 13),
+        (450., 5., 0., 0., 1_200, 14),
+        (450., 624., 640., -640., 300, 7),
+    ] {
+        let scene = || {
+            let mut p = pet(5);
+            release(&mut p, x, y, vx, vy);
+            let f = step(&mut p, age);
+            assert_eq!(f.action, action);
+            assert!(!p.gesture(Action::Pat));
+            p.bounds(AREA);
+            assert_eq!(p.frame(), f);
+            p
+        };
+        let mut p = scene();
+        p.drag(333., 600.);
+        assert_eq!(step(&mut p, 4_999).action, 5);
+        p.release_2d(0., 0.);
+        let rest = step(&mut p, 600);
+        assert_eq!((rest.x, rest.y, rest.action), (333., 624., 1));
+        let mut p = scene();
+        p.recover();
+        let safe = p.frame();
+        let later = step(&mut p, 4_999);
+        assert_eq!((later.x, later.y), (safe.x, 624.));
+        let mut p = scene();
+        p.preferences(Preferences {
+            size: 104,
+            ..p.profile.prefs
+        });
+        let resized = step(&mut p, 4_500);
+        assert!(resized.x >= 0. && resized.x <= 896.);
+        assert_eq!((resized.y, resized.size), (616., 104.));
+        let mut p = scene();
+        p.bounds(display);
+        let switched = step(&mut p, 4_500);
+        assert_eq!((switched.x, switched.y), (-116., -156.));
+        let mut p = scene();
+        let x = p.frame().x;
+        let wake = step(&mut p, 5_001);
+        assert_eq!((wake.action, wake.x, wake.y), (8, x, 624.));
+        assert_eq!(step(&mut p, 4_000).x, x);
+    }
+}

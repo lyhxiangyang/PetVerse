@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Local-only macOS preview installer for a verified PetVerse.app bundle."""
+
+from __future__ import annotations
+
+import argparse, fcntl, hashlib, json, os, plistlib, re, shutil, subprocess, sys, tempfile
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterator, NamedTuple, Optional
+
+BUNDLE_ID, APP_NAME, EXECUTABLE, BACKUP_NAME = "app.petverse.starmoon", "PetVerse.app", "PetVerse", "PetVerse.previous.bak"
+ASSET_FILES = ("manifest.json", "atlas.png", "portrait.png")
+REQUIRED_FILES = (
+    "Contents/Info.plist", "Contents/MacOS/PetVerse", "Contents/Resources/PetVerse.icns",
+    "Contents/Resources/starmoon/manifest.json", "Contents/Resources/starmoon/atlas.png", "Contents/Resources/starmoon/portrait.png",
+)
+CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
+MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
+
+
+class PreviewError(RuntimeError):
+    def __init__(self, message: str, exit_code: int = 1) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+class BundleMeta(NamedTuple):
+    bundle_id: str
+    short_version: str
+    bundle_version: str
+    digest: str
+
+    @property
+    def version_key(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        return (parse_version(self.short_version), parse_version(self.bundle_version))
+
+
+class Verifiers(NamedTuple):
+    verify_signature: Callable[[Path], None]
+    run_self_test: Callable[[Path], None]
+    is_app_running: Callable[[Path], bool]
+
+
+class InstallResult(NamedTuple):
+    status: str
+    message: str
+    target: Path
+    version: str
+    digest: str
+    backup_path: Optional[Path] = None
+
+
+def parse_version(value: str) -> tuple[int, ...]:
+    text = value.strip()
+    if not text or not re.fullmatch(r"\d+(?:\.\d+)*", text):
+        raise PreviewError(f"无效版本号：{value!r}")
+    return tuple(int(p) for p in text.split("."))
+
+
+def ensure_local_macos(platform: str = sys.platform, env: Optional[dict[str, str]] = None) -> None:
+    if platform != "darwin":
+        raise PreviewError("macos:preview 仅支持在本机 macOS 上运行。")
+    environ = os.environ if env is None else env
+    for key in CI_VARS:
+        if environ.get(key, "").strip().lower() not in ("", "0", "false", "no"):
+            raise PreviewError(f"检测到 CI 环境（{key}），禁止在 CI 中执行本机试玩安装。")
+
+
+def _check_safe_path(path: Path) -> None:
+    if path.is_symlink():
+        raise PreviewError(f"拒绝使用符号链接路径：{path}")
+    for parent in path.parents:
+        if parent.is_symlink() and str(parent) not in MACOS_SYS_LINKS:
+            raise PreviewError(f"拒绝经过符号链接目录：{parent}")
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def bundle_digest(bundle: Path) -> str:
+    if bundle.is_symlink() or not bundle.is_dir():
+        raise PreviewError(f"无效的应用目录：{bundle}")
+    entries: list[str] = []
+    for root, dirs, files in os.walk(bundle, followlinks=False):
+        dirs.sort()
+        files.sort()
+        rpath = Path(root)
+        for name in dirs:
+            if (rpath / name).is_symlink():
+                raise PreviewError(f"应用包内包含符号链接：{rpath / name}")
+        for name in files:
+            fpath = rpath / name
+            if fpath.is_symlink() or not fpath.is_file():
+                raise PreviewError(f"应用包内包含非法文件：{fpath}")
+            st = fpath.stat()
+            entries.append(f"{fpath.relative_to(bundle).as_posix()}\t{st.st_size}\t{'x' if st.st_mode & 0o111 else '-'}\t{_sha256(fpath)}")
+    if not entries:
+        raise PreviewError(f"应用包为空：{bundle}")
+    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
+def _read_plist(bundle: Path) -> dict:
+    plist = bundle / "Contents" / "Info.plist"
+    if plist.is_symlink() or not plist.is_file():
+        raise PreviewError(f"缺少有效的 Info.plist：{plist}")
+    try:
+        with plist.open("rb") as f:
+            data = plistlib.load(f)
+    except Exception as exc:
+        raise PreviewError(f"无法解析 Info.plist：{exc}") from exc
+    if not isinstance(data, dict):
+        raise PreviewError("Info.plist 顶层必须是字典。")
+    return data
+
+
+def inspect_bundle(bundle: Path, info: Optional[dict] = None) -> BundleMeta:
+    data = _read_plist(bundle) if info is None else info
+    sv, bv = str(data.get("CFBundleShortVersionString", "")).strip(), str(data.get("CFBundleVersion", "")).strip()
+    parse_version(sv)
+    parse_version(bv)
+    return BundleMeta(str(data.get("CFBundleIdentifier", "")).strip(), sv, bv, bundle_digest(bundle))
+
+
+def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Path] = None) -> BundleMeta:
+    if source.name != APP_NAME:
+        raise PreviewError(f"仅接受 {APP_NAME}，收到：{source.name}")
+    _check_safe_path(source)
+    if not source.is_dir():
+        raise PreviewError(f"找不到已验收的应用包：{source}")
+    info = _read_plist(source)
+    if info.get("CFBundleIdentifier") != BUNDLE_ID:
+        raise PreviewError(f"应用标识不匹配：期望 {BUNDLE_ID}，实际 {info.get('CFBundleIdentifier')!r}")
+    if info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != EXECUTABLE:
+        raise PreviewError("Info.plist 缺少有效的 APPL 或 PetVerse 可执行声明。")
+    for rel in REQUIRED_FILES:
+        item = source / rel
+        if item.is_symlink() or not item.is_file() or item.stat().st_size == 0:
+            raise PreviewError(f"缺少或损坏必要运行文件：{rel}")
+    if not os.access(source / "Contents" / "MacOS" / EXECUTABLE, os.X_OK):
+        raise PreviewError("主程序缺少可执行权限。")
+    starmoon = source / "Contents" / "Resources" / "starmoon"
+    try:
+        manifest = json.loads((starmoon / "manifest.json").read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise PreviewError(f"正式素材 manifest.json 无效：{exc}") from exc
+    sha_map = manifest.get("sha256")
+    if manifest.get("id") != "H.starmoon" or not isinstance(manifest.get("actions"), list) or not isinstance(sha_map, dict):
+        raise PreviewError("正式素材 manifest.json 不符合 H.starmoon 规范。")
+    for fname in ("atlas.png", "portrait.png"):
+        if not sha_map.get(fname) or _sha256(starmoon / fname) != sha_map[fname]:
+            raise PreviewError(f"正式素材 {fname} 校验失败。")
+    if assets_dir is not None and assets_dir.is_dir():
+        for fname in ASSET_FILES:
+            ref = assets_dir / fname
+            if not ref.is_file() or _sha256(starmoon / fname) != _sha256(ref):
+                raise PreviewError(f"应用包素材 {fname} 与正式素材不一致。")
+    meta = inspect_bundle(source, info)
+    verifiers.verify_signature(source)
+    verifiers.run_self_test(source)
+    return meta
+
+
+def default_verify_signature(app_path: Path) -> None:
+    res = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(app_path)], capture_output=True, text=True)
+    if res.returncode != 0:
+        raise PreviewError(f"签名复核失败：{(res.stderr or res.stdout).strip() or res.returncode}")
+
+
+def default_run_self_test(app_path: Path) -> None:
+    binary = app_path / "Contents" / "MacOS" / EXECUTABLE
+    with tempfile.TemporaryDirectory(prefix="petverse-preview-selftest-") as work:
+        out_dir = Path(work) / "out"
+        try:
+            res = subprocess.run([str(binary), "--self-test", str(out_dir)], capture_output=True, text=True, timeout=90, env={**os.environ, "TMPDIR": work})
+        except subprocess.TimeoutExpired as exc:
+            raise PreviewError("隔离自测超时（90s）。") from exc
+        if res.returncode != 0:
+            raise PreviewError(f"隔离自测失败：{(res.stderr or res.stdout).strip() or res.returncode}")
+        results = out_dir / "results.json"
+        if not results.is_file() or json.loads(results.read_text(encoding="utf-8")).get("result") != "passed":
+            raise PreviewError("隔离自测未产出通过标记 results.json。")
+
+
+def default_is_app_running(target_app: Path) -> bool:
+    if not target_app.exists():
+        return False
+    try:
+        res = subprocess.run(["/usr/bin/pgrep", "-x", EXECUTABLE], capture_output=True, text=True)
+    except OSError as exc:
+        raise PreviewError("无法检测应用运行状态，已保守中止。") from exc
+    if res.returncode in (0, 1):
+        return res.returncode == 0
+    raise PreviewError("无法检测应用运行状态，已保守中止。")
+
+
+@contextmanager
+def _exclusive_lock(lock_file: Path) -> Iterator[None]:
+    _check_safe_path(lock_file)
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(lock_file, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as exc:
+        raise PreviewError(f"无法打开锁文件（拒绝符号链接或非法路径）：{lock_file}") from exc
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise PreviewError("另一个预览安装任务正在进行，请稍后再试。") from exc
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _load_state(state_file: Path) -> Optional[dict]:
+    _check_safe_path(state_file)
+    if not state_file.exists():
+        return None
+    if not state_file.is_file():
+        raise PreviewError(f"受管状态文件无效：{state_file}")
+    data = json.loads(state_file.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("managed_by") != "petverse-macos-preview":
+        raise PreviewError("受管状态文件标识无效。")
+    return data
+
+
+def _save_state(state_file: Path, state: dict) -> None:
+    _check_safe_path(state_file)
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=state_file.parent, prefix=".state-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(tmp_name, state_file)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def _move_dir(src: Path, dst: Path) -> None:
+    try:
+        os.rename(src, dst)
+    except OSError:
+        shutil.copytree(src, dst, symlinks=False)
+        shutil.rmtree(src)
+
+
+def _copy_verified(src: Path, dst: Path, digest: str) -> None:
+    shutil.copytree(src, dst, symlinks=False)
+    if bundle_digest(dst) != digest:
+        raise PreviewError("复制后的应用包校验不一致，已中止。")
+
+
+def install_preview(
+    source: Path, *, target: Optional[Path] = None, state_dir: Optional[Path] = None,
+    assets_dir: Optional[Path] = None, verifiers: Optional[Verifiers] = None, dry_run: bool = False,
+    platform: str = sys.platform, env: Optional[dict[str, str]] = None,
+    _swap_hook: Optional[Callable[[Path, Path], None]] = None,
+    _restore_hook: Optional[Callable[[Path, Path], None]] = None,
+) -> InstallResult:
+    ensure_local_macos(platform=platform, env=env)
+    norm = lambda p: Path(os.path.abspath(os.path.expanduser(str(p))))
+    src = norm(source)
+    dst = norm(target) if target is not None else norm(Path.home() / "Applications" / APP_NAME)
+    sdir = norm(state_dir) if state_dir is not None else norm(Path.home() / "Library" / "Application Support" / "PetVerse-Preview")
+    if dst.name != APP_NAME:
+        raise PreviewError(f"目标路径必须以 {APP_NAME} 结尾：{dst}")
+    _check_safe_path(dst)
+    _check_safe_path(sdir)
+    if (dst.parent.exists() and not dst.parent.is_dir()) or (sdir.exists() and not sdir.is_dir()):
+        raise PreviewError("目标父路径或状态路径不是有效目录。")
+    if src.exists() and dst.exists() and src.resolve() == dst.resolve():
+        raise PreviewError("源应用包与目标路径相同，拒绝原地覆盖。")
+
+    active = verifiers or Verifiers(default_verify_signature, default_run_self_test, default_is_app_running)
+    src_meta = validate_source(src, active, assets_dir=assets_dir)
+    now, state_file = datetime.now(timezone.utc).isoformat(timespec="seconds"), sdir / "state.json"
+    rec = lambda m, **kw: {"short_version": m.short_version, "bundle_version": m.bundle_version, "digest": m.digest, **kw}
+    doc = lambda cur, prev: {"schema": 1, "managed_by": "petverse-macos-preview", "bundle_id": BUNDLE_ID, "target_path": str(dst), "current": cur, "previous": prev}
+
+    with nullcontext() if dry_run else _exclusive_lock(sdir / "preview.lock"):
+        state = _load_state(state_file)
+        if state is not None and state.get("target_path") != str(dst):
+            raise PreviewError("受管状态记录的目标路径不一致。")
+        if not dst.exists():
+            if state is not None:
+                raise PreviewError("存在历史受管记录但目标应用缺失，请检查后再操作。")
+            if dry_run:
+                return InstallResult("dry_run_install", f"[dry-run] 将全新安装 {src_meta.short_version} 到 {dst}", dst, src_meta.short_version, src_meta.digest)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            stage = Path(tempfile.mkdtemp(dir=dst.parent, prefix=".petverse-new-"))
+            try:
+                _copy_verified(src, stage / APP_NAME, src_meta.digest)
+                os.rename(stage / APP_NAME, dst)
+            finally:
+                shutil.rmtree(stage, ignore_errors=True)
+            _save_state(state_file, doc(rec(src_meta, installed_at=now, adopted=False), None))
+            return InstallResult("installed", f"已安装 PetVerse {src_meta.short_version} ({src_meta.bundle_version}) 到 {dst}", dst, src_meta.short_version, src_meta.digest)
+
+        if not dst.is_dir():
+            raise PreviewError(f"目标路径存在非应用文件，拒绝覆盖：{dst}")
+        try:
+            installed_info = _read_plist(dst)
+        except PreviewError as exc:
+            raise PreviewError(f"目标路径存在陌生同名目录，拒绝覆盖：{dst}") from exc
+        if installed_info.get("CFBundleIdentifier") != BUNDLE_ID:
+            raise PreviewError(f"目标路径为其他应用（{installed_info.get('CFBundleIdentifier')!r}），拒绝覆盖：{dst}")
+
+        cur_meta = inspect_bundle(dst, installed_info)
+        if state is None:
+            if cur_meta.digest != src_meta.digest:
+                raise PreviewError("目标位置已存在未受管的 PetVerse.app 且内容不一致，拒绝覆盖。")
+            if dry_run:
+                return InstallResult("dry_run_adopt", f"[dry-run] 现有手动安装应用与已验包一致，将登记纳入管理：{dst}", dst, cur_meta.short_version, cur_meta.digest)
+            _save_state(state_file, doc(rec(cur_meta, installed_at=now, adopted=True), None))
+            return InstallResult("adopted", f"现有应用与已验包完全一致，已登记纳入管理（未改动文件）：{dst}", dst, cur_meta.short_version, cur_meta.digest)
+
+        if (state.get("current") or {}).get("digest") != cur_meta.digest:
+            raise PreviewError("受管应用内容与记录不一致，拒绝覆盖。")
+        if cur_meta.digest == src_meta.digest:
+            return InstallResult("up_to_date", f"已安装相同版本与内容（{cur_meta.short_version} / {cur_meta.bundle_version}），未作改动。", dst, cur_meta.short_version, cur_meta.digest)
+        if src_meta.version_key < cur_meta.version_key:
+            raise PreviewError(f"禁止自动降级：已安装 {cur_meta.short_version} ({cur_meta.bundle_version})，源包为 {src_meta.short_version} ({src_meta.bundle_version})。")
+        if active.is_app_running(dst):
+            raise PreviewError("PetVerse 正在运行，未退出应用也未改动文件。请退出后再重新运行。", exit_code=2)
+
+        backup_path = sdir / BACKUP_NAME
+        _check_safe_path(backup_path)
+        if dry_run:
+            return InstallResult("dry_run_update", f"[dry-run] 将更新 {dst} 到 {src_meta.short_version}，并保留备份至 {backup_path}", dst, src_meta.short_version, src_meta.digest, backup_path)
+
+        new_stage = Path(tempfile.mkdtemp(dir=dst.parent, prefix=".petverse-new-"))
+        prev_stage = Path(tempfile.mkdtemp(dir=sdir, prefix=".petverse-prev-"))
+        tmp_new, tmp_prev = new_stage / APP_NAME, prev_stage / BACKUP_NAME
+        swap, restore = _swap_hook or os.rename, _restore_hook or _move_dir
+        try:
+            _copy_verified(src, tmp_new, src_meta.digest)
+            _move_dir(dst, tmp_prev)
+            try:
+                swap(tmp_new, dst)
+            except Exception as swap_err:
+                try:
+                    restore(tmp_prev, dst)
+                except Exception as restore_err:
+                    raise PreviewError(f"更新失败且恢复原应用失败，旧应用已保留于：{tmp_prev}") from restore_err
+                raise swap_err
+            old_bak_stage: Optional[Path] = None
+            if backup_path.exists():
+                old_bak_stage = Path(tempfile.mkdtemp(dir=sdir, prefix=".petverse-oldbak-"))
+                os.rename(backup_path, old_bak_stage / BACKUP_NAME)
+            os.rename(tmp_prev, backup_path)
+            if old_bak_stage is not None:
+                shutil.rmtree(old_bak_stage, ignore_errors=True)
+        finally:
+            shutil.rmtree(new_stage, ignore_errors=True)
+            if prev_stage.exists() and not any(prev_stage.iterdir()):
+                prev_stage.rmdir()
+
+        _save_state(state_file, doc(rec(src_meta, installed_at=now, adopted=False), rec(cur_meta, backed_up_at=now, backup_path=str(backup_path))))
+        return InstallResult("updated", f"已更新 PetVerse 到 {src_meta.short_version} ({src_meta.bundle_version})，上一版本备份于 {backup_path}。", dst, src_meta.short_version, src_meta.digest, backup_path)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="preview.py", description="将已验收的 PetVerse.app 安全安装到 ~/Applications/PetVerse.app。")
+    parser.add_argument("--app", type=Path, default=None, help="已验收的 PetVerse.app 路径（默认：dist/mac/PetVerse.app）。")
+    parser.add_argument("--dry-run", action="store_true", help="仅执行全部校验并预览动作，不改动文件。")
+    args = parser.parse_args(argv)
+    repo_root = Path(__file__).resolve().parents[2]
+    assets = repo_root / "assets" / "starmoon"
+    source = args.app if args.app is not None else (repo_root / "dist" / "mac" / APP_NAME)
+    try:
+        res = install_preview(source, assets_dir=assets if assets.is_dir() else None, dry_run=args.dry_run)
+    except PreviewError as exc:
+        print(f"已中止：{exc}", file=sys.stderr)
+        return exc.exit_code
+    print(res.message)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

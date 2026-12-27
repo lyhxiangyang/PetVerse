@@ -1,19 +1,19 @@
 use crate::{
     PvFrame,
-    action::Action,
+    action::{Action, CLIPS},
     pet::Pet,
     physics::Bounds,
     store::{Preferences, Profile},
 };
 
-const AREA: Bounds = Bounds {
+pub(super) const AREA: Bounds = Bounds {
     left: 0.,
     top: 0.,
     right: 1000.,
     bottom: 720.,
 };
 
-fn pet(seed: u64) -> Pet {
+pub(super) fn pet(seed: u64) -> Pet {
     Pet::new(
         Profile {
             name: "星月".into(),
@@ -31,11 +31,14 @@ fn pet(seed: u64) -> Pet {
     )
 }
 
-fn step(p: &mut Pet, ms: u32) -> PvFrame {
+pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     p.advance(ms);
     let f = p.frame();
     assert!(f.x.is_finite() && f.y.is_finite());
-    assert!((1..=8).contains(&f.action) && f.tile <= 46);
+    assert!((1..=14).contains(&f.action));
+    let clip = CLIPS[f.action as usize - 1];
+    assert!((clip.start..clip.start + clip.count).contains(&f.tile));
+    assert_eq!(f.tile <= 46, f.action <= 8);
     f
 }
 

@@ -7,6 +7,7 @@ final class SelfTest {
     let art: Artwork
     let output: URL
     var facts: [String: Any] = [:]
+    private var observedActions = Set<UInt32>()
     private var assertions = 0
     private var sequence = 0
     private var timestamp: TimeInterval = 100
@@ -37,13 +38,19 @@ final class SelfTest {
         try test.testQuietTime()
         try test.testSprites()
         try test.testProfile(storage)
-        for _ in 0..<3 { try test.testReopen(storage) }
+        var reopens = 0
+        for _ in 0..<3 {
+            try test.testReopen(storage)
+            reopens += 1
+        }
+        try test.expect(test.observedActions.count == Artwork.clips.count, "动作覆盖不全")
         try test.expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")
         try test.expect(!NSApp.windows.contains(where: { $0.isVisible }), "自测遗留可见窗口")
         test.facts["assertions"] = test.assertions
         test.facts["result"] = "passed"
-        test.facts["profile_reopens"] = 3
-        test.facts["visible_windows_at_exit"] = 0
+        test.facts["profile_reopens"] = reopens
+        test.facts["actions"] = test.observedActions.sorted()
+        test.facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
         let json = try JSONSerialization.data(withJSONObject: test.facts, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent("results.json"), options: .atomic)
         print("PetVerse 自测通过，共 \(test.assertions) 项断言。预览与结果位于 \(output.path)")
@@ -57,6 +64,14 @@ final class SelfTest {
     func require<T>(_ value: T?, _ error: String) throws -> T {
         guard let value else { throw PetError.test(error) }
         return value
+    }
+
+    private func observe(_ frame: PvFrame) throws {
+        guard frame.hasPet else { return }
+        let index = Int(frame.action) - 1
+        try expect(Artwork.clips.indices.contains(index) && Artwork.clips[index].tiles.contains(Int(frame.tile)),
+                   "动作 \(frame.action) 和图块 \(frame.tile) 不匹配")
+        observedActions.insert(frame.action)
     }
 
     private func testGeometryAndInput() throws {
@@ -73,6 +88,7 @@ final class SelfTest {
         }
         var gesture = PetGesture()
         let normal = PetGesture.Limits.system()
+        var trials = 0
         for interval in [normal.doubleClick, max(1.25, normal.doubleClick + 0.25)] {
             let limits = PetGesture.Limits(doubleClick: interval, movement: normal.movement)
             let jitter = CGPoint(x: limits.movement * 0.8, y: 0)
@@ -85,24 +101,28 @@ final class SelfTest {
                 try expect(second == .none && gesture.up(at: jitter, time: interval + 0.04) == .chat,
                            "双击未正确匹配")
                 try expect(gesture.settle(at: 5) == .none, "双击额外抚摸")
+                trials += 1
             }
         }
-        let cases: [(CGFloat, TimeInterval, TimeInterval, CGFloat)] = [
-            (12, 0.08, 0.02, 120), (60, 0.08, 0.02, 600), (-60, 0.08, 0.02, -600),
-            (30, 0.04, 0.05, 0), (12, 0.004, 0.003, 0), (12, 0.005, 0.003, 1500)
+        let cases: [(CGFloat, CGFloat, TimeInterval, TimeInterval, CGFloat, CGFloat)] = [
+            (12, -70, 0.08, 0.02, 120, -700), (60, 70, 0.08, 0.02, 600, 700),
+            (-60, -70, 0.08, 0.02, -600, -700), (0, -70, 0.08, 0.02, 0, -700),
+            (30, -70, 0.04, 0.05, 0, 0), (12, -70, 0.004, 0.003, 0, 0),
+            (12, -70, 0.005, 0.003, 1500, -8750), (45, 60, 0.04, -0.01, 0, 0),
+            (45, 60, 0.04, .nan, 0, 0), (45, 60, 0, 0, 0, 0)
         ]
-        for (x, travel, hold, expected) in cases {
-            let point = CGPoint(x: x, y: -70)
+        for (x, y, travel, hold, vx, vy) in cases {
+            let point = CGPoint(x: x, y: y)
             _ = gesture.down(at: .zero, origin: .zero, time: 0, clickCount: 1, limits: normal)
             _ = gesture.move(to: point, time: travel)
             guard case .release(let speed) = gesture.up(at: point, time: travel + hold) else {
                 throw PetError.test("拖动未释放")
             }
-            try expect(abs(speed - expected) < 0.01, "近 100 毫秒的释放速度错误")
+            try expect(abs(speed.x - vx) < 0.01 && abs(speed.y - vy) < 0.01, "近 100 毫秒的释放速度错误")
             try expect(gesture.up(at: point, time: 1) == .none && gesture.settle(at: 5) == .none,
                        "重复释放或拖动后误点")
         }
-        facts["double_click_trials"] = 40
+        facts["double_click_trials"] = trials
         facts["synthetic_displays"] = base.displays.count
     }
 
@@ -112,13 +132,14 @@ final class SelfTest {
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "时钟", renaming: false), "内存领养失败")
         engine.drag(to: CGPoint(x: 220, y: 555))
-        engine.release(velocity: 0)
+        engine.release(velocity: .zero)
         try settle(engine)
         engine.send(.openChat)
         let start = engine.frame.x
         try expect(engine.frame.next_ms == 0 && engine.frame.idle, "互动未被动休眠")
         clock += 360
-        try expect(engine.settleIdle() == 360_000 && engine.settleIdle() == 0, "静止间隔漏计或重复结算")
+        let elapsed = engine.settleIdle()
+        try expect(elapsed == 360_000 && engine.settleIdle() == 0, "静止间隔漏计或重复结算")
         try expect(engine.frame.x == start, "聊天时补走")
         engine.send(.closeChat)
         engine.send(.pause)
@@ -128,7 +149,7 @@ final class SelfTest {
         clock += 3
         try expect(engine.settleIdle() == 3_000, "再次结算不准确")
         engine.send(.resume)
-        facts["passive_elapsed_ms"] = 360_000
+        facts["passive_elapsed_ms"] = elapsed
     }
 
     private func settle(_ engine: Engine) throws {
@@ -146,6 +167,7 @@ final class SelfTest {
         let index = menu.indexOfItem(withTitle: title)
         try expect(index >= 0, "缺少菜单命令「\(title)」")
         menu.performActionForItem(at: index)
+        try observe(app.engine.frame)
     }
 
     private func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
@@ -159,6 +181,7 @@ final class SelfTest {
                                                   pressure: 1), "无法创建本地测试事件")
         // Dispatch only to the owned window. Never post to the system event stream.
         app.panel.sendEvent(event)
+        try observe(app.engine.frame)
     }
 
     private func testProfile(_ storage: Engine.Storage) throws {
@@ -184,6 +207,7 @@ final class SelfTest {
         app.panel.orderFrontRegardless()
         app.panel.display()
         try testInteraction(app)
+        try testPlay(app)
         try testDragging(app)
         try menu("改名…", on: app)
         let rename = try require(app.profile, "改名窗口缺失")
@@ -243,6 +267,7 @@ extension SelfTest {
         app.settleClick(at: deadline - 0.001)
         try expect(engine.frame.idle && app.interaction == nil, "轻点提前结算")
         app.settleClick(at: deadline + 0.001)
+        try observe(engine.frame)
         try expect(engine.frame.action == 4 && app.gesture.deadline == nil, "单击未触发抚摸")
         try export(app.pet, "pet-pat")
         try settle(engine)
@@ -289,19 +314,21 @@ extension SelfTest {
         let button = try require(app.interaction?.view.dismissButton, "互动缺少显式关闭入口")
         button.performClick(nil)
         try expect(app.interaction == nil && app.pet.subviews.isEmpty, "关闭互动后有残留按钮")
+        var cycles = 0
         for _ in 0..<100 {
             autoreleasepool {
                 app.showInteraction()
+                if app.interaction != nil { cycles += 1 }
                 app.closeInteraction()
             }
         }
-        try expect(app.interaction == nil, "反复互动后未收起")
+        try expect(cycles == 100 && app.interaction == nil, "反复互动未正常打开或收起")
         try settle(engine)
         app.render()
         try mouse(.rightMouseDown, app, at: center())
         try expect(engine.frame.idle && app.gesture.deadline == nil, "右键误触抚摸")
         facts["unique_replies_per_button"] = replyCounts
-        facts["interaction_cycles"] = 100
+        facts["interaction_cycles"] = cycles
     }
 
     private func testDragging(_ app: DesktopController) throws {
@@ -324,6 +351,7 @@ extension SelfTest {
         let x = engine.frame.x
         var seen = Set<UInt32>()
         for _ in 0..<400 {
+            try observe(engine.frame)
             seen.insert(engine.frame.action)
             if engine.frame.idle { break }
             engine.step(16)
@@ -362,5 +390,117 @@ extension SelfTest {
         app.updateDisplays(base)
         try expect(base.displays[0].usable.contains(app.panel.frame), "恢复显示器后越界")
         facts["flight_actions"] = seen.sorted()
+    }
+
+    private func testPlay(_ app: DesktopController) throws {
+        let engine = app.engine
+        let area = base.flip(base.displays[0].usable)
+        let floor = area.maxY - engine.frame.size
+
+        // Grab drawn pixels even when the middle of the tile is transparent.
+        func grab(_ x: CGFloat, _ y: CGFloat) throws -> CGPoint {
+            app.render()
+            let box = base.flip(app.panel.frame)
+            for dy in 36..<90 {
+                for dx in 4..<92 {
+                    let offset = CGPoint(x: dx, y: dy)
+                    let local = CGPoint(x: offset.x, y: box.height - offset.y)
+                    guard app.pet.hitTest(local) === app.pet else { continue }
+                    try mouse(.leftMouseDown, app, at: CGPoint(x: box.minX + offset.x, y: box.minY + offset.y))
+                    let point = CGPoint(x: x + offset.x, y: y + offset.y)
+                    try mouse(.leftMouseDragged, app, at: point, after: 0.2)
+                    try expect(engine.frame.action == 5, "无法接管当前动作")
+                    return point
+                }
+            }
+            throw PetError.test("当前图块没有可抓取的像素")
+        }
+        func drop(_ x: CGFloat, _ y: CGFloat) throws {
+            let point = try grab(x, y)
+            try mouse(.leftMouseUp, app, at: point, after: 0.08)
+        }
+        func advance(_ ms: UInt32) throws {
+            try expect(engine.frame.next_ms > 0 && engine.step(ms), "活动中的计时器缺失")
+            try observe(engine.frame)
+            app.render()
+            try expect(base.displays[0].usable.contains(app.panel.frame), "动画窗口越过工作区")
+        }
+
+        // Deliver the last 48 × 48 pt entirely in mouse-up. In AppKit this
+        // moves up and right, while the release velocity must be (+640,-640).
+        let start = try grab(352, floor + 48)
+        try mouse(.leftMouseUp, app, at: CGPoint(x: start.x + 48, y: start.y - 48), after: 0.075)
+        try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
+                   "释放位置没有包含最后一次位移")
+        try advance(400)
+        try expect(abs(engine.frame.x - 440) < 1 && abs(engine.frame.y - floor + 128) < 1,
+                   "斜上甩未到达弧线顶点")
+        facts["arc_apex"] = [engine.frame.x, engine.frame.y]
+        try advance(401)
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 480) < 1 && engine.frame.y == floor,
+                   "斜甩落点错误")
+        facts["arc_landing"] = [engine.frame.x, engine.frame.y]
+        try settle(engine)
+
+        // Exercise real autonomous choices at simulated time. Each adoption
+        // has a different seed and may repeat a pose before showing all three.
+        var firstActivity: Int?
+        for i in 1...7200 {
+            try expect(engine.frame.next_ms > 0 && engine.step(250), "自主活动意外停表")
+            let frame = engine.frame
+            if i <= 1196 {
+                try expect(frame.action != 3 && abs(frame.x - 480) < 1 && frame.y == floor, "落稳后自行移动")
+            }
+            if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
+                if firstActivity == nil { firstActivity = i * 250 }
+                try observe(frame)
+                app.render()
+                try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
+            }
+            if i >= 1196 && observedActions.isSuperset(of: [9, 10, 11]) { break }
+        }
+        try expect(observedActions.isSuperset(of: [9, 10, 11]), "未观察到张望、拨星星和休息")
+        facts["first_floor_activity_ms"] = firstActivity
+
+        let high = try grab(450, 90)
+        try mouse(.leftMouseUp, app, at: CGPoint(x: high.x - 48, y: high.y + 48), after: 0.075)
+        try advance(100)
+        try expect(engine.frame.x < 402 && engine.frame.y > 198, "向左下甩时丢失垂直速度")
+        try drop(400, area.minY + 5)
+        try advance(125)
+        try expect(engine.frame.action == 14 && engine.frame.y == area.minY, "轻放未挂顶")
+        try advance(1150)
+        try expect(engine.frame.action == 14 && engine.frame.tile != 87, "挂顶没有换帧")
+        try export(app.pet, "edge.hang")
+        for right in [false, true] {
+            let edge = right ? area.maxX - engine.frame.size : area.minX
+            try drop(edge, 260)
+            try advance(750)
+            try expect(engine.frame.action == 12 && app.pet.facingLeft == right && engine.frame.x == edge,
+                       "左右探头的镜像或位置错误")
+            try export(app.pet, right ? "edge.peek-right" : "edge.peek-left")
+            try advance(1250)
+            try expect(engine.frame.action == 13 && app.pet.facingLeft == right, "探头后未切换爬降")
+            let y = engine.frame.y
+            try advance(50)
+            try expect(engine.frame.y == y, "爬降缺少抓稳动作")
+            try advance(290)
+            let firstStep = engine.frame.y
+            try advance(333)
+            try expect(engine.frame.action == 13 && engine.frame.x == edge && y < firstStep &&
+                       firstStep < engine.frame.y, "未沿边逐级爬降")
+            if !right { try export(app.pet, "edge.climb") }
+        }
+        _ = try grab(480, area.minY)
+        app.cancelGesture()
+        try expect(engine.frame.action == 6 && !app.gesture.isDown, "捕获丢失误触挂顶")
+        app.showInteraction()
+        let bubble = try require(app.interaction, "顶部互动未打开")
+        try expect(bubble.panel.frame.maxY == app.panel.frame.minY, "顶部互动气泡遮挡龙猫")
+        try settle(engine)
+        app.render()
+        try expect(bubble.panel.frame.minY == app.panel.frame.maxY && engine.frame.next_ms == 0,
+                   "落地后互动气泡未跟随或计时器未停止")
+        app.closeInteraction()
     }
 }

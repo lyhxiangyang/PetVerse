@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -15,8 +16,11 @@ static_assert(sizeof(Pixel) == 4, "Expected BGRA8");
 
 constexpr int cell = 256;
 constexpr int columns = 8;
-constexpr int rows = 6;
-constexpr int tileCount = 47;
+constexpr int rows = 12;
+constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95};
+constexpr unsigned actionCount = std::size(starts) - 1;
+constexpr unsigned tileCount = starts[actionCount];
+static_assert(tileCount + 1 == columns * rows);
 
 // Downsample one isolated atlas cell in *premultiplied* space. Integer box
 // coverage avoids bleeding from the next tile and preserves fine fur at 96 px.

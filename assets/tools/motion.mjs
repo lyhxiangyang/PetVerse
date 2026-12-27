@@ -8,14 +8,15 @@ const blank = () => surface(256, 256)
 
 // Sample a rigid layer with bilinear weights in premultiplied alpha. Store
 // straight RGBA for PNG so edge hairs survive both native compositors.
-function place(src, x, y, tx, ty, angle = 0, size = 256) {
+export function place(src, x, y, tx, ty, angle = 0, size = 256, map) {
   const dst = surface(size, size)
   const c = Math.cos(radians(angle)), s = Math.sin(radians(angle))
   const { data, width, height } = src
   for (let j = 0, p = 0; j < size; j++) {
     for (let i = 0; i < size; i++, p += 4) {
-      const u = (i - tx) * c + (j - ty) * s + x
-      const v = (j - ty) * c - (i - tx) * s + y
+      let u = (i - tx) * c + (j - ty) * s + x
+      let v = (j - ty) * c - (i - tx) * s + y
+      if (map) [u, v] = map(u, v)
       if (u < 0 || v < 0 || u >= width - 1 || v >= height - 1) continue
       const left = Math.floor(u), top = Math.floor(v)
       let a = 0, r = 0, g = 0, b = 0
@@ -39,7 +40,7 @@ function place(src, x, y, tx, ty, angle = 0, size = 256) {
 
 // A soft seam inside the fur lets adjoining layers overlap at the joint.
 // Outside the mask the reference pixels (including the feet) are untouched.
-function joint(src, x, y, angle, mask, dy = 0) {
+export function joint(src, x, y, angle, mask, dy = 0) {
   if (!angle && !dy) return src
   const out = place(src, x, y, x, y + dy, angle)
   const a = src.data, b = out.data
@@ -60,7 +61,7 @@ function joint(src, x, y, angle, mask, dy = 0) {
   return out
 }
 
-function over(dst, src, opacity = () => 1, light = 1) {
+export function over(dst, src, opacity = () => 1, light = 1) {
   const a = dst.data, b = src.data
   for (let p = 0; p < a.length; p += 4) {
     if (!b[p + 3]) continue

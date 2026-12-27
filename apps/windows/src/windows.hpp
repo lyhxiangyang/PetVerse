@@ -132,6 +132,7 @@ class Core {
     decltype(&pv_bounds) bounds_ = bind<decltype(&pv_bounds)>("pv_bounds");
     decltype(&pv_drag) drag_ = bind<decltype(&pv_drag)>("pv_drag");
     decltype(&pv_release) release_ = bind<decltype(&pv_release)>("pv_release");
+    decltype(&pv_release_2d) release2d_ = bind<decltype(&pv_release_2d)>("pv_release_2d");
     decltype(&pv_event) event_ = bind<decltype(&pv_event)>("pv_event");
     decltype(&pv_reply) reply_ = bind<decltype(&pv_reply)>("pv_reply");
     decltype(&pv_step) step_ = bind<decltype(&pv_step)>("pv_step");
@@ -146,8 +147,9 @@ class Core {
 
 public:
     explicit Core(const fs::path& path) : dll_(load(path)) {
-        require(bind<decltype(&pv_version)>("pv_version")() == 1, "pet_core.dll ABI mismatch");
+        require(version() == 1, "pet_core.dll ABI mismatch");
     }
+    unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     ~Core() { close(); }
     void close() {
         if (session_) close_(std::exchange(session_, nullptr));
@@ -180,7 +182,8 @@ public:
     }
     void event(Command cmd) { event_(session_, id(cmd)); }
     void drag(double x, double y) { drag_(session_, x, y); }
-    void release(double vx) { release_(session_, vx); }
+    void release(Vector velocity) { release2d_(session_, velocity.x, velocity.y); }
+    void cancelDrag() { release_(session_, 0); } // No edge attachment after capture loss.
     PvFrame step(Time delta = 0) {
         PvFrame frame{};
         require(step_(session_, delta, &frame) == 0, "pv_step");

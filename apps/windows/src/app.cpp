@@ -76,8 +76,10 @@ void App::sync(bool find) {
     if (!testing_) {
         const int half = sprite_.width() / 2;
         const auto previous = screen_.id;
+        const auto dpi = screen_.scale.dpi;
         screen_ = find || !frame_.adopted ? monitorAt() :
                   monitorAt({origin_.x + half, origin_.y + half});
+        if (gesture_.held() && dpi != screen_.scale.dpi) speed_ = {};
         if (previous != screen_.id && !gesture_.held()) find = true;
     }
     core_.bounds(screen_);
@@ -103,16 +105,18 @@ void App::render() {
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const bool left = frame_.facing_left != 0;
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
+    const bool moved = origin_.x != point.x || origin_.y != point.y;
     const auto key = std::make_tuple(side, frame_.tile, left, pressed);
     if (key != painted_) {
         sprite_.resize(side, side);
         rasterize(assets_.atlas.data(), frame_.tile, sprite_.pixels(), side, left, pressed);
         sprite_.present(pet_, point);
         painted_ = key;
-    } else if (origin_.x != point.x || origin_.y != point.y) {
+    } else if (moved) {
         SetWindowPos(pet_, nullptr, point.x, point.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
     }
     origin_ = point;
+    if (moved && panel_.view() == View::Chat) panel_.follow(screen_, point, side);
     if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
 }
 
@@ -164,13 +168,14 @@ void App::pat() {
 
 void App::press(Point point) {
     if (!frame_.adopted || gesture_.held()) return;
+    if (!hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y)) return;
     settleIdle();
     if (!testing_) KillTimer(pet_, clickTimer);
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
     if (gesture_.down(point, eventTime(), limits)) pat();
     grabX_ = screen_.scale.points(point.x - origin_.x);
     grabY_ = screen_.scale.points(point.y - origin_.y);
-    speed_.reset(eventTime(), screen_.scale.points(point.x));
+    speed_.reset(eventTime(), {screen_.scale.points(point.x), screen_.scale.points(point.y)});
     if (!testing_) SetCapture(pet_);
     step();
 }
@@ -182,18 +187,19 @@ void App::move(Point point) {
         stopFeedback();
         if (panel_.view() == View::Chat) dismiss();
     }
+    const auto dpi = screen_.scale.dpi;
     if (gesture_.dragging() && !testing_ &&
         MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
         screen_ = monitorAt(point);
         core_.bounds(screen_);
-        // Absolute coordinates have changed scale. Don't turn that discontinuity
-        // into a fictitious high-velocity throw.
-        speed_.reset(eventTime(), screen_.scale.points(point.x));
     }
-    const double x = screen_.scale.points(point.x);
-    speed_.add(eventTime(), x);
+    // Win32 screen coordinates already increase downwards. Sample the pointer
+    // before clamping the pet, and never mix scales across a monitor seam.
+    const Vector cursor{screen_.scale.points(point.x), screen_.scale.points(point.y)};
+    if (dpi != screen_.scale.dpi) speed_.reset(eventTime(), cursor);
+    else speed_.add(eventTime(), cursor);
     if (!gesture_.dragging()) return;
-    core_.drag(x - grabX_, screen_.scale.points(point.y) - grabY_);
+    core_.drag(cursor.x - grabX_, cursor.y - grabY_);
     step(wasDragging ? now() - lastTick_ : 0);
 }
 
@@ -220,7 +226,7 @@ void App::cancel() {
         KillTimer(pet_, clickTimer);
         if (GetCapture() == pet_) ReleaseCapture();
     }
-    if (dragged) core_.release(0);
+    if (dragged) core_.cancelDrag();
     if (held) step();
 }
 
@@ -448,6 +454,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+    case WM_KILLFOCUS:
         if (gesture_.held()) cancel();
         break;
     case WM_RBUTTONDOWN:

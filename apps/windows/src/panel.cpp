@@ -10,7 +10,8 @@ constexpr COLORREF purple = RGB(98, 64, 159);
 constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
-constexpr std::array<const wchar_t*, 4> gestures{L"单击摸摸", L"双击互动", L"拖动挪窝", L"右键菜单"};
+constexpr std::array<const wchar_t*, 6> gestures{
+    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"贴边轻放", L"落在底边"};
 
 HFONT makeFont(const wchar_t* family, int pixels, int weight) {
     return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -92,6 +93,13 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
         graphics.DrawLine(&pen, 0, -8, 0, -1);
         graphics.DrawLine(&pen, -6, -1, 6, -1);
         graphics.DrawLine(&pen, 2, -5, 3, -4);
+        break;
+    case 4:
+        rounded(graphics, -8, -6, 16, 12, 3, g::Color(0, 0, 0, 0), color, 1.7f);
+        break;
+    case 5:
+        spark(graphics, -2, 1, 8, color);
+        spark(graphics, 5, -5, 3, color);
         break;
     }
     graphics.Restore(saved);
@@ -192,8 +200,8 @@ void Panel::background() {
             spark(graphics, 287, 23, 3, g::Color(190, 245, 178, 66));
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
-            for (int i = 0; i < 4; ++i)
-                symbol(graphics, i, 44, 121.f + 45.f * i, g::Color(255, 121, 80, 180));
+            for (int i = 0; i < static_cast<int>(gestures.size()); ++i)
+                symbol(graphics, i, 44, 105.f + 32.f * i, g::Color(255, 121, 80, 180));
         }
     }
 
@@ -217,10 +225,12 @@ void Panel::background() {
     } else {
         label(dc, L"和龙猫一起玩", 109, 32, 245, 37, 22, ink, FW_BOLD, DT_LEFT);
         const wchar_t* details[]{L"轻点身体，送我一颗小心心。", L"打开气泡，听我说句话。",
-                                 L"拖高再松手，看我展开翅膀。", L"改名、调大小，也能暂停散步。"};
-        for (int i = 0; i < 4; ++i) {
-            label(dc, gestures[i], 67, 105 + 45 * i, 83, 32, 15, ink, FW_BOLD, DT_LEFT);
-            label(dc, details[i], 146, 105 + 45 * i, 255, 32, 14, muted, FW_NORMAL, DT_LEFT);
+                                 L"拖高松手会展翅，斜上甩能画弧线。", L"改名、调大小，或暂停自主活动。",
+                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"我会张望、拨星星，也会歇一会儿。"};
+        static_assert(std::size(details) == gestures.size());
+        for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
+            label(dc, gestures[i], 67, 89 + 32 * i, 79, 32, 15, ink, FW_BOLD, DT_LEFT);
+            label(dc, details[i], 146, 89 + 32 * i, 255, 32, 14, muted, FW_NORMAL, DT_LEFT);
         }
         label(dc, L"找不到我？点任务栏通知区域的龙猫图标。", 18, 288, 380, 36, 14, purple);
     }
@@ -304,6 +314,20 @@ void Panel::setShape() {
         DeleteObject(arrow);
     }
     if (!SetWindowRgn(window_, region, TRUE)) DeleteObject(region);
+}
+
+// Opening chat releases a clinging pet. Move the bubble with it, reusing the
+// painted card and controls until the tail needs to switch sides or shift.
+void Panel::follow(Monitor screen, Point pet, int size) {
+    if (!window_ || layout_ || view_ != View::Chat) return;
+    const auto location = placeBubble(screen.work, pet, size, background_.width(),
+                                      background_.height(), px(42));
+    if (location.below != below_ || location.tailX != tailX_) {
+        position(screen, pet, size);
+        return;
+    }
+    SetWindowPos(window_, nullptr, location.origin.x, location.origin.y, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
 }
 
 void Panel::position(Monitor screen, Point pet, int size) {

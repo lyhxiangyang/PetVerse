@@ -26,50 +26,124 @@ impl Bounds {
 
 pub(crate) const SPREAD_MS: u64 = 167;
 
-/// Analytical motion against the M1 desktop floor. Travel is a function of
-/// elapsed time, so a late render can't change the throw or skip a collision.
+pub(crate) fn body(size: f64) -> f64 {
+    size * 5. / 6.
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Path {
+    Drop { body: f64, vx: f64 },
+    Toss { dx: f64, vy: f64, gravity: f64 },
+}
+
+/// Sample from the release point and elapsed time. Neither the arc nor its
+/// contact time depends on when a platform happened to render the last frame.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Flight {
     pub manual: bool,
     pub glide: bool,
-    body: f64,
-    vx: f64,
+    pub duration_ms: u64,
+    start: (f64, f64),
+    path: Path,
 }
 
 impl Flight {
-    pub fn new(body: f64, height: f64, vx: f64, manual: bool) -> Self {
+    /// The original horizontal release and straight, feathered descent.
+    pub fn drop(start: (f64, f64), body: f64, height: f64, vx: f64, manual: bool) -> Self {
+        let glide = height > 1.5 * body;
+        let spread = 10. * body * (SPREAD_MS as f64 / 1_000.).powi(2);
+        let time = if glide {
+            SPREAD_MS as f64 + 1_000. * (height - spread) / (2.4 * body)
+        } else {
+            1_000. * (height / (10. * body)).sqrt()
+        };
+        let vx = if vx.is_finite() && vx.abs() >= 4. * body {
+            vx.clamp(-8. * body, 8. * body)
+        } else {
+            0.
+        };
         Self {
-            body,
+            start,
             manual,
-            glide: height > 1.5 * body,
-            vx: if vx.is_finite() && vx.abs() >= 4.0 * body {
-                vx.clamp(-8.0 * body, 8.0 * body)
-            } else {
-                0.0
-            },
+            glide,
+            duration_ms: time.ceil() as u64,
+            path: Path::Drop { body, vx },
         }
     }
 
-    pub fn drift(self, ms: u64) -> f64 {
-        // A triangle under the velocity curve, at most 8 body/s * .25s / 2.
-        let t = ms.min(250) as f64 / 1_000.0;
-        self.vx * t * (1.0 - 2.0 * t)
+    pub fn toss((x, y): (f64, f64), size: f64, area: Bounds, vx: f64, vy: f64) -> Self {
+        let body = body(size);
+        let height = area.floor(size) - y;
+        let gravity = 20. * body;
+        // Fit the apex to available headroom before launch. Clamping a free
+        // arc at render time would make the pet stick to the ceiling.
+        let vy = vy.max(-(2. * gravity * (y - area.top)).sqrt());
+        let rise = vy.min(0.).powi(2) / (2. * gravity);
+        let time = ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity;
+        // Conserve a directional flick across the whole arc. Short throws
+        // also get a speed limit, even if the pointer was moving very fast.
+        let dx = (vx * 0.5 * time.min(0.25)).clamp(area.left - x, area.end(size) - x);
+        Self {
+            start: (x, y),
+            manual: true,
+            glide: height + rise > 1.5 * body,
+            duration_ms: (time * 1_000.).ceil() as u64,
+            path: Path::Toss { dx, vy, gravity },
+        }
     }
 
-    pub fn drop(self, ms: u64) -> f64 {
-        let free = if self.glide { ms.min(SPREAD_MS) } else { ms };
-        let t = free as f64 / 1_000.0;
-        self.body * (10.0 * t * t + 2.4 * (ms - free) as f64 / 1_000.0)
+    pub fn horizontal(self) -> f64 {
+        match self.path {
+            Path::Drop { vx, .. } => vx,
+            Path::Toss { dx, .. } => dx,
+        }
     }
 
-    pub fn contact_ms(self, age: u64, remaining: f64) -> u64 {
-        let distance = self.drop(age) + remaining;
-        let spread = self.drop(SPREAD_MS);
-        let time = if self.glide && distance > spread {
-            SPREAD_MS as f64 + 1_000.0 * (distance - spread) / (2.4 * self.body)
-        } else {
-            1_000.0 * (distance / (10.0 * self.body)).sqrt()
+    pub fn position(self, ms: u64) -> (f64, f64) {
+        let (dx, dy) = match self.path {
+            Path::Drop { body, vx } => {
+                let drift = ms.min(250) as f64 / 1_000.;
+                let free = if self.glide { ms.min(SPREAD_MS) } else { ms };
+                let t = free as f64 / 1_000.;
+                (
+                    vx * drift * (1. - 2. * drift),
+                    body * (10. * t * t + 2.4 * (ms - free) as f64 / 1_000.),
+                )
+            }
+            Path::Toss { dx, vy, gravity } => {
+                let t = ms as f64 / 1_000.;
+                (
+                    dx * (ms as f64 / self.duration_ms as f64),
+                    t * (vy + 0.5 * gravity * t),
+                )
+            }
         };
-        (time.ceil() as u64).max(age)
+        (self.start.0 + dx, self.start.1 + dy)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Climb {
+    y: f64,
+    stride: f64,
+    pub duration_ms: u64,
+}
+
+impl Climb {
+    pub fn new(y: f64, floor: f64, body: f64) -> Self {
+        let steps = ((floor - y) / (0.5 * body)).ceil().max(1.);
+        Self {
+            y,
+            stride: (floor - y) / steps,
+            duration_ms: (steps as u64 * 1_000).div_ceil(3),
+        }
+    }
+
+    pub fn position(self, ms: u64) -> f64 {
+        // Four frames per paw at 12 fps. Grip for the first frame, then
+        // ease down one equal stride over the next three.
+        let beats = ms as f64 * 3. / 1_000.;
+        let u = ((beats.fract() - 0.25) / 0.75).max(0.);
+        self.y + self.stride * (beats.floor() + u * u * (3. - 2. * u))
     }
 }

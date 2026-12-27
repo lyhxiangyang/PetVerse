@@ -48,17 +48,19 @@ extension SelfTest {
     func testSprites() throws {
         var unknown = PvFrame()
         unknown.action = 99
-        unknown.tile = 47
+        unknown.tile = 94
         try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
-        let sheet = try bitmap(CGSize(width: 8 * 118, height: 240))
+        try expect(art.sprite(tile: 95, pixels: 96) == nil, "空白图格不可用于动画")
+        let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
+        var checked = Set<Int>()
         for (row, size) in [96, 104].enumerated() {
             let originY = row == 0 ? 120 : 0
             cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
-            cg.fill(CGRect(x: 0, y: originY, width: 8 * 118, height: 120))
+            cg.fill(CGRect(x: 0, y: originY, width: Artwork.clips.count * 118, height: 120))
             for scale in [1, 2] {
-                for tile in 0..<47 {
+                for tile in 0..<Artwork.tileCount {
                     let sprite = try require(art.sprite(tile: tile, pixels: size * scale), "缺少图块 \(tile)")
                     let n = sprite.side
                     let corners = [0, n - 1]
@@ -77,18 +79,25 @@ extension SelfTest {
                             if middle.contains(x) && middle.contains(row) { body += 1 }
                         }
                     }
-                    try expect(visible > n * n / 8 && body > n * n / 20,
-                               "图块 \(tile) 缺少足够的可见区域或躯干")
+                    if (71..<79).contains(tile) {
+                        // A peeking pet can be almost entirely left of the tile's center.
+                        try expect(visible > n * n / 32, "探头帧 \(tile) 缺少可抓取的部分")
+                    } else {
+                        try expect(visible > n * n / 8 && body > n * n / 20,
+                                   "图块 \(tile) 缺少足够的可见区域或躯干")
+                    }
+                    checked.insert(tile)
                 }
             }
-            for (index, range) in Artwork.ranges.enumerated() {
-                let sprite = try require(art.sprite(tile: range.lowerBound, pixels: size * 2), "动作预览帧缺失")
+            for (index, clip) in Artwork.clips.enumerated() {
+                let sprite = try require(art.sprite(tile: clip.tiles.lowerBound, pixels: size * 2), "动作预览帧缺失")
                 cg.draw(sprite.image, in: CGRect(x: index * 118 + (118 - size) / 2, y: originY + 8,
                                                  width: size, height: size))
             }
         }
         try write(sheet, "actions")
-        facts["atlas_frames"] = 47
+        try expect(checked.count == 95, "图集帧数错误")
+        facts["atlas_frames"] = checked.count
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]
     }
@@ -171,23 +180,30 @@ extension SelfTest {
                     if body { opaque += 1 } else { transparent += 1 }
                 }
             }
-            // Also compare non-symmetric interior gaps against an actual 2x draw.
-            let retina = try require(art.sprite(tile: 0, pixels: 192), "2x 图块缺失")
-            pet.display(sprite: retina, left: left)
-            let image = try capture(pet)
-            let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
-            var mismatch = 0
-            for row in 0..<192 {
-                for x in 0..<192 {
-                    let point = CGPoint(x: (CGFloat(x) + 0.5) / 2, y: 96 - (CGFloat(row) + 0.5) / 2)
-                    let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
-                    if drawn != retina.contains(point, in: pet.bounds, left: left) { mismatch += 1 }
-                }
-            }
-            try expect(mismatch == 0, "镜像后绘制和命中不一致，共 \(mismatch) 个像素")
         }
         facts["windowserver_clear_passes"] = transparent
         facts["windowserver_body_hits"] = opaque
-        facts["compared_alpha_pixels"] = 2 * 192 * 192
+        // Compare the actual view hit test against the rendered alpha, including
+        // all the cropped edge poses, interior gaps and their mirrored versions.
+        var compared = 0
+        for tile in [0] + Array(71..<Artwork.tileCount) {
+            let retina = try require(art.sprite(tile: tile, pixels: 192), "2x 图块缺失")
+            for left in [false, true] {
+                pet.display(sprite: retina, left: left)
+                let image = try capture(pet)
+                let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
+                var mismatch = 0
+                for row in 0..<192 {
+                    for x in 0..<192 {
+                        let point = CGPoint(x: (CGFloat(x) + 0.5) / 2, y: 96 - (CGFloat(row) + 0.5) / 2)
+                        let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
+                        if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
+                        compared += 1
+                    }
+                }
+                try expect(mismatch == 0, "图块 \(tile) 绘制和命中不一致，共 \(mismatch) 个像素")
+            }
+        }
+        facts["compared_alpha_pixels"] = compared
     }
 }

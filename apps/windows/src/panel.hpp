@@ -49,6 +49,7 @@ public:
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size);
     void position(Monitor screen, Point pet, int size);
+    void follow(Monitor screen, Point pet, int size);
     void close();
     void activate();
     bool translate(const MSG& message);

@@ -50,7 +50,7 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("单击摸摸头，双击打开本地互动，按住可以拖动，右键打开菜单。")
+        setAccessibilityHelp("单击摸摸头，双击互动，按住拖动。斜上甩出弧线，贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
     }
 
     required init?(coder: NSCoder) { fatalError() }

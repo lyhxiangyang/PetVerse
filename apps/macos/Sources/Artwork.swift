@@ -43,28 +43,35 @@ final class Artwork {
             let code, start, count, fps: Int
             let loop: Bool
         }
-        let id, version: String
+        let id, version, facing, hit: String
         let schema, cell, columns, rows: Int
         let actions: [Action]
 
         @MainActor func validate() throws {
-            guard schema == 1, id == "H.starmoon", version == "0.1.0",
-                  cell == 256, columns == 8, rows == 6, actions.count == 8 else {
+            guard schema == 1, id == "H.starmoon", version == "0.2.0",
+                  facing == "right", hit == "alpha",
+                  cell == 256, columns == 8, rows == 12, actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
-            let ids = ["idle.stand", "idle.sit", "walk.edge", "touch.pat",
-                       "drag.hold", "fall", "h.glide", "land"]
             for (index, action) in actions.sorted(by: { $0.code < $1.code }).enumerated() {
-                let range = Artwork.ranges[index]
-                guard action.id == ids[index], action.code == index + 1,
-                      action.start == range.lowerBound, action.count == range.count,
-                      action.fps == (index < 2 ? 4 : 24),
-                      action.loop == (index != 3 && index != 7) else { throw PetError.invalidArt }
+                let clip = Artwork.clips[index]
+                guard action.id == clip.id, action.code == index + 1,
+                      action.start == clip.tiles.lowerBound, action.count == clip.tiles.count,
+                      action.fps == clip.fps, action.loop == clip.loop else { throw PetError.invalidArt }
             }
         }
     }
 
-    static let ranges = [0..<4, 4..<8, 8..<18, 18..<25, 25..<30, 30..<34, 34..<42, 42..<47]
+    static let clips: [(id: String, tiles: Range<Int>, fps: Int, loop: Bool)] = [
+        ("idle.stand", 0..<4, 4, true), ("idle.sit", 4..<8, 4, true),
+        ("walk.edge", 8..<18, 24, true), ("touch.pat", 18..<25, 24, false),
+        ("drag.hold", 25..<30, 24, true), ("fall", 30..<34, 24, true),
+        ("h.glide", 34..<42, 24, true), ("land", 42..<47, 24, false),
+        ("idle.look", 47..<55, 8, false), ("h.starplay", 55..<63, 8, false),
+        ("idle.rest", 63..<71, 4, false), ("edge.peek", 71..<79, 4, true),
+        ("edge.climb", 79..<87, 12, true), ("edge.hang", 87..<95, 6, true)
+    ]
+    static let tileCount = clips.last!.tiles.upperBound
     let portrait: NSImage
     private let atlas: CGImage
     private var sprites: [Int: Sprite] = [:]
@@ -84,7 +91,7 @@ final class Artwork {
                                           kCGImageSourceShouldCacheImmediately: true]
         guard let atlasFile = source("atlas.png"),
               let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0, nil),
-              sheet.width == 2048, sheet.height == 1536,
+              sheet.width == manifest.cell * manifest.columns, sheet.height == manifest.cell * manifest.rows,
               let portraitFile = source("portrait.png"),
               let photo = CGImageSourceCreateThumbnailAtIndex(portraitFile, 0, thumbnail as CFDictionary) else {
             throw PetError.invalidArt
@@ -100,12 +107,12 @@ final class Artwork {
 
     static func tile(for frame: PvFrame) -> Int {
         let index = Int(frame.action) - 1
-        guard ranges.indices.contains(index), ranges[index].contains(Int(frame.tile)) else { return 0 }
+        guard clips.indices.contains(index), clips[index].tiles.contains(Int(frame.tile)) else { return 0 }
         return Int(frame.tile)
     }
 
     func sprite(tile: Int, pixels: Int) -> Sprite? {
-        guard (0..<47).contains(tile), (1...512).contains(pixels) else { return nil }
+        guard (0..<Self.tileCount).contains(tile), (1...512).contains(pixels) else { return nil }
         if pixelSide != pixels {
             sprites.removeAll(keepingCapacity: true)
             pixelSide = pixels
