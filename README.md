@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载试玩版</strong></a>　·　
-  <a href="https://github.com/lyhxiangyang/PetVerse/actions/workflows/desktop.yml">最新构建</a>　·　
+  <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
   <a href="https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询">商业授权咨询</a>
 </p>
@@ -64,7 +64,7 @@ Windows 客户端运行于 Wine 11 兼容环境时导出，使用测试昵称「
 | [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-macOS-arm64.zip) | 解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
 | [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-Windows-x64.zip) | 完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
 
-[发布说明和校验值](https://github.com/lyhxiangyang/PetVerse/releases/tag/v0.1.0)中列出了验证范围。系统可能限制运行，请保留系统安全设置。想体验新提交，可登录 GitHub，按[构建下载指南](docs/ci.md)从最近一次成功运行下载对应平台的 ZIP。
+在[正式发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)核对版本、验证范围和 `SHA256SUMS`。系统可能限制运行，请保留系统安全设置。平时提交只做检查，达到重要里程碑并通过双端验收后才提供新版下载。
 
 **找不到星月了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
 
