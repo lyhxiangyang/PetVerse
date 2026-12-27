@@ -88,6 +88,7 @@ final class SelfTest {
         }
         var gesture = PetGesture()
         let normal = PetGesture.Limits.system()
+        var trials = 0
         for interval in [normal.doubleClick, max(1.25, normal.doubleClick + 0.25)] {
             let limits = PetGesture.Limits(doubleClick: interval, movement: normal.movement)
             let jitter = CGPoint(x: limits.movement * 0.8, y: 0)
@@ -100,6 +101,7 @@ final class SelfTest {
                 try expect(second == .none && gesture.up(at: jitter, time: interval + 0.04) == .chat,
                            "双击未正确匹配")
                 try expect(gesture.settle(at: 5) == .none, "双击额外抚摸")
+                trials += 1
             }
         }
         let cases: [(CGFloat, CGFloat, TimeInterval, TimeInterval, CGFloat, CGFloat)] = [
@@ -120,7 +122,7 @@ final class SelfTest {
             try expect(gesture.up(at: point, time: 1) == .none && gesture.settle(at: 5) == .none,
                        "重复释放或拖动后误点")
         }
-        facts["double_click_trials"] = 40
+        facts["double_click_trials"] = trials
         facts["synthetic_displays"] = base.displays.count
     }
 
@@ -136,7 +138,8 @@ final class SelfTest {
         let start = engine.frame.x
         try expect(engine.frame.next_ms == 0 && engine.frame.idle, "互动未被动休眠")
         clock += 360
-        try expect(engine.settleIdle() == 360_000 && engine.settleIdle() == 0, "静止间隔漏计或重复结算")
+        let elapsed = engine.settleIdle()
+        try expect(elapsed == 360_000 && engine.settleIdle() == 0, "静止间隔漏计或重复结算")
         try expect(engine.frame.x == start, "聊天时补走")
         engine.send(.closeChat)
         engine.send(.pause)
@@ -146,7 +149,7 @@ final class SelfTest {
         clock += 3
         try expect(engine.settleIdle() == 3_000, "再次结算不准确")
         engine.send(.resume)
-        facts["passive_elapsed_ms"] = 360_000
+        facts["passive_elapsed_ms"] = elapsed
     }
 
     private func settle(_ engine: Engine) throws {
@@ -311,19 +314,21 @@ extension SelfTest {
         let button = try require(app.interaction?.view.dismissButton, "互动缺少显式关闭入口")
         button.performClick(nil)
         try expect(app.interaction == nil && app.pet.subviews.isEmpty, "关闭互动后有残留按钮")
+        var cycles = 0
         for _ in 0..<100 {
             autoreleasepool {
                 app.showInteraction()
+                if app.interaction != nil { cycles += 1 }
                 app.closeInteraction()
             }
         }
-        try expect(app.interaction == nil, "反复互动后未收起")
+        try expect(cycles == 100 && app.interaction == nil, "反复互动未正常打开或收起")
         try settle(engine)
         app.render()
         try mouse(.rightMouseDown, app, at: center())
         try expect(engine.frame.idle && app.gesture.deadline == nil, "右键误触抚摸")
         facts["unique_replies_per_button"] = replyCounts
-        facts["interaction_cycles"] = 100
+        facts["interaction_cycles"] = cycles
     }
 
     private func testDragging(_ app: DesktopController) throws {
@@ -457,6 +462,10 @@ extension SelfTest {
         try expect(observedActions.isSuperset(of: [9, 10, 11]), "未观察到张望、拨星星和休息")
         facts["first_floor_activity_ms"] = firstActivity
 
+        let high = try grab(450, 90)
+        try mouse(.leftMouseUp, app, at: CGPoint(x: high.x - 48, y: high.y + 48), after: 0.075)
+        try advance(100)
+        try expect(engine.frame.x < 402 && engine.frame.y > 198, "向左下甩时丢失垂直速度")
         try drop(400, area.minY + 5)
         try advance(125)
         try expect(engine.frame.action == 14 && engine.frame.y == area.minY, "轻放未挂顶")
@@ -485,7 +494,13 @@ extension SelfTest {
         _ = try grab(480, area.minY)
         app.cancelGesture()
         try expect(engine.frame.action == 6 && !app.gesture.isDown, "捕获丢失误触挂顶")
+        app.showInteraction()
+        let bubble = try require(app.interaction, "顶部互动未打开")
+        try expect(bubble.panel.frame.maxY == app.panel.frame.minY, "顶部互动气泡遮挡龙猫")
         try settle(engine)
         app.render()
+        try expect(bubble.panel.frame.minY == app.panel.frame.maxY && engine.frame.next_ms == 0,
+                   "落地后互动气泡未跟随或计时器未停止")
+        app.closeInteraction()
     }
 }

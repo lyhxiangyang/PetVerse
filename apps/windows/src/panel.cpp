@@ -316,6 +316,20 @@ void Panel::setShape() {
     if (!SetWindowRgn(window_, region, TRUE)) DeleteObject(region);
 }
 
+// Opening chat releases a clinging pet. Move the bubble with it, reusing the
+// painted card and controls until the tail needs to switch sides or shift.
+void Panel::follow(Monitor screen, Point pet, int size) {
+    if (!window_ || layout_ || view_ != View::Chat) return;
+    const auto location = placeBubble(screen.work, pet, size, background_.width(),
+                                      background_.height(), px(42));
+    if (location.below != below_ || location.tailX != tailX_) {
+        position(screen, pet, size);
+        return;
+    }
+    SetWindowPos(window_, nullptr, location.origin.x, location.origin.y, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+}
+
 void Panel::position(Monitor screen, Point pet, int size) {
     if (!window_ || layout_) return;
     layout_ = true;

@@ -76,8 +76,10 @@ void App::sync(bool find) {
     if (!testing_) {
         const int half = sprite_.width() / 2;
         const auto previous = screen_.id;
+        const auto dpi = screen_.scale.dpi;
         screen_ = find || !frame_.adopted ? monitorAt() :
                   monitorAt({origin_.x + half, origin_.y + half});
+        if (gesture_.held() && dpi != screen_.scale.dpi) speed_ = {};
         if (previous != screen_.id && !gesture_.held()) find = true;
     }
     core_.bounds(screen_);
@@ -103,16 +105,18 @@ void App::render() {
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const bool left = frame_.facing_left != 0;
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
+    const bool moved = origin_.x != point.x || origin_.y != point.y;
     const auto key = std::make_tuple(side, frame_.tile, left, pressed);
     if (key != painted_) {
         sprite_.resize(side, side);
         rasterize(assets_.atlas.data(), frame_.tile, sprite_.pixels(), side, left, pressed);
         sprite_.present(pet_, point);
         painted_ = key;
-    } else if (origin_.x != point.x || origin_.y != point.y) {
+    } else if (moved) {
         SetWindowPos(pet_, nullptr, point.x, point.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
     }
     origin_ = point;
+    if (moved && panel_.view() == View::Chat) panel_.follow(screen_, point, side);
     if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
 }
 
@@ -164,6 +168,7 @@ void App::pat() {
 
 void App::press(Point point) {
     if (!frame_.adopted || gesture_.held()) return;
+    if (!hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y)) return;
     settleIdle();
     if (!testing_) KillTimer(pet_, clickTimer);
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);

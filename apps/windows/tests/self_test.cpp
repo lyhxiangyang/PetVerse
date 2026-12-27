@@ -403,6 +403,10 @@ void SelfTest::play() {
                 evidence.landing.y == 624, "arc landing");
     waitFor(1);
 
+    const auto high = grab(450, 90);
+    pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
+    tick(100);
+    require(app.frame_.x < 402 && app.frame_.y > 198, "downward throw lost vertical speed");
     drop(400, 6);
     tick(125);
     require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
@@ -418,6 +422,8 @@ void SelfTest::play() {
         const int gap = app.origin_.x + (right ? 0 : app.sprite_.width() - 1);
         require(send(WM_NCHITTEST, 0, MAKELPARAM(gap, app.origin_.y + 60)) == HTTRANSPARENT,
                 "cropped part caught a click");
+        pointer(WM_LBUTTONDOWN, {gap, app.origin_.y + 60}, 1);
+        require(!app.gesture_.held(), "transparent press started capture");
         capture(right ? L"peek-right.png" : L"peek-left.png", app.sprite_);
         tick(1250);
         require(app.frame_.action == 13 && app.frame_.facing_left == unsigned(right), "peek to climb");
@@ -434,7 +440,14 @@ void SelfTest::play() {
     grab(480, 0);
     send(WM_CANCELMODE);
     require(app.frame_.action == 6 && !app.gesture_.held(), "cancel must not attach to ceiling");
+    command(Command::Open);
+    RECT bubble{};
+    require(GetWindowRect(app.panel_.window(), &bubble) && bubble.top == app.sprite_.height(),
+            "chat should open below a pet at the ceiling");
     waitFor(1);
+    require(GetWindowRect(app.panel_.window(), &bubble) && bubble.bottom == app.origin_.y &&
+                !app.frame_.next_ms, "chat should follow the fall and then stop its timer");
+    click(Command::Dismiss);
 }
 
 void SelfTest::settings() {
