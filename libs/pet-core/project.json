@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "core",
+  "projectType": "library",
+  "sourceRoot": "libs/pet-core/src",
+  "targets": {
+    "build": {
+      "dependsOn": [],
+      "command": "cargo build --release --locked -p pet_core"
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "executor": "nx:run-commands",
+      "options": {
+        "parallel": false,
+        "commands": [
+          "cargo test --locked -p pet_core",
+          "node tools/abi.mjs"
+        ]
+      }
+    }
+  }
+}
