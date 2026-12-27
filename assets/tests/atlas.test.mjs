@@ -11,30 +11,40 @@ const sha256 = data => createHash('sha256').update(data).digest('hex')
 const manifest = JSON.parse(read('manifest.json'))
 const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
-const frames = Array.from({ length: 47 }, (_, i) => tile(atlas, i))
+const frames = Array.from({ length: 95 }, (_, i) => tile(atlas, i))
 
-test('H.starmoon 0.1.0 — native action codes, absolute tiles and playback clocks', () => {
+test('H.starmoon 0.2.0 — native action codes, absolute tiles and playback clocks', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [1, 'H.starmoon', '0.1.0', 256, 8, 6, 250, 'right', 'alpha'])
+    [1, 'H.starmoon', '0.2.0', 256, 8, 12, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
     [1, 'idle.stand', 0, 4, 4, true], [2, 'idle.sit', 4, 4, 4, true],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
     [5, 'drag.hold', 25, 5, 24, true], [6, 'fall', 30, 4, 24, true],
-    [7, 'h.glide', 34, 8, 24, true], [8, 'land', 42, 5, 24, false]
+    [7, 'h.glide', 34, 8, 24, true], [8, 'land', 42, 5, 24, false],
+    [9, 'idle.look', 47, 8, 8, false], [10, 'h.starplay', 55, 8, 8, false],
+    [11, 'idle.rest', 63, 8, 4, false], [12, 'edge.peek', 71, 8, 4, true],
+    [13, 'edge.climb', 79, 8, 12, true], [14, 'edge.hang', 87, 8, 6, true]
   ])
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
 })
 
-test('only the three runtime files, checked sRGB RGBA8, one 12 MiB atlas and blank tile 47', () => {
+test('only the three runtime files, checked sRGB RGBA8, one 24 MiB atlas and blank tile 95', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 1536, 12 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 3072, 24 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
-  assert(tile(atlas, 47).data.every(b => b === 0))
+  assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
+  assert(tile(atlas, 95).data.every(b => b === 0))
   const damaged = read('atlas.png')
   damaged[Math.floor(damaged.length / 2)] ^= 1
   assert.throws(() => decode(damaged), /CRC/)
+})
+
+test('all original RGBA pixels match 7a1b95a, independent of PNG compression', () => {
+  const original = Buffer.concat(frames.slice(0, 47).map(frame => frame.data))
+  assert.equal(sha256(original), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
+  assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
 test('near-opaque interiors become solid without changing RGB or fine alpha', () => {
@@ -63,9 +73,12 @@ function solidAtSize({ width, data }, size) {
   return solid
 }
 
-test('all 47 sprites and the portrait retain clear padding, soft edges and opaque area at 96 and 104 px', () => {
+test('all sprites retain free-edge padding, soft fur and opaque area at 96 and 104 px', () => {
   for (const [i, im] of [...frames, portrait].entries()) {
-    const tag = i === 47 ? 'portrait' : 'tile ' + i
+    const tag = i === frames.length ? 'portrait' : 'tile ' + i
+    const leftEdge = i >= 71 && i < 87
+    const topEdge = i >= 87 && i < 95
+    const minArea = i >= 71 && i < 79 ? .13 : .25
     const { width, height, data } = im
     let solid = 0, soft = 0, margin = width
     for (let p = 0; p < data.length; p += 4) {
@@ -78,13 +91,13 @@ test('all 47 sprites and the portrait retain clear padding, soft edges and opaqu
       else if (a >= 250) assert.fail(tag + ' unnormalized interior')
       else if (a >= 16 && a <= 240) soft++
       const x = p / 4 % width, y = Math.floor(p / 4 / width)
-      margin = Math.min(margin, x, y, width - 1 - x, height - 1 - y)
+      margin = Math.min(margin, leftEdge ? width : x, topEdge ? height : y, width - 1 - x, height - 1 - y)
     }
     assert(margin >= 3, tag + ' spills into the gutter')
-    assert(solid >= .25 * width * height, tag + ' insufficient solid core')
+    assert(solid >= minArea * width * height, tag + ' insufficient solid core')
     assert(soft > width, tag + ' lost fur alpha')
     for (const size of [96, 104]) {
-      assert(solidAtSize(im, size) > .25 * size * size, tag + ' too transparent at ' + size)
+      assert(solidAtSize(im, size) > minArea * size * size, tag + ' too transparent at ' + size)
     }
   }
 })
@@ -106,17 +119,73 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const ground = i < 25 || i >= 42
+    const ground = i < 25 || (i >= 42 && i < 71)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
     if (ground) assert.equal(last, 250, 'tile ' + i)
     else assert(last <= 245, 'tile ' + i + ' grazes the ground')
-    if (i < 4 || (i >= 18 && i < 25) || i >= 42) {
+    if (i < 4 || (i >= 18 && i < 25) || (i >= 42 && i < 47)) {
       assert(Math.abs(pawCenter(frame, 130, 181) - 157) < 1.5, 'sliding paw on tile ' + i)
     }
-    assert.equal(alpha(frame, 128, 150), 255, 'missing torso on tile ' + i)
+    if (i < 47) assert.equal(alpha(frame, 128, 150), 255, 'missing torso on tile ' + i)
   }
   assert(frames[46].data.equals(frames[0].data))
+})
+
+test('new poses retain a solid 60 px drag target throughout each action', () => {
+  // At 96 pt this leaves a stable 22.5 pt square, including the hidden pose.
+  for (const [start, left, top] of [[47, 121, 102], [55, 85, 90], [63, 123, 165],
+    [71, 5, 94], [79, 30, 45], [87, 97, 55]]) {
+    for (let i = start; i < start + 8; ++i) {
+      for (let y = top; y < top + 60; ++y) for (let x = left; x < left + 60; ++x) {
+        assert.equal(alpha(frames[i], x, y), 255, 'drag target on tile ' + i)
+      }
+    }
+  }
+})
+
+function contacts(im, from, to, top = false) {
+  let count = 0
+  for (let n = from; n < to; ++n) {
+    if ((top ? alpha(im, n, 0) : alpha(im, 0, n)) === 255) ++count
+  }
+  return count
+}
+
+test('peek exposes the face from x=0, then hides again with the far side clear', () => {
+  const reach = frames.slice(71, 79).map(im => {
+    assert(contacts(im, 0, 256) >= 75)
+    let right = 0
+    for (let y = 0; y < 256; ++y) for (let x = right; x < 256; ++x) {
+      if (alpha(im, x, y) >= 128) right = x
+    }
+    return right
+  })
+  assert(reach[0] >= 96 && reach[4] <= 176 && reach[4] - reach[0] >= 60)
+  for (let i = 1; i < 8; i++) assert(i <= 4 ? reach[i] > reach[i-1] : reach[i] < reach[i-1])
+  assert(reach[7] - reach[0] < 12)
+})
+
+test('climb alternates front grips with a hind paw braced against the left edge', () => {
+  const grips = frames.slice(79, 87).map(im => {
+    assert(contacts(im, 205, 246) >= 10)
+    return [contacts(im, 50, 100) >= 10, contacts(im, 106, 161) >= 10]
+  })
+  assert.deepEqual(grips, [
+    [true, true], [false, true], [false, true], [false, true],
+    [true, true], [true, false], [true, false], [true, false]
+  ])
+})
+
+test('hang has two fixed paw grips on y=0, a clear gap over the horns and local starlight', () => {
+  for (const im of frames.slice(87, 95)) {
+    assert(contacts(im, 55, 93, true) >= 18 && contacts(im, 163, 201, true) >= 18)
+    assert.equal(contacts(im, 0, 256, true), 40)
+    for (let x = 94; x < 162; ++x) assert.equal(alpha(im, x, 0), 0)
+    assert(im.data.subarray(0, 256 * 4).equals(frames[87].data.subarray(0, 256 * 4)))
+    assert(contacts(im, 0, 256) === 0)
+  }
+  assert(alpha(frames[93], 220, 26) > 200 && alpha(frames[89], 220, 26) === 0)
 })
 
 test('front paws track the 80 pt/s walk on the 96 pt stage within one logical point', () => {
