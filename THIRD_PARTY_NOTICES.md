@@ -2,7 +2,9 @@
 
 [PetVerse 专有许可](LICENSE)只适用于项目权利人有权许可的内容。下列组件按各自的许可或公有领域声明提供。PetVerse 的收费授权要求不适用于他人独立使用这些第三方组件。
 
-## v0.1.0 官方试玩包
+## v0.1.0 官方试玩包和 GitHub Actions 构建
+
+以下为两者共用的组件。Windows 的 GitHub Actions 构建使用 MSVC。仅 v0.1.0 在 GitHub Releases 首发的 Windows 试玩包使用 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 和 [MinGW-w64](https://www.mingw-w64.org/) 相关运行时，LLVM 项目采用 Apache-2.0 加 LLVM 例外，MinGW-w64 各部分按首发包随附的运行时声明执行。
 
 | 组成 | 原有条款与说明 |
 | --- | --- |
@@ -11,7 +13,6 @@
 | rusqlite、libsqlite3-sys | MIT |
 | foldhash | Zlib |
 | bitflags、cfg-if、fallible-iterator、fallible-streaming-iterator、getrandom、hashbrown、hashlink、smallvec、uuid、libc（仅 macOS） | 采用其提供的 MIT 许可，原项目也提供 Apache-2.0 选项 |
-| [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw)、[MinGW-w64](https://www.mingw-w64.org/) 相关运行时（仅 Windows） | LLVM 项目采用 Apache-2.0 加 LLVM 例外。MinGW-w64 各部分按随附运行时声明执行 |
 
 Rust 依赖版本见 [Cargo.lock](Cargo.lock)。官方试玩包内的 `ThirdPartyNotices` 目录附有相应平台的依赖许可、版权声明和 Rust 标准库声明。macOS 应用内另存于 `Contents/Resources/Legal`。
 
