@@ -14,9 +14,13 @@ jobs:
   # and tag snapshots without starting another pair of desktop runners.
   assets:
     if: >-
-      github.event.repository.visibility == 'public' && !github.event.deleted &&
+      (github.event.repository.visibility == 'public' ||
+       (!github.event.repository.visibility && toJSON(github.event.repository.private) == 'false')) &&
+      !github.event.deleted &&
       (github.ref_type == 'tag' ||
-       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.visibility == 'public'))
+       (github.event_name == 'pull_request' &&
+        (github.event.pull_request.head.repo.visibility == 'public' ||
+         (!github.event.pull_request.head.repo.visibility && toJSON(github.event.pull_request.head.repo.private) == 'false'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -32,7 +36,9 @@ jobs:
   native:
     name: Native ${{ matrix.os }}
     if: >-
-      github.event.repository.visibility == 'public' && github.event_name == 'push' &&
+      (github.event.repository.visibility == 'public' ||
+       (!github.event.repository.visibility && toJSON(github.event.repository.private) == 'false')) &&
+      github.event_name == 'push' &&
       github.ref_type == 'branch' && !github.event.deleted
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -75,16 +81,4 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test
       - name: Validate native test report
-        shell: pwsh
-        run: |
-          if ($IsWindows) {
-            $files = @(Get-ChildItem 'dist/windows-test/*/report.json')
-            if ($files.Count -ne 1) { throw 'Expected one Windows test report.' }
-            $report = Get-Content $files[0].FullName -Raw | ConvertFrom-Json
-            if (!$report.passed -or !$report.hidden -or $report.actions -ne 8) { throw 'Invalid Windows test report.' }
-          } else {
-            $report = Get-Content 'dist/mac-selftest/results.json' -Raw | ConvertFrom-Json
-            if ($report.result -ne 'passed' -or $report.assertions -lt 1 -or $report.profile_reopens -ne 3) {
-              throw 'Invalid macOS test report.'
-            }
-          }
+        run: node tools/check-native-report.mjs
