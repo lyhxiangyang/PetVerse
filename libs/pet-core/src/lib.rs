@@ -245,6 +245,15 @@ unsafe extern "C" fn pv_release(ctx: Handle, vx: f64) {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn pv_release_2d(ctx: Handle, vx: f64, vy: f64) {
+    with_session(ctx, (), |s| {
+        if let Some(p) = &mut s.pet {
+            p.release_2d(vx, vy)
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn pv_event(ctx: Handle, kind: u32) {
     with_session(ctx, (), |s| s.event(kind))
 }
