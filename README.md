@@ -1,16 +1,85 @@
-# PetVerse · 星月龙猫 0.1.0
+<p align="center">
+  <img src="docs/images/starmoon.png" width="116" alt="星月龙猫被摸头后眯起眼睛，翘起星星尾巴">
+</p>
 
-**[下载官方试玩版](https://github.com/lyhxiangyang/PetVerse/releases) · [专有许可](LICENSE) · [商业授权咨询](https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询)**
+<h1 align="center">PetVerse · 星月龙猫</h1>
 
-个人非商业试玩官方原版免费。未经书面许可，禁止二次开发、改版分发和提取素材复用。**商业使用须事先签订书面协议并付费。** 仓库公开供查看，未授予开源许可。法定权利、GitHub 服务条款授予的平台权利和[第三方组件许可](THIRD_PARTY_NOTICES.md)不受影响。
+<p align="center">
+  <strong>借我一小块桌面，陪你一起看月亮吧。</strong><br>
+  一只会散步、会滑翔、也会讲冷笑话的桌面小龙猫。离线可玩，无需账号或 API Key。
+</p>
 
-本仓库的 Issue 公开可见。咨询授权时请只说明用途，不要提交个人联系方式或保密资料。
+<p align="center">
+  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载试玩版</strong></a>　·　
+  <a href="https://github.com/lyhxiangyang/PetVerse/actions/workflows/desktop.yml">最新构建</a>　·　
+  <a href="LICENSE">许可条款</a>　·　
+  <a href="https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询">商业授权咨询</a>
+</p>
 
-一只留在桌面边缘的离线小龙猫。初次领养可填写昵称，留空就叫「星月」。单击抚摸，按住拖动，双击打开本地互动，右键查看帮助、改名、设置或退出。拖高后会展翼，轻放会直落，快甩最多横移一个身位。手动放稳后的五分钟内，它会留在原处，仍可请它走几步。
+> **个人免费试玩官方原版。** 未经书面许可禁止二次开发、改版分发及素材复用，商业使用须事先签约并付费。公开仓库未授予开源许可。
 
-本版以屏幕可用区底边为地面，提供站、坐、走、抚摸、拎起、下落、展翼和落地八个动作。三类按钮轮换显示内置中文台词。应用不需要账号、密钥、网络或后台服务。窗口上沿停靠、成长和自由聊天留给后续版本。
+## 第一次见面
 
-## 构建和运行
+给它取个名字，或留空叫它「星月」。平时它只占桌面一小角，身边没有常驻按钮。想听它说话，就双击它。
+
+<p align="center">
+  <img src="docs/images/adoption-dark.png" width="236" alt="macOS 深色领养界面，可以填写昵称，也可以直接领养星月龙猫">
+  　
+  <img src="docs/images/interaction.png" width="367" alt="双击后的本地互动气泡，星月说它咬了一口月亮，月牙就出现了">
+</p>
+
+<p align="center"><sub>macOS 试玩版原生程序导出 · 领养与本地互动</sub></p>
+
+| 想做什么 | 试试这个动作 |
+| --- | --- |
+| 摸摸它 | 单击身体，它会眯眼蹭蹭你。 |
+| 挪开它 | 按住拖到别处再松手。落稳后 5 分钟内，它会暂停自主散步。 |
+| 看它飞 | 拖高后轻放，它会张开小翅膀减速。向旁边快甩，最多滑出一个身位。 |
+| 陪它聊两句 | 双击后选「打招呼」「撒个娇」或「讲笑话」。按 Esc 收起气泡。 |
+| 让它安静一会儿 | 右键选「暂停自主活动」。同一菜单还能改名、调整大小、减弱动效或退出。 |
+
+<details>
+<summary>看看 Windows 版的领养和打招呼</summary>
+
+<p align="center">
+  <img src="docs/images/windows-adoption.png" width="248" alt="Windows 领养卡中给宠物取名为小星团">
+  　
+  <img src="docs/images/windows-chat.png" width="340" alt="Windows 互动气泡中，小星团用新昵称打招呼">
+</p>
+
+Windows 客户端运行于 Wine 11 兼容环境时导出，使用测试昵称「小星团」。
+
+</details>
+
+## 从站稳到展翅
+
+![星月龙猫在浅色和深色背景下的八个动作，依次是站立、坐下、散步、被抚摸、被拎起、下落、展翼和落地](docs/images/actions.png)
+
+上下两排是同一组动作在浅色、深色背景下的效果。星月默认显示为 96 × 96 逻辑点，可调至 104 × 104。想逐个看动作，下载[图文试玩包](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-Playtest.zip)，解压后打开 `动作预览.html`。
+
+## 下载与启动
+
+| v0.1.0 试玩版 | 启动方法 |
+| --- | --- |
+| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-macOS-arm64.zip) | 解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
+| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-Windows-x64.zip) | 完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
+
+[发布说明和校验值](https://github.com/lyhxiangyang/PetVerse/releases/tag/v0.1.0)中列出了验证范围。系统可能限制运行，请保留系统安全设置。想体验新提交，可登录 GitHub，按[构建下载指南](docs/ci.md)从最近一次成功运行下载对应平台的 ZIP。
+
+**找不到星月了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
+
+**这版能做什么？** v0.1.0 在屏幕可用区底边活动，支持 8 个动作、47 帧动画和 12 句预设回应。停靠应用窗口上沿、成长、模型自由对话和长期记忆仍在规划中。
+
+## 授权与维护
+
+[专有许可](LICENSE)保留适用法律和 GitHub 服务条款授予的权利。[第三方组件](THIRD_PARTY_NOTICES.md)遵循各自许可。咨询商业授权可提交[公开 Issue](https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询)，只需简述用途，请勿填写联系方式或保密信息。
+
+[macOS 客户端](apps/macos/README.md) · [Windows 客户端](apps/windows/README.md) · [美术与动作](assets/README.md) · [更新首页图片](docs/images/README.md)
+
+<details>
+<summary>展开查看本地构建、Nx 命令与 Rust 接口</summary>
+
+### 构建和运行
 
 以下为项目维护者和已获相应授权者提供复现说明。构建步骤本身不授予二次开发或分发权。
 
@@ -37,10 +106,12 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 | macOS | `npm run build:macos`、`npm run test:macos`、`npm run start:macos` |
 | Windows | `npm run build:windows`、`npm run test:windows`、`npm run start:windows` |
 
-## 共享核心
+### 共享核心
 
 `cargo build --locked --release -p pet_core` 生成 `target/release/libpet_core.a` 或 `target/release/pet_core.dll`。macOS 静态链接带上 `-liconv`，最低部署版本由 `.cargo/config.toml` 设为 14.0。SQLite 随核心编译，无需单独安装。档案由原生端提供本地路径，保存唯一身份、领养时间、随机种子、昵称、心情、习惯及暂停、尺寸、减弱动效设置。改名保留原身份。
 
 接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主采样松手前约 100 毫秒的水平速度，停稳时传零。事件后调用 `pv_step` 取帧，增量时间用毫秒。`next_ms` 为零时等下一次事件，休眠恢复后重新同步屏幕。
 
 `cargo test --locked -p pet_core` 检查合成轨迹、档案升级和动作契约。存在 `assets/starmoon/` 时还会逐项比对实际清单。`npm run test:core` 另用 C 程序链接发布库，检查 ABI、八动作和本地回复。原生打包始终需要真实素材。
+
+</details>
