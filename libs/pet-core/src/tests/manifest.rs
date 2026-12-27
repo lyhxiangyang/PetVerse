@@ -1,0 +1,82 @@
+use crate::action::{Action, CLIPS};
+use serde_json::{Value, json};
+use std::path::Path;
+
+const ACTIONS: [Action; 8] = [
+    Action::Stand,
+    Action::Sit,
+    Action::Walk,
+    Action::Pat,
+    Action::Hold,
+    Action::Fall,
+    Action::Glide,
+    Action::Land,
+];
+
+fn validate(manifest: &Value) {
+    assert_eq!(manifest["schema"], 1);
+    assert_eq!(manifest["id"], "H.starmoon");
+    assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(manifest["cell"], 256);
+    assert_eq!(manifest["columns"], 8);
+    assert_eq!(manifest["rows"], 6);
+    let actions = manifest["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), ACTIONS.len());
+    let mut start = 0;
+    for ((action, clip), entry) in ACTIONS.into_iter().zip(CLIPS).zip(actions) {
+        assert_eq!(entry["id"], clip.id);
+        assert_eq!(entry["code"], action as u32);
+        assert_eq!(entry["start"], start);
+        assert_eq!(clip.start, start);
+        assert_eq!(entry["count"], clip.count);
+        assert_eq!(entry["fps"], clip.fps);
+        assert_eq!(entry["loop"], !matches!(action, Action::Pat | Action::Land));
+        start += clip.count;
+    }
+    assert_eq!(start, 47);
+}
+
+#[test]
+fn contract_matches_reference_and_installed_atlas() {
+    let spec = [
+        ("idle.stand", 0, 4, 4, true),
+        ("idle.sit", 4, 4, 4, true),
+        ("walk.edge", 8, 10, 24, true),
+        ("touch.pat", 18, 7, 24, false),
+        ("drag.hold", 25, 5, 24, true),
+        ("fall", 30, 4, 24, true),
+        ("h.glide", 34, 8, 24, true),
+        ("land", 42, 5, 24, false),
+    ];
+    let actions: Vec<_> = spec.iter().enumerate().map(|(i, (id, start, count, fps, looping))|
+        json!({"code": i+1, "id": id, "start": start, "count": count, "fps": fps, "loop": looping})
+    ).collect();
+    validate(
+        &json!({"schema":1,"id":"H.starmoon","version":"0.1.0","cell":256,
+        "columns":8,"rows":6,"actions":actions}),
+    );
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/starmoon");
+    if pack.exists() {
+        let bytes = std::fs::read(pack.join("manifest.json")).unwrap();
+        validate(&serde_json::from_slice(&bytes).unwrap());
+    }
+}
+
+#[test]
+fn every_active_tile_is_reachable_and_reduced_frames_are_still() {
+    for (action, clip) in ACTIONS.into_iter().zip(CLIPS) {
+        let mut seen = vec![false; clip.count as usize];
+        let duration = match action {
+            Action::Pat => 700,
+            Action::Land => 350,
+            _ => 1_000,
+        };
+        for t in 0..duration {
+            let tile = action.tile(t, false);
+            assert!((clip.start..clip.start + clip.count).contains(&tile));
+            seen[(tile - clip.start) as usize] = true;
+            assert_eq!(action.tile(t, true), action.tile(0, true));
+        }
+        assert!(seen.iter().all(|v| *v), "{action:?}");
+    }
+}
