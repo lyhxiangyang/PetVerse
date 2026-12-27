@@ -17,7 +17,7 @@ struct PetGesture {
     }
 
     enum Result: Equatable {
-        case none, pat, chat, drag(CGPoint), release(CGFloat)
+        case none, pat, chat, drag(CGPoint), release(CGPoint)
     }
 
     private struct Press {
@@ -26,7 +26,7 @@ struct PetGesture {
         let limits: Limits
         let isSecond: Bool
         var dragging = false
-        var samples = HorizontalSamples()
+        var samples = PointerSamples()
     }
 
     private var press: Press?
@@ -42,14 +42,14 @@ struct PetGesture {
         deadline = nil
         var next = Press(point: point, offset: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
                          limits: limits, isSecond: second)
-        next.samples.add(point.x, time)
+        next.samples.add(point, time)
         press = next
         return settle
     }
 
     mutating func move(to point: CGPoint, time: TimeInterval) -> Result {
         guard var held = press else { return .none }
-        held.samples.add(point.x, time)
+        held.samples.add(point, time)
         if hypot(point.x - held.point.x, point.y - held.point.y) > held.limits.movement {
             held.dragging = true
         }
@@ -62,10 +62,11 @@ struct PetGesture {
         guard var held = press else { return .none }
         press = nil
         if held.dragging {
-            held.samples.add(point.x, time)
-            return .release(held.samples.speed(at: time))
+            held.samples.add(point, time)
+            return .release(held.samples.velocity)
         }
         if held.isSecond { return .chat }
+        guard time.isFinite else { return .pat }
         deadline = time + held.limits.doubleClick
         return .none
     }
@@ -76,34 +77,45 @@ struct PetGesture {
         return .pat
     }
 
-    mutating func cancel() -> Result {
+    mutating func cancel() -> Bool {
         defer {
             press = nil
             deadline = nil
         }
-        return dragging ? .release(0) : .none
+        return dragging
     }
 }
 
-private struct HorizontalSamples {
-    private var points: [(x: CGFloat, t: TimeInterval)] = []
+// Positions are desktop points after the AppKit y flip, before the core clamps
+// the pet to the work area. A flick can start or finish against a boundary.
+private struct PointerSamples {
+    private var points: [(point: CGPoint, t: TimeInterval)] = []
     private var lastMotion: TimeInterval?
 
-    mutating func add(_ x: CGFloat, _ t: TimeInterval) {
-        if let last = points.last {
-            guard t >= last.t else { return }
-            if abs(x - last.x) >= 0.5 { lastMotion = t }
-            if last.t == t { points.removeLast() }
+    mutating func add(_ point: CGPoint, _ t: TimeInterval) {
+        guard t.isFinite, point.x.isFinite, point.y.isFinite else {
+            self = PointerSamples()
+            return
         }
-        points.append((x, t))
+        if let last = points.last {
+            if t < last.t || t - last.t > 0.1 + 1e-6 {
+                self = PointerSamples()
+            } else {
+                if hypot(point.x - last.point.x, point.y - last.point.y) >= 0.5 { lastMotion = t }
+                if last.t == t { points.removeLast() }
+            }
+        }
+        points.append((point, t))
         points.removeAll { t - $0.t > 0.1 + 1e-6 }
     }
 
-    func speed(at time: TimeInterval) -> CGFloat {
-        guard let lastMotion, time - lastMotion < 0.05 - 1e-6,
-              let first = points.first, let last = points.last,
-              last.t - first.t >= 0.008 - 1e-6 else { return 0 }
-        // The core alone applies its body-width threshold and limits travel.
-        return (last.x - first.x) / (last.t - first.t)
+    var velocity: CGPoint {
+        guard let first = points.first, let last = points.last, let lastMotion,
+              last.t - lastMotion < 0.05 - 1e-6,
+              last.t - first.t >= 0.008 - 1e-6 else { return .zero }
+        let dt = last.t - first.t
+        let v = CGPoint(x: (last.point.x - first.point.x) / dt,
+                        y: (last.point.y - first.point.y) / dt)
+        return v.x.isFinite && v.y.isFinite ? v : .zero
     }
 }

@@ -177,7 +177,7 @@ final class DesktopController: NSObject, PetInput {
             singleClick = nil
             releaseFlash?.invalidate()
             stopClock()
-            let result = gesture.down(at: point, origin: engine.frame.rect.origin, time: event.timestamp,
+            let result = gesture.down(at: point, origin: desktop.flip(panel.frame).origin, time: event.timestamp,
                                       clickCount: event.clickCount, limits: .system())
             perform(result, cursor: point)
             pet.pressed = true
@@ -242,8 +242,8 @@ final class DesktopController: NSObject, PetInput {
         singleClick = nil
         pet.pressed = false
         let wasDown = gesture.isDown
-        if case .release = gesture.cancel() {
-            engine.release(velocity: 0)
+        if gesture.cancel() {
+            engine.cancelDrag()
             render()
         } else if wasDown {
             startClock()

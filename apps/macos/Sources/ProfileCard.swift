@@ -6,8 +6,12 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     private static let gestures = [
         ("heart", "单击抚摸", "轻点一下，摸摸我的脑袋。"),
         ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
-        ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "拖高再放手，看我展开翅膀。"),
-        ("ellipsis.circle", "右键菜单", "改名、调大小，或让我歇一会儿。")
+        ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "拖高松手会展翅，斜上甩能画弧线。"),
+        ("ellipsis.circle", "右键菜单", "改名、调大小，或暂停自主活动。")
+    ]
+    private static let helpRows = gestures + [
+        ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
+        ("moon.stars", "落在底边", "我会张望、拨星星，也会歇一会儿。")
     ]
     let mode: Mode
     let nameField = NSTextField()
@@ -50,8 +54,8 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         if mode == .help {
             text("和我一起玩", frame: CGRect(x: 32, y: 69, width: 230, height: 36),
                  size: 24, weight: .bold, alignment: .left)
-            for (index, info) in Self.gestures.enumerated() {
-                let y = 133 + CGFloat(index) * 46
+            for (index, info) in Self.helpRows.enumerated() {
+                let y = 121 + CGFloat(index) * 33
                 text(info.1, frame: CGRect(x: 65, y: y, width: 84, height: 22),
                      size: 14, weight: .semibold, alignment: .left)
                 text(info.2, frame: CGRect(x: 143, y: y, width: 248, height: 22),
@@ -154,8 +158,8 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
             .draw(in: CGRect(x: 0, y: 0, width: bounds.width, height: heroBottom + 12), angle: 90)
         if mode == .help {
             Ink.photo(portrait, in: CGRect(x: 264, y: 33, width: 83, height: 83))
-            for (index, info) in Self.gestures.enumerated() {
-                let rect = CGRect(x: 30, y: 130 + CGFloat(index) * 46, width: 22, height: 22)
+            for (index, info) in Self.helpRows.enumerated() {
+                let rect = CGRect(x: 30, y: 119 + CGFloat(index) * 33, width: 22, height: 22)
                 Ink.symbol(info.0, size: 16, weight: .medium, in: rect, color: Ink.accent)
             }
         } else {
