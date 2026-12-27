@@ -95,6 +95,10 @@ def stage(root, mac, target):
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             shutil.copyfile(root / name, legal / name)
         shutil.copytree(root / "ThirdPartyNotices", legal / "ThirdPartyNotices")
+        # Remove the linker's absolute paths to local static library objects.
+        binary = app / "Contents/MacOS/PetVerse"
+        subprocess.run(["codesign", "--remove-signature", binary], check=True)
+        subprocess.run(["strip", "-S", binary], check=True)
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
 
 
@@ -142,8 +146,10 @@ def main():
         else:
             with zipfile.ZipFile(archive) as z:
                 z.extractall(extracted)
+            binary = extracted / "PetVerse.exe"
         if inventory(extracted) != expected:
             raise ValueError("Extracted files differ from the staged build")
+        subprocess.run([binary, "--self-test", Path(work) / "evidence"], check=True, timeout=90)
     digest = sha256(archive)
     print(f"{digest}  {archive.name}")
     if "GITHUB_OUTPUT" in os.environ:

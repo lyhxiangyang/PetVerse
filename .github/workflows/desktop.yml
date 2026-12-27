@@ -46,6 +46,8 @@ jobs:
             Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
             Get-Command cl.exe, rc.exe -ErrorAction Stop
           }
+          # Rust panic locations can contain the absolute Cargo registry path.
+          $env:RUSTFLAGS = "--remap-path-prefix=$HOME=/build"
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test

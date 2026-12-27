@@ -17,4 +17,4 @@
 
 两台 GitHub 标准托管运行器 `macos-15` 和 `windows-2025` 并行执行 `npm ci`、`npm run build` 和 `npm test`，使用 Node.js 24、Rust 1.86.0 及本机编译器。Windows 在 x64 VS 开发者环境执行构建和测试。两端均运行原生隐藏窗口自测，只使用临时档案。
 
-测试通过后，[打包脚本](../tools/package-desktop.py) 从本机构建、Rust 工具链和 Cargo 已锁定的运行时依赖中收集文件，重新临时签名 macOS 应用并校验解压结果。工作流直接上传此 ZIP，并比对上传前后的 SHA-256。
+测试通过后，[打包脚本](../tools/package-desktop.py) 从本机构建、Rust 工具链和 Cargo 已锁定的运行时依赖中收集文件，重新临时签名 macOS 应用，校验解压结果并运行包内应用的自测。工作流直接上传此 ZIP，并比对上传前后的 SHA-256。
