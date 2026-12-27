@@ -1,0 +1,66 @@
+#pragma once
+
+#include "graphics.hpp"
+
+namespace pv {
+
+enum class View { Hidden, Adoption, Rename, Chat, Help };
+
+// One accessible, keyboard-navigable native popup. It only takes focus after
+// explicit interaction (or first launch). The pet itself is always nonactivating.
+class Panel {
+    Assets& assets_;
+    bool testing_;
+    HWND owner_ = nullptr;
+    HWND window_ = nullptr;
+    HWND edit_ = nullptr;
+    HWND hot_ = nullptr;
+    HFONT editFont_ = nullptr;
+    Scale scale_;
+    View view_ = View::Hidden;
+    Surface background_;
+    std::wstring name_;
+    std::wstring text_;
+    int choice_ = -1;
+    int tailX_ = 0;
+    bool below_ = false;
+    bool error_ = false;
+    bool layout_ = false;
+    bool composing_ = false;
+    bool failed_ = false;
+
+    static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK childProcedure(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                           UINT_PTR, DWORD_PTR ref);
+    LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    int px(int points) const { return scale_.pixels(points); }
+    int cardTop() const { return below_ ? 14 : 0; }
+    int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
+    void label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
+               int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER) const;
+    void background();
+    void button(HWND control, HDC target, UINT state);
+    void addButton(Command command, const wchar_t* text);
+    void refresh();
+    void setShape();
+
+public:
+    explicit Panel(Assets& assets, bool testing) : assets_(assets), testing_(testing) {}
+    ~Panel() { close(); }
+    void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size);
+    void position(Monitor screen, Point pet, int size);
+    void close();
+    void activate();
+    bool translate(const MSG& message);
+    std::wstring nickname() const;
+    void invalid();
+    void reply(int category, std::wstring text);
+    const std::wstring& text() const { return text_; }
+    View view() const { return view_; }
+    HWND window() const { return window_; }
+    HWND edit() const { return edit_; }
+    bool failed() const { return failed_; }
+    bool hasError() const { return error_; }
+};
+
+} // namespace pv

@@ -1,0 +1,29 @@
+{
+  "name": "windows",
+  "projectType": "application",
+  "sourceRoot": "apps/windows/src",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "dependsOn": [
+        { "projects": ["core"], "target": "build" },
+        { "projects": ["assets"], "target": "verify" }
+      ],
+      "outputs": ["{workspaceRoot}/dist/win"],
+      "cache": false,
+      "options": { "command": "pwsh -NoProfile -File apps/windows/build.ps1" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "cache": false,
+      "options": { "command": "pwsh -NoProfile -File apps/windows/test.ps1" }
+    },
+    "start": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "cache": false,
+      "options": { "command": "pwsh -NoProfile -File apps/windows/start.ps1" }
+    }
+  }
+}

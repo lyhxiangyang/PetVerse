@@ -1,0 +1,160 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+
+namespace pv {
+
+// Only a single monitor's work area is sent to the core at a time. Both the
+// absolute origin (which may be negative) and the pointer use this same scale.
+struct Scale {
+    unsigned dpi = 96;
+    int pixels(double points) const { return static_cast<int>(std::lround(points * dpi / 96.0)); }
+    double points(int pixels) const { return pixels * 96.0 / dpi; }
+};
+
+struct Point {
+    int x;
+    int y;
+};
+
+struct Area {
+    int left;
+    int top;
+    int right;
+    int bottom;
+
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+    Point fit(int x, int y, int w, int h) const {
+        return {std::clamp(x, left, std::max(left, right - w)),
+                std::clamp(y, top, std::max(top, bottom - h))};
+    }
+};
+
+struct BubblePosition {
+    Point origin;
+    int tailX;
+    bool below;
+};
+
+inline BubblePosition placeBubble(Area work, Point pet, int size, int width, int height,
+                                  int margin) {
+    const int center = pet.x + size / 2;
+    const bool below = pet.y - work.top < height &&
+                       work.bottom - pet.y - size > pet.y - work.top;
+    const auto origin = work.fit(center - width / 2, below ? pet.y + size : pet.y - height,
+                                 width, height);
+    return {origin, std::clamp(center - origin.x, margin, width - margin), below};
+}
+
+// Millisecond deltas deliberately use unsigned subtraction, like GetMessageTime.
+using Time = std::uint32_t;
+
+class Velocity {
+    struct Sample {
+        Time time;
+        double x;
+    };
+    std::deque<Sample> samples_;
+    Time lastMotion_ = 0;
+
+public:
+    void reset(Time time, double x) {
+        samples_ = {{time, x}};
+        lastMotion_ = time;
+    }
+    void add(Time time, double x) {
+        if (samples_.empty() || time - samples_.back().time > 100) {
+            reset(time, x);
+            return;
+        }
+        if (x != samples_.back().x) lastMotion_ = time;
+        if (time == samples_.back().time) samples_.back().x = x;
+        else samples_.push_back({time, x});
+        while (time - samples_.front().time > 100) samples_.pop_front();
+    }
+    double release() const {
+        if (samples_.size() < 2) return 0;
+        const auto& first = samples_.front();
+        const auto& last = samples_.back();
+        const Time dt = last.time - first.time;
+        // A fast drag ending in a stationary hold must fall straight down.
+        if (dt < 8 || last.time - lastMotion_ >= 50) return 0;
+        // The shared core owns the speed threshold and the horizontal budget.
+        return (last.x - first.x) * 1000.0 / dt;
+    }
+};
+
+struct Limits {
+    Time doubleMs;
+    int doubleX;
+    int doubleY;
+    int dragX;
+    int dragY;
+};
+
+enum class Release { None, Pending, Chat, Drop };
+
+class Gesture {
+    bool held_ = false;
+    bool dragging_ = false;
+    bool waiting_ = false;
+    bool second_ = false;
+    Point origin_{};
+    Time began_ = 0;
+    Limits limits_{};
+
+public:
+    bool held() const { return held_; }
+    bool dragging() const { return dragging_; }
+    bool waiting() const { return waiting_; }
+    void cancel() { *this = {}; }
+
+    // There is no CS_DBLCLKS dependency. The second press reserves the first
+    // click, but only its release opens chat. Dragging cancels the whole pair.
+    bool down(Point p, Time now, Limits limits) {
+        second_ = waiting_ && now - began_ <= limits_.doubleMs &&
+                  std::abs(p.x - origin_.x) <= limits_.doubleX &&
+                  std::abs(p.y - origin_.y) <= limits_.doubleY;
+        const bool commitPrevious = waiting_ && !second_;
+        waiting_ = false;
+        held_ = true;
+        dragging_ = false;
+        origin_ = p;
+        began_ = now;
+        limits_ = limits;
+        return commitPrevious;
+    }
+    bool move(Point p) {
+        if (held_ && (std::abs(p.x - origin_.x) >= limits_.dragX ||
+                      std::abs(p.y - origin_.y) >= limits_.dragY)) {
+            dragging_ = true;
+        }
+        return dragging_;
+    }
+    Release up() {
+        if (!held_) return Release::None;
+        held_ = false;
+        if (dragging_) {
+            dragging_ = false;
+            return Release::Drop;
+        }
+        if (second_) return Release::Chat;
+        waiting_ = true;
+        return Release::Pending;
+    }
+    Time delay(Time now) const {
+        const auto age = now - began_;
+        return age <= limits_.doubleMs ? limits_.doubleMs - age + 1 : 0;
+    }
+    bool flush(Time now) {
+        if (!waiting_ || delay(now)) return false;
+        waiting_ = false;
+        return true;
+    }
+};
+
+} // namespace pv

@@ -1,0 +1,81 @@
+#pragma once
+
+#include "panel.hpp"
+#include <exception>
+#include <tuple>
+
+namespace pv {
+constexpr auto petClass = L"PetVerse.Starmoon.Desktop";
+constexpr UINT restoreMessage = WM_APP + 3;
+constexpr UINT trayMessage = WM_APP + 4;
+constexpr UINT syncMessage = WM_APP + 5;
+constexpr UINT_PTR tickTimer = 1;
+constexpr UINT_PTR clickTimer = 2;
+constexpr UINT_PTR effectTimer = 3;
+constexpr Time effectDuration = 490;
+
+class App {
+    friend struct SelfTest;
+    Core& core_;
+    Assets& assets_;
+    const bool testing_;
+    Panel panel_;
+    HWND pet_ = nullptr;
+    HWND effect_ = nullptr;
+    Surface sprite_;
+    Surface sparkle_;
+    Monitor screen_{};
+    PvFrame frame_{};
+    Point origin_{};
+    std::tuple<int, unsigned, bool, bool> painted_{};
+    Gesture gesture_;
+    Velocity speed_;
+    double grabX_ = 0;
+    double grabY_ = 0;
+    Time testTime_ = 1000;
+    Time lastTick_ = 0;
+    Time effectStart_ = 0;
+    bool feedback_ = false;
+    bool tray_ = false;
+    bool syncing_ = false;
+    bool suspended_ = false;
+    bool inMenu_ = false;
+    bool quitting_ = false;
+    UINT taskbarCreated_ = 0;
+    std::exception_ptr fault_;
+
+    Time now() const { return testing_ ? testTime_ : GetTickCount(); }
+    Time eventTime() const { return testing_ ? testTime_ : static_cast<Time>(GetMessageTime()); }
+    static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    void sync(bool find);
+    void render();
+    void step(Time delta = 0);
+    Time settleIdle();
+    void feedback();
+    void stopFeedback();
+    void pat();
+    void press(Point point);
+    void move(Point point);
+    void release(Point point);
+    void cancel();
+    void show(View view);
+    void dismiss();
+    void command(Command code);
+    HMENU menu() const;
+    void popup(Point point, bool fromTray);
+    void tray(bool enable);
+    void quit();
+
+public:
+    App(Core& core, Assets& assets, bool testing)
+        : core_(core), assets_(assets), testing_(testing), panel_(assets, testing) {}
+    ~App();
+    void start();
+    void check() const;
+    int run();
+};
+
+void checkPortable();
+void selfTest(Core& core, Assets& assets, const fs::path& output);
+} // namespace pv
