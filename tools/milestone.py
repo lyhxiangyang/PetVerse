@@ -79,10 +79,11 @@ def workflow(file):
     return result
 
 
-def check_origin(run, flow, sha, event):
+def check_origin(run, flow, sha, event, *, require_master=True):
     require(run["workflow_id"] == flow["id"] and run["path"] == flow["path"] and
             run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO and
-            run["event"] == event and run["head_branch"] == "master" and run["head_sha"] == sha,
+            run["event"] == event and (not require_master or run["head_branch"] == "master") and
+            run["head_sha"] == sha,
             "Wrong workflow, event or source commit")
 
 
@@ -198,7 +199,7 @@ def not_admitted(run):
     for job in results:
         require(job["run_id"] == run["id"] and job["head_sha"] == run["head_sha"] and
                 job["status"] == "completed", "Wrong admission evidence")
-        if job["name"] == "admit":
+        if job["name"] == "admit" and run["head_branch"] == "master":
             require(job["conclusion"] in {"failure", "cancelled", "timed_out", "skipped", "startup_failure"}
                     and not any(s["name"] in PACKAGE_STEPS for s in job["steps"]), "Admission succeeded")
         else:
@@ -223,7 +224,7 @@ def first_attempt(run):
 def rejection(run):
     not_admitted(run)
     require(not rows(f"/actions/runs/{run['id']}/artifacts", "artifacts"), "Run has artifacts")
-    return dict(run=run["id"], sha=run["head_sha"], actor=run["actor"]["login"],
+    return dict(run=run["id"], sha=run["head_sha"], branch=run["head_branch"], actor=run["actor"]["login"],
                 title=run["display_title"])
 
 
@@ -237,7 +238,9 @@ def recover(number, expected):
     flow, runs = milestone_runs()
     run = first_attempt(runs[number])
     require(re.fullmatch(SHA, run["head_sha"]) and run["run_attempt"] == 1, "Invalid dispatch identity")
-    check_origin(run, flow, run["head_sha"], "workflow_dispatch")
+    # A mistaken GUI dispatch can target a different ref. It may only be
+    # recorded as denied, never matched to a pending claim or a build.
+    check_origin(run, flow, run["head_sha"], "workflow_dispatch", require_master=pending is not None)
     denied = record.setdefault("denied", [])
     require(not any(r["run"] == number for r in record["history"] + denied), "Already recorded")
     if pending:
