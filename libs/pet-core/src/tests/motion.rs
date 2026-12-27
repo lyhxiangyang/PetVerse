@@ -170,6 +170,46 @@ fn manual_landing_suppresses_only_autonomous_walk_for_five_minutes() {
 }
 
 #[test]
+fn exact_expiry_restores_walk_as_a_choice_even_after_chat() {
+    let walk_count = |decision_at: u32| {
+        let mut count = 0;
+        for seed in 0..100 {
+            let mut p = pet(seed);
+            p.drag(400., 624.);
+            p.release(0.);
+            p.chat(true);
+            // Closing chat schedules a fresh decision 15 s later.
+            p.advance(decision_at - 15_000);
+            p.chat(false);
+            for _ in 0..3 {
+                p.advance(5_000);
+            }
+            count += u32::from(p.frame().action == 3);
+        }
+        count
+    };
+    assert_eq!(walk_count(300_299), 0);
+    assert!((1..100).contains(&walk_count(300_300)));
+}
+
+#[test]
+fn changing_only_habit_changes_sitting_preference() {
+    let sit_count = |habit: u32| {
+        let mut count = 0;
+        for seed in 0..100 {
+            let mut p = pet(seed);
+            p.profile.habit = habit;
+            for _ in 0..3 {
+                p.advance(5_000);
+            }
+            count += u32::from(p.frame().action == 2);
+        }
+        count
+    };
+    assert!(sit_count(20) > sit_count(0));
+}
+
+#[test]
 fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     let mut p = pet(42);
     for _ in 0..2000 {

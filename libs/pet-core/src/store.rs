@@ -79,7 +79,9 @@ impl Store {
             tx.pragma_update(None, "user_version", SCHEMA)?;
         }
         // Validate the migrated row before committing any change to an old file.
-        Self::read(&tx)?;
+        if version < SCHEMA {
+            Self::read(&tx)?;
+        }
         tx.commit()?;
         Ok(Self(db))
     }
@@ -91,16 +93,30 @@ impl Store {
             |r| {
                 let name: String = r.get(0)?;
                 let id: String = r.get(7)?;
-                let _: i64 = r.get(8)?;
-                if nickname(&name, false) != Some(&name) || Uuid::parse_str(&id).is_err() {
+                let adopted_at: i64 = r.get(8)?;
+                let mood: u32 = r.get(2)?;
+                let habit: u32 = r.get(3)?;
+                let paused: u32 = r.get(4)?;
+                let reduced: u32 = r.get(5)?;
+                let size: u32 = r.get(6)?;
+                // Older or externally damaged files may lack CHECK constraints.
+                if nickname(&name, false) != Some(&name)
+                    || Uuid::parse_str(&id).is_err()
+                    || adopted_at <= 0
+                    || mood > 100
+                    || habit > 20
+                    || paused > 1
+                    || reduced > 1
+                    || !matches!(size, 96 | 104)
+                {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
                 Ok(Profile {
                     name,
                     seed: r.get::<_, i64>(1)? as u64,
-                    mood: r.get(2)?,
-                    habit: r.get(3)?,
-                    prefs: Preferences { paused: r.get(4)?, reduced: r.get(5)?, size: r.get(6)? },
+                    mood,
+                    habit,
+                    prefs: Preferences { paused: paused == 1, reduced: reduced == 1, size },
                 })
             },
         ).optional()

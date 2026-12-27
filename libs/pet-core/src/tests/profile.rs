@@ -181,6 +181,24 @@ fn bad_migration_rolls_back_and_unknown_databases_are_untouched() {
 }
 
 #[test]
+fn out_of_range_values_in_an_old_profile_do_not_cross_the_abi() {
+    let file = FileDb::new();
+    version_one(&file, &Uuid::new_v4().to_string());
+    let db = file.connect();
+    db.execute("UPDATE pet SET mood=101", []).unwrap();
+    assert!(file.open().is_null());
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        1
+    );
+    db.execute("UPDATE pet SET mood=0", []).unwrap();
+    let ctx = file.open();
+    assert_eq!(frame(ctx).mood, 0);
+    unsafe { pv_close(ctx) };
+}
+
+#[test]
 fn text_limits_use_scalars_and_reward_is_throttled() {
     assert_eq!(nickname(" \t ", true), Some("星月"));
     assert!(nickname(" \t ", false).is_none());

@@ -90,7 +90,7 @@ impl Session {
 
 const REPLIES: [[(&str, Action); 4]; 3] = [
     [
-        ("我叫{}。我的尾巴也想跟你打个招呼！", Action::Stand),
+        ("我叫{}。我的尾巴也想跟你打个招呼！", Action::Pat),
         ("嗨，给你留了个位置，挨着我的小翅膀。", Action::Sit),
         ("听见啦！两只耳朵一起答的。", Action::Pat),
         ("你好呀。今天的第一颗星，咱们一起找吧。", Action::Stand),
@@ -102,7 +102,7 @@ const REPLIES: [[(&str, Action); 4]; 3] = [
         ("我把爪子捂热了，分你一只。", Action::Sit),
     ],
     [
-        ("小星星为什么不打伞？它怕变成流星雨。", Action::Stand),
+        ("我以为月亮是块饼，咬了一口……月牙就有啦！", Action::Stand),
         ("我给影子放了一天假。它非要跟我去玩。", Action::Sit),
         ("月亮问我几斤重。我说，得先把月光抖掉。", Action::Pat),
         ("我数羊数到一半，羊说，轮到我数龙猫了。", Action::Sit),
