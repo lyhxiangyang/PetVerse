@@ -25,6 +25,11 @@
       "cache": false,
       "dependsOn": ["build"],
       "options": { "command": "open dist/mac/PetVerse.app" }
+    },
+    "preview": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 apps/macos/preview.py" }
     }
   }
 }

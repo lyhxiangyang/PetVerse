@@ -34,3 +34,25 @@ app=dist/mac/PetVerse.app/Contents/MacOS/PetVerse
 测试检查 95 个有效分格、实际触发的 14 个动作、斜抛顶点与落点、静止松手、贴边、爬降、取消拖拽和挂顶。每个贴边分格的原图与镜像均逐像素对比实际绘制和命中。导出的 PNG 来自自有 NSView 的离屏重绘。结果见 `results.json`。运行脚本时可通过 `PV_TEST_OUTPUT` 选择导出目录。
 
 两个试玩开关均使用独立的内存数据库，50 秒后输出可见性、计时器推进次数、换帧和绘制次数，随后自动退出。`--smoke-active` 将面板放到屏幕外，允许遮挡时继续计时和绘制。`--smoke-idle` 在桌面显示 96 点宠物，沿用正常的遮挡停表逻辑。两种试玩均不会打开真实存档。
+
+## 本机试玩交付（`macos:preview`）
+
+在本机完成构建与验收后，可显式运行 `macos:preview` 将已验过的 `PetVerse.app` 安装到 `~/Applications/PetVerse.app`：
+
+```sh
+npx nx run macos:preview
+# 指定其他已验收同版 .app 路径
+npx nx run macos:preview -- --app /path/to/PetVerse.app
+# 仅复核并预览，不改动任何文件
+npx nx run macos:preview -- --dry-run
+```
+
+- **复用与边界**：不重新编译、不打包 ZIP、不自动发版、无后台守护进程，不影响 `build`/`test`/CI，且在 CI 环境中自动拒绝执行。
+- **安装前复核**：检查安全路径（拒绝符号链接与包内符号链接）、`app.petverse.starmoon` 标识、版本、必要运行文件与正式 `starmoon` 素材校验、`codesign --verify --strict` 签名以及隔离 `--self-test`（使用临时目录，不触碰真实领养档案 `~/Library/Application Support/PetVerse/pet.sqlite3`）。
+- **安全与幂等**：重复安装同一包不做任何改动；若 `~/Applications/PetVerse.app` 为首次手动安装的同内容已验应用，会直接登记纳入管理而不改动应用文件；绝不覆盖陌生同名文件、符号链接、其他应用、未受管的不同应用或被外部改动的受管应用；禁止自动降级；通过排他锁避免并发覆盖。
+- **运行中保护与备份**：检测到目标应用正在运行时，不会强退应用也不会修改其文件，会以退出码 `2` 提示退出后重试。受管升级会在 `~/Library/Application Support/PetVerse-Preview/PetVerse.previous.bak` 保留上一版本备份（非 `.app` 后缀，避免系统注册为第二个应用），替换异常时自动恢复原应用。
+- **隔离单元测试**：使用临时目录与模拟验证器运行，不触碰真实应用目录或存档：
+
+```sh
+python3 -m unittest -v apps/macos/preview_test.py
+```
