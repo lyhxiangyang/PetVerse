@@ -1,0 +1,17 @@
+{
+  "name": "assets",
+  "projectType": "library",
+  "sourceRoot": "assets/source",
+  "targets": {
+    "verify": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/**/*"
+      ],
+      "options": {
+        "command": "node --test assets/tests/atlas.test.mjs"
+      }
+    }
+  }
+}

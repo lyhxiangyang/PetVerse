@@ -1,0 +1,516 @@
+#include "app.hpp"
+
+namespace pv {
+namespace {
+constexpr DWORD petStyle = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+
+Limits inputLimits(Scale scale) {
+    const auto metric = [scale](int code, int fallback) {
+        int value = GetSystemMetricsForDpi(code, scale.dpi);
+        return value > 0 ? value : scale.pixels(fallback);
+    };
+    return {GetDoubleClickTime(), metric(SM_CXDOUBLECLK, 4) / 2, metric(SM_CYDOUBLECLK, 4) / 2,
+            metric(SM_CXDRAG, 6), metric(SM_CYDRAG, 6)};
+}
+} // namespace
+
+App::~App() {
+    quitting_ = true;
+    panel_.close();
+    tray(false);
+    if (effect_) DestroyWindow(effect_);
+    if (pet_) DestroyWindow(pet_);
+}
+
+void App::start() {
+    screen_ = testing_ ? Monitor{nullptr, {0, 0, 1000, 720}, {96}} : monitorAt();
+    core_.bounds(screen_);
+    auto instance = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.hInstance = instance;
+    wc.lpszClassName = petClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
+    wc.hIcon = assets_.icon;
+    wc.lpfnWndProc = procedure;
+    require(RegisterClassExW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "pet class");
+    pet_ = CreateWindowExW(petStyle, petClass, testing_ ? L"PetVerse test" : L"PetVerse",
+                           WS_POPUP, 0, 0, 1, 1,
+                           nullptr, nullptr, instance, this);
+    require(pet_ != nullptr, "pet window");
+    effect_ = CreateWindowExW(petStyle | WS_EX_TRANSPARENT, L"STATIC", nullptr, WS_POPUP,
+                              0, 0, 1, 1, pet_, nullptr, instance, nullptr);
+    require(effect_ != nullptr, "feedback window");
+    if (!testing_) taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
+    step();
+    if (!frame_.adopted) show(View::Adoption);
+    else tray(true);
+    check();
+}
+
+void App::check() const {
+    if (fault_) std::rethrow_exception(fault_);
+    require(!panel_.failed(), "native panel error");
+}
+
+int App::run() {
+    MSG message{};
+    while (!quitting_) {
+        const int status = GetMessageW(&message, nullptr, 0, 0);
+        check();
+        require(status != -1, "message loop");
+        if (!status) break;
+        if (!panel_.translate(message)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        check();
+    }
+    return 0;
+}
+
+void App::sync(bool find) {
+    syncing_ = false;
+    if (suspended_) return;
+    settleIdle();
+    if (!testing_) {
+        const int half = sprite_.width() / 2;
+        const auto previous = screen_.id;
+        screen_ = find || !frame_.adopted ? monitorAt() :
+                  monitorAt({origin_.x + half, origin_.y + half});
+        if (previous != screen_.id && !gesture_.held()) find = true;
+    }
+    core_.bounds(screen_);
+    if (frame_.adopted && find) core_.event(Command::Find);
+    step();
+    panel_.position(screen_, origin_, sprite_.width());
+}
+
+// next_ms == 0 suppresses the timer, not the passage of time. Settle once
+// before an event changes the paused/chat state, while autonomy is still off.
+Time App::settleIdle() {
+    if (!frame_.adopted || frame_.next_ms || frame_.action > 2 || gesture_.held()) return 0;
+    const Time current = now();
+    const Time elapsed = current - lastTick_;
+    if (elapsed) frame_ = core_.step(elapsed);
+    lastTick_ = current;
+    return elapsed;
+}
+
+void App::render() {
+    const auto scale = screen_.scale;
+    const int side = scale.pixels(frame_.size);
+    const bool pressed = gesture_.held() && !gesture_.dragging();
+    const bool left = frame_.facing_left != 0;
+    const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
+    const auto key = std::make_tuple(side, frame_.tile, left, pressed);
+    if (key != painted_) {
+        sprite_.resize(side, side);
+        rasterize(assets_.atlas.data(), frame_.tile, sprite_.pixels(), side, left, pressed);
+        sprite_.present(pet_, point);
+        painted_ = key;
+    } else if (origin_.x != point.x || origin_.y != point.y) {
+        SetWindowPos(pet_, nullptr, point.x, point.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+    }
+    origin_ = point;
+    if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
+}
+
+void App::step(Time delta) {
+    frame_ = core_.step(delta);
+    lastTick_ = now();
+    if (!frame_.adopted || suspended_) return;
+    render();
+    if (testing_) return;
+    KillTimer(pet_, tickTimer);
+    if (frame_.next_ms && !inMenu_ && (!gesture_.held() || gesture_.dragging())) {
+        SetTimer(pet_, tickTimer, frame_.next_ms, nullptr);
+    }
+}
+
+void App::stopFeedback() {
+    if (!feedback_) return;
+    feedback_ = false;
+    if (!testing_) {
+        KillTimer(pet_, effectTimer);
+        ShowWindow(effect_, SW_HIDE);
+    }
+}
+
+void App::feedback() {
+    if (!feedback_) return;
+    const auto elapsed = now() - effectStart_;
+    if (elapsed >= effectDuration || frame_.reduced || gesture_.dragging()) {
+        stopFeedback();
+        return;
+    }
+    const int size = sprite_.width();
+    sparkle_.resize(size, std::max(1, size / 2));
+    drawFeedback(sparkle_, static_cast<double>(elapsed) / effectDuration);
+    sparkle_.present(effect_, {origin_.x, std::max(screen_.work.top, origin_.y - size / 3)});
+    if (!testing_ && !IsWindowVisible(effect_)) ShowWindow(effect_, SW_SHOWNOACTIVATE);
+}
+
+void App::pat() {
+    settleIdle();
+    core_.event(Command::Pat);
+    step();
+    if (frame_.reduced) return;
+    effectStart_ = now();
+    feedback_ = true;
+    feedback();
+    if (!testing_) SetTimer(pet_, effectTimer, 24, nullptr);
+}
+
+void App::press(Point point) {
+    if (!frame_.adopted || gesture_.held()) return;
+    settleIdle();
+    if (!testing_) KillTimer(pet_, clickTimer);
+    const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
+    if (gesture_.down(point, eventTime(), limits)) pat();
+    grabX_ = screen_.scale.points(point.x - origin_.x);
+    grabY_ = screen_.scale.points(point.y - origin_.y);
+    speed_.reset(eventTime(), screen_.scale.points(point.x));
+    if (!testing_) SetCapture(pet_);
+    step();
+}
+
+void App::move(Point point) {
+    if (!gesture_.held()) return;
+    const bool wasDragging = gesture_.dragging();
+    if (gesture_.move(point) && !wasDragging) {
+        stopFeedback();
+        if (panel_.view() == View::Chat) dismiss();
+    }
+    if (gesture_.dragging() && !testing_ &&
+        MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
+        screen_ = monitorAt(point);
+        core_.bounds(screen_);
+        // Absolute coordinates have changed scale. Don't turn that discontinuity
+        // into a fictitious high-velocity throw.
+        speed_.reset(eventTime(), screen_.scale.points(point.x));
+    }
+    const double x = screen_.scale.points(point.x);
+    speed_.add(eventTime(), x);
+    if (!gesture_.dragging()) return;
+    core_.drag(x - grabX_, screen_.scale.points(point.y) - grabY_);
+    step(wasDragging ? now() - lastTick_ : 0);
+}
+
+void App::release(Point point) {
+    if (!gesture_.held()) return;
+    move(point);
+    const auto action = gesture_.up();
+    if (!testing_ && GetCapture() == pet_) ReleaseCapture();
+    if (action == Release::Drop) core_.release(speed_.release());
+    step();
+    if (action == Release::Chat) command(Command::Open);
+    if (action == Release::Pending && !testing_) {
+        const auto delay = gesture_.delay(now());
+        if (delay) SetTimer(pet_, clickTimer, delay, nullptr);
+        else if (gesture_.flush(now())) pat();
+    }
+}
+
+void App::cancel() {
+    const bool dragged = gesture_.dragging();
+    const bool held = gesture_.held();
+    gesture_.cancel();
+    if (!testing_) {
+        KillTimer(pet_, clickTimer);
+        if (GetCapture() == pet_) ReleaseCapture();
+    }
+    if (dragged) core_.release(0);
+    if (held) step();
+}
+
+void App::show(View view) {
+    if (panel_.view() == view) {
+        panel_.activate();
+        return;
+    }
+    dismiss();
+    if (view == View::Chat) {
+        core_.event(Command::Open);
+        step();
+    }
+    panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width());
+}
+
+void App::dismiss() {
+    const auto previous = panel_.view();
+    if (previous == View::Hidden) return;
+    panel_.close();
+    if (previous == View::Chat) {
+        core_.event(Command::Close);
+        step();
+    }
+}
+
+void App::quit() {
+    quitting_ = true;
+    if (!testing_) PostQuitMessage(0);
+}
+
+void App::command(Command code) {
+    settleIdle();
+    switch (code) {
+    case Command::Dismiss:
+    case Command::Close:
+        if (panel_.view() == View::Adoption) quit();
+        else dismiss();
+        return;
+    case Command::Exit:
+        quit();
+        return;
+    case Command::Adopt:
+    case Command::Save: {
+        const bool rename = code == Command::Save;
+        if (panel_.view() != (rename ? View::Rename : View::Adoption)) return;
+        if (!core_.namePet(rename, panel_.nickname())) {
+            panel_.invalid();
+            return;
+        }
+        dismiss();
+        step();
+        tray(true);
+        return;
+    }
+    default:
+        break;
+    }
+    if (!frame_.adopted) return;
+    switch (code) {
+    case Command::Open:
+        show(View::Chat);
+        return;
+    case Command::Rename:
+        show(View::Rename);
+        return;
+    case Command::Help:
+        show(View::Help);
+        return;
+    case Command::Greet:
+    case Command::Affection:
+    case Command::Joke:
+        if (panel_.view() == View::Chat) {
+            const auto index = id(code) - id(Command::Greet);
+            panel_.reply(index, core_.reply(index));
+            step();
+        }
+        return;
+    case Command::Find:
+        cancel();
+        stopFeedback();
+        dismiss();
+        sync(true);
+        if (!testing_) {
+            SetWindowPos(pet_, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        return;
+    case Command::Pat:
+        dismiss();
+        pat();
+        return;
+    default:
+        if (id(code) >= id(Command::Walk) && id(code) <= id(Command::Normal)) {
+            dismiss();
+            if (code == Command::Reduce) stopFeedback();
+            core_.event(code);
+            step();
+        }
+        return;
+    }
+}
+
+HMENU App::menu() const {
+    auto list = CreatePopupMenu();
+    auto settings = CreatePopupMenu();
+    if (!list || !settings) {
+        if (list) DestroyMenu(list);
+        if (settings) DestroyMenu(settings);
+        throw std::runtime_error("CreatePopupMenu");
+    }
+    const auto item = [](HMENU menu, Command code, const wchar_t* label, bool checked = false) {
+        AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0), id(code), label);
+    };
+    item(list, Command::Open, L"本地互动(&C)\t双击");
+    item(list, Command::Pat, L"摸摸头(&P)\t单击");
+    item(list, Command::Walk, L"沿边走几步(&W)");
+    item(list, Command::Sit, L"坐下来(&S)");
+    item(list, Command::Stand, L"站起来(&U)");
+    AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
+    if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
+    else item(list, Command::Pause, L"暂停自主活动(&A)");
+    item(list, Command::Rename, L"修改昵称…(&N)");
+    item(settings, Command::Small, L"标准大小（96 点）");
+    item(settings, Command::Large, L"大一点（104 点）");
+    CheckMenuRadioItem(settings, id(Command::Small), id(Command::Large),
+                       id(frame_.size == 104 ? Command::Large : Command::Small), MF_BYCOMMAND);
+    AppendMenuW(settings, MF_SEPARATOR, 0, nullptr);
+    item(settings, frame_.reduced ? Command::Normal : Command::Reduce, L"减弱动效", frame_.reduced != 0);
+    AppendMenuW(list, MF_POPUP, reinterpret_cast<UINT_PTR>(settings), L"外观与动效设置(&O)");
+    AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
+    item(list, Command::Find, L"找回龙猫(&F)");
+    item(list, Command::Help, L"手势帮助(&H)");
+    item(list, Command::Exit, L"退出 PetVerse(&X)");
+    SetMenuDefaultItem(list, id(Command::Open), FALSE);
+    return list;
+}
+
+void App::popup(Point point, bool fromTray) {
+    if (testing_ || !frame_.adopted || inMenu_) return;
+    cancel();
+    inMenu_ = true;
+    KillTimer(pet_, tickTimer);
+    auto list = menu();
+    // Keep the pet nonactivating even for a context menu. TPM_RETURNCMD keeps
+    // the native modal loop and the application command path separate.
+    auto choice = TrackPopupMenuEx(list, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
+                                   TPM_WORKAREA, point.x, point.y, pet_, nullptr);
+    DestroyMenu(list);
+    inMenu_ = false;
+    settleIdle();
+    PostMessageW(pet_, WM_NULL, 0, 0);
+    if (choice) command(static_cast<Command>(choice));
+    else if (fromTray) {
+        NOTIFYICONDATAW icon{};
+        icon.cbSize = sizeof(icon);
+        icon.hWnd = pet_;
+        icon.uID = 1;
+        Shell_NotifyIconW(NIM_SETFOCUS, &icon);
+    }
+    if (!quitting_) step();
+}
+
+void App::tray(bool enable) {
+    if (testing_ || (!enable && !tray_)) return;
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = pet_;
+    icon.uID = 1;
+    if (!enable) {
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+        tray_ = false;
+        return;
+    }
+    icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    icon.uCallbackMessage = trayMessage;
+    icon.hIcon = assets_.icon ? assets_.icon : LoadIconW(nullptr, IDI_APPLICATION);
+    const auto tip = L"PetVerse · " + core_.name() + L"\n单击找回，右键打开菜单";
+    lstrcpynW(icon.szTip, tip.c_str(), static_cast<int>(std::size(icon.szTip)));
+    tray_ = Shell_NotifyIconW(tray_ ? NIM_MODIFY : NIM_ADD, &icon) != FALSE;
+    if (tray_) {
+        icon.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &icon);
+    }
+}
+
+LRESULT CALLBACK App::procedure(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+    auto* app = reinterpret_cast<App*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        app = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
+    }
+    if (!app || app->quitting_) return DefWindowProcW(window, message, wp, lp);
+    try {
+        return app->handle(window, message, wp, lp);
+    } catch (...) {
+        app->fault_ = std::current_exception();
+        app->quit();
+        return 0;
+    }
+}
+
+LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+    if (taskbarCreated_ && message == taskbarCreated_ && frame_.adopted) {
+        tray_ = false;
+        tray(true);
+        return 0;
+    }
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_NCHITTEST: {
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ScreenToClient(window, &p);
+        return hasInk(sprite_.pixels(), sprite_.width(), p.x, p.y) ? HTCLIENT : HTTRANSPARENT;
+    }
+    case WM_LBUTTONDOWN:
+        press(clientToScreen(window, lp));
+        return 0;
+    case WM_MOUSEMOVE:
+        if (gesture_.held()) move(clientToScreen(window, lp));
+        return 0;
+    case WM_LBUTTONUP:
+        release(clientToScreen(window, lp));
+        return 0;
+    case WM_CANCELMODE:
+    case WM_CAPTURECHANGED:
+        if (gesture_.held()) cancel();
+        break;
+    case WM_RBUTTONDOWN:
+        cancel();
+        return 0;
+    case WM_CONTEXTMENU:
+        popup(lp == -1 ? origin_ : Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, false);
+        return 0;
+    case WM_COMMAND:
+        command(static_cast<Command>(LOWORD(wp)));
+        return 0;
+    case WM_TIMER:
+        if (suspended_) return 0;
+        if (wp == clickTimer) {
+            if (!testing_) KillTimer(window, clickTimer);
+            if (gesture_.flush(now())) pat();
+            else if (!testing_ && gesture_.waiting()) SetTimer(window, clickTimer, gesture_.delay(now()), nullptr);
+        } else if (wp == effectTimer) {
+            feedback();
+        } else if (wp == tickTimer && !inMenu_ && (!gesture_.held() || gesture_.dragging())) {
+            const auto elapsed = now() - lastTick_;
+            step(elapsed);
+        }
+        return 0;
+    case WM_DPICHANGED:
+    case WM_DISPLAYCHANGE:
+    case WM_SETTINGCHANGE:
+        if (!testing_ && pet_ && !syncing_) {
+            syncing_ = true;
+            PostMessageW(window, syncMessage, 0, 0);
+        }
+        return 0;
+    case syncMessage:
+        sync(false);
+        return 0;
+    case WM_POWERBROADCAST:
+        if (wp == PBT_APMSUSPEND) {
+            suspended_ = true;
+            cancel();
+            stopFeedback();
+            if (!testing_) KillTimer(window, tickTimer);
+        } else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+            suspended_ = false;
+            sync(false);
+        }
+        return TRUE;
+    case trayMessage:
+        if (LOWORD(lp) == WM_CONTEXTMENU)
+            popup({GET_X_LPARAM(wp), GET_Y_LPARAM(wp)}, true);
+        else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT)
+            command(Command::Find);
+        return 0;
+    case restoreMessage:
+        if (panel_.view() != View::Hidden) panel_.activate();
+        else command(Command::Find);
+        return 0;
+    case WM_CLOSE:
+        quit();
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wp, lp);
+}
+
+} // namespace pv

@@ -1,0 +1,150 @@
+import Foundation
+
+enum PetError: LocalizedError {
+    case incompatibleCore, unavailableData, invalidArt, test(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .incompatibleCore: return "程序和动作引擎的版本不一致，请重新构建 PetVerse。"
+        case .unavailableData: return "无法打开本地存档。请检查磁盘空间和写入权限后再试。"
+        case .invalidArt: return "星月的图片不完整，请重新安装 PetVerse。"
+        case .test(let reason): return reason
+        }
+    }
+}
+
+enum PetEvent: UInt32 {
+    case pat = 1, walk, sit, stand, pause, resume, size96, size104
+    case reduceMotion, normalMotion, openChat, closeChat, recover
+}
+
+enum ReplyKind: UInt32, CaseIterable {
+    case greet, cuddle, joke
+
+    var title: String {
+        switch self {
+        case .greet: return "打招呼"
+        case .cuddle: return "撒个娇"
+        case .joke: return "讲笑话"
+        }
+    }
+}
+
+extension PvFrame {
+    var rect: CGRect { CGRect(x: x, y: y, width: size, height: size) }
+    var hasPet: Bool { adopted != 0 }
+    var idle: Bool { action == 1 || action == 2 }
+}
+
+/// The handle, input events and wakeups all belong to AppKit's main actor.
+@MainActor
+final class Engine {
+    private let handle: UnsafeMutableRawPointer
+    private let uptime: () -> TimeInterval
+    private var stationarySince: TimeInterval?
+    private(set) var frame = PvFrame()
+
+    enum Storage {
+        case memory
+        case file(URL)
+    }
+
+    init(storage: Storage, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
+        self.uptime = uptime
+        guard pv_version() == 1, MemoryLayout<PvFrame>.size == 56 else {
+            throw PetError.incompatibleCore
+        }
+        let path: String
+        switch storage {
+        case .memory:
+            path = ":memory:"
+        case .file(let database):
+            try FileManager.default.createDirectory(at: database.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            path = database.path
+        }
+        guard let context = path.withCString({ pv_open($0) }) else {
+            throw PetError.unavailableData
+        }
+        handle = context
+        guard step(0) else { throw PetError.incompatibleCore }
+    }
+
+    deinit { pv_close(handle) }
+
+    @discardableResult
+    func step(_ milliseconds: UInt32) -> Bool {
+        var newFrame = PvFrame()
+        guard pv_step(handle, milliseconds, &newFrame) == 0,
+              newFrame.x.isFinite, newFrame.y.isFinite, newFrame.size.isFinite,
+              !newFrame.hasPet || newFrame.size == 96 || newFrame.size == 104 else {
+            frame.next_ms = 0
+            return false
+        }
+        frame = newFrame
+        if frame.hasPet && frame.idle && frame.next_ms == 0 {
+            if stationarySince == nil || milliseconds > 0 { stationarySince = uptime() }
+        } else {
+            stationarySince = nil
+        }
+        return true
+    }
+
+    /// An open conversation or a pause may put the core to sleep indefinitely.
+    /// Charge that interval once, while the pause is still in force. Mouse-down
+    /// does not mutate the core, and a drag supersedes the old idle pose.
+    @discardableResult
+    func settleIdle() -> UInt32 {
+        guard let start = stationarySince else { return 0 }
+        let elapsed = min(max(0, (uptime() - start) * 1000), Double(UInt32.max))
+        let delta = UInt32(elapsed)
+        if delta > 0 { step(delta) }
+        return delta
+    }
+
+    var name: String { readString { pv_name(handle, $0, $1) } }
+
+    func save(name: String, renaming: Bool) -> Bool {
+        guard !name.utf8.contains(0) else { return false }
+        settleIdle()
+        let result = name.withCString { renaming ? pv_rename(handle, $0) : pv_adopt(handle, $0) }
+        step(0)
+        return result == 0
+    }
+
+    func bounds(_ rect: CGRect) {
+        settleIdle()
+        pv_bounds(handle, rect.minX, rect.minY, rect.maxX, rect.maxY)
+        step(0)
+    }
+
+    func drag(to point: CGPoint) {
+        pv_drag(handle, point.x, point.y)
+        step(0)
+    }
+
+    func release(velocity: CGFloat) {
+        pv_release(handle, velocity)
+        step(0)
+    }
+
+    func send(_ event: PetEvent) {
+        settleIdle()
+        pv_event(handle, event.rawValue)
+        step(0)
+    }
+
+    func reply(_ category: ReplyKind) -> String {
+        settleIdle()
+        let text = readString { pv_reply(handle, category.rawValue, $0, $1) }
+        step(0)
+        return text
+    }
+
+    private func readString(_ fill: (UnsafeMutablePointer<CChar>, UInt32) -> UInt32) -> String {
+        var buffer = [CChar](repeating: 0, count: 512)
+        let count = Int(fill(&buffer, UInt32(buffer.count)))
+        guard (1..<buffer.count).contains(count), buffer[count] == 0 else { return "" }
+        return buffer.withUnsafeBytes { String(decoding: $0.prefix(count), as: UTF8.self) }
+    }
+}

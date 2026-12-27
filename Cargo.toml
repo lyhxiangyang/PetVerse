@@ -1,0 +1,6 @@
+[workspace]
+members = ["libs/pet-core"]
+resolver = "3"
+
+[profile.release]
+strip = "debuginfo"

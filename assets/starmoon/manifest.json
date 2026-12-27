@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "id": "H.starmoon",
+  "version": "0.1.0",
+  "cell": 256,
+  "columns": 8,
+  "rows": 6,
+  "actions": [
+    {
+      "id": "idle.stand",
+      "code": 1,
+      "start": 0,
+      "count": 4,
+      "fps": 4,
+      "loop": true
+    },
+    {
+      "id": "idle.sit",
+      "code": 2,
+      "start": 4,
+      "count": 4,
+      "fps": 4,
+      "loop": true
+    },
+    {
+      "id": "walk.edge",
+      "code": 3,
+      "start": 8,
+      "count": 10,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "id": "touch.pat",
+      "code": 4,
+      "start": 18,
+      "count": 7,
+      "fps": 24,
+      "loop": false
+    },
+    {
+      "id": "drag.hold",
+      "code": 5,
+      "start": 25,
+      "count": 5,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "id": "fall",
+      "code": 6,
+      "start": 30,
+      "count": 4,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "id": "h.glide",
+      "code": 7,
+      "start": 34,
+      "count": 8,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "id": "land",
+      "code": 8,
+      "start": 42,
+      "count": 5,
+      "fps": 24,
+      "loop": false
+    }
+  ],
+  "facing": "right",
+  "baseline": 250,
+  "hit": "alpha",
+  "durationMs": {
+    "touch.pat": 700,
+    "land": 350
+  },
+  "sha256": {
+    "atlas.png": "8019bf0f3c62a2a2ebecff465cf5b608d8ce80838fd1c98e31b482504365818c",
+    "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
+  }
+}

@@ -1,0 +1,49 @@
+#requires -Version 7.0
+param([string] $OutputDirectory)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $IsWindows) { throw 'The Windows integration test requires Windows x64.' }
+$root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
+$exe = Join-Path $root 'dist/win/PetVerse.exe'
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
+if (-not $OutputDirectory) {
+    $OutputDirectory = Join-Path $root ('dist/windows-test/' + [guid]::NewGuid().ToString('N'))
+}
+New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+$output = (Resolve-Path -LiteralPath $OutputDirectory).Path
+Write-Host "PetVerse self-test evidence: $output"
+
+# Windows GUI binaries need an explicit wait. A different working directory
+# also proves that the DLL and artwork resolve relative to the executable.
+$start = [Diagnostics.ProcessStartInfo]::new($exe)
+$start.UseShellExecute = $false
+$start.WorkingDirectory = $output
+$start.ArgumentList.Add('--self-test')
+$start.ArgumentList.Add($output)
+$process = [Diagnostics.Process]::Start($start)
+try {
+    if (-not $process.WaitForExit(90000)) {
+        $process.Kill()
+        throw 'The hidden Windows self-test timed out.'
+    }
+    if ($process.ExitCode -ne 0) {
+        $reason = if (Test-Path -LiteralPath "$output/failure.txt") {
+            Get-Content -LiteralPath "$output/failure.txt" -Raw
+        } else { 'The executable did not report a reason.' }
+        throw "Self-test failed ($($process.ExitCode)): $reason"
+    }
+} finally {
+    $process.Dispose()
+}
+
+$report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
+if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
+    $report.actions -ne 8 -or $report.tiles -ne 47 -or $report.replies -lt 12 -or
+    $report.reopens -ne 3 -or $report.pngs -ne 8) { throw 'Incomplete self-test report.' }
+foreach ($name in @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-150')) {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
+    if ($bytes.Length -lt 512 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') {
+        throw "Missing or invalid image: $name.png"
+    }
+}
+Write-Host 'PASS: PetVerse Windows native windows, input, local DLL, persistence and PNG checks.'

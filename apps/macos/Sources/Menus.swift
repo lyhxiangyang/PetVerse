@@ -1,0 +1,98 @@
+import AppKit
+
+extension DesktopController: NSMenuDelegate {
+    private enum Command {
+        case adopt, chat, rename, help, quit
+        case event(PetEvent)
+    }
+
+    func installStatusItem() -> NSStatusItem {
+        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "星月龙猫")
+        image?.isTemplate = true
+        status.button?.image = image
+        status.button?.toolTip = "PetVerse · 星月龙猫"
+        let menu = NSMenu()
+        menu.delegate = self
+        status.menu = menu
+        return status
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        populate(menu, inMenuBar: true)
+    }
+
+    func showContextMenu(_ event: NSEvent) {
+        cancelGesture()
+        guard !offscreen else { return }
+        let menu = NSMenu()
+        populate(menu, inMenuBar: false)
+        NSMenu.popUpContextMenu(menu, with: event, for: pet)
+    }
+
+    func populate(_ menu: NSMenu, inMenuBar: Bool) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        let state = engine.frame
+        func item(_ title: String, _ command: Command, symbol: String? = nil,
+                  checked: Bool = false, key: String = "", parent: NSMenu? = nil) {
+            let entry = NSMenuItem(title: title, action: #selector(menuChoice(_:)),
+                                   keyEquivalent: inMenuBar ? key : "")
+            entry.representedObject = command
+            entry.target = self
+            entry.state = checked ? .on : .off
+            if let symbol {
+                entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            }
+            (parent ?? menu).addItem(entry)
+        }
+        if !state.hasPet {
+            item("领养星月龙猫…", .adopt, symbol: "moon.stars")
+        } else {
+            if inMenuBar { item("找回龙猫", .event(.recover), symbol: "location") }
+            item("本地互动", .chat, symbol: "bubble.left.and.bubble.right")
+            item("摸摸头", .event(.pat), symbol: "heart")
+            item("走几步", .event(.walk), symbol: "pawprint")
+            if state.action == 2 {
+                item("站起来", .event(.stand), symbol: "arrow.up")
+            } else {
+                item("坐下", .event(.sit), symbol: "arrow.down")
+            }
+            menu.addItem(.separator())
+            if state.paused == 0 {
+                item("暂停自主活动", .event(.pause), symbol: "pause.circle")
+            } else {
+                item("恢复自主活动", .event(.resume), symbol: "play.circle")
+            }
+            item("改名…", .rename, symbol: "pencil")
+            let branch = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
+            branch.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+            let settings = NSMenu(title: "设置")
+            settings.autoenablesItems = false
+            item("标准大小（96 点）", .event(.size96), checked: state.size == 96, parent: settings)
+            item("大一些（104 点）", .event(.size104), checked: state.size == 104, parent: settings)
+            settings.addItem(.separator())
+            item("减弱动效", .event(state.reduced == 0 ? .reduceMotion : .normalMotion),
+                 checked: state.reduced == 1, parent: settings)
+            branch.submenu = settings
+            menu.addItem(branch)
+            item("手势帮助", .help, symbol: "questionmark.circle")
+            if !inMenuBar { item("找回龙猫", .event(.recover), symbol: "location") }
+        }
+        menu.addItem(.separator())
+        item("退出 PetVerse", .quit, symbol: "power", key: "q")
+    }
+
+    @objc private func menuChoice(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? Command else { return }
+        cancelGesture()
+        switch command {
+        case .adopt: showProfile(.adopt)
+        case .chat: showInteraction()
+        case .help: showProfile(.help)
+        case .rename: showProfile(.rename)
+        case .quit: quit()
+        case .event(let event): trigger(event)
+        }
+    }
+}

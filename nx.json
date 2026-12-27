@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "analytics": false,
+  "neverConnectToCloud": true,
+  "useDaemonProcess": false,
+  "tui": { "enabled": false },
+  "targetDefaults": {
+    "build": {
+      "cache": false,
+      "dependsOn": [
+        { "projects": ["core"], "target": "build" },
+        { "projects": ["assets"], "target": "verify" }
+      ]
+    },
+    "test": { "cache": false, "dependsOn": ["build"] },
+    "start": { "cache": false, "dependsOn": ["build"] }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "petverse",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0"
+  },
+  "scripts": {
+    "build": "node tools/workspace.mjs build",
+    "test": "node tools/workspace.mjs test",
+    "start": "node tools/workspace.mjs start",
+    "build:core": "node tools/workspace.mjs build core",
+    "test:core": "node tools/workspace.mjs test core",
+    "verify:assets": "node tools/workspace.mjs verify assets",
+    "build:macos": "node tools/workspace.mjs build macos",
+    "test:macos": "node tools/workspace.mjs test macos",
+    "start:macos": "node tools/workspace.mjs start macos",
+    "build:windows": "node tools/workspace.mjs build windows",
+    "test:windows": "node tools/workspace.mjs test windows",
+    "start:windows": "node tools/workspace.mjs start windows"
+  },
+  "devDependencies": {
+    "nx": "22.7.12"
+  }
+}

@@ -1,0 +1,13 @@
+/target/
+/node_modules/
+/.nx/
+/dist/
+/coverage/
+*.sqlite
+*.sqlite3
+*.sqlite*-journal
+*.sqlite*-shm
+*.sqlite*-wal
+.DS_Store
+Thumbs.db
+*.log
