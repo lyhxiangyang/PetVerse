@@ -1,0 +1,122 @@
+# 星月幼年动作的生成记录
+
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词留作重新创作参考，离线重建使用已整理的 [透明分层源图](poses.png)。
+
+## 01 站立与初步步态
+
+依次输入透明原画、三联图。左上站姿用作待机。其他步态供拆分关节时对照。
+
+```text
+Use case: identity-preserve. Asset type: transparent 2 x 2 quadruped animation sprite sheet.
+Image 1 is the approved 3D plush character identity and facial materials. Image 2 is the approved pose guide. Redraw ONLY the standing little baby in pose A from image 2 as FOUR separate WALK-CYCLE keyframes on ONE square transparent canvas. All four figures have precisely pose A's proportions and 3/4 side view, facing RIGHT with the body extending LEFT. Use the same camera, same head angle, same face and exact same scale in every cell. Big round baby face, expressive honey-amber almond eyes with whites and catchlights, tiny nose and W mouth, pink blush, curved short fuzzy gold horns, a gold crescent opening RIGHT with three tiny golden dots per side. Rich deep indigo-violet silky dense fluffy fur with individually lit hairs, pale lilac muzzle and bib and toe ends. Small folded pale lilac bat wings on its upper back, thick purple question-mark curled raised tail on the left with a single plump golden five point star on its very end. No collars or extras.
+Layout: square canvas split into 2 rows of 2 equally sized invisible square cells. Center each complete cutout inside its own quadrant with a transparent safety margin on ALL sides. Perfectly clear gaps. No gridlines, no labels, no numbers, no words, no human, no floor or cast shadow, no effects. Clean genuine alpha.
+Only change leg poses between the four sprites. Keep the head level and size, near wing and smile consistent. Top left: still standing, four short plush legs upright with all four paws planted, watching up and right, as in A. Top right: walking to the right, nearest FRONT paw reaches FORWARD to the right and nearest rear leg extends BACK to left. Bottom left: walking passing position, nearest front leg supports, nearest back paw lifted under the belly. Bottom right: reverse stride, nearest FRONT leg angles BACK under belly toward left, far front paw reaches forward to right, nearest rear paw reaches forward. Show all four legs with clear negative space. All noses point right. Cinematic soft top-left studio light as in the references, tactile full 3D plush voxel-free realism. No cartoon outlines. No sheets of poses B or C.
+```
+
+## 02 反向步幅
+
+依次输入01、三联图。对照前爪主动伸出和后腿蹬地。
+
+```text
+Use case: identity-preserve. Image 1 is an in-progress transparent walking sheet, image 2 the original 3D plush look reference. Complete the OPPOSITE half of this little baby's WALK CYCLE. Render four new full-body transparent frames which fit perfectly with Image 1. Same camera, direction and height of head, pose A right-facing quadruped. EXACTLY match the big round kitten face, gold horns and crescent, tucked lilac bat wing, little smiling W mouth, silky deep violet hair, lavender toes and gold star-tipped question mark tail curling up on the left. Keep the torso still and knees short and chubby. The legs MUST STEP, do not make four identical poses.
+In EVERY frame, show the NEARER FRONT PAW (the one just to the right of center, below the ear and wing) REACHING FORWARD toward screen RIGHT. Keep the OTHER FRONT LEG behind it, foot more to the LEFT under the chest. Similarly show NEAR HIND PAW moving FORWARD below belly, far hind paw behind it toward the left.
+Top left: nearest front leg bent and lifted in a cute high step reaching forward to the RIGHT, far front planted, hind foot pushing back. Top right: nearest front leg stretching FAR FORWARD on a diagonal to the RIGHT with lilac paw about to land, far front planted beneath chest further left, rear legs apart. Bottom left: contact pose, nearest front foot has touched ground ahead, far front foot behind it is just about to push off, far rear foot starts to lift. Bottom right: near front paw supports weight, FAR front foot raised BENT UNDER THE CHEST and the nearer hind leg takes a big stride forward below the belly, far back foot on ground. Show all four legs. These are STEPS, not leaps.
+Exactly a 2x2 sheet on a square transparent canvas. Keep the same head in all four views. Leave clean fully transparent space all around all four silhouettes, generous safety margin, no cropping. No accessories, no lettering or lines, no floor, no shadows, clean alpha cutouts with visible fluffy fur.
+```
+
+## 03 行走分层
+
+依次输入01、02。使用上半身和下方四个独立腿件。
+
+```text
+Use case: precise-object-edit. Production rigging assets for an animated plush toy. Image 1 is the EDIT TARGET, a 2-by-2 animation sheet. Image 2 is the same toy walking, reference for the legs. Recreate ONLY the TOP LEFT standing toy of Image 1 as separate reusable transparent parts for a cutout puppet. One square canvas of separated components.
+In the UPPER HALF of the image: one complete TOP LEFT pose of Image 1, with its FOUR PLUSH LEGS REMOVED. I need the exact same head and face at the exact same size relative to the torso as the top left figure of Image 1, same rich deep purple fur, eyes with whites looking up and RIGHT, gold crescent, horns, lilac cheeks, chest and same small bat wing, same large upright curly star-tipped purple tail on the LEFT. The plush torso stops at the smooth, horizontal, softly curved furry belly, with NO LEGS and NO PAWS OR FEET at all, just uninterrupted rounded plush between rump and chest. This is a layer for animation. No holes or seams. Keep its whole fluffy tail and its star.
+In the LOWER HALF: four INDIVIDUAL separate matching stuffed plush leg pieces laid out in one horizontal row with clear gaps and transparent space around each. Each is a single fluffy rounded deep bluish-purple bean-like limb with rounded lavender paw at bottom, smooth continuous fur, no visible seams. First a slightly chunky plump bent hind leg with a lilac foot, then a straight front leg with a soft lilac foot, then a curved foreleg reaching diagonally RIGHT with a lilac paw, then a hind leg stepping back with its foot extending to the LEFT. All leg parts are as in the reference, large enough to clearly see their soft 3D fur.
+CRITICAL: one upper body without legs above, four separate leg parts below. True transparent empty pixels between every cutout and all around them. No text, no borders, no outlines, no flat art, no shading below the pieces, no cast shadows, no ground plane.
+```
+
+## 04 抚摸表情
+
+依次输入01、透明原画、三联图。四个表情经 05 清理底色后使用。
+
+```text
+Use case: identity-preserve. Asset type: 2 x 2 clear-alpha keyframe sheet, square.
+Image 1 is the EDIT TARGET. Take the TOP LEFT standing pose from Image 1 and show four subtle consecutive changes in its expression while being petted, as four separate full-body cutouts in the same layout. Images 2 and 3 are original fur, facial identity and pose A reference only. All four babies stay standing on four legs and look to the RIGHT, tail on LEFT. Keep every paw on exactly the same spot in each invisible square cell, same body, same perspective, identical baby head proportions, distance, lighting, rich deep indigo-purple fluffy fur, lavender cheeks and chest and folded bat wing, two small curved gold horns, a gold crescent and two trios of gold dots, tiny W smile. A single gold five-pointed star must cap its thick curling tail on the left in EVERY frame.
+Top left: upright like the original top left, both honey-colored almond eyes half-lidded in a soft contented squint, smile. Top right: close both eyes into adorable relaxed upwards arcs while smiling, small pink blush, lift nose. Bottom left: eyes shut happily, pronounced soft cheek blush, tip head farther up towards an invisible stroking hand, ears relaxing slightly back, smile open a little with tiny pink tongue. Bottom right: still happily eyes-closed, nuzzle the face forward to the right with the head nestled slightly LOWER than the first pose and ears angled sideways. Keep eyes visibly closed in three of the cutouts and a gently varied head angle.
+True transparent canvas. Precisely two rows and two columns. Four equal scale complete figures, clean gaps all around each one, no overlap, generous clear space to all edges. Absolutely no hand, no heart, no text, no effects, no trail, no floor, no cast shadow, no labels, no borders. Lush fine-hair 3D plush realism, no drawing or outline.
+```
+
+## 05 清理抚摸透明底
+
+依次输入04、01。四格均使用。
+
+```text
+Use case: background-extraction. Image 1 is the edit target: preserve the exact four poses, faces, layout and colors of these four 3D fluffy purple baby pets in the same 2-by-2 sheet. Remove all of the background and all haze from Image 1. Deliver each figure as a clean isolated full body alpha cutout with genuine empty transparent pixels everywhere outside its fur silhouette. The gaps between the sprites and between legs must be 100 percent transparent, no white, no glow, no shadows, no floor, no tint, no noise, no gradient, no visible texture outside the character, zero opacity around them. Keep the exact fur edge hairs on the figures. Preserve the tail star on the left and every gold horn, the leg poses, the four different eye and mouth expressions, the delicate hair detail and original proportions. Image 2 is a reference for the clean transparent background only, use the poses of Image 1. Do not add text, borders or a checkerboard.
+```
+
+## 06 空中姿态
+
+依次输入透明原画、三联图。确定垂爪与抱爪的差异。
+
+```text
+Use case: identity-preserve. A square 2-by-2 animation keyframe sheet made of FOUR complete, isolated cutouts with clean genuine alpha.
+Image 1 is this exact fluffy baby dragon-kitten's approved head, face, fur and colors. Image 2 shows original pose A for its standing body and B for its front paws and pink paw pads. Draw them in NEW airborne poses. Match the luxurious cinematic 3D fine silky fur and lit golden details of Image 1. Baby-short legs, round body, huge head, two rounded ears, TWO stubby gold curved horns, deep indigo-violet plush, softly blushing cheeks, light lilac muzzle and tummy and paw tips, golden crescent opening toward the RIGHT flanked by little golden freckles, amber almond eyes with dark pupils and visible whites and catchlights, tiny nose and W mouth. A pair of small fuzzy lavender bat wings. Its one thick curved purple TAIL trails out to the LEFT, with a single golden five-pointed star fixed at its very tip.
+Layout: two rows, two columns, four independent equal square cells. Lock the character size and camera: slight front three-quarter view facing RIGHT (nose just right of center, both eyes and both wings visible) in ALL four. Clear space surrounds the entire silhouette of each, DO NOT CROP.
+Top row: dangling baby suspended by the scruff like a kitten, vertical body, both short front paws hanging limply just below chin and both back legs dangling straight down, hind paws BELOW body. Irresistibly cute surprised tiny 'o' mouth, round wondering amber eyes looking up, little bat wings folded at sides. Top left: relaxed dangling, tail low and swaying toward bottom left. Top right: same head in same position, feet kicked slightly outwards and tail swung further to the left.
+Bottom row: the same pet just released and FALLING, a COMPACT distinct ball pose. Tuck both front paws close to the chest, pull knees up, show the little pink pads of both hind feet curled up toward viewer. Eyes open looking DOWN. Tail curves UP behind on image LEFT, star near ear height. Bottom left: wings still tucked, ears up and surprised tiny 'o' mouth. Bottom right: first small opening of both wings, easing toward smile and preparing to glide.
+Transparent pixels everywhere around all four figures. No human, no fingers, no strings, no accessories, no extra objects, no motion lines, no background, no floor, no shadows, no halo. No words or borders or numbers.
+```
+
+## 07 清理空中透明底
+
+依次输入06、01。作为 08、09、10 的角色参考。复用 05 的提示词。
+
+## 08 悬垂
+
+依次输入07、透明原画。使用右下姿态分离尾部与后爪。
+
+```text
+Use case: identity-preserve. Transparent 2 x 2 seamless dangling action sheet for a tiny furry creature. EDIT TARGET Image 1's TOP LEFT cutout ONLY. Image 2 is the baby character identity reference. Recreate the dangling top-left figure of Image 1 in all four cells with just the tail swaying and feet gently kicking. Make sure its two short golden horns are fully visible with generous clear margin above both of them. Every figure must hang in the air, hind legs extended straight DOWN, hind feet point down with no visible paw pads, front legs droop from the shoulders, front and hind paws fully separate. Curved indigo furry tail with ONE plump gold five-pointed star attached at its very end trails at left side of the body.
+Lock the exact same irresistible, slightly surprised open-mouthed little face and fur, chin tilted looking UP RIGHT with huge amber almond eyes and whites, two stubby curved gold horns, crescent with tiny gold dots, deep blue-violet fuzzy plush and pink blush, little folded pale lilac bat wings at the sides, toes palest lavender. Keep the camera and its big round head in EXACTLY the same position in each frame. Only vary the tail swing and feet. Top left: tail curves down then left, star low by left foot. Top right: tail extends outward to left with star rising to hip level, feet drift right. Bottom left: tail swinging out far left and UP to shoulder height, both feet in the air. Bottom right: tail curling a little to left at knee height, feet drift a little left. Each separate figure centered in its own equally sized square quadrant of a square canvas. 12 percent transparent safety margin around EACH entire silhouette to avoid cropped horns and toes, NO clipping or touching. No text or symbols. No hands, strings, items, effects, no floor or shadows. Clean alpha with empty transparent space around each sprite, ultra-fine dimensional silky fur.
+```
+
+## 09 抱爪下落
+
+依次输入07、透明原画。保留四个关键姿态。
+
+```text
+Use case: identity-preserve. Image 1 is the edit target. Recreate just the BOTTOM LEFT curled-up falling baby from Image 1, with exactly the same surprised expression, amber eyes looking down and to RIGHT, both lavender front paws tucked to chest and both hind paws pulled in with pink pads showing, fluffy starred tail raised behind and to LEFT, its short pale lilac bat wings tucked low. Image 2 is the approved character reference for plum-purple fine silky fur, facial features including crescent, gold horns and freckles. Make a transparent 2x2 animation sprite sheet with four separate isolated full body cutouts in four invisible squares.
+In all 4 cells: the exact same compact silhouette in free fall, same relaxed downward-looking amber eyes with catchlights and whites, little surprised O mouth, same scale, same camera, consistent golden crescent and golden star tipped tail curving up beside head on the left. Only small changes in ears, feet and wings to show the wind in its fur, do not change the pose or direction. Top left: both tiny bat wings tucked close at the sides, knees pulled up. Top right: wings lift a little as tail gently curls upward and legs tuck in closer. Bottom left: both feet slightly extended toward viewer, a little further apart, wings rise to sides, still tucked. Bottom right: relax the knees together and same two small wings half open at its sides, preparing to fly. Wings never stretch wider than its tail.
+Perfect clean zero-alpha background. Center each fully isolated silhouette in its own quadrant of a square canvas, 10 percent transparent margin on all sides of each body, wide clear gaps, no cropping, no gradients, no ground, no lighting spill, no shadows, no trails, no extra stars, no letters, text, grid or lines. High-end 3D plush, detailed dimensional hair, baby proportions intact.
+```
+
+## 10 展翼
+
+依次输入07、透明原画。取得四个不同翼角，交 11 调整翼展。
+
+```text
+Use case: identity-preserve. One wide LANDSCAPE transparent animation sprite sheet in a 2 by 2 layout. Image 1 is the EDIT TARGET: use the exact curled, tucked-paws, big amber-eyed smiling baby in the BOTTOM RIGHT of image 1. Image 2 is the approved single portrait identity and rich fine purple plush material. Animate this baby spreading both wings to glide, FOUR separate airborne cutouts on the same sheet. ALL four are the same cute pet, paws drawn to chest and back feet dangling just in front, pink paw pads visible, face looking slightly DOWN and to the RIGHT, tail curving out to the LEFT with a plump gold five-point star at the tip, indigo-purple silky fur, lilac chin and bib, amber almond eyes with whites, little W smile, two short warm gold furry horns, 3D gold crescent opening RIGHT with a few tiny gold dots.
+Main change: BOTH its pale lavender bat wings now fan out VERY WIDE past both sides of its head, with a firm curved leading edge and soft scalloped membrane like the original. Put the wings BEHIND the shoulders. Wingtip to wingtip is about twice the character's height. Make four clear wingbeat phases, all same scale and same body.
+Top left: strong upstroke, BOTH big open wings stretched diagonally UP in a V with tips higher than horns. Top right: spread both wide in a gentle upward arc with wingtips at ear height. Bottom left: maximal HORIZONTAL wings, extended left and right, show the two scalloped lavender membranes. Bottom right: pronounced DOWNSTROKE with both wings arcing downward, wingtips reaching the height of the feet, underarm membranes visible, same width of wing bones.
+Four separate full figures evenly spaced in a 2-column, 2-row grid, each centered in its own wide rectangular cell with empty space all around it and ample transparent margins. Wings and tail star must be completely visible and never touch or overlap neighboring figures. Real transparent empty background all around each fur cutout, alpha zero. Soft studio light within the character. No shadows outside, no glow, no speed lines, no accessories, no letters or text, no borders, no labels, no ground.
+```
+
+## 11 幼年短翼
+
+依次输入10、透明原画。保留四个翼角，配合重心变化往返播放。
+
+```text
+Use case: precise-object-edit. Image 1 is a transparent animation sheet to edit. Image 2 is the approved 3D furry baby character and reference for shorter wings. Re-render the same four phases of wing action from Image 1, but give all the babies MUCH SHORTER LITTLE WINGS as in Image 2, to keep body large and consistent with its other animation poses. Make the sheet on a SQUARE canvas containing exactly TWO columns by TWO rows of separate, evenly spaced, full-body isolated cutouts, all perfectly contained with ample transparent margins and whitespace, no clipping.
+Preserve Image 1's forward-facing slight right pose EXACTLY including the lowered honey eyes with whites, cute smile, fur, shape of round fluffy head, gold horns and crescent, legs and paws and pink paw pads, and curved tail with gold star to the left. Each little lavender scalloped bat wing extends just a LITTLE beyond the ears, so tip-to-tip width of the whole baby with both wings open is only about 1.2 times its height, like Image 2. Lock the scale and face/body in all four. Top left both wings reaching HIGH upward, tips at horn level. Top right wings lifted with tips at eye level. Bottom left wings extended horizontally, tips at shoulder level. Bottom right strong downward wingbeat, tips pointing down at feet level. Make the changes in wing angle very visible, keep them short enough for a square silhouette in all four cells. ALL FOUR FULL BODIES AND TAIL STARS VISIBLE entirely within their own square, each its own transparent margin, no clipping, do not let horns or toes touch the edges. Keep transparent background, alpha zero outside fur. Absolutely no text or grid or effects, no ground or cast shadows. Cinematic beautiful fine silk plush fibers.
+```
+
+## 12 落地
+
+依次输入01、三联图。保留四个落地姿态，接 01 的站姿收尾。
+
+```text
+Use case: identity-preserve. Asset type: transparent 2 x 2 animation sprite sheet.
+Image 1 is the EDIT TARGET. Make FOUR new landing poses of only the TOP LEFT standing dragon-kitten of Image 1. Image 2 is the approved reference for its 3D silky plush look, colors and standing pose A. Match the exact view, lighting, tail star on the left, folded lilac bat wing on the back and face to the RIGHT, head dimensions and four paws of the top left standing pose of Image 1. Stay at the same scale throughout, the four paws keep the same contact positions on an invisible ground line in ALL four frames, no growing or shrinking, no speed effects. Each should still face an identical right three-quarter direction.
+Make a pronounced squash and recover landing cycle by bending the LEGS, moving the round baby head, and following through with the curling tail, still on FOUR FEET and with the belly above the ground. Top left: just touched down, four feet still almost straight, wings lifted slightly, eyes alert, head a little lowered looking at the floor. Top right: strong LOW landing crouch with all legs bent, muzzle LOW close above the front paws, ears back and eyes squeezed shut in a cute smile, plump tail still curved up behind the body. Bottom left: starts to straighten up on partially bent knees, shoulder rising, both honey eyes half open, gaze forward, folded wings. Bottom right: all four paws down, standing with head lifted back up high, both big amber almond eyes open, looking upward to the right like first reference, golden star-tipped tail curling over back.
+Retain the short gold horns and curved gold moon with tiny gold dots, lilac bib and cheeks, deep indigo violet soft dense fine hair, little W mouth and blush. Entire figures centered each within its own quadrant with clear empty transparent space between. 2 rows, 2 columns, on one square canvas. Genuine transparency zero alpha outside fur. No glow, no shadow, no floor, no human, no letters or text, no gridlines or border, no objects.
+```
