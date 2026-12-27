@@ -1,4 +1,4 @@
-"""Package a tested native Nx build. Run from the repository root."""
+"""Package only the native platform admitted by the milestone workflow."""
 
 import hashlib
 import json
@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+
+from milestone import filename, guard
 
 
 def output(*args):
@@ -117,12 +119,13 @@ def main():
         "darwin": ("macOS-arm64", "aarch64-apple-darwin"),
         "win32": ("Windows-x64", "x86_64-pc-windows-msvc"),
     }[sys.platform]
+    version, commit = guard(platform)
+    os.environ.pop("GH_TOKEN", None)
     mac = sys.platform == "darwin"
     rust = output("rustc", "-vV").splitlines()
     if "release: 1.86.0" not in rust or f"host: {target}" not in rust:
         raise ValueError(f"Expected Rust 1.86.0 for {target}")
-    commit = output("git", "rev-parse", "HEAD")[:8]
-    archive = Path(f"dist/PetVerse-{platform}-{commit}.zip")
+    archive = Path("dist") / filename(version, commit, platform)
     with tempfile.TemporaryDirectory(dir="dist") as work:
         root = Path(work) / "package"
         root.mkdir()

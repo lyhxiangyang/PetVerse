@@ -1,7 +1,68 @@
-# 桌面检查
+# 桌面检查与里程碑验包
 
 [Desktop checks](https://github.com/lyhxiangyang/PetVerse/actions/workflows/checks.yml) 使用 GitHub 标准托管运行器和只读仓库权限。日常检查不打包、不上传分发文件，也不创建 Release。正式版本见 [GitHub Releases](https://github.com/lyhxiangyang/PetVerse/releases)。
 
 分支推送（包括合并到 `master`）在 `macos-15` 和 `windows-2025` 上分别执行 `npm ci`、`npm run build` 和 `npm test`，并检查各自的原生自测报告。Windows 使用 x64 VS 开发者环境。两个平台均使用 Node.js 24 和 Rust 1.86.0。
 
-公开 PR 的合并预览和标签只做轻量素材检查。删除引用及内部预留分支 `petverse-release-reservation` 不运行原生检查。PR 或标签检查不能替代 `master` 最新提交的双端验收。
+公开 PR 的合并预览和标签只做素材检查与离线策略测试，避免同一次提交在 push 和 PR 两边重复编译。删除引用及内部预留分支 `petverse-release-reservation` 不运行原生检查。PR 或标签检查不能替代 `master` 最新提交的双端验收。
+
+## 唯一分发入口
+
+**仓库所有者 `lyhxiangyang` 已授权 PetVerse 统一负责正式发布。** 达到核心功能、重大体验或兼容性里程碑且主线通过验收后，PetVerse 自主决定是否打包，验包后自主发布，无需逐次请求批准。其他 Agent 只提交候选，普通改动积累后再评估。本机体验安装不触发仓库分发。
+
+公开仓库 `lyhxiangyang/PetVerse` 的候选包只能由 PetVerse 通过[里程碑工具](../tools/milestone.py)申请。工具和 [Milestone candidates](../.github/workflows/milestone.yml) 都不会自动创建标签或 Release。
+
+在可信的仓库根目录使用 Python 3.10+ 和主人已经授权的 [GitHub CLI](https://cli.github.com/manual/gh_api)。本地命令核验登录账号、仓库所有者和管理员权限，使用现有权限写入预留记录并派发工作流。权限不足时停止。Actions 只使用默认令牌的 `contents: read` 和 `actions: read`，不保存 checkout 凭证，无需另设密钥。
+
+1. 先让版本变更合入 `master`。确认 `VERSION` 是与该提交的 `package.json` 完全一致的 `vX.Y.Z`，`SHA` 是最新提交的 40 位小写十六进制值。已发版本、同提交的标签、Release 或草稿都会阻止申请。
+2. 等待该 SHA 的 `checks.yml` 主线 push 运行通过。工具核对工作流 ID、文件路径、来源、最新运行及同一次尝试的两台原生运行器。安装、Nx 构建和测试、原生报告检查必须全部执行成功。跳过、取消或只有一个平台成功都不能放行。
+3. 设置好 `VERSION` 和 `SHA` 后，只执行一次下方申请命令。工具会输出预留提交和 GitHub 运行链接。请勿用网页的 **Run workflow** 或 **Re-run jobs** 代替。
+
+```sh
+python3 tools/milestone.py start "$VERSION" "$SHA"
+```
+
+工具在派发前核对在途任务、历史记录和现有产物，然后首次原子创建固定预留分支，后续只允许以旧记录为父提交[快进更新](https://docs.github.com/en/rest/git/refs#update-a-reference)。并发请求只有一个能取得预留。取得后再次检查，再将 GitHub [派发回执](https://docs.github.com/en/rest/actions/workflows?apiVersion=2026-03-10#create-a-workflow-dispatch-event)中的运行 ID 绑定到预留。回执缺失时不会猜测运行 ID 或自动重试。
+
+里程碑流程只响应 `workflow_dispatch`。准入、每个平台构建前和打包前都核验当前授权、首轮运行 ID 与主线 SHA。固定并发组禁止取消进行中的批次，平台矩阵每次只运行一个任务。两个候选 ZIP 均包含版本、平台、完整提交 SHA、项目许可和第三方声明。macOS 应用在写入许可后临时重签。两端都要通过解压自测和上传摘要比对。候选件在 Actions 中保留 14 天，公开仓库的产物不要放入私人资料。
+
+## 验包与关闭预留
+
+运行结束后、创建正式标签前执行以下只读命令。`verify` 检查原始运行和平台任务，读取候选文件，核对大小与 SHA-256，并输出下载链接。已验证的候选件会直接复用。请同时在对应系统检查试玩体验和许可内容。
+
+```sh
+python3 tools/milestone.py status
+python3 tools/milestone.py verify "$VERSION" "$SHA"
+```
+
+人工核对完成后，将 `LOCK` 设为 `status` 显示的当前预留提交 SHA。负责人显式关闭预留，保留派发历史。仍在排队、运行状态不明或预留提交已经变更时，命令会拒绝关闭。不要删除、强推或手工移动预留分支。
+
+```sh
+python3 tools/milestone.py close "$LOCK"
+```
+
+## 失败处置
+
+- 若只缺 Windows，先查明失败原因、核对已成功的 macOS 文件并关闭原预留。将 `RUN_ID` 设为已审查的最近一次失败运行编号，再执行下方命令。只有实际缺失的平台能获得授权。缺 macOS 时用 `macOS-arm64`，两端均未产出才可用 `both`。
+- 若申请中断，先用 `status` 查看预留，再核对 GitHub 实际运行。只有确认未派发或已绑定的运行结束后，才能按当前预留 SHA 执行 `close`。发现尚未绑定的派发时，按下节核查。
+- 发现来源不明的运行、历史缺失、文件已过期、摘要不符、主线移动、权限不足或 API 异常时一律停止。已完成的包不会因记录消失而自动重建。需要改代码时，先重新合入主线并选择未使用的新版本。
+
+```sh
+python3 tools/milestone.py start "$VERSION" "$SHA" --repair Windows-x64 --reviewed-run "$RUN_ID"
+```
+
+## 回执丢失与误操作
+
+若 GitHub 已收到派发但工具没有拿到回执，流程会因缺少运行 ID 绑定而停止。PetVerse 人工核对运行和预留后，设置 `RUN_ID` 为该运行编号，`LOCK` 为待认领提交的完整 SHA，再执行下方命令。
+
+```sh
+python3 tools/milestone.py recover "$RUN_ID" --reservation "$LOCK"
+```
+
+恢复只登记未获准入的终态，并关闭该次待认领预留。工具核对唯一申请、主线提交、所有者、运行编号、各次尝试的任务和产物清单。只要进入过打包任务、出现产物或证据矛盾，就会拒绝恢复。恢复本身不会派发新任务。核查完毕后可重新执行原申请。
+
+若误用网页派发且不存在活动或待认领预留，人工核实未获准入后可执行 `python3 tools/milestone.py recover "$RUN_ID"` 单独记录该运行。网页派发和旧任务重跑均不能取得打包权限。核验历史包时，只有后续尝试都能证明未进入打包，才会沿用首次运行的结果。其他版本已结束的跳过或启动失败不会占用当前批次。
+
+## 离线复核
+
+执行 `python3 -B -m unittest discover -s tools/tests -v`。这组[离线用例](../tools/tests/test_milestone.py)模拟 GitHub API、并发认领、异常回执、失败补包、重派和摘要错误，不需要账号、网络、真实档案或分发包。双端运行器与 GitHub 的实际派发、上传将在下一次符合条件的里程碑验证。
