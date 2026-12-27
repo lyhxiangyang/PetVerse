@@ -11,14 +11,16 @@
 
 <p align="center">
   <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载试玩版</strong></a>　·　
-  <a href="https://github.com/lyhxiangyang/PetVerse/actions/workflows/desktop.yml">最新构建</a>　·　
+  <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
   <a href="https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询">商业授权咨询</a>
 </p>
 
 > **个人免费试玩官方原版。** 未经书面许可禁止二次开发、改版分发及素材复用，商业使用须事先签约并付费。公开仓库未授予开源许可。
 
-## 四种新玩法
+## 四种新玩法 · v0.2.0 开发预览
+
+下方演示来自开发版。下载前请核对[最新正式版本](https://github.com/lyhxiangyang/PetVerse/releases/latest)的版本号。v0.1.0 只含前八个动作。
 
 <p align="center">
   <img src="docs/images/idle.look.png" width="96" alt="星月站在底边，抬头张望">
@@ -77,7 +79,7 @@
   <img src="docs/images/windows-chat.png" width="340" alt="Windows 互动气泡中，小星团用新昵称打招呼">
 </p>
 
-这两张图取自 v0.1.0 的 Windows 客户端，运行于 Wine 11 兼容环境，使用测试昵称「小星团」。
+这两张图来自 Windows x64 客户端在 Wine 11 下的自测，使用测试昵称「小星团」。
 
 </details>
 
@@ -85,20 +87,20 @@
 
 ![星月在浅色和深色背景下的十四个动作，含站立、坐下、散步、被抚摸、被拎起、下落、展翼、落地、张望、拨星、趴卧、探头、攀爬和挂顶](docs/images/actions.png)
 
-浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。想先看运动效果，下载[桌边剧场预览包](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.2.0/PetVerse-0.2.0-Guide.zip)，完整解压后打开 `星月的桌边剧场.html`。回放使用真实动作帧和程序轨迹，桌面背景为示意，底边片段省去了等待时间。
+浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。点击图片可放大，展开上面的动图可看真实动作帧和程序轨迹。
 
 ## 下载与启动
 
-| v0.2.0 试玩版 | 启动方法 |
+| 正式试玩版 | 启动方法 |
 | --- | --- |
-| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.2.0/PetVerse-0.2.0-macOS-arm64.zip) | 解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
-| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.2.0/PetVerse-0.2.0-Windows-x64.zip) | 完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
+| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 选择 `macOS-arm64.zip` 结尾的文件，解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
+| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 选择 `Windows-x64.zip` 结尾的文件，完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
 
-[发布说明和校验值](https://github.com/lyhxiangyang/PetVerse/releases/tag/v0.2.0)中列出了验证范围。系统可能限制运行，请保留系统安全设置。想体验新提交，可登录 GitHub，按[构建下载指南](docs/ci.md)从最近一次成功运行下载对应平台的 ZIP。
+在[正式发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)核对版本、验证范围和 `SHA256SUMS`。系统可能限制运行，请保留系统安全设置。平时提交只做检查，达到重要里程碑并通过双端验收后才提供新版下载。
 
 **找不到星月了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
 
-**这版能做什么？** 星月在屏幕可用区的四条边活动，双击可听 12 句本地预设回应。停靠应用窗口上沿、成长、模型自由对话和长期记忆仍在规划中。
+**开发版能做什么？** 星月在屏幕可用区的四条边活动，双击可以看到 12 句本地预设回应。停靠应用窗口上沿、成长、模型自由对话和长期记忆仍在规划中。
 
 ## 授权与维护
 

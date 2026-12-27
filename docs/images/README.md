@@ -16,6 +16,6 @@
 
 维护者在对应平台运行 `npm ci` 和 `npm test`。Mac 默认目录为 `dist/mac-selftest/`，Windows 以测试日志输出的 `dist/windows-test/<运行标识>/` 为准。仅选取表中的图片，不上传用户桌面、真实昵称或数据库。
 
-v0.2.0 的 Mac 图片来自当前程序的原生自测。Windows 领养和打招呼沿用 [v0.1.0 完整试玩包](https://github.com/lyhxiangyang/PetVerse/releases/download/v0.1.0/PetVerse-0.1.0-Playtest.zip)内的 `QA/windows/`，由交叉构建的原生应用在 Wine 11 下导出。图中测试昵称均为虚构。
+v0.2.0 开发预览的 Mac 图片来自当前程序的原生自测。Windows 图片使用 GitHub Windows 运行器编译的 x64 程序，在 Wine 11 下以自测模式导出。图中测试昵称均为虚构。
 
 发布时同步更新[项目首页](../../README.md)里的版本号、资源链接、验证环境、签名状态和可用功能。在 GitHub 明暗两种主题下核对图片，检查窄屏时文字可读、图片可缩放或换行。最后用未登录窗口检查 Release 下载入口。

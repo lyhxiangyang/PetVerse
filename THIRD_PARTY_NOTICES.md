@@ -2,9 +2,9 @@
 
 [PetVerse 专有许可](LICENSE)只适用于项目权利人有权许可的内容。下列组件按各自的许可或公有领域声明提供。PetVerse 的收费授权要求不适用于他人独立使用这些第三方组件。
 
-## v0.1.0、v0.2.0 官方试玩包和 GitHub Actions 构建
+## 官方试玩包和 GitHub Actions 构建
 
-以下为各版本共用的组件。Windows 的 GitHub Actions 构建和 v0.2.0 官方试玩包使用 MSVC。仅 v0.1.0 在 GitHub Releases 首发的 Windows 试玩包使用 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 和 [MinGW-w64](https://www.mingw-w64.org/) 相关运行时，LLVM 项目采用 Apache-2.0 加 LLVM 例外，MinGW-w64 各部分按首发包随附的运行时声明执行。
+以下为各版本共用的组件。Windows 的 GitHub Actions 构建使用 MSVC。仅 v0.1.0 在 GitHub Releases 首发的 Windows 试玩包使用 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 和 [MinGW-w64](https://www.mingw-w64.org/) 相关运行时，LLVM 项目采用 Apache-2.0 加 LLVM 例外，MinGW-w64 各部分按首发包随附的运行时声明执行。
 
 | 组成 | 原有条款与说明 |
 | --- | --- |
