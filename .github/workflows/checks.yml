@@ -1,15 +1,45 @@
-name: Desktop builds
+name: Desktop checks
 
 on:
   push:
-  workflow_dispatch:
+    branches-ignore: [petverse-release-reservation]
+    tags: ['**']
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  desktop:
-    if: github.event.repository.visibility == 'public' && !github.event.deleted
+  # The branch push already runs both native suites. Check the PR merge tree
+  # and tag snapshots without starting another pair of desktop runners.
+  assets:
+    if: >-
+      (github.event.repository.visibility == 'public' ||
+       (!github.event.repository.visibility && toJSON(github.event.repository.private) == 'false')) &&
+      !github.event.deleted &&
+      (github.ref_type == 'tag' ||
+       (github.event_name == 'pull_request' &&
+        (github.event.pull_request.head.repo.visibility == 'public' ||
+         (!github.event.pull_request.head.repo.visibility && toJSON(github.event.pull_request.head.repo.private) == 'false'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test assets/tests/atlas.test.mjs
+
+  native:
+    name: Native ${{ matrix.os }}
+    if: >-
+      (github.event.repository.visibility == 'public' ||
+       (!github.event.repository.visibility && toJSON(github.event.repository.private) == 'false')) &&
+      github.event_name == 'push' &&
+      github.ref_type == 'branch' && !github.event.deleted
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -18,10 +48,8 @@ jobs:
         include:
           - os: macos-15
             target: aarch64-apple-darwin
-            python: python3
           - os: windows-2025
             target: x86_64-pc-windows-msvc
-            python: python
     env:
       RUSTUP_TOOLCHAIN: 1.86.0-${{ matrix.target }}
     steps:
@@ -34,7 +62,8 @@ jobs:
           package-manager-cache: false
       - name: Install native Rust toolchain
         run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --no-self-update
-      - run: npm ci
+      - name: Install dependencies
+        run: npm ci
       - name: Build and test with Nx
         shell: pwsh
         run: |
@@ -51,19 +80,5 @@ jobs:
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test
-      - name: Package and verify ZIP
-        id: package
-        run: ${{ matrix.python }} tools/package-desktop.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: upload
-        with:
-          path: ${{ steps.package.outputs.path }}
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - name: Verify uploaded SHA-256
-        shell: bash
-        env:
-          LOCAL_SHA256: ${{ steps.package.outputs.sha256 }}
-          UPLOAD_SHA256: ${{ steps.upload.outputs.artifact-digest }}
-        run: test -n "$LOCAL_SHA256" && test "$LOCAL_SHA256" = "$UPLOAD_SHA256"
+      - name: Validate native test report
+        run: node tools/check-native-report.mjs
