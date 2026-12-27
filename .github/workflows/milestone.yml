@@ -1,0 +1,112 @@
+name: Milestone candidates
+run-name: PetVerse ${{ inputs.version }} ${{ inputs.sha }} ${{ inputs.claim }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version reserved by tools/milestone.py
+        required: true
+        type: string
+      sha:
+        description: Full approved master SHA
+        required: true
+        type: string
+      claim:
+        description: Reservation commit from the owner CLI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: petverse-milestone
+  cancel-in-progress: false
+
+jobs:
+  admit:
+    if: >-
+      github.repository == 'lyhxiangyang/PetVerse' &&
+      (github.event.repository.visibility == 'public' ||
+       (!github.event.repository.visibility && toJSON(github.event.repository.private) == 'false')) &&
+      github.actor == 'lyhxiangyang' && github.triggering_actor == 'lyhxiangyang' &&
+      github.ref == 'refs/heads/master' && github.sha == inputs.sha && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.admit.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/milestone.py guard
+
+  package:
+    needs: admit
+    if: github.run_attempt == 1 && github.triggering_actor == 'lyhxiangyang'
+    name: Package ${{ matrix.platform }}
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.admit.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.86.0-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check reservation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ${{ matrix.python }} tools/milestone.py guard ${{ matrix.platform }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install native Rust toolchain
+        run: rustup toolchain install ${{ env.RUSTUP_TOOLCHAIN }} --profile minimal --no-self-update
+      - name: Install dependencies
+        run: npm ci
+      - name: Build and test with Nx
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            $finder = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $finder -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (!$vs) { throw 'Visual Studio x64 tools are required.' }
+            Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+            Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+            Get-Command cl.exe, rc.exe -ErrorAction Stop
+          }
+          $env:RUSTFLAGS = "--remap-path-prefix=$HOME=/build"
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+      - name: Validate native test report
+        run: node tools/check-native-report.mjs
+      - name: Package and verify ZIP
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ${{ matrix.python }} tools/package-desktop.py
+      - name: Upload ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          path: ${{ steps.package.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify uploaded SHA-256
+        shell: bash
+        env:
+          LOCAL_SHA256: ${{ steps.package.outputs.sha256 }}
+          UPLOAD_SHA256: ${{ steps.upload.outputs.artifact-digest }}
+        run: test -n "$LOCAL_SHA256" && test "$LOCAL_SHA256" = "$UPLOAD_SHA256"
