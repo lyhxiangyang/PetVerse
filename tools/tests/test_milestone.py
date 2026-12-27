@@ -404,8 +404,8 @@ class MilestoneTests(unittest.TestCase):
             self.launch()
         run = self.api.runs[-1]
         run.update(status="completed", conclusion="failure")
-        self.api.jobs[100] = [dict(id=111, run_id=100, head_sha=SHA, name="admit",
-                                  status="completed", conclusion="failure", steps=[])]
+        self.api.jobs[run["id"]] = [dict(id=111, run_id=run["id"], head_sha=SHA, name="admit",
+                                        status="completed", conclusion="failure", steps=[])]
         return self.api.head
 
     def test_lost_receipt_needs_review_of_unique_failed_admission(self):
@@ -457,6 +457,21 @@ class MilestoneTests(unittest.TestCase):
         self.assertEqual(len(self.api.runs), 1)
         self.launch()
         self.assertEqual(len(self.api.runs), 2)
+
+    def test_wrong_ref_gui_is_reviewable_but_cannot_claim_pending_request(self):
+        run = run_info(90, self.api.flows["milestone.yml"], "workflow_dispatch")
+        run.update(display_title=f"PetVerse {V} wrong-ref", head_sha="b"*40,
+                   head_branch="topic", conclusion="skipped")
+        self.api.runs.append(run)
+        self.api.jobs[90] = []
+        with self.assertRaises(ValueError):
+            self.launch()
+        m.recover(90, None)
+        self.assertEqual(m.state()[1]["denied"][0]["branch"], "topic")
+        claim = self.lose_receipt()
+        self.api.runs[-1]["head_branch"] = "topic"
+        with self.assertRaises(ValueError):
+            m.recover(self.api.runs[-1]["id"], claim)
 
     def test_denied_rerun_preserves_original_success_but_not_new_job_evidence(self):
         self.launch()
