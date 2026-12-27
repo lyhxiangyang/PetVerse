@@ -34,8 +34,10 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
 void pv_drag(void *ctx, double x, double y);
 /* Legacy horizontal release. No ceiling or side attachment. */
 void pv_release(void *ctx, double vx);
-/* Enables arcing throws and gentle placement on ceiling or sides. The core
- * owns all motion and mirroring. Keep the window inside the supplied bounds. */
+/* Let B = 5/6 of frame.size. Below 3B/s, a release within 10 points of
+ * the top or either side can hang (4 s) or peek (2 s) and climb. Top wins
+ * at corners. A faster release can arc up from the floor, drifting at most B.
+ * The core owns the trajectory. Keep the window inside the supplied bounds. */
 void pv_release_2d(void *ctx, double vx, double vy);
 /* 1 pat, 2 walk, 3 sit, 4 stand, 5/6 pause/resume autonomy,
  * 7/8 size 96/104, 9/10 reduced/normal motion, 11/12 open/close chat,

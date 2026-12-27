@@ -6,14 +6,14 @@ use crate::{
     store::{Preferences, Profile},
 };
 
-const AREA: Bounds = Bounds {
+pub(super) const AREA: Bounds = Bounds {
     left: 0.,
     top: 0.,
     right: 1000.,
     bottom: 720.,
 };
 
-fn pet(seed: u64) -> Pet {
+pub(super) fn pet(seed: u64) -> Pet {
     Pet::new(
         Profile {
             name: "星月".into(),
@@ -31,7 +31,7 @@ fn pet(seed: u64) -> Pet {
     )
 }
 
-fn step(p: &mut Pet, ms: u32) -> PvFrame {
+pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     p.advance(ms);
     let f = p.frame();
     assert!(f.x.is_finite() && f.y.is_finite());
