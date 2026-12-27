@@ -390,7 +390,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     if (view == View::Adoption || view == View::Rename) {
         edit_ = CreateWindowExW(0, L"EDIT", view == View::Rename ? name.c_str() : L"",
                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
-                                0, 0, 0, 0, window_, reinterpret_cast<HMENU>(editId), instance, nullptr);
+                                0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(editId)), instance, nullptr);
         require(edit_ && SetWindowSubclass(edit_, childProcedure, 1, reinterpret_cast<DWORD_PTR>(this)),
                 "nickname edit");
         SendMessageW(edit_, EM_SETLIMITTEXT, 128, 0);
