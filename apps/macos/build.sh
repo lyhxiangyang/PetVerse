@@ -33,7 +33,8 @@ cp apps/macos/Info.plist "$bundle/Contents/Info.plist"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
 /usr/bin/ditto --norsrc --noextattr --noacl "$assets" "$resources/starmoon"
 
-xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization \
+# Omit debug paths to static library objects before signing the executable.
+xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization -Xlinker -S \
   -module-name PetVerse -import-objc-header "$header" apps/macos/Sources/*.swift \
   "$library" -liconv -framework AppKit -framework CoreGraphics -framework ImageIO \
   -o "$bundle/Contents/MacOS/PetVerse"
