@@ -53,38 +53,46 @@ inline BubblePosition placeBubble(Area work, Point pet, int size, int width, int
 // Millisecond deltas deliberately use unsigned subtraction, like GetMessageTime.
 using Time = std::uint32_t;
 
+struct Vector {
+    double x, y;
+};
+
 class Velocity {
     struct Sample {
         Time time;
-        double x;
+        Vector point;
     };
     std::deque<Sample> samples_;
     Time lastMotion_ = 0;
 
 public:
-    void reset(Time time, double x) {
-        samples_ = {{time, x}};
+    void reset(Time time, Vector point) {
+        samples_ = {{time, point}};
         lastMotion_ = time;
     }
-    void add(Time time, double x) {
+    void add(Time time, Vector point) {
+        // Unsigned deltas accept GetMessageTime wraparound. A reversed clock
+        // or a long gap invalidates the history on both axes.
         if (samples_.empty() || time - samples_.back().time > 100) {
-            reset(time, x);
+            reset(time, point);
             return;
         }
-        if (x != samples_.back().x) lastMotion_ = time;
-        if (time == samples_.back().time) samples_.back().x = x;
-        else samples_.push_back({time, x});
+        const auto last = samples_.back().point;
+        if (point.x != last.x || point.y != last.y) lastMotion_ = time;
+        if (time == samples_.back().time) samples_.back().point = point;
+        else samples_.push_back({time, point});
         while (time - samples_.front().time > 100) samples_.pop_front();
     }
-    double release() const {
-        if (samples_.size() < 2) return 0;
+    Vector release() const {
+        if (samples_.size() < 2) return {};
         const auto& first = samples_.front();
         const auto& last = samples_.back();
         const Time dt = last.time - first.time;
         // A fast drag ending in a stationary hold must fall straight down.
-        if (dt < 8 || last.time - lastMotion_ >= 50) return 0;
-        // The shared core owns the speed threshold and the horizontal budget.
-        return (last.x - first.x) * 1000.0 / dt;
+        if (dt < 8 || last.time - lastMotion_ >= 50) return {};
+        const Vector v{(last.point.x - first.point.x) * 1000.0 / dt,
+                       (last.point.y - first.point.y) * 1000.0 / dt};
+        return std::isfinite(v.x) && std::isfinite(v.y) ? v : Vector{};
     }
 };
 

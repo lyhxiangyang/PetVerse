@@ -1,4 +1,5 @@
 #include "../src/app.hpp"
+#include <bitset>
 #include <fstream>
 #include <set>
 
@@ -83,19 +84,35 @@ void savePanel(const Panel& panel, const fs::path& path) {
     savePng(image, path, false);
 }
 
-void checkTiles(const Assets& assets) {
-    std::vector<Pixel> tile(96 * 96);
+unsigned checkTiles(const Assets& assets) {
+    unsigned checked = 0;
+    std::vector<Pixel> tile(96 * 96), reflected(96 * 96);
     for (unsigned i = 0; i < tileCount; ++i) {
         rasterize(assets.atlas.data(), i, tile.data(), 96, false, false);
+        rasterize(assets.atlas.data(), i, reflected.data(), 96, true, false);
         int ink = 0, clear = 0;
-        for (const auto& p : tile) {
-            require(p.premultiplied(), "bad atlas premultiplication");
+        for (int y = 0; y < 96; ++y) for (int x = 0; x < 96; ++x) {
+            const auto& p = tile[y * 96 + x];
+            const auto& mirror = reflected[y * 96 + 95 - x];
+            require(p.premultiplied() && !std::memcmp(&p, &mirror, sizeof(Pixel)), "bad atlas mirror");
+            require(hasInk(reflected.data(), 96, 95 - x, y) == (p.a != 0), "mirror alpha hit");
             if (p.a >= 220) ++ink;
             else if (!p.a) ++clear;
         }
-        require(ink > 800 && clear > 800, "missing or opaque atlas tile");
+        const bool peek = i >= starts[11] && i < starts[12];
+        require(ink > (peek ? 280 : 800) && clear > 800, "missing or opaque atlas tile");
+        ++checked;
     }
+    return checked;
 }
+
+struct Evidence {
+    std::bitset<actionCount> actions;
+    unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
+    Time idle = 0, activity = 0;
+    Vector apex{}, landing{};
+    bool hidden = true;
+};
 
 } // namespace
 
@@ -104,18 +121,28 @@ void checkTiles(const Assets& assets) {
 struct SelfTest {
     App& app;
     const fs::path& output;
-    unsigned actions = 0;
+    Evidence& evidence;
+
+    void capture(const wchar_t* file) {
+        savePanel(app.panel_, output / file);
+        ++evidence.panels;
+        ++evidence.pngs;
+    }
+    void capture(const wchar_t* file, Surface& image) {
+        savePng(image, output / file, true);
+        ++evidence.pngs;
+    }
 
     void observe() {
         app.check();
+        evidence.hidden = !IsWindowVisible(app.pet_) && !IsWindowVisible(app.effect_) && !app.tray_ &&
+                          (!app.panel_.window() || !IsWindowVisible(app.panel_.window()));
+        require(evidence.hidden, "test exposed a window or tray icon");
         const auto& f = app.frame_;
         if (!f.adopted) return;
-        constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47};
-        require(f.action >= 1 && f.action <= 8 && f.tile >= starts[f.action - 1] &&
+        require(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
                     f.tile < starts[f.action], "action/tile mismatch");
-        actions |= 1U << (f.action - 1);
-        require(!IsWindowVisible(app.pet_) && !IsWindowVisible(app.effect_) && !app.tray_,
-                "test exposed a window or tray icon");
+        evidence.actions.set(f.action - 1);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
         const auto result = SendMessageW(app.pet_, message, wp, lp);
@@ -158,6 +185,7 @@ struct SelfTest {
     void gestures();
     void interaction();
     void falling();
+    void play();
     void settings();
 };
 
@@ -168,14 +196,14 @@ void SelfTest::adoption() {
     click(Command::Adopt);
     require(app.panel_.hasError() && !app.frame_.adopted, "invalid nickname accepted");
     SetWindowTextW(edit, L"小星团");
-    savePanel(app.panel_, output / L"adoption.png");
+    capture(L"adoption.png");
     click(Command::Adopt);
     require(app.frame_.adopted && app.panel_.view() == View::Hidden && app.core_.name() == L"小星团",
             "adopt nickname");
     require(!app.core_.namePet(false, L"重复") && app.core_.name() == L"小星团", "duplicate adoption");
     waitFor(1);
     require(app.sprite_.width() == 96 && std::abs(app.frame_.y - 624) < .1, "first landing");
-    savePng(app.sprite_, output / L"pet.png", true);
+    capture(L"pet.png", app.sprite_);
     const auto style = GetWindowLongPtrW(app.pet_, GWL_EXSTYLE);
     constexpr auto flags = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
     require((style & flags) == flags && !(style & WS_EX_TRANSPARENT) &&
@@ -219,7 +247,7 @@ void SelfTest::gestures() {
     }
     require(std::any_of(combined.pixels(), combined.pixels() + 96 * 32,
                         [](Pixel p) { return p.a > 120; }), "missing heart and stars");
-    savePng(combined, output / L"pat.png", true);
+    capture(L"pat.png", combined);
     app.testTime_ += effectDuration;
     send(WM_TIMER, effectTimer);
     require(!app.feedback_, "feedback did not expire");
@@ -246,16 +274,18 @@ void SelfTest::interaction() {
             click(static_cast<Command>(id(Command::Greet) + group));
             lines.insert(app.panel_.text());
             if (!i && !group) {
-                savePanel(app.panel_, output / L"chat.png");
+                capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
                 // Only a stable chat pose should have no outstanding frame.
                 for (int n = 0; app.frame_.action > 2 && n < 120; ++n) tick();
                 require(app.frame_.action <= 2 && !app.frame_.next_ms, "chat should stop idle timer");
                 app.testTime_ += 360000;
-                require(app.settleIdle() == 360000 && !app.settleIdle(), "idle time counted incorrectly");
+                evidence.idle = app.settleIdle();
+                require(evidence.idle == 360000 && !app.settleIdle(), "idle time counted incorrectly");
             }
         }
         require(lines.size() == 4, "local reply rotation");
+        evidence.replies += static_cast<unsigned>(lines.size());
     }
     key(VK_ESCAPE);
     require(app.panel_.view() == View::Hidden, "Escape to close");
@@ -287,14 +317,30 @@ void SelfTest::falling() {
         pointer(WM_LBUTTONUP, {448 + sign * 30, 108}, 10);
         require(app.frame_.action == 6 && !app.gesture_.waiting(), "drop without click");
         waitFor(7);
-        if (sign > 0) savePng(app.sprite_, output / L"glide.png", true);
+        if (sign > 0) capture(L"glide.png", app.sprite_);
         waitFor(8);
         const double travel = (app.frame_.x - x) * sign;
         require(travel > 0 && travel <= app.frame_.size * 5 / 6 + .1, "throw direction or limit");
         waitFor(1);
     }
-    for (int i = 0; i < 1196; ++i)
-        require(app.core_.step(250).action != 3, "autonomous walk within 299 s after drag");
+    // Sample real autonomous decisions, with extra simulated time for rare poses.
+    const auto start = app.frame_.x;
+    const wchar_t* poses[]{L"look.png", L"starplay.png", L"rest.png"};
+    for (Time elapsed = 250; elapsed <= 1800000; elapsed += 250) {
+        const auto frame = app.core_.step(250);
+        require(frame.next_ms, "floor timer stopped unexpectedly");
+        if (elapsed <= 299000)
+            require(frame.action != 3 && frame.x == start && frame.y == 624, "walk within drag cooldown");
+        if (frame.action >= 9 && frame.action <= 11 && !evidence.actions.test(frame.action - 1)) {
+            if (!evidence.activity) evidence.activity = elapsed;
+            app.step();
+            observe();
+            capture(poses[frame.action - 9], app.sprite_);
+        }
+        if (elapsed >= 299000 && evidence.actions.count() >= 11) break;
+    }
+    app.step();
+    require(evidence.actions.count() == 11, "missing original or autonomous actions");
     command(Command::Walk);
     require(app.frame_.action == 3, "manual walk during cooldown");
     pointer(WM_LBUTTONDOWN, center(), 10);
@@ -313,7 +359,82 @@ void SelfTest::falling() {
     require(app.frame_.action == 8 && app.frame_.x == x && !app.gesture_.held(),
             "lost capture should stop inertia");
     waitFor(1);
-    require(actions == 0xff, "eight actions");
+}
+
+void SelfTest::play() {
+    // Exercise the same hidden HWND at 150%. Start each drag on actual ink,
+    // including cropped poses where the tile center might be transparent.
+    app.screen_ = {nullptr, {0, 0, 1920, 1080}, {144}};
+    command(Command::Find);
+    const auto scale = app.screen_.scale;
+    const auto grab = [&](int x, int y) {
+        const int n = app.sprite_.width();
+        for (int dy = scale.pixels(36); dy < n; ++dy) {
+            for (int dx = 0; dx < n; ++dx) {
+                if (app.sprite_.pixels()[dy * n + dx].a < 220) continue;
+                const Point ink{app.origin_.x + dx, app.origin_.y + dy};
+                require(send(WM_NCHITTEST, 0, MAKELPARAM(ink.x, ink.y)) == HTCLIENT, "visible grip");
+                pointer(WM_LBUTTONDOWN, ink, 1);
+                const Point target{scale.pixels(x) + dx, scale.pixels(y) + dy};
+                pointer(WM_MOUSEMOVE, target, 200);
+                require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
+                return target;
+            }
+        }
+        throw std::runtime_error("no visible grip");
+    };
+    const auto drop = [&](int x, int y) {
+        const auto point = grab(x, y);
+        pointer(WM_LBUTTONUP, point, 80);
+    };
+
+    // The final displacement is present only in WM_LBUTTONUP. The pointer
+    // moves 72 physical pixels each way in 75 ms, or (+640,-640) points/s.
+    const auto start = grab(352, 672);
+    pointer(WM_LBUTTONUP, {start.x + 72, start.y - 72}, 75);
+    require(app.frame_.action == 6 && app.origin_.x == 600 && app.origin_.y == 936, "release position");
+    tick(400);
+    evidence.apex = {app.frame_.x, app.frame_.y};
+    require(std::abs(evidence.apex.x - 440) < 1 && std::abs(evidence.apex.y - 496) < 1,
+            "upward throw or DPI conversion");
+    tick(401);
+    evidence.landing = {app.frame_.x, app.frame_.y};
+    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 480) < 1 &&
+                evidence.landing.y == 624, "arc landing");
+    waitFor(1);
+
+    drop(400, 6);
+    tick(125);
+    require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
+    tick(1150);
+    require(app.frame_.action == 14 && app.frame_.tile != 87, "ceiling animation");
+    capture(L"hang.png", app.sprite_);
+    for (bool right : {false, true}) {
+        const int edge = right ? 1184 : 0;
+        drop(edge, 260);
+        tick(750);
+        require(app.frame_.action == 12 && app.frame_.facing_left == unsigned(right) &&
+                    app.origin_.x == scale.pixels(edge) && app.frame_.next_ms, "peek orientation");
+        const int gap = app.origin_.x + (right ? 0 : app.sprite_.width() - 1);
+        require(send(WM_NCHITTEST, 0, MAKELPARAM(gap, app.origin_.y + 60)) == HTTRANSPARENT,
+                "cropped part caught a click");
+        capture(right ? L"peek-right.png" : L"peek-left.png", app.sprite_);
+        tick(1250);
+        require(app.frame_.action == 13 && app.frame_.facing_left == unsigned(right), "peek to climb");
+        const auto y = app.frame_.y;
+        tick(50);
+        require(app.frame_.y == y, "climb missing grip");
+        tick(290);
+        const auto first = app.frame_.y;
+        tick(333);
+        require(app.frame_.action == 13 && app.origin_.x == scale.pixels(edge) &&
+                    y < first && first < app.frame_.y && app.frame_.next_ms, "climb steps");
+        if (!right) capture(L"climb.png", app.sprite_);
+    }
+    grab(480, 0);
+    send(WM_CANCELMODE);
+    require(app.frame_.action == 6 && !app.gesture_.held(), "cancel must not attach to ceiling");
+    waitFor(1);
 }
 
 void SelfTest::settings() {
@@ -323,11 +444,11 @@ void SelfTest::settings() {
     click(Command::Save);
     require(app.panel_.hasError() && app.core_.name() == L"小星团", "blank rename");
     SetWindowTextW(app.panel_.edit(), L"月亮糖");
-    savePanel(app.panel_, output / L"rename.png");
+    capture(L"rename.png");
     key(VK_RETURN);
     require(app.core_.name() == L"月亮糖" && !app.panel_.window(), "rename saved");
     command(Command::Help);
-    savePanel(app.panel_, output / L"help.png");
+    capture(L"help.png");
     click(Command::Close);
     command(Command::Pause);
     command(Command::Reduce);
@@ -336,7 +457,7 @@ void SelfTest::settings() {
     command(Command::Find);
     require(app.origin_.x >= -1920 && app.origin_.x <= -156 && app.origin_.y == -156 &&
                 app.sprite_.width() == 156 && app.frame_.paused && app.frame_.reduced, "DPI recovery");
-    savePng(app.sprite_, output / L"pet-150.png", true);
+    capture(L"pet-150.png", app.sprite_);
     app.testTime_ += 361000;
     require(app.settleIdle() == 361000 && !app.settleIdle(), "pause clock");
     command(Command::Pat);
@@ -351,19 +472,22 @@ void SelfTest::settings() {
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
-    checkTiles(assets);
+    const auto checked = checkTiles(assets);
+    Evidence evidence;
     Profiles profiles(core);
     const auto file = profiles.root / L"星月档案.sqlite3";
     core.open(file);
     {
         App app(core, assets, true);
         app.start();
-        SelfTest test{app, output};
+        SelfTest test{app, output, evidence};
         test.adoption();
         test.gestures();
         test.interaction();
         test.falling();
+        test.play();
         test.settings();
+        require(evidence.actions.all(), "incomplete action coverage");
     }
     for (int i = 0; i < 3; ++i) {
         core.open(file);
@@ -372,18 +496,25 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         const auto f = core.step();
         require(f.adopted && f.paused && f.reduced && f.size == 104 && core.name() == L"月亮糖",
                 "profile reopen");
+        ++evidence.reopens;
     }
     core.open(profiles.root / L"默认名称.sqlite3");
     {
         App app(core, assets, true);
         app.start();
-        SelfTest{app, output}.click(Command::Adopt);
+        SelfTest{app, output, evidence}.click(Command::Adopt);
         require(core.name() == L"星月", "blank adoption should use default name");
     }
     core.close();
     std::ofstream report(output / L"report.json");
-    report << R"({"passed":true,"abi":1,"tiles":47,"actions":8,"replies":12,"reopens":3,)"
-              R"("panels":4,"hidden":true,"clockTestMs":360000,"pngs":8})" << std::endl;
+    report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
+           << R"(,"tiles":)" << checked << R"(,"actions":)" << evidence.actions.count()
+           << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
+           << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
+           << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs
+           << R"(,"firstFloorActivityMs":)" << evidence.activity
+           << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
+           << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
     require(report.good(), "test report");
 }
 

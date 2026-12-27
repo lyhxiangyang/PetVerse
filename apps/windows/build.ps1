@@ -17,8 +17,10 @@ foreach ($file in @("$include/pet_core.h", $dll, "$assets/manifest.json", "$asse
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build input: $file" }
 }
 $manifest = Get-Content -LiteralPath "$assets/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
-if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.cell -ne 256 -or
-    $manifest.columns -ne 8 -or $manifest.rows -ne 6 -or $manifest.actions.Count -ne 8) {
+if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.version -cne '0.2.0' -or
+    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 12 -or
+    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 14 -or
+    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 95) {
     throw 'Unexpected starmoon manifest. Run the assets:verify target.'
 }
 

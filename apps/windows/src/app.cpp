@@ -170,7 +170,7 @@ void App::press(Point point) {
     if (gesture_.down(point, eventTime(), limits)) pat();
     grabX_ = screen_.scale.points(point.x - origin_.x);
     grabY_ = screen_.scale.points(point.y - origin_.y);
-    speed_.reset(eventTime(), screen_.scale.points(point.x));
+    speed_.reset(eventTime(), {screen_.scale.points(point.x), screen_.scale.points(point.y)});
     if (!testing_) SetCapture(pet_);
     step();
 }
@@ -182,18 +182,19 @@ void App::move(Point point) {
         stopFeedback();
         if (panel_.view() == View::Chat) dismiss();
     }
+    const auto dpi = screen_.scale.dpi;
     if (gesture_.dragging() && !testing_ &&
         MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
         screen_ = monitorAt(point);
         core_.bounds(screen_);
-        // Absolute coordinates have changed scale. Don't turn that discontinuity
-        // into a fictitious high-velocity throw.
-        speed_.reset(eventTime(), screen_.scale.points(point.x));
     }
-    const double x = screen_.scale.points(point.x);
-    speed_.add(eventTime(), x);
+    // Win32 screen coordinates already increase downwards. Sample the pointer
+    // before clamping the pet, and never mix scales across a monitor seam.
+    const Vector cursor{screen_.scale.points(point.x), screen_.scale.points(point.y)};
+    if (dpi != screen_.scale.dpi) speed_.reset(eventTime(), cursor);
+    else speed_.add(eventTime(), cursor);
     if (!gesture_.dragging()) return;
-    core_.drag(x - grabX_, screen_.scale.points(point.y) - grabY_);
+    core_.drag(cursor.x - grabX_, cursor.y - grabY_);
     step(wasDragging ? now() - lastTick_ : 0);
 }
 
@@ -220,7 +221,7 @@ void App::cancel() {
         KillTimer(pet_, clickTimer);
         if (GetCapture() == pet_) ReleaseCapture();
     }
-    if (dragged) core_.release(0);
+    if (dragged) core_.cancelDrag();
     if (held) step();
 }
 
@@ -448,6 +449,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+    case WM_KILLFOCUS:
         if (gesture_.held()) cancel();
         break;
     case WM_RBUTTONDOWN:
