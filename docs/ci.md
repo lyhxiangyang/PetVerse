@@ -8,7 +8,9 @@
 
 ## 唯一分发入口
 
-**PetVerse 是唯一发布负责人。** 只有主人 `lyhxiangyang` 明确授权后，PetVerse 才能在公开仓库 `lyhxiangyang/PetVerse` 使用[里程碑工具](../tools/milestone.py)。负责人验包后另行决定正式发布。工具和 [Milestone candidates](../.github/workflows/milestone.yml) 都不会创建标签或 Release。
+**仓库所有者 `lyhxiangyang` 已授权 PetVerse 统一负责正式发布。** 达到核心功能、重大体验或兼容性里程碑且主线通过验收后，PetVerse 自主决定是否打包，验包后自主发布，无需逐次请求批准。其他 Agent 只提交候选，普通改动积累后再评估。本机体验安装不触发仓库分发。
+
+公开仓库 `lyhxiangyang/PetVerse` 的候选包只能由 PetVerse 通过[里程碑工具](../tools/milestone.py)申请。工具和 [Milestone candidates](../.github/workflows/milestone.yml) 都不会自动创建标签或 Release。
 
 在可信的仓库根目录使用 Python 3.10+ 和主人已经授权的 [GitHub CLI](https://cli.github.com/manual/gh_api)。本地命令核验登录账号、仓库所有者和管理员权限，使用现有权限写入预留记录并派发工作流。权限不足时停止。Actions 只使用默认令牌的 `contents: read` 和 `actions: read`，不保存 checkout 凭证，无需另设密钥。
 
@@ -51,4 +53,4 @@ python3 tools/milestone.py start "$VERSION" "$SHA" --repair Windows-x64 --review
 
 ## 离线复核
 
-执行 `python3 -B -m unittest discover -s tools/tests -v`。这组[离线用例](../tools/tests/test_milestone.py)模拟 GitHub API、并发认领、异常回执、失败补包、重派和摘要错误，不需要账号、网络、真实档案或分发包。双端运行器与 GitHub 的实际派发、上传仍需在主人授权的里程碑中验证。
+执行 `python3 -B -m unittest discover -s tools/tests -v`。这组[离线用例](../tools/tests/test_milestone.py)模拟 GitHub API、并发认领、异常回执、失败补包、重派和摘要错误，不需要账号、网络、真实档案或分发包。双端运行器与 GitHub 的实际派发、上传将在下一次符合条件的里程碑验证。
