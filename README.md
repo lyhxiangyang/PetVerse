@@ -136,6 +136,7 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 | 共享核心 | `npm run build:core`、`npm run test:core` |
 | 素材校验 | `npm run verify:assets` |
 | macOS | `npm run build:macos`、`npm run test:macos`、`npm run start:macos` |
+| 本机试玩交付 | 验收后运行 `npx nx run macos:preview`，详见 [Mac 安装与更新](apps/macos/README.md)。 |
 | Windows | `npm run build:windows`、`npm run test:windows`、`npm run start:windows` |
 
 ### 共享核心
