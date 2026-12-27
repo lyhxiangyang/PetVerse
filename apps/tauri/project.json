@@ -1,0 +1,9 @@
+{
+  "name": "tauri",
+  "implicitDependencies": ["assets"],
+  "targets": {
+    "build": { "command": "python3 tools/build.py tauri" },
+    "start": { "command": "python3 tools/run.py start tauri" },
+    "stop": { "command": "python3 tools/run.py stop tauri" }
+  }
+}

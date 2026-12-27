@@ -1,0 +1,24 @@
+{
+  "productName": "PetVerse Tauri",
+  "version": "1.0.0",
+  "identifier": "local.petverse.benchmark.tauri",
+  "build": { "frontendDist": "../../out/web" },
+  "app": {
+    "macOSPrivateApi": true,
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "title": "星月龙猫 · PixiJS",
+      "width": 192, "height": 192, "resizable": false,
+      "focus": false, "focusable": false, "visible": false,
+      "acceptFirstMouse": true, "decorations": false,
+      "transparent": true, "shadow": false, "alwaysOnTop": true,
+      "backgroundThrottling": "disabled",
+      "dragDropEnabled": false, "incognito": true
+    }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["../../out/pet.png"] }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "bench",
+  "implicitDependencies": ["native", "tauri"],
+  "targets": {
+    "test": { "command": "python3 -m unittest discover -s tools/tests -v", "cache": false },
+    "verify": { "command": "python3 tools/run.py verify", "dependsOn": ["^build"] },
+    "measure": { "command": "python3 tools/run.py measure", "dependsOn": ["^build"] },
+    "report": { "command": "python3 tools/report.py", "cache": false }
+  }
+}

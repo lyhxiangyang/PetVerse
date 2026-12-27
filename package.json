@@ -1,0 +1,26 @@
+{
+  "name": "petverse-mac-lab",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "nx": "NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false NX_INTERACTIVE=false nx",
+    "build": "npm run nx -- run-many -t build -p native tauri",
+    "assets": "npm run nx -- run assets:generate",
+    "native": "npm run nx -- run native:start --skip-nx-cache",
+    "tauri": "npm run nx -- run tauri:start --skip-nx-cache",
+    "stop:native": "npm run nx -- run native:stop --skip-nx-cache",
+    "stop:tauri": "npm run nx -- run tauri:stop --skip-nx-cache",
+    "test": "npm run nx -- run bench:test --skip-nx-cache --output-style=stream",
+    "verify": "npm run nx -- run bench:verify --skip-nx-cache --output-style=stream",
+    "bench": "npm run nx -- run bench:measure --skip-nx-cache --output-style=stream",
+    "report": "npm run nx -- run bench:report --skip-nx-cache"
+  },
+  "dependencies": {
+    "pixi.js": "8.24.0"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "esbuild": "0.28.2",
+    "nx": "24.2.1"
+  }
+}

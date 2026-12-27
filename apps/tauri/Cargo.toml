@@ -1,0 +1,19 @@
+[package]
+name = "petverse-tauri"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.86"
+publish = false
+
+[build-dependencies]
+tauri-build = "=2.6.3"
+cc = "1"
+
+[dependencies]
+tauri = { version = "=2.11.6", features = ["macos-private-api", "custom-protocol"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

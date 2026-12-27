@@ -1,0 +1,6 @@
+{
+  "name": "assets",
+  "targets": {
+    "generate": { "command": "node assets/draw.mjs", "cache": false }
+  }
+}

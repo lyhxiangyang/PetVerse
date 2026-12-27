@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "neverConnectToCloud": true,
+  "useDaemonProcess": false,
+  "analytics": false,
+  "tui": { "enabled": false },
+  "targetDefaults": {
+    "build": { "dependsOn": ["^generate"], "cache": false },
+    "start": { "cache": false },
+    "stop": { "cache": false },
+    "measure": { "cache": false },
+    "verify": { "cache": false }
+  }
+}

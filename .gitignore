@@ -1,0 +1,10 @@
+.DS_Store
+.nx/
+node_modules/
+.cache/
+dist/
+out/
+target/
+apps/tauri/gen/
+__pycache__/
+/reports/baseline/

@@ -1,0 +1,6 @@
+{
+  "identifier": "local-pet",
+  "description": "Local desktop pet only. No core or plugin permissions are needed.",
+  "windows": ["main"],
+  "permissions": []
+}
