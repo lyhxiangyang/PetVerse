@@ -25,7 +25,7 @@ pwsh -NoProfile -File apps/windows/test.ps1
 pwsh -NoProfile -File apps/windows/start.ps1
 ```
 
-`build.ps1` 使用 `libs/contracts/pet_core.h`、`target/release/pet_core.dll` 和 `assets/starmoon/`，输出 `dist/win/`。采用静态 C++ 运行库、UTF-8 源码、Unicode Win32 API 和 Per-Monitor V2 清单。程序按自身绝对路径载入 DLL，核对全部 v1 入口和版本。开发期可将 `PV_EXCHANGE` 指向含正式头文件、`starmoon/` 和可选正式 DLL 的独立交换目录。常规构建不需要该变量。
+`build.ps1` 使用 `libs/contracts/pet_core.h`、`target/release/pet_core.dll` 和 `assets/starmoon/`，输出 `dist/win/`。构建时用 Node 标准库将现有的方形 RGBA8 头像打包成 16 到 256 像素的六档应用图标。采用静态 C++ 运行库、UTF-8 源码、Unicode Win32 API 和 Per-Monitor V2 清单。程序按自身绝对路径载入 DLL，核对全部 v1 入口和版本。开发期可将 `PV_EXCHANGE` 指向含正式头文件、`starmoon/` 和可选正式 DLL 的独立交换目录。常规构建不需要该变量。
 
 ## 无人值守验证
 

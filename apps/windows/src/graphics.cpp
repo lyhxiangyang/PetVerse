@@ -21,14 +21,14 @@ Assets::Assets(const fs::path& folder) {
                     static_cast<BYTE*>(data.Scan0) + y * data.Stride, columns * cell * 4);
     }
     sheet.UnlockBits(&data);
-    g::Bitmap small(48, 48, PixelFormat32bppPARGB);
+    g::Bitmap badge(48, 48, PixelFormat32bppPARGB);
     {
-        g::Graphics graphics(&small);
+        g::Graphics graphics(&badge);
         quality(graphics);
         graphics.Clear(g::Color(0, 0, 0, 0));
         drawPortrait(graphics, *portrait, 0, 0, 48);
     }
-    small.GetHICON(&icon);
+    badge.GetHICON(&icon);
 }
 
 void drawPortrait(g::Graphics& graphics, g::Bitmap& portrait, float x, float y, float size) {

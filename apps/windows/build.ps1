@@ -49,7 +49,9 @@ New-Item -ItemType Directory -Force -Path $obj, $out, "$out/starmoon" | Out-Null
 $sources = (Get-ChildItem -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/tests" -Filter '*.cpp' -File).FullName
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    & rc.exe /nologo "/fo$resource" PetVerse.rc
+    & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
+    if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
+    & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
     if ($LASTEXITCODE) { throw "rc.exe failed with code $LASTEXITCODE" }
     Set-Location -LiteralPath $obj
     $options = @('/nologo', '/std:c++17', '/permissive-', '/EHsc', '/utf-8', '/W4', '/O2', '/MT',
