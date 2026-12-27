@@ -134,11 +134,11 @@ function peek(src, i) {
   over(out, place(head, offset, 0, 0, bob), (x, y) => {
     const u = x + offset, v = y - bob
     const chin = 169 - .003 * (u - 157) ** 2
-    const shoulder = 189 - Math.max(0, u - 103) * .83
+    const shoulder = 154 + Math.sqrt(Math.max(0, 49 ** 2 - (u - 92) ** 2))
     return (Math.max(chin, shoulder) - v) / 2
   })
   for (const [cy, top] of [[128, true], [177, false]]) {
-    const shift = top ? 9 : -9 + Math.round(bob * .4)
+    const shift = top ? 5 + bob : -4 + Math.round(bob * .4)
     over(out, place(src, 59, cy, 0, cy + shift),
       (x, y) => (17 - Math.hypot(x - 7, (y - cy - shift) * .9)) / 2)
   }
@@ -146,23 +146,26 @@ function peek(src, i) {
 }
 
 function climb(high, low, i) {
-  const step = i >= 2 && i <= 5
-  const phase = i % 4
-  // One forepaw stays planted while its partner unhooks, descends and
-  // catches the edge. Bend the wrists separately from the tucked knee.
+  // The core pauses on beats 0 and 4, then drops the window. The paw that
+  // stays on the edge slides UP in the tile as its partner reaches down.
+  const extended = i < 2 || i >= 6
+  const upper = [78, 71, 65, 75, 81, 76, 69, 60][i]
+  const lower = [143, 135, 121, 114, 123, 133, 143, 149][i]
+  const release = [0, 8, 12, 5][i % 4]
   const bob = [0, 2, 5, 3, 0, -2, -4, -3][i]
-  return bend(step ? low : high, (x, y) => {
-    const arm = ramp(x, 64, 18)
-    const upper = arm * band(y, step ? 78 : 71, 14, 36)
-    const lower = arm * band(y, step ? 141 : 124, 15, 36)
-    const brace = arm * ramp(y, 147, 166)
-    const release = [0, 8, 12, 4][phase]
-    const swing = [0, 6, 2, -5][phase]
-    const free = i < 4 ? upper : lower
-    const planted = i < 4 ? lower : upper
+  return bend(extended ? low : high, (x, y) => {
+    // Keep each palm rigid. The forearms share the displacement in
+    // between while the nearer knee changes from bent to outstretched.
+    const t = ramp(y, upper + 12, lower - 12)
+    const arm = ramp(x, 30 + 18 * t, 13)
+    const du = (extended ? 78 : 71) - upper
+    const dl = (extended ? 141 : 124) - lower
+    const wrists = arm * ramp(y, upper - 38, upper - 13) * ramp(y, lower + 42, lower + 14)
+    const free = arm * band(y, i < 4 ? upper : lower, 15, 33)
+    const brace = ramp(x, 64, 18) * ramp(y, 155, 169)
     const tail = ramp(x, 95, 136) * ramp(y, 75, 122)
     return [x + 54 + 10 * brace - release * free,
-      y - bob + swing * free - (phase - 1.5) * 3 * planted + bob * 1.8 * tail]
+      y + (du * (1 - t) + dl * t) * wrists + bob * (wrists - 1 + 1.8 * tail)]
   })
 }
 
@@ -170,18 +173,17 @@ function hang(src, star, i) {
   const phase = i * Math.PI / 4
   const swing = Math.sin(phase)
   const bounce = 1 - Math.cos(phase * 2)
-  const body = bend(src, (x, y) => {
+  const out = bend(src, (x, y) => {
     const arms = ramp(Math.abs(x - 128), 35, 41) * ramp(y, 76, 23)
     const hips = ramp(y, 95, 184)
     const foot = ramp(y, 164, 193) * band(x, 125, 32, 43)
     const tail = ramp(x, 156, 172) * ramp(y, 161, 193)
-    return [x - swing * (hips * 7 + tail * 6),
-      y + 21 * arms - bounce * (1 - arms) + 5 * swing * foot * Math.sign(x - 124) + 6 * tail * Math.cos(phase)]
+    // Stop the wing mask in the gap above the moving tail.
+    const wing = ramp(Math.abs(x - 127), 45, 57) * ramp(y, 99, 110) * ramp(y, 159, 150)
+    const dx = swing * (hips * 7 + tail * 6)
+    const dy = 21 * arms - bounce * (1 - arms) + 5 * swing * foot * Math.sign(x - 124) + 6 * tail * Math.cos(phase)
+    return turn(x - dx, y + dy, x < 128 ? 92 : 163, 120, Math.sign(x - 128) * 5 * wing * swing)
   })
-  const flap = joint(body, 92, 120, -5 * swing,
-    (x, y) => Math.min((80 - x) / 10, (y - 99) / 11, (165 - y) / 12))
-  const out = joint(flap, 163, 120, 5 * swing,
-    (x, y) => Math.min((x - 174) / 11, (y - 99) / 11, (165 - y) / 12))
   over(out, place(star, 11, 11, 30 + 3 * swing, 37 - 6 * swing, 16 * swing))
   glint(out, 20, 19, [2, 4, 6, 4, 2, 0, 0, 0][i])
   glint(out, 220, 26, [4, 2, 0, 2, 5, 9, 12, 8][i])

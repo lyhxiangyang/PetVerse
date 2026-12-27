@@ -144,6 +144,38 @@ test('new poses retain a solid 60 px drag target throughout each action', () => 
   }
 })
 
+test('only the intended gold sparkles are detached from the new silhouettes', () => {
+  for (let i = 47; i < frames.length; i++) {
+    const { data } = frames[i]
+    const visible = new Set()
+    for (let p = 0; p < 256 * 256; p++) if (data[4*p + 3]) visible.add(p)
+    let bodies = 0
+    while (visible.size) {
+      const first = visible.values().next().value
+      const stack = [first]
+      visible.delete(first)
+      let size = 0, gold = true, core = false
+      while (stack.length) {
+        const p = stack.pop(), x = p % 256, y = p >> 8
+        size++
+        gold &&= data[4*p] > data[4*p + 2]
+        core ||= data[4*p + 3] === 255
+        for (let v = y-1; v <= y+1; v++) for (let u = x-1; u <= x+1; u++) {
+          if (u >= 0 && u < 256 && visible.delete(256*v + u)) stack.push(256*v + u)
+        }
+      }
+      if (size > 8000) bodies++
+      else {
+        const x = first % 256, y = first >> 8
+        const tap = i >= 58 && i <= 60 && x > 190 && y < 110
+        const hang = i >= 87 && (x < 45 || x > 205) && y < 50
+        assert((tap || hang) && size >= 9 && gold && core, 'stray pixels on tile ' + i)
+      }
+    }
+    assert.equal(bodies, 1, 'disconnected body on tile ' + i)
+  }
+})
+
 function contacts(im, from, to, top = false) {
   let count = 0
   for (let n = from; n < to; ++n) {
@@ -167,14 +199,26 @@ test('peek exposes the face from x=0, then hides again with the far side clear',
 })
 
 test('climb alternates front grips with a hind paw braced against the left edge', () => {
-  const grips = frames.slice(79, 87).map(im => {
+  const support = []
+  const grips = frames.slice(79, 87).map((im, i) => {
     assert(contacts(im, 205, 246) >= 10)
+    let total = 0, sum = 0
+    for (let y = i < 4 ? 106 : 50; y < (i < 4 ? 161 : 100); ++y) {
+      const a = alpha(im, 0, y)
+      total += a
+      sum += y * a
+    }
+    support.push(sum / total)
     return [contacts(im, 50, 100) >= 10, contacts(im, 106, 161) >= 10]
   })
   assert.deepEqual(grips, [
     [true, true], [false, true], [false, true], [false, true],
     [true, true], [true, false], [true, false], [true, false]
   ])
+  for (const beat of [0, 4]) {
+    for (let i = beat; i < beat + 3; ++i) assert(support[i] > support[i+1], 'grip follows the drop')
+    assert(support[beat] - support[beat+3] > 18)
+  }
 })
 
 test('hang has two fixed paw grips on y=0, a clear gap over the horns and local starlight', () => {
