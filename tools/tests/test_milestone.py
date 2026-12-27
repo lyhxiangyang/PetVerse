@@ -47,6 +47,7 @@ class FakeGitHub:
         self.master = SHA
         self.check = run_info(10, self.flows["checks.yml"], "push")
         self.jobs = {10: [job(11, 10, MAC, True), job(12, 10, WIN, True)]}
+        self.attempts = {}
         self.tags, self.releases, self.runs, self.artifacts = [], [], [], []
         self.files = {}
         self.ref = None
@@ -73,8 +74,12 @@ class FakeGitHub:
                     return [self.releases]
                 if key == "/actions/artifacts":
                     field, items = "artifacts", self.artifacts
+                elif key.endswith("/artifacts"):
+                    field = "artifacts"
+                    items = [a for a in self.artifacts if a["workflow_run"]["id"] == int(key.split("/")[3])]
                 elif key.endswith("/jobs"):
-                    field, items = "jobs", self.jobs[int(key.split("/")[3])]
+                    number, attempt = int(key.split("/")[3]), int(key.split("/")[5])
+                    field, items = "jobs", self.jobs.get((number, attempt), self.jobs[number])
                 elif key.endswith("/runs"):
                     field = "workflow_runs"
                     items = [self.check] if "/1/" in key else self.runs
@@ -83,6 +88,8 @@ class FakeGitHub:
                 return [dict(total_count=len(items), **{field: copy.deepcopy(items)})]
             if key.startswith("/git/commits/"):
                 return self.commits[key.split("/")[-1]]
+            if key.startswith("/actions/runs/") and "/attempts/" in key:
+                return self.attempts[int(key.split("/")[3]), int(key.split("/")[5])]
             if key.startswith("/actions/workflows/"):
                 return self.flows[key.split("/")[-1]]
             return {
@@ -383,6 +390,87 @@ class MilestoneTests(unittest.TestCase):
             self.launch()
         self.assertTrue(m.state()[1]["pending"])
         self.assertFalse(self.api.runs)
+
+    def lose_receipt(self):
+        original = self.api.write
+
+        def lost(path, method, body):
+            result = original(path, method, body)
+            if path.endswith("/dispatches"):
+                raise TimeoutError("GitHub received dispatch, response lost")
+            return result
+
+        with patch.object(self.api, "write", lost), self.assertRaises(TimeoutError):
+            self.launch()
+        run = self.api.runs[-1]
+        run.update(status="completed", conclusion="failure")
+        self.api.jobs[100] = [dict(id=111, run_id=100, head_sha=SHA, name="admit",
+                                  status="completed", conclusion="failure", steps=[])]
+        return self.api.head
+
+    def test_lost_receipt_needs_review_of_unique_failed_admission(self):
+        claim = self.lose_receipt()
+        with self.assertRaises(ValueError):
+            m.close(claim)
+        with self.assertRaises(ValueError):
+            m.recover(100, None)
+        m.recover(100, claim)
+        audit = m.state()[1]["denied"][0]
+        self.assertEqual((audit["run"], audit["actor"], audit["sha"]), (100, m.OWNER, SHA))
+        self.assertIn(claim, audit["title"])
+        self.assertEqual(len(self.api.runs), 1)
+        self.launch()
+        self.assertEqual(self.guard(), [MAC, WIN])
+
+    def test_recovery_rejects_ambiguous_or_untrusted_evidence(self):
+        claim = self.lose_receipt()
+        run = self.api.runs[0]
+        for item, change in [(run, {"head_sha": "b" * 40}), (run, {"status": "queued"}),
+                             (run, {"display_title": "different"}), (run, {"actor": {"login": "other"}}),
+                             (self.api.jobs[100][0], {"conclusion": "success"})]:
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(ValueError):
+                m.recover(100, claim)
+        self.api.runs.append(dict(run, id=101))
+        with self.assertRaises(ValueError):
+            m.recover(100, claim)
+        self.api.runs.pop()
+        self.api.artifacts.append(dict(id=222, workflow_run={"id": 100}))
+        with self.assertRaises(ValueError):
+            m.recover(100, claim)
+        self.assertEqual(claim, self.api.head)
+
+    def test_unrelated_completed_startup_failure_and_skipped_do_not_block(self):
+        for number, conclusion in [(70, "skipped"), (71, "startup_failure")]:
+            self.api.runs.append(dict(id=number, status="completed", conclusion=conclusion,
+                                      display_title="Earlier candidate", head_sha="c"*40))
+        self.launch()
+        self.assertEqual(len(self.api.runs), 3)
+
+    def test_gui_dispatch_without_admission_can_be_reviewed_but_not_packaged(self):
+        run = run_info(90, self.api.flows["milestone.yml"], "workflow_dispatch")
+        run.update(display_title="PetVerse invalid gui input", conclusion="skipped")
+        self.api.runs.append(run)
+        self.api.jobs[90] = []
+        with self.assertRaises(ValueError):
+            self.launch()
+        m.recover(90, None)
+        self.assertEqual(len(self.api.runs), 1)
+        self.launch()
+        self.assertEqual(len(self.api.runs), 2)
+
+    def test_denied_rerun_preserves_original_success_but_not_new_job_evidence(self):
+        self.launch()
+        self.api.finish()
+        run = self.api.runs[0]
+        self.api.attempts[100, 1] = copy.deepcopy(run)
+        run.update(run_attempt=2, conclusion="skipped")
+        self.api.jobs[100, 2] = [dict(id=402, run_id=100, head_sha=SHA, status="completed",
+                                     conclusion="skipped", name="Package " + WIN, steps=[])]
+        m.verify(V, SHA)
+        self.api.jobs[100, 2][0]["conclusion"] = "success"
+        with self.assertRaises(ValueError):
+            m.verify(V, SHA)
+        self.assertEqual(len(self.api.runs), 1)
 
     def test_api_failure_or_truncated_page_is_not_absence(self):
         for error in [PermissionError("forbidden"), TimeoutError("unavailable")]:

@@ -24,7 +24,8 @@ PLATFORMS = {
 NATIVE_STEPS = ("Install native Rust toolchain", "Install dependencies",
                 "Build and test with Nx", "Validate native test report")
 PACKAGE_STEPS = ("Check reservation", "Package and verify ZIP", "Upload ZIP", "Verify uploaded SHA-256")
-TERMINAL = {"success", "failure", "cancelled", "timed_out"}
+TERMINAL = {"success", "failure", "cancelled", "timed_out", "skipped", "startup_failure",
+            "action_required", "neutral", "stale"}
 
 
 def require(condition, message):
@@ -188,6 +189,71 @@ def milestone_runs(current=None):
     return flow, {run["id"]: run for run in runs}
 
 
+def not_admitted(run):
+    """Require positive evidence that this attempt never entered a package job."""
+    require(run["status"] == "completed" and run["conclusion"] in TERMINAL, "Not terminal")
+    results = jobs(run)
+    require(results or run["conclusion"] in {"startup_failure", "skipped", "cancelled"},
+            "Missing admission evidence")
+    for job in results:
+        require(job["run_id"] == run["id"] and job["head_sha"] == run["head_sha"] and
+                job["status"] == "completed", "Wrong admission evidence")
+        if job["name"] == "admit":
+            require(job["conclusion"] in {"failure", "cancelled", "timed_out", "skipped", "startup_failure"}
+                    and not any(s["name"] in PACKAGE_STEPS for s in job["steps"]), "Admission succeeded")
+        else:
+            require(job["conclusion"] == "skipped" and
+                    all(s["conclusion"] == "skipped" for s in job["steps"]), "A package job ran")
+
+
+def first_attempt(run):
+    # Rerunning even one failed job changes the top-level attempt and conclusion.
+    # Disregard only demonstrably denied attempts. Never credit their results.
+    for number in range(run["run_attempt"] - 1, 0, -1):
+        not_admitted(run)
+        earlier = gh(f"/actions/runs/{run['id']}/attempts/{number}")
+        require(earlier["run_attempt"] == number and earlier["status"] == "completed" and
+                earlier["conclusion"] in TERMINAL and all(earlier[k] == run[k] for k in
+                ("id", "head_sha", "workflow_id", "path", "event", "head_branch", "display_title")),
+                "Mismatched run attempt")
+        run = earlier
+    return run
+
+
+def rejection(run):
+    not_admitted(run)
+    require(not rows(f"/actions/runs/{run['id']}/artifacts", "artifacts"), "Run has artifacts")
+    return dict(run=run["id"], sha=run["head_sha"], actor=run["actor"]["login"],
+                title=run["display_title"])
+
+
+def recover(number, expected):
+    """Record an owner-reviewed, unadmitted dispatch. This cannot authorize a build."""
+    repository(local=True)
+    oid, record = state()
+    pending = record["pending"]
+    require(not record["active"] and expected == (oid if pending else None),
+            "Wrong pending reservation or a batch is still active")
+    flow, runs = milestone_runs()
+    run = first_attempt(runs[number])
+    require(re.fullmatch(SHA, run["head_sha"]) and run["run_attempt"] == 1, "Invalid dispatch identity")
+    check_origin(run, flow, run["head_sha"], "workflow_dispatch")
+    denied = record.setdefault("denied", [])
+    require(not any(r["run"] == number for r in record["history"] + denied), "Already recorded")
+    if pending:
+        matches = [r["id"] for r in runs.values() if oid in r["display_title"].split()]
+        require(matches == [number] and run["head_sha"] == pending["sha"] and
+                run["actor"]["login"] == run["triggering_actor"]["login"] == OWNER and
+                run["display_title"] == f"PetVerse {pending['version']} {pending['sha']} {oid}",
+                "Unbound run does not uniquely match the pending claim")
+    denied.append(rejection(run))
+    require(not any(a["workflow_run"]["id"] == number for a in rows("/actions/artifacts", "artifacts")),
+            "Repository still lists an artifact for this run")
+    record["pending"] = None
+    advance(oid, record, oid or gh("/git/ref/heads/master")["object"]["sha"])
+    print(f"Reviewed unadmitted run {number}; no packages authorized")
+
+
 def plan(record, version, sha, repair=None, reviewed=None, current=None, platform=None):
     """Accept only artifacts linked to an owner's exact dispatch receipt and successful job."""
     check_master(version, sha)
@@ -195,8 +261,12 @@ def plan(record, version, sha, repair=None, reviewed=None, current=None, platfor
     history = [r for r in record["history"] if r["version"] == version or r["sha"] == sha]
     issued = {r["run"]: r for r in history}
     require(len(issued) == len(history) and issued.keys() <= runs.keys(), "Missing or duplicate run history")
+    denied = {r["run"]: r for r in record.get("denied", [])}
     for run in runs.values():
         if run["head_sha"] == sha or version in run["display_title"].split():
+            if run["id"] in denied:
+                require(rejection(first_attempt(run)) == denied[run["id"]], "Changed review evidence")
+                continue
             require(run["id"] in issued, "Unrecognized milestone run for version or SHA")
     artifacts = rows("/actions/artifacts", "artifacts")
     relevant = []
@@ -209,6 +279,8 @@ def plan(record, version, sha, repair=None, reviewed=None, current=None, platfor
     verified = set()
     for request in history:
         run = runs[request["run"]]
+        if run["id"] != current:
+            run = runs[request["run"]] = first_attempt(run)
         require(request["sha"] == sha and request["version"] == version, "Version or SHA already reserved")
         check_origin(run, flow, sha, "workflow_dispatch")
         require(run["run_attempt"] == 1 and run["actor"]["login"] == run["triggering_actor"]["login"] ==
@@ -293,6 +365,9 @@ def close(expected):
     _, runs = milestone_runs()
     if record["active"]:
         require(record["history"][-1]["run"] in runs, "Bound run not found")
+    else:
+        require(not any(oid in r["display_title"].split() for r in runs.values()),
+                "A dispatch exists for this claim; inspect it and use recover")
     record.update(active=False, pending=None)
     advance(oid, record, None)
     print("Reservation closed; dispatch history preserved")
@@ -351,6 +426,9 @@ def main():
     inspect.add_argument("sha")
     commands.add_parser("status")
     commands.add_parser("close").add_argument("reservation")
+    review = commands.add_parser("recover")
+    review.add_argument("run", type=int)
+    review.add_argument("--reservation")
     commands.add_parser("guard").add_argument("platform", choices=PLATFORMS, nargs="?")
     args = parser.parse_args()
     if args.command == "guard":
@@ -363,6 +441,8 @@ def main():
         verify(args.version, args.sha)
     elif args.command == "close":
         close(args.reservation)
+    elif args.command == "recover":
+        recover(args.run, args.reservation)
     else:
         repository(local=True)
         head, record = state()
