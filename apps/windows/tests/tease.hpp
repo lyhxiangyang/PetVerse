@@ -1,18 +1,26 @@
 #pragma once
 
 #include "transitions.hpp"
+#include <set>
 
 namespace pv::test {
 
 struct Tease {
     double farDx = 0, runDx = 0;
     unsigned floor = 0, ledge = 0;
-
-    void write(std::ostream& out) const {
-        out << R"("tease_far_dx_pt":)" << farDx << R"(,"tease_run_dx_pt":)" << runDx
-            << R"(,"tease_miss_floor":)" << floor << R"(,"tease_miss_ledge":)" << ledge;
-    }
 };
+
+inline void writePlayReport(std::ostream& out, unsigned checked, const std::set<unsigned>& seen,
+                            const Tease& play) {
+    out << R"("tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
+        << R"(,"transition_tiles":)" << transitionTiles << R"(,"transition_seen":[)";
+    for (const auto tile : seen) {
+        if (tile != actionTiles) out << ',';
+        out << tile;
+    }
+    out << R"(],"tease_far_dx_pt":)" << play.farDx << R"(,"tease_run_dx_pt":)" << play.runDx
+        << R"(,"tease_miss_floor":)" << play.floor << R"(,"tease_miss_ledge":)" << play.ledge;
+}
 
 // 每组使用新的内存会话。绝对诱饵坐标从起始帧算一次，后续运动不能
 // 拖着诱饵走。104 点在 150% 下连同窗角的 1/3 点偏移一起换算。
@@ -202,9 +210,34 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
             driver.tick(400);
             check(f.x == home.x && f.y == home.y && driver.support() == 81, "left the blocked ledge");
 
+            const auto corner = [&] {
+                window(81, sign > 0 ? 120 : edge, 300, sign > 0 ? edge : 840, 480);
+            };
+            // 消息积压跨过下一次接触时刻。若未在推进前刷新，便会穿过
+            // 刚刚移入的同高或更高窗沿。落稳后仍须随 83 号窗平移。
+            list = {};
+            corner();
+            place(true);
+            outward(false);
+            driver.tick(375);
+            check(!driver.support() && f.action == 20, "expected a detached airborne chase");
+            const int top = sign > 0 ? 230 : 300;
+            list = {};
+            window(83, 36, top, 964, 680);
+            corner();
+            driver.tick(260);
+            check(driver.support() == 83 && f.action == 8 && f.y == top - foot,
+                  "late tick crossed an incoming window");
+            const double contact = f.x;
+            list = {};
+            window(83, 56, top + 18, 984, 698);
+            driver.tick(400);
+            check(driver.support() == 83 && f.action == 15 && std::abs(f.x - contact - 20) < .01 &&
+                      f.y == top + 18 - foot, "lost the moving landing window");
+
             for (const bool lower : {false, true}) {
                 list = {};
-                window(81, sign > 0 ? 120 : edge, 300, sign > 0 ? edge : 840, 480);
+                corner();
                 const auto catchWindow = [&] { window(82, 36, 540, 964, 680); };
                 if (lower && sign > 0) catchWindow();
                 place(true);

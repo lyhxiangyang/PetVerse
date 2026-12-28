@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 
 namespace pv::test {
 
@@ -211,8 +212,12 @@ int main(int argc, char** argv) {
             std::cout << timeline.samples.size() << " transition samples, " << timeline.height
                       << " sequences at 96pt, all " << pv::transitionTiles
                       << " transition tiles at 96/104pt" << std::endl;
+            std::set<unsigned> seen;
+            for (const auto& s : timeline.samples) {
+                if (pv::transition(s.shot.frame.tile)) seen.insert(s.shot.frame.tile);
+            }
             std::cout << '{';
-            tease.write(std::cout);
+            pv::test::writePlayReport(std::cout, pv::actionTiles, seen, tease);
             std::cout << '}' << std::endl;
         }
         pv::test::Driver driver(list);

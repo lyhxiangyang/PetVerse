@@ -110,7 +110,7 @@ unsigned checkTiles(const Assets& assets) {
             PvFrame pose{};
             pose.adopted = 1;
             pose.tile = i;
-            pose.action = transition(i) || i < 103 ? 15 : i < 111 ? 16 : 17;
+            pose.action = i >= 235 ? 6 : transition(i) || i < 103 ? 15 : i < 111 ? 16 : 17;
             for (const auto size : {96, 104, 144, 156}) {
                 std::vector<Pixel> body(size * size);
                 for (const bool left : {false, true}) {
@@ -118,8 +118,9 @@ unsigned checkTiles(const Assets& assets) {
                     rasterize(assets.atlas, i, body.data(), size, left, false);
                     if (transition(i)) {
                         for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
-                            if (hasInk(body.data(), size, x, y))
-                                require(touchAt(pose, {x, y}, size) == Command::Pat, "transition zone");
+                            if (!hasInk(body.data(), size, x, y)) continue;
+                            const auto event = touchAt(pose, {x, y}, size);
+                            require(flying(pose.action) ? !event : event == Command::Pat, "transition zone");
                         }
                         continue;
                     }
@@ -242,6 +243,7 @@ struct SelfTest {
     void zones();
     void transitions();
     void transitionTouches();
+    void playInput();
     std::vector<Pixel> sprite() const;
     void enter() { mouse(grip()); }
     void leave() { send(WM_MOUSELEAVE); }
@@ -413,6 +415,7 @@ void SelfTest::transitions() {
         transitionTouches();
     }
     evidence.tease = test::tease(*this, list, timeline);
+    playInput();
     app.testWindows_ = nullptr;
     timeline.layout();
     std::ofstream trace(output / L"transitions.csv");
@@ -430,6 +433,74 @@ void SelfTest::transitions() {
         }
     }
     capture(L"transitions.png", board);
+}
+
+void SelfTest::playInput() {
+    for (const int size : {96, 104}) {
+        const Scale dpi{size == 96 ? 96U : 144U};
+        const auto place = [&] {
+            reset({0, 0, dpi.pixels(1000), dpi.pixels(720)}, dpi);
+            command(size == 96 ? Command::Small : Command::Large);
+            drop(400, 720 - size);
+            tick(350);
+        };
+        const auto lure = [&](int dy) {
+            return Point{dpi.pixels(400 + size / 2 + 256 * size / 96.),
+                         dpi.pixels(720 - size / 2 + dy * size / 96.)};
+        };
+        const auto stalk = [&] {
+            test::sampleAt(*this, lure(-12));
+            test::sampleAt(*this, lure(-36));
+            require(frame().tile == 231 && pointerWake() == 60, "no candidate before interrupted play");
+        };
+        place();
+        enum class Block { Button, Covered, Unavailable, Offscreen, Corner, Body };
+        for (const auto reason : {Block::Button, Block::Covered, Block::Unavailable,
+                                  Block::Offscreen, Block::Corner, Block::Body}) {
+            stalk();
+            const auto before = samples();
+            target(lure(-60));
+            app.testButtons_ = reason == Block::Button;
+            app.testCovered_ = reason == Block::Covered;
+            if (reason == Block::Unavailable) app.testPointer_.reset();
+            if (reason == Block::Offscreen) target({-1, 300});
+            if (reason == Block::Corner) cursor(app.origin_, HTTRANSPARENT, false);
+            if (reason == Block::Body) cursor(grip(), HTCLIENT, true);
+            tick(60);
+            require(samples() == before + (app.testButtons_ || app.testCovered_ ? 0U : 1U) &&
+                        pointerWake() == 180 && frame().action == 15 && !transition(frame().tile) &&
+                        frame().x == 400 && frame().y == 720 - size, "blocked pointer retained play");
+            app.testButtons_ = app.testCovered_ = false;
+            leave();
+        }
+        stalk();
+        app.beginMenu();
+        require(!delay() && !pointerWake() && !transition(frame().tile), "menu kept a play candidate");
+        app.endMenu(0);
+
+        // 按下命中的是本次伏低过渡，即使清除候选后马上变回脸或肚皮，
+        // 待判定的单击也只能是摸摸。另测不等 WM_TIMER 派发就到期的主时钟。
+        place();
+        stalk();
+        const auto p = grip();
+        pointer(WM_LBUTTONDOWN, p, 1);
+        pointer(WM_LBUTTONUP, p, 10);
+        require(!pointerWake() && app.gesture_.waiting(), "stalk stole the pending click");
+        tick(491);
+        send(WM_TIMER, clickTimer);
+        require(frame().action == 4 && app.feedback_, "pressed stalk became a zone touch");
+        place();
+        const auto count = samples();
+        for (int t = 1; t <= 967; ++t) {
+            target(lure(t <= 180 ? -12 : t <= 240 ? -36 : -60));
+            ++app.testTime_;
+            app.serviceTimer();
+            if (t == 300) require(frame().tile == 135, "input traffic starved chase wind-up");
+        }
+        observe();
+        require(frame().action == 15 && frame().x - 400 >= 128 && samples() >= count + 11,
+                "input traffic starved the pointer or animation");
+    }
 }
 
 void SelfTest::transitionTouches() {
@@ -1216,15 +1287,8 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     core.close();
     std::ofstream report(output / L"report.json");
     const auto& arc = evidence.paths.front();
-    report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
-           << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
-           << R"(,"transition_tiles":)" << transitionTiles << R"(,"transition_seen":[)";
-    for (const auto tile : evidence.transitions) {
-        if (tile != actionTiles) report << ',';
-        report << tile;
-    }
-    report << "],";
-    evidence.tease.write(report);
+    report << std::boolalpha << R"({"passed":true,"abi":)" << core.version() << ',';
+    test::writePlayReport(report, checked, evidence.transitions, evidence.tease);
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
