@@ -40,7 +40,6 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
-        try test.testTransitions()
         try test.testNativeHit()
         try test.testWindowFilter()
         try test.testWindows(native: false)
@@ -63,6 +62,8 @@ final class SelfTest {
         let missing = Set(1...UInt32(Artwork.clips.count)).subtracting(test.observedActions)
         try test.expect(missing.isEmpty, "未实际触发动作 \(missing.sorted())")
         try test.exportLiveTiles()
+        // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
+        try test.testTransitions()
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
