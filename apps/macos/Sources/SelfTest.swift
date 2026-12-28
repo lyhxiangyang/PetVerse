@@ -34,6 +34,7 @@ final class SelfTest {
         let test = SelfTest(art: try Artwork.bundled(), output: output)
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
         try test.testNativeHit()
+        try test.testWindowFilter()
         try test.testGeometryAndInput()
         try test.testQuietTime()
         try test.testSprites()
