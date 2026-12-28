@@ -1,5 +1,7 @@
 //! Every on-disk fixture lives in a new random test directory. Exercise
 //! real SQLite write locks through a second independent connection.
+mod unlock;
+
 use super::{FileDb, version_one};
 use crate::{
     Handle, PvFrameEx,
