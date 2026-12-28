@@ -1,4 +1,4 @@
-//! 用一次短时采样识别靠近和轻晃。落稳后只保留节拍，不记录指针轨迹。
+//! 只保存一个短时绝对坐标。方向和节拍用来区分逗引、路过和连续接招。
 use crate::action::Action;
 
 const NEAR_MS: u32 = 60;
@@ -7,24 +7,37 @@ const EXPIRE_MS: u64 = 240;
 const STILL_MS: u64 = 360;
 const BOUT_MS: u64 = 1_200;
 const MIN_STEP: f64 = 0.06;
+pub const SAFETY: f64 = 0.66;
+pub const TAKEOFF_MS: u64 = 125;
 
 struct Sample {
     x: f64,
     y: f64,
     at: u64,
     moved_at: u64,
-    // 上一段适速移动是否远离，区分单纯离开和反向逗引。
-    retreat: Option<bool>,
+    motion: Option<Motion>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy)]
+struct Motion {
+    unit: (f64, f64),
+    retreat: bool,
+    speed: f64,
+    segments: u8,
+}
+
+#[derive(Default)]
 struct Rhythm {
     swats: u8,
     jumps: u8,
+    running: bool,
 }
 
 impl Rhythm {
-    fn rest(self) -> u64 {
+    fn rest(&self) -> u64 {
+        if self.running {
+            return 0;
+        }
         match self.swats.max(self.jumps) {
             0 | 1 => 180,
             n if n % 2 == 0 => 480,
@@ -36,6 +49,8 @@ impl Rhythm {
 #[derive(Default)]
 pub(crate) struct Pointer {
     last: Option<Sample>,
+    stalk: Option<(u64, bool)>,
+    playing: bool,
     landed: Option<u64>,
     rhythm: Rhythm,
 }
@@ -45,16 +60,30 @@ impl Pointer {
         *self = Self::default();
     }
 
-    pub fn resume(&mut self, now: u64, play: Play) {
-        self.landed = Some(now);
-        self.rhythm = play.rhythm;
-        if play.action == Action::Swat {
-            self.rhythm.swats = self.rhythm.swats.saturating_add(1);
-            self.rhythm.jumps = 0;
+    pub fn start(&mut self, action: Action) {
+        self.playing = true;
+        self.landed = None;
+        self.stalk = None;
+        self.last = None;
+        self.rhythm.running = action == Action::Run;
+        self.rhythm.swats = if action == Action::Swat {
+            self.rhythm.swats.saturating_add(1)
         } else {
-            self.rhythm.jumps = self.rhythm.jumps.saturating_add(1);
-            self.rhythm.swats = 0;
+            0
+        };
+        self.rhythm.jumps = if action == Action::Chase {
+            self.rhythm.jumps.saturating_add(1)
+        } else {
+            0
+        };
+    }
+
+    pub fn resume(&mut self, now: u64) {
+        if self.playing {
+            self.playing = false;
+            self.landed = Some(now);
         }
+        self.stalk = None;
     }
 
     pub fn expire(&mut self, now: u64) {
@@ -68,7 +97,8 @@ impl Pointer {
     }
 
     pub fn delay(&self, now: u64) -> u32 {
-        if self.landed.is_some_and(|t| now - t < STILL_MS)
+        if self.playing
+            || self.landed.is_some_and(|t| now - t < STILL_MS)
             || self
                 .last
                 .as_ref()
@@ -80,38 +110,48 @@ impl Pointer {
         }
     }
 
+    // 不占用动作时钟。确认下一段就可以直接接跑、扑、拨或手势。
+    pub fn stalk(&self, now: u64) -> Option<(u32, u32, bool)> {
+        let (start, left) = self.stalk?;
+        let age = now - start;
+        let beat = age * 24 / 1_000;
+        let tile = *[231, 232, 233, 234, 233, 232, 231, 230, 229, 228].get(beat as usize)?;
+        Some((tile, Action::Chase.next_tile_ms(age), left))
+    }
+
     pub fn observe(
         &mut self,
         now: u64,
         (x, y): (f64, f64),
         (cx, cy): (f64, f64),
         body: f64,
+        outside: bool,
     ) -> Option<Play> {
         let dx = (x - cx) / body;
         let dy = (y - cy) / body;
         let radius = dx.hypot(dy);
-        if radius > 3. {
+        if radius > 4. {
             self.clear();
             return None;
         }
-        if radius < 0.7 || dx.abs().max(dy.abs()) < 0.66 {
+        if radius < 0.7 || dx.abs().max(dy.abs()) < SAFETY {
             self.last = None;
+            self.stalk = None;
             return None;
         }
 
-        // 只比较绝对坐标。两点都相对当前中心算半径，窗口平移不会产生手势。
         let mut sample = Sample {
             x,
             y,
             at: now,
             moved_at: now,
-            retreat: None,
+            motion: None,
         };
         let mut play = None;
         if let Some(last) = &self.last {
             let elapsed = now - last.at;
-            let step = (x - last.x).hypot(y - last.y) / body;
-            // 高频宿主可以多次上报同一个点。小幅移动允许积累到有效距离。
+            let delta = ((x - last.x) / body, (y - last.y) / body);
+            let step = delta.0.hypot(delta.1);
             if elapsed < 32 || (step < MIN_STEP && elapsed < 120) {
                 return None;
             }
@@ -119,24 +159,60 @@ impl Pointer {
                 sample.moved_at = last.moved_at;
             }
             let speed = step * 1_000. / elapsed as f64;
+            let outward = outside && delta.0 * dx > 0. && (last.x - cx) * dx > 0.;
+            let max_speed = if outward {
+                12.
+            } else if outside && delta.1.abs() > delta.0.abs() {
+                9.
+            } else {
+                6.25
+            };
             if elapsed <= EXPIRE_MS
                 && (MIN_STEP..=0.9).contains(&step)
-                && (0.45..=6.25).contains(&speed)
-                && radius <= 1.9
-                && dy <= 0.55
+                && (0.45..=max_speed).contains(&speed)
+                && (dy <= 0.55 || outside)
             {
+                // 两个半径相对同一个当前中心，自己的移动不是指针动作。
                 let previous = (last.x - cx).hypot(last.y - cy) / body;
                 let retreat = radius - previous > 0.65 * step;
-                sample.retreat = Some(retreat);
-                if let Some(was_retreat) = last.retreat {
-                    // 一个方向的连续靠近、横摆和折返都可确认。第一次单纯离开不追。
-                    if !(was_retreat && retreat && self.landed.is_none())
-                        && self.landed.is_none_or(|t| now - t >= self.rhythm.rest())
-                    {
+                let unit = (delta.0 / step, delta.1 / step);
+                let segments = last.motion.map_or(1, |m| m.segments.saturating_add(1));
+                sample.motion = Some(Motion {
+                    unit,
+                    retreat,
+                    speed,
+                    segments,
+                });
+                if !self.playing && self.stalk(now).is_none() {
+                    self.stalk = Some((now, dx < 0.));
+                }
+                if let Some(prior) = last.motion {
+                    let turn = unit.0 * prior.unit.0 + unit.1 * prior.unit.1 < 0.4;
+                    let vertical = unit.1.abs() > 0.55 && prior.unit.1.abs() > 0.55;
+                    let close = radius.max(previous) <= 1.9;
+                    let following = self.landed.is_some() || self.playing;
+                    let guided =
+                        retreat && prior.retreat && (outward || (segments >= 3 && speed <= 4.));
+                    // 保留近距适速靠近。外圈的横穿即使经过多个采样点也不追。
+                    let approach = !retreat
+                        && (speed < 4.25
+                            || speed + 0.3 < prior.speed
+                            || (segments == 2 && speed <= 4.5))
+                        && (close || (dy <= -0.6 && speed <= 3.5));
+                    let confirmed = turn
+                        || vertical
+                        || guided
+                        || approach
+                        || (following && speed <= 4.)
+                        || (outside && !retreat && speed <= 4.);
+                    let ready = self.landed.is_none_or(|t| now - t >= self.rhythm.rest());
+                    if confirmed && ready {
                         let high = dy <= -0.35 || speed >= 4.25;
-                        play = Some(Play::towards(dx, dy, body, high, self.rhythm));
+                        play = Some(Play::towards(dx, dy, body, high, outside, &self.rhythm));
                     }
                 }
+            } else if step >= MIN_STEP {
+                self.stalk = None;
             }
         }
         self.last = Some(sample);
@@ -144,7 +220,7 @@ impl Pointer {
     }
 }
 
-/// 水平位置随核心时钟前移。高度相对脚下的地面或移动窗沿计算。
+/// 动作 2、18、20 共用追逗时钟。真正离开窗沿后改由 Flight 处理落点。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Play {
     pub action: Action,
@@ -152,48 +228,62 @@ pub(crate) struct Play {
     dx: f64,
     pub rise: f64,
     pub left: bool,
-    rhythm: Rhythm,
+    pub exit: bool,
 }
 
 impl Play {
-    fn towards(dx: f64, dy: f64, body: f64, high: bool, rhythm: Rhythm) -> Self {
-        // 只计真正演过的动作。连拨两次后，若本次离得太近，下次有空间仍可前扑。
+    fn towards(dx: f64, dy: f64, body: f64, high: bool, outside: bool, rhythm: &Rhythm) -> Self {
+        let distance = dx.abs();
+        let overhead = distance < -dy && !outside;
         let eager = rhythm.swats >= 2;
-        let jump = eager || (high && !(rhythm.jumps >= 2 && dy > -0.60 && dx.abs() >= 0.8));
+        let run = !outside && !high && (1.65..2.5).contains(&distance);
+        let jump = outside
+            || distance >= 2.5
+            || eager
+            || (high && !(rhythm.jumps >= 2 && dy > -0.60 && (0.8..1.65).contains(&distance)));
         let scale = if rhythm.jumps % 2 == 0 { 1. } else { 0.88 };
-        let mut reach = (dx.abs() * 0.52).min(0.82) * scale;
         let mut rise = (0.44 - 0.42 * dy).clamp(0.33, 0.94) * scale;
-        // 侧扑停在目标前约一个身位，给下一次轻晃留空间。头顶的指针
-        // 由垂直方向避让，半格为 0.60 B，再留 0.06 B 的点击余量。
-        let overhead = dx.abs() < -dy;
-        if !overhead {
-            let gap = if eager && !high {
-                // 低处先短扑，给在同一侧往返的指针多留些距离。
-                reach = reach.min(0.18);
-                1.02
-            } else if eager {
-                0.90
-            } else {
-                0.96
-            };
-            reach = reach.min((dx.abs() - gap).max(0.));
+        let mut reach;
+        if run {
+            reach = (distance - 0.78).min(1.25);
+            rise = 0.;
+        } else if outside || distance >= 1.9 {
+            let gap = if outside { SAFETY } else { 0.78 };
+            reach = (distance - gap).clamp(0., 2.8);
+            rise = (0.46 + 0.32 * reach - 0.28 * dy.min(0.)).clamp(0.52, 1.65);
         } else {
-            rise = rise.min((-dy - 0.66).max(0.));
+            reach = distance * 0.52 * scale;
+            if !overhead {
+                let gap = if eager && !high {
+                    1.02
+                } else if eager {
+                    0.90
+                } else {
+                    0.96
+                };
+                reach = reach.min((distance - gap).max(0.));
+            }
+        }
+        if overhead {
+            rise = rise.min((-dy - SAFETY).max(0.));
             if reach < 0.05 {
                 reach = 0.;
             }
         }
+        let action = if run {
+            Action::Run
+        } else if jump && (reach >= 0.05 || overhead || outside) {
+            Action::Chase
+        } else {
+            Action::Swat
+        };
         Self {
-            action: if jump && (reach >= 0.05 || overhead) {
-                Action::Chase
-            } else {
-                Action::Swat
-            },
+            action,
             origin: 0.,
             dx: dx.signum() * reach * body,
             rise: rise * body,
             left: dx < 0.,
-            rhythm,
+            exit: outside,
         }
     }
 
@@ -201,21 +291,22 @@ impl Play {
         self.dx != 0.
     }
 
-    fn progress(age: u64) -> f64 {
-        // 前三格蹲伏，起身加速、中段匀速、前爪着地刹停。收爪时不倒退。
-        let t = (age.saturating_sub(125) as f64 / 458.).min(1.);
-        if t < 0.2 {
-            t * t / 0.32
-        } else if t < 0.8 {
-            (t - 0.1) / 0.8
+    pub fn distance(self) -> f64 {
+        self.dx
+    }
+
+    fn progress(self, age: u64) -> f64 {
+        let t = if self.action == Action::Run {
+            age as f64 / Action::Run.cycle_ms() as f64
         } else {
-            1. - (1. - t).powi(2) / 0.32
-        }
+            age.saturating_sub(TAKEOFF_MS) as f64 / 458.
+        };
+        ease(t.min(1.))
     }
 
     // 按当前实际横坐标约束尚未走完的路程，窗口平移不重算已经走过的部分。
     pub fn constrain(&mut self, x: f64, (left, right): (f64, f64), age: u64) -> f64 {
-        let progress = Self::progress(age);
+        let progress = self.progress(age);
         if progress >= 1. {
             self.origin = x;
             self.dx = 0.;
@@ -235,15 +326,26 @@ impl Play {
         self.origin = x;
         self.dx = 0.;
         self.rise = 0.;
+        self.exit = false;
     }
 
     pub fn x(self, age: u64) -> f64 {
-        self.origin + self.dx * Self::progress(age)
+        self.origin + self.dx * self.progress(age)
     }
 
     pub fn height(self, age: u64) -> f64 {
-        let t = (age.saturating_sub(125) as f64 / 500.).min(1.);
+        let t = (age.saturating_sub(TAKEOFF_MS) as f64 / 500.).min(1.);
         let arc = 4. * t * (1. - t);
         self.rise * arc * arc * (2. - arc)
+    }
+}
+
+pub(crate) fn ease(t: f64) -> f64 {
+    if t < 0.2 {
+        t * t / 0.32
+    } else if t < 0.8 {
+        (t - 0.1) / 0.8
+    } else {
+        1. - (1. - t).powi(2) / 0.32
     }
 }

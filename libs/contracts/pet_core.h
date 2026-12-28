@@ -19,11 +19,11 @@ typedef struct PvWindow {
     double left, top, right, bottom;
 } PvWindow;
 
-/* schema 2 的 cellMap。8 列 × 28 行，共 224 个物理格。
+/* schema 2 的 cellMap。8 列 × 29 行，共 232 个物理格。
  * 223 个动作格中，46 复用站姿，另六个收势复用正坐 95（物理格 94）。
- * 8 个过渡格 223..230 对应物理格 216..223。绘制和透明命中都先换算。 */
+ * 16 个过渡格 223..238 对应物理格 216..231。绘制和透明命中都先换算。 */
 static inline uint32_t pv_physical_tile(uint32_t tile) {
-    if (tile >= 231) return UINT32_MAX;
+    if (tile >= 239) return UINT32_MAX;
     if (tile >= 223) return tile - 7;
     if (tile < 46) return tile;
     if (tile == 46) return 0;
@@ -75,8 +75,8 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
 /* Visible normal windows, front to back, stable nonzero IDs. Use full,
  * unclipped rectangles in the bounds coordinate system. The core copies at
  * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in
- * free flight and on the desktop. A pointer chase keeps the launch window
- * ID and lands at the new x. At rest on a window, y + size * 250/256
+ * free flight and on the desktop. An outward leap detaches at takeoff.
+ * Refresh visible ledges in flight, including during action 20. At rest on a window, y + size * 250/256
  * is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
@@ -84,9 +84,10 @@ uint64_t pv_support(void *ctx);
  * After pv_step, query the full interval from the previous sample in ms.
  * Zero disables sampling. When due, send the current position with valid=1,
  * then pv_step(ctx, 0, &frame). Pass x=y=0 for valid=0 (button down or
- * unavailable) and valid=2 (same display, beyond 3 body lengths). Both
- * clear pending samples. A new gesture nearby can play again without
- * leaving the area. See POINTER.md for examples.
+ * unavailable) and valid=2 (same display, beyond 4 body lengths). Both
+ * clear pending samples. Continue observing during play when the delay
+ * is nonzero. Use the current frame centre and B = size * 5/6.
+ * See POINTER.md for examples.
  * Never replay a history. Direct body enter/leave still use events 14/15. */
 void pv_pointer(void *ctx, double x, double y, uint32_t valid);
 uint32_t pv_pointer_delay(void *ctx);
@@ -117,8 +118,9 @@ void pv_event(void *ctx, uint32_t kind);
 /* 0 greeting, 1 affection, 2 joke. */
 uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
 /* ABI v1 的 PvFrame 为 56 字节。action 仍为 1..26 的逻辑行为。
- * tile 是本次实际显示的逻辑格，只能取本动作原画或过渡格 223..230。
+ * tile 是本次实际显示的逻辑格，只能取本动作原画或过渡格 223..238。
  * 223..226 从正坐到趴卧，227..230 从正坐到侧身，均可选帧、倒放、镜像。
+ * 231..234 是伏低摆尾，235..238 是越窗失足。
  * facing_left 为该格的显示朝向。只画这一格，按这一格命中，勿在端上补帧。
  * next_ms 已包含过渡截止。减弱动效时不出过渡格。
  *

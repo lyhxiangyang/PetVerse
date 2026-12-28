@@ -1,7 +1,7 @@
 use crate::PvFrame;
 use crate::action::{Action, HighFive};
 use crate::physics::{Bounds, Climb, Flight, Trip, body};
-use crate::pointer::{Play, Pointer};
+use crate::pointer::{Play, Pointer, TAKEOFF_MS};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
 use crate::transition::{Gait, Pose, Transition};
@@ -158,8 +158,7 @@ impl Pet {
                 self.x = x;
                 self.y = support.y;
                 if let Mode::Play(mut play) = self.mode {
-                    let remaining = play.constrain(self.x, self.limits(), self.now - self.since);
-                    play.rise = play.rise.min(self.headroom(remaining));
+                    self.fit_play(&mut play, self.now - self.since);
                     self.mode = Mode::Play(play);
                 }
                 if let Mode::Travel {
@@ -485,6 +484,7 @@ impl Pet {
         } else {
             match self.mode {
                 Mode::Still(_) => self.transition = Transition::default(),
+                Mode::Air(f, _) if f.is_leap() => self.drop(0., true),
                 Mode::Travel { manual: false, .. }
                 | Mode::Idle(_)
                 | Mode::Play(_)
@@ -544,7 +544,13 @@ impl Pet {
     pub fn pointer_delay(&self) -> u32 {
         if self.autonomous()
             && !self.hovering
-            && matches!(self.mode, Mode::Still(Action::Front | Action::Loaf))
+            && (matches!(
+                self.mode,
+                Mode::Still(Action::Front | Action::Loaf)
+                    | Mode::Travel { manual: false, .. }
+                    | Mode::Idle(_)
+                    | Mode::Play(_)
+            ) || matches!(self.mode, Mode::Air(f, _) if f.is_leap() && self.now - self.since < 417))
             && self.area.right - self.area.left >= self.size()
             && self.area.bottom - self.area.top >= self.size()
         {
@@ -561,6 +567,31 @@ impl Pet {
         })
     }
 
+    fn fit_play(&self, play: &mut Play, age: u64) {
+        let limits = match self.support {
+            Some(s) if play.exit => self
+                .windows
+                .leap_limits(s, self.area, self.size(), play.left),
+            _ => self.limits(),
+        };
+        let forward = play.forward();
+        let reach = play.constrain(self.x, limits, age);
+        play.exit &= self.support.is_some_and(|s| {
+            let end = self.x + reach;
+            end < s.left - 1e-6 || end > s.right + 1e-6
+        });
+        play.rise = play.rise.min(self.headroom(reach));
+        if age == 0
+            && (play.action == Action::Swat
+                || (play.action == Action::Chase && play.rise < 0.1 * self.body())
+                || (!play.exit
+                    && (limits.1 - limits.0 < 0.1 * self.body()
+                        || (forward && reach.abs() < 0.05 * self.body()))))
+        {
+            play.swat(self.x);
+        }
+    }
+
     pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {
         if valid != 1
             || self.pointer_delay() == 0
@@ -570,21 +601,36 @@ impl Pet {
             self.pointer.clear();
             return;
         }
-        let center = (self.x + self.size() / 2., self.y + self.size() / 2.);
-        if let Some(mut play) = self.pointer.observe(self.now, (x, y), center, self.body()) {
-            let (left, right) = self.limits();
-            let forward = play.forward();
-            let reach = play.constrain(self.x, (left, right), 0);
-            play.rise = play.rise.min(self.headroom(reach));
-            if play.action == Action::Swat
-                || play.rise < 0.1 * self.body()
-                || right - left < 0.1 * self.body()
-                || (forward && reach.abs() < 0.05 * self.body())
-            {
-                play.swat(self.x);
-            }
+        let height = match self.mode {
+            Mode::Play(play) => play.height(self.now - self.since),
+            _ => 0.,
+        };
+        let center = (
+            self.x + self.size() / 2.,
+            self.y + self.size() / 2. - height,
+        );
+        let left = x < center.0;
+        let outside = self.support.is_some_and(|s| {
+            s.free_end(left, self.area, self.size())
+                && (if left {
+                    x < s.window.left
+                } else {
+                    x > s.window.right
+                })
+        });
+        let next = self
+            .pointer
+            .observe(self.now, (x, y), center, self.body(), outside);
+        if matches!(self.mode, Mode::Play(_) | Mode::Air(..)) {
+            return;
+        }
+        if let Some(mut play) = next {
+            self.fit_play(&mut play, 0);
             self.left = play.left;
-            self.set_mode(Mode::Play(play));
+            self.pointer.start(play.action);
+            self.transition = Transition::default();
+            self.mode = Mode::Play(play);
+            self.since = self.now;
         }
     }
 
@@ -786,6 +832,7 @@ impl Pet {
                 Mode::Hover { .. } => self.since + Action::Hover.cycle_ms(),
                 Mode::Dwell => self.since + DWELL_MS,
                 Mode::HighFive(phase) => self.since + phase.duration(self.profile.prefs.reduced),
+                Mode::Play(play) if play.exit => self.since + TAKEOFF_MS,
                 Mode::Play(play) => self.since + play.action.cycle_ms(),
             };
             let next = target.min(boundary);
@@ -845,13 +892,24 @@ impl Pet {
                     // 横坐标只在推进时写入一次，点击中断、支撑移动都从当前点继续。
                     let (left, right) = self.limits();
                     self.x = play.x(age).clamp(left, right);
-                    if next == boundary {
+                    if next == boundary && play.exit {
+                        self.support = None;
+                        self.launch(Flight::leap(
+                            (self.x, self.y),
+                            self.body(),
+                            self.floor(),
+                            play.distance(),
+                            play.rise,
+                        ));
+                    } else if next == boundary {
                         if play.action == Action::Chase {
                             // 末格 150 与正坐 95 同画。只改姿势，保留安静期和原有决策时钟。
                             self.routine.face_front();
                         }
+                        let mut pointer = std::mem::take(&mut self.pointer);
                         self.rest();
-                        self.pointer.resume(self.now, play);
+                        pointer.resume(self.now);
+                        self.pointer = pointer;
                     }
                 }
                 Mode::Pat if next == boundary && age < PAT_MS => self.set_mode(Mode::PatReturn),
@@ -884,8 +942,17 @@ impl Pet {
             0
         };
         let mut special_tile = None;
+        let mut left = self.left;
         let (action, mut next_ms) = match self.mode {
-            Mode::Still(pose) => (pose, idle_ms.min(pose.next_tile_ms(age))),
+            Mode::Still(pose) => {
+                let mut next = idle_ms.min(pose.next_tile_ms(age));
+                if let Some((tile, delay, facing)) = self.pointer.stalk(self.now) {
+                    left = facing;
+                    special_tile = Some(tile);
+                    next = next.min(delay);
+                }
+                (pose, next)
+            }
             Mode::Travel {
                 action, trip, gait, ..
             } => {
@@ -913,6 +980,18 @@ impl Pet {
             Mode::Air(f, _) if age >= f.glide_at() => {
                 age -= f.glide_at();
                 (Action::Glide, 16)
+            }
+            Mode::Air(f, hit) if f.is_leap() => {
+                let until = hit.map_or(f.duration_ms, |c| c.ms);
+                let next = (until - age).min(16) as u32;
+                if age < 417 || until <= 500 {
+                    age += TAKEOFF_MS;
+                    (Action::Chase, next.min(Action::Chase.next_tile_ms(age)))
+                } else {
+                    age -= 417;
+                    special_tile = Some(235 + (age * 24 / 1_000) as u32);
+                    (Action::Fall, next.min(Action::Fall.next_tile_ms(age)))
+                }
             }
             Mode::Air(..) => (Action::Fall, 16),
             Mode::Land => {
@@ -947,7 +1026,9 @@ impl Pet {
                 let next = play.action.next_tile_ms(age);
                 (
                     play.action,
-                    if play.action == Action::Chase && (125..625).contains(&age) {
+                    if play.action == Action::Run
+                        || (play.action == Action::Chase && (125..625).contains(&age))
+                    {
                         next.min(16)
                     } else {
                         next
@@ -972,7 +1053,7 @@ impl Pet {
             size: self.size(),
             action: action as u32,
             tile: special_tile.unwrap_or_else(|| action.tile(age, prefs.reduced || next_ms == 0)),
-            facing_left: self.left.into(),
+            facing_left: left.into(),
             next_ms,
             mood: self.profile.mood,
             adopted: 1,

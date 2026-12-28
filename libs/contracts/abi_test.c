@@ -17,11 +17,11 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[231];
+static unsigned char seen[239];
 
 static void test_atlas_helpers(void) {
     uint32_t next = 0;
-    for (uint32_t tile = 0; tile < 231; ++tile) {
+    for (uint32_t tile = 0; tile < 239; ++tile) {
         switch (tile) {
             case 46: assert(pv_physical_tile(tile) == 0); break;
             case 150: case 162: case 174: case 186: case 198: case 210:
@@ -32,8 +32,8 @@ static void test_atlas_helpers(void) {
         if (tile < 95 || tile > 118)
             assert(pv_touch_event(tile, 0, .5, .44) == 1);
     }
-    assert(next == 224);
-    assert(pv_physical_tile(231) == UINT32_MAX);
+    assert(next == 232);
+    assert(pv_physical_tile(239) == UINT32_MAX);
     assert(pv_physical_tile(UINT32_MAX) == UINT32_MAX);
 
     for (uint32_t tile = 95; tile <= 118; ++tile) {
@@ -54,7 +54,7 @@ static void test_atlas_helpers(void) {
         for (int y = 0; y < 100; ++y)
             for (int x = 0; x < 100; ++x)
                 assert(pv_touch_event(tile, 0, .01 * x, .01 * y) != 29);
-    for (uint32_t tile = 223; tile <= 230; ++tile)
+    for (uint32_t tile = 223; tile <= 238; ++tile)
         for (uint32_t side = 0; side < 2; ++side)
             for (int y = 0; y < 100; ++y)
                 for (int x = 0; x < 100; ++x)
@@ -73,8 +73,10 @@ static PvFrame read_frame(void *s, uint32_t ms) {
     assert(pv_step(s, ms, &f) == 0);
     assert(f.action >= 1 && f.action <= 26);
     if (f.tile >= 223) {
-        assert(f.tile < 231 && !f.reduced && f.next_ms && f.next_ms <= 42);
-        assert(f.action == 1 || f.action == 3 || f.action == 4 ||
+        assert(f.tile < 239 && !f.reduced && f.next_ms && f.next_ms <= 42);
+        if (f.tile >= 235) assert(f.action == 6);
+        else if (f.tile >= 231) assert(f.action == 15 || f.action == 16);
+        else assert(f.action == 1 || f.action == 3 || f.action == 4 ||
                (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) || f.action >= 22);
     } else {
         assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
@@ -198,7 +200,7 @@ static void test_motion(void *s) {
         f = read_frame(s, f.next_ms);
         assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 21);
     }
-    for (size_t i = 163; i < sizeof seen; ++i) assert(seen[i]);
+    for (size_t i = 163; i < 231; ++i) assert(seen[i]);
     /* 旧侧坐回复也使用正坐，回复不算单击。 */
     char reply[512];
     assert(pv_reply(s, 0, reply, sizeof reply));
@@ -376,10 +378,10 @@ static void test_chase(void *s) {
         assert(read_frame(s, (uint32_t)points[i][0]).action == 15);
         pv_pointer(s, start.x + 48 + points[i][1], start.y + 48 + points[i][2], 1);
         f = read_frame(s, 0);
-        if (i < 4) assert(f.action == 15 && pv_pointer_delay(s) == (i ? 60u : 180u));
+        if (i < 4) assert(f.action == 15 && pv_pointer_delay(s) == 60u);
     }
     assert(f.action == 20 && f.tile == 135 && f.facing_left == 1);
-    assert(f.x == start.x && f.y == start.y && !pv_pointer_delay(s));
+    assert(f.x == start.x && f.y == start.y && pv_pointer_delay(s) == 60);
     double min_x = f.x;
     for (uint32_t ms = 0; ms < 667;) {
         assert(f.action == 20 && f.next_ms > 0 && f.next_ms <= 42);
@@ -399,7 +401,7 @@ static void test_chase(void *s) {
     }
     for (uint32_t tile = 4; tile < 8; ++tile) {
         f = read_frame(s, tile == 4 ? 0 : 100);
-        assert(f.action == 2 && f.tile == tile && f.facing_left == 0 && !pv_pointer_delay(s));
+        assert(f.action == 2 && f.tile == tile && f.facing_left == 0 && pv_pointer_delay(s) == 60);
         assert(f.x == min_x && f.y == start.y && f.mood == start.mood);
     }
     assert(read_frame(s, 100).action == 15 && pv_pointer_delay(s) == 60);
@@ -410,6 +412,75 @@ static void test_chase(void *s) {
     }
     assert(read_frame(s, 0).action == 20);
     assert(fabs(min_x - read_frame(s, 667).x - 43.2) < 1e-8);
+}
+
+/* The same point samples and blank windows as the native reports. */
+static PvFrame bait(void *s, PvFrame anchor, int sign, uint32_t dt, int dx, int dy) {
+    const double k = anchor.size / 96.;
+    read_frame(s, dt);
+    pv_pointer(s, anchor.x + (48 + sign * dx) * k, anchor.y + (48 + dy) * k, 1);
+    return read_frame(s, 0);
+}
+
+static void test_tease(uint32_t size, int sign) {
+    void *s = pv_open(":memory:");
+    pv_bounds(s, 0, 0, 1000, 720);
+    assert(s && pv_adopt(s, "") == 0);
+    pv_event(s, size == 96 ? 7 : 8);
+    const double k = size / 96.;
+    const double cx = 400 + size / 2.;
+    const double foot = size * 250. / 256.;
+    const PvWindow w[] = {
+        {81, sign > 0 ? 120. : cx - 40*k, 300, sign > 0 ? cx + 40*k : 840., 480},
+        {82, 36, 540, 964, 680},
+    };
+    for (int trial = 0; trial < 5; ++trial) {
+        pv_windows(s, w, trial < 3 ? 0 : 1);
+        pv_drag(s, 400, trial < 3 ? 720 - size : 302 - foot);
+        pv_release(s, 0);
+        const PvFrame a = read_frame(s, 350);
+        assert(a.action == 15 && a.size == size && a.x == 400);
+        assert(pv_support(s) == (trial < 3 ? 0u : 81u));
+        if (trial == 1) {
+            bait(s, a, sign, 0, 152, 8);
+            bait(s, a, sign, 60, 168, 8);
+            assert(bait(s, a, sign, 60, 152, 8).action == 18);
+            const PvFrame f = read_frame(s, 400);
+            assert(f.action == 15 && f.y == a.y && sign*(f.x - a.x) >= 48*k);
+            continue;
+        }
+        bait(s, a, sign, 0, 256, -12);
+        PvFrame f = bait(s, a, sign, 60, 256, -36);
+        assert(f.tile == 231 && pv_pointer_delay(s) == 60);
+        if (trial == 0) {
+            for (uint32_t i = 1; i < 4; ++i) {
+                f = read_frame(s, i == 3 ? 41 : 42);
+                assert(f.tile == 231 + i && f.x == a.x && f.y == a.y);
+            }
+            continue;
+        }
+        f = bait(s, a, sign, 60, 256, -60);
+        assert(f.action == 20 && f.tile == 135 && pv_pointer_delay(s) == 60);
+        f = read_frame(s, 375);
+        assert(!pv_support(s) && f.action == 20 && a.y - f.y > 80*k);
+        if (trial == 2) {
+            f = read_frame(s, 292);
+            assert(f.action == 15 && fabs(sign*(f.x - a.x) - 193.6*k) < 1e-8);
+        } else {
+            if (trial == 4) pv_windows(s, w, 2);
+            for (uint32_t i = 0; i < 4; ++i) {
+                f = read_frame(s, !i ? 167 : (i == 3 ? 41 : 42));
+                assert(f.action == 6 && f.tile == 235 + i && !pv_support(s));
+            }
+            assert(read_frame(s, 42).action == 7);
+            f = read_frame(s, 3000);
+            assert(f.action == 15 && sign*(f.x - a.x) > 128*k);
+            assert(f.y == (trial == 4 ? 540 - foot : 720 - size));
+            assert(pv_support(s) == (trial == 4 ? 82u : 0u));
+        }
+        assert(f.mood == a.mood);
+    }
+    pv_close(s);
 }
 
 static void test_windows(void *s) {
@@ -683,8 +754,10 @@ int main(void) {
     for (uint32_t side = 0; side < 2; ++side) {
         test_transitions(96, side);
         test_transitions(104, side);
+        test_tease(96, side ? 1 : -1);
+        test_tease(104, side ? 1 : -1);
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 OK (17 functions, 26 actions, 223 + 8 logical tiles, 224 physical tiles, 12 replies)");
+    puts("C ABI v1 OK (17 functions, 26 actions, 223 + 16 logical tiles, 232 physical tiles, 12 replies)");
     return 0;
 }

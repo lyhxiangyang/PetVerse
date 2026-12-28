@@ -37,16 +37,18 @@ fn validate(manifest: &Value) {
     assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(manifest["cell"], 256);
     assert_eq!(manifest["columns"], 8);
-    assert_eq!(manifest["rows"], 28);
+    assert_eq!(manifest["rows"], 29);
     assert_eq!(
         manifest["transitions"],
         json!([
             {"id": "settle", "start": 223, "count": 4, "fps": 24},
-            {"id": "turn", "start": 227, "count": 4, "fps": 24}
+            {"id": "turn", "start": 227, "count": 4, "fps": 24},
+            {"id": "stalk", "start": 231, "count": 4, "fps": 24},
+            {"id": "miss", "start": 235, "count": 4, "fps": 24}
         ])
     );
     let cells = manifest["cellMap"].as_array().unwrap();
-    assert_eq!(cells.len(), 231);
+    assert_eq!(cells.len(), 239);
     let mut physical = 0;
     for (tile, cell) in cells.iter().enumerate() {
         let expected = match tile {
@@ -59,7 +61,7 @@ fn validate(manifest: &Value) {
         };
         assert_eq!(cell.as_u64(), Some(expected), "cellMap[{tile}]");
     }
-    assert_eq!(physical, 224);
+    assert_eq!(physical, 232);
     assert_eq!(manifest["baseline"], 250);
     assert_eq!(manifest["facing"], "right");
     assert_eq!(manifest["hit"], "alpha");
@@ -135,17 +137,19 @@ fn contract_matches_reference() {
     let actions: Vec<_> = spec.iter().enumerate().map(|(i, (id, start, count, fps, looping))|
         json!({"code": i+1, "id": id, "start": start, "count": count, "fps": fps, "loop": looping})
     ).collect();
-    let mut cells = (0..224).collect::<Vec<_>>();
+    let mut cells = (0..232).collect::<Vec<_>>();
     cells.insert(46, 0);
     for tile in (150..=210).step_by(12) {
         cells.insert(tile, 94);
     }
     validate(
-        &json!({"schema":2,"id":"H.starmoon","version":"0.4.1","cell":256,
-        "columns":8,"rows":28,"cellMap":cells,"baseline":250,"facing":"right",
+        &json!({"schema":2,"id":"H.starmoon","version":"0.5.0","cell":256,
+        "columns":8,"rows":29,"cellMap":cells,"baseline":250,"facing":"right",
         "hit":"alpha","actions":actions,"transitions":[
             {"id":"settle","start":223,"count":4,"fps":24},
-            {"id":"turn","start":227,"count":4,"fps":24}
+            {"id":"turn","start":227,"count":4,"fps":24},
+            {"id":"stalk","start":231,"count":4,"fps":24},
+            {"id":"miss","start":235,"count":4,"fps":24}
         ]}),
     );
 }

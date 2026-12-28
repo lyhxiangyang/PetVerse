@@ -3,7 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const { schema, id, version, cell, columns, rows, actions, transitions, cellMap } = read('assets/starmoon/manifest.json');
-assert.deepEqual([schema, id, version, cell, columns, rows], [2, 'H.starmoon', '0.4.1', 256, 8, 28]);
+assert.deepEqual([schema, id, version, cell, columns, rows], [2, 'H.starmoon', '0.5.0', 256, 8, 29]);
 assert.ok(Array.isArray(actions) && actions.length === 26);
 // 动作格与过渡格分开计数。即使总数一致，也不能移动动作之间的分界。
 const starts = [0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103,
@@ -15,6 +15,8 @@ const frames = starts.at(-1);
 assert.deepEqual(transitions, [
   { id: 'settle', start: 223, count: 4, fps: 24 },
   { id: 'turn', start: 227, count: 4, fps: 24 },
+  { id: 'stalk', start: 231, count: 4, fps: 24 },
+  { id: 'miss', start: 235, count: 4, fps: 24 },
 ]);
 const transitionTiles = transitions.flatMap(({ start, count }) =>
   Array.from({ length: count }, (_, i) => start + i));
@@ -30,6 +32,12 @@ function checkAtlas(report, actionFrames) {
   assert.equal(report.physical_tiles, tiles);
   assert.equal(report.transition_tiles, transitionTiles.length);
   assert.deepEqual(report.transition_seen, transitionTiles);
+  for (const [field, min] of [['tease_far_dx_pt', 128], ['tease_run_dx_pt', 48]]) {
+    assert.ok(Number.isFinite(report[field]) && report[field] >= min, field);
+  }
+  for (const [field, min] of [['tease_miss_floor', 4], ['tease_miss_ledge', 2]]) {
+    assert.ok(Number.isSafeInteger(report[field]) && report[field] >= min, field);
+  }
 }
 
 if (process.platform === 'win32') {

@@ -37,9 +37,13 @@ pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     assert!(f.x.is_finite() && f.y.is_finite());
     assert!((1..=CLIPS.len()).contains(&(f.action as usize)));
     let clip = CLIPS[f.action as usize - 1];
-    if (223..=230).contains(&f.tile) {
+    if (223..=238).contains(&f.tile) {
         assert_eq!(f.reduced, 0);
-        assert!(matches!(f.action, 1 | 3 | 4 | 8..=11 | 15..=19 | 22..=26));
+        match f.tile {
+            231..=234 => assert!(matches!(f.action, 15 | 16)),
+            235..=238 => assert_eq!(f.action, 6),
+            _ => assert!(matches!(f.action, 1 | 3 | 4 | 8..=11 | 15..=19 | 22..=26)),
+        }
         assert!((1..=42).contains(&f.next_ms));
     } else {
         assert!((clip.start..clip.start + clip.count).contains(&f.tile));

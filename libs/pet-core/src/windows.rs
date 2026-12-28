@@ -44,6 +44,18 @@ impl Support {
     pub fn nearest(self, x: f64) -> f64 {
         x.clamp(self.left, self.right)
     }
+
+    // 只允许从窗口本身露出的自由端起跳。遮挡造成的区段尽头和屏幕边界
+    // 仍是硬限制，即便指针已经越过被遮住的那一段。
+    pub fn free_end(self, left: bool, area: Bounds, size: f64) -> bool {
+        let inset = (size - body(size)) / 2.;
+        if left {
+            self.left > area.left && (self.left - (self.window.left - inset)).abs() < 1e-6
+        } else {
+            self.right < area.end(size)
+                && (self.right - (self.window.right - size + inset)).abs() < 1e-6
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -157,6 +169,24 @@ impl Windows {
             .filter(|w| w.left < right && w.right > left && w.bottom <= s.y)
             .map(|w| s.y - w.bottom)
             .fold(f64::INFINITY, f64::min)
+    }
+
+    pub fn leap_limits(&self, s: Support, area: Bounds, size: f64, left: bool) -> (f64, f64) {
+        if !s.free_end(left, area, size) {
+            return (s.left, s.right);
+        }
+        let inset = (size - body(size)) / 2.;
+        let mut limits = (area.left, area.end(size));
+        for w in self.0.iter().take_while(|w| w.id != s.window.id) {
+            if w.top < s.window.top && w.bottom > s.y {
+                if left && w.right <= s.window.left {
+                    limits.0 = limits.0.max(w.right - inset);
+                } else if !left && w.left >= s.window.right {
+                    limits.1 = limits.1.min(w.left - size + inset);
+                }
+            }
+        }
+        limits
     }
 
     // Only a direct gentle release may correct a few points of undershoot.

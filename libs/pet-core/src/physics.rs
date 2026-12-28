@@ -53,6 +53,51 @@ pub(crate) fn body(size: f64) -> f64 {
 enum Path {
     Drop { body: f64, vx: f64, glide: bool },
     Toss(Toss),
+    Leap(Leap),
+}
+
+// 越窗后坐标固定在屏幕上。离地后 250ms 达峰，500ms 穿过原窗沿的高度，
+// 不在原高度收脚。交点只在起跳和窗口快照变动时求一次。
+#[derive(Clone, Copy, Debug)]
+struct Leap {
+    dx: f64,
+    rise: f64,
+    glide: f64,
+}
+
+impl Leap {
+    fn dy(self, t: f64) -> f64 {
+        if t >= 0.5 {
+            return (t - 0.5) * self.glide;
+        }
+        let u = (4. * t - 1.).abs();
+        let height = self.rise * (1. - u).powi(2) * (1. + 2. * u);
+        if t < 0.25 {
+            -height
+        } else {
+            // 下降末段保留滑翔初速，极低净空下限制末端斜率，保持单调。
+            -height - (0.25 * self.glide).min(2. * self.rise) * u * u * (1. - u)
+        }
+    }
+
+    fn descent(self, dy: f64) -> Option<f64> {
+        if dy < -self.rise {
+            return None;
+        }
+        if dy >= 0. {
+            return Some(0.5 + dy / self.glide);
+        }
+        let (mut lo, mut hi) = (0.25, 0.5);
+        for _ in 0..42 {
+            let t = (lo + hi) / 2.;
+            if self.dy(t) < dy {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        Some(hi)
+    }
 }
 
 // 甩出后以身位、秒计算。纵向按展翼时刻分段，窗沿求交和画面使用同一条曲线。
@@ -166,6 +211,27 @@ pub(crate) struct Flight {
 }
 
 impl Flight {
+    pub fn leap(start: (f64, f64), body: f64, floor: f64, dx: f64, rise: f64) -> Self {
+        let leap = Leap {
+            dx,
+            rise,
+            glide: 2.4 * body,
+        };
+        let end = leap.descent(floor - start.1).unwrap_or_default();
+        Self {
+            start,
+            manual: true,
+            end,
+            duration_ms: crossing_ms(end),
+            wall: None,
+            path: Path::Leap(leap),
+        }
+    }
+
+    pub fn is_leap(self) -> bool {
+        matches!(self.path, Path::Leap(_))
+    }
+
     /// The original horizontal release and straight, feathered descent.
     pub fn drop(start: (f64, f64), body: f64, height: f64, vx: f64, manual: bool) -> Self {
         let glide = height > 1.5 * body;
@@ -229,6 +295,7 @@ impl Flight {
 
     pub fn glide_at(self) -> u64 {
         match self.path {
+            Path::Leap(_) => 417 + SPREAD_MS,
             Path::Drop { glide: true, .. } => SPREAD_MS,
             Path::Toss(toss) if toss.spread.is_finite() => crossing_ms(toss.spread),
             _ => u64::MAX,
@@ -237,6 +304,7 @@ impl Flight {
 
     pub fn horizontal(self) -> f64 {
         match self.path {
+            Path::Leap(leap) => leap.dx * 2.,
             Path::Drop { vx, .. } => vx,
             Path::Toss(toss) => toss.vx * toss.body,
         }
@@ -247,6 +315,7 @@ impl Flight {
     pub fn descent(self, y: f64) -> Option<f64> {
         let height = y - self.start.1;
         let t = match self.path {
+            Path::Leap(leap) => leap.descent(height)?,
             Path::Drop { body, glide, .. } => drop_time(height / body, glide),
             Path::Toss(toss) => toss.descent(height / toss.body)?,
         };
@@ -260,6 +329,10 @@ impl Flight {
 
     pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
+            Path::Leap(leap) => (
+                leap.dx * crate::pointer::ease((seconds * 2.).min(1.)),
+                leap.dy(seconds),
+            ),
             Path::Drop { body, vx, glide } => {
                 let drift = seconds.min(0.25);
                 let t = if glide {
