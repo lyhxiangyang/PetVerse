@@ -4,7 +4,7 @@
   "version": "0.3.0",
   "cell": 256,
   "columns": 8,
-  "rows": 17,
+  "rows": 19,
   "actions": [
     {
       "id": "idle.stand",
@@ -157,6 +157,14 @@
       "count": 8,
       "fps": 8,
       "loop": false
+    },
+    {
+      "id": "touch.chase",
+      "code": 20,
+      "start": 135,
+      "count": 16,
+      "fps": 24,
+      "loop": false
     }
   ],
   "facing": "right",
@@ -167,7 +175,7 @@
     "land": 350
   },
   "sha256": {
-    "atlas.png": "a56b2fe079a7e6014f89df3e9c34686b9b590134b94b763321a240b56949ed95",
+    "atlas.png": "e022f55c3e092da1f4d7423634380f3399eb710caf3b9cf36c67b07343d09ff8",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }
