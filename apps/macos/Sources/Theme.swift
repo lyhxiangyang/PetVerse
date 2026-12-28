@@ -115,10 +115,12 @@ final class PetButton: NSButton {
     let style: Style
     var actionHandler: (() -> Void)?
     var chosen = false {
-        didSet { needsDisplay = true }
+        didSet { needsDisplay = true; setAccessibilityValue(chosen ? "已选择" : nil) }
     }
     private var hoverArea: NSTrackingArea?
-    private var hovered = false {
+    var skin: BubbleStyle = .cloud { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    private(set) var hovered = false {
         didSet { needsDisplay = true }
     }
 
@@ -150,46 +152,29 @@ final class PetButton: NSButton {
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath.rounded(bounds, min(bounds.height / 2, 15)).fill() }
+    override func drawFocusRingMask() { buttonShape(in: bounds.insetBy(dx: 1, dy: 2)).fill() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let inset = isHighlighted ? 1.5 : 0.5
-        let rect = bounds.insetBy(dx: inset, dy: inset)
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         switch style {
         case .close:
-            let shape = NSBezierPath(ovalIn: rect)
-            shape.paint(isHighlighted ? Ink.edge : Ink.paper.withAlphaComponent(hovered ? 1 : 0.65))
-            if contrast || hovered { shape.outline(contrast ? Ink.primary : Ink.edge) }
-            Ink.symbol("xmark", size: 11, in: rect, color: hovered ? Ink.primary : Ink.secondary)
+            let ink = skin.colors
+            let path = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            let hot = isHighlighted || hovered
+            path.paint(hot ? ink.text : ink.text.withAlphaComponent(0.07))
+            if contrast || hot { path.pen(ink.text, 1.2) }
+            Ink.symbol("xmark", size: isHighlighted ? 10 : 12, weight: .bold,
+                       in: bounds, color: hot ? ink.top : ink.text)
         case .primary:
+            let rect = bounds.insetBy(dx: 1, dy: 1)
             let shape = NSBezierPath.rounded(rect, 15)
-            let start = isHighlighted ? 0x563392 : (hovered ? 0x8556CC : 0x794ABF)
-            let end = isHighlighted ? 0x462375 : (hovered ? 0x7040B0 : 0x62389F)
-            NSGradient(starting: NSColor(hex: start), ending: NSColor(hex: end))?.draw(in: shape, angle: 8)
-            shape.outline(NSColor(hex: 0x4A238C, alpha: 0.32))
+            shape.paint(hovered ? NSColor(hex: 0x794ABF) : NSColor(hex: 0x62389F))
             drawLabel(in: rect, size: 16, color: .white)
-            Ink.sparkle(CGPoint(x: rect.minX + 26, y: rect.midY + 2), 6, color: NSColor(hex: 0xFFE4A0))
-            Ink.sparkle(CGPoint(x: rect.maxX - 27, y: rect.midY - 2), 4, color: NSColor(hex: 0xFFE4A0))
-        case .choice(let kind):
-            let active = chosen || isHighlighted
-            let path = NSBezierPath.rounded(rect, rect.height / 2)
-            path.paint(active ? NSColor(hex: 0x6940A7) : (hovered ? Ink.mist : Ink.paper))
-            path.outline(contrast ? Ink.primary : (active || hovered ? Ink.accent : Ink.edge))
-            let icon: String
-            let tint: NSColor
-            switch kind {
-            case .greet: icon = "hand.wave.fill"; tint = .pair(0xA86218, 0xFFC978)
-            case .cuddle: icon = "heart.fill"; tint = .pair(0xCA476C, 0xFF92B8)
-            case .joke: icon = "face.smiling"; tint = Ink.accent
-            }
-            let offset: CGFloat = 11
-            drawLabel(in: rect.offsetBy(dx: offset, dy: 0), size: 13, color: active ? .white : Ink.primary)
-            Ink.symbol(icon, size: 14, in: rect.offsetBy(dx: -24, dy: 0), color: active ? .white : tint)
+        case .choice(let kind): drawChoice(kind, contrast: contrast)
         }
     }
 
-    private func drawLabel(in rect: CGRect, size: CGFloat, color: NSColor) {
+    func drawLabel(in rect: CGRect, size: CGFloat, color: NSColor) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: color
         ]

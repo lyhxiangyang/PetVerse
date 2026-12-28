@@ -247,11 +247,13 @@ final class Engine {
         step(0)
     }
 
-    func reply(_ category: ReplyKind) -> String {
+    func reply(_ category: ReplyKind) -> Dialogue? {
         settleIdle()
-        let text = readString { pv_reply(handle, category.rawValue, $0, $1) }
+        var code: UInt32 = 0
+        let text = readString { pv_reply_ex(handle, category.rawValue, $0, $1, &code) }
+        guard !text.isEmpty, let style = BubbleStyle(code: code) else { return nil }
         step(0)
-        return text
+        return Dialogue(text: text, style: style)
     }
 
     private func readString(_ fill: (UnsafeMutablePointer<CChar>, UInt32) -> UInt32) -> String {

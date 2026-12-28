@@ -116,8 +116,10 @@ extension SelfTest {
         conversation.showInteraction()
         let chat = try require(conversation.interaction?.view, "本地互动未打开")
         try expect(chat.message == pack.text(PV_TEXT_WELCOME), "欢迎语与当前角色包不符")
+        report["welcome_bubble"] = chat.line.style.code
         chat.choices[0].performClick(nil)
         report["greet_reply"] = chat.message
+        report["greet_bubble"] = chat.line.style.code
         report["greet_clip"] = pack.text(PV_TEXT_CLIP_ID, conversation.engine.frame.clip)
         try expect(conversation.engine.frame.mood == mood, "对话误触奖励")
         _ = try capturePose(conversation)

@@ -46,6 +46,7 @@ struct PackDirectory {
 final class CharacterPack {
     let handle: OpaquePointer
     let info: PvPackInfo
+    let welcomeStyle: BubbleStyle
 
     init(_ directory: PackDirectory) throws {
         guard pv_version() == 1, pv_pack_api_version() == PV_PACK_API_VERSION,
@@ -68,6 +69,11 @@ final class CharacterPack {
         guard status == PV_PACK_OK, let compiled else {
             throw PetError.pack("manifest.json 无效（\(status)）\(String(cString: message))")
         }
+        guard let welcome = BubbleStyle(code: pv_pack_welcome_bubble(compiled)) else {
+            pv_pack_close(compiled)
+            throw PetError.incompatibleCore
+        }
+        welcomeStyle = welcome
         handle = compiled
         info = layout
     }

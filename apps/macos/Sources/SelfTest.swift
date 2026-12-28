@@ -55,6 +55,7 @@ final class SelfTest {
         try test.testVelocity()
         try test.testQuietTime()
         try test.testLife(in: temp)
+        try test.testBubbles(in: temp)
         try test.testMigration(in: temp)
         try test.testRoutine(in: temp)
         try test.testSprites()

@@ -651,14 +651,14 @@ final class DesktopController: NSObject, PetInput {
         }
         cancelGesture()
         engine.send(.openChat)
-        let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: art.pack.text(PV_TEXT_WELCOME))
+        let welcome = Dialogue(text: art.pack.text(PV_TEXT_WELCOME), style: art.pack.welcomeStyle)
+        let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: welcome)
         view.updateStatus(engine.life)
         let window = ActionPanel(view: view, title: "本地互动", movable: false)
         interaction = Surface(panel: window, view: view)
         view.onClose = { [weak self] in self?.closeInteraction() }
         view.onReply = { [weak self] category in
-            guard let self, !self.dormant else { return "" }
-            let message = self.engine.reply(category)
+            guard let self, !self.dormant, let message = self.engine.reply(category) else { return nil }
             self.engine.sync(self.hostFlags)
             self.interaction?.view.updateStatus(self.engine.life)
             self.render()

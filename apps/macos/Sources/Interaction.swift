@@ -85,47 +85,40 @@ extension PvLifeSnapshot {
 }
 
 final class InteractionView: NSView {
-    static let panelSize = CGSize(width: 350, height: 212)
+    static let panelSize = CGSize(width: 420, height: 254)
     static func size(in usable: CGRect) -> CGSize {
         CGSize(width: min(panelSize.width, max(300, floor(usable.width - 12))), height: panelSize.height)
     }
-    let dismissButton: PetButton
+    let dismissButton = PetButton("关闭本地互动", style: .close, frame: .zero)
     let statusLabel = NSTextField(labelWithString: "")
+    let speech = Speech()
     private(set) var choices: [PetButton] = []
     private let portrait: NSImage
-    private let response = NSTextField(wrappingLabelWithString: "")
     private let nameField = NSTextField(labelWithString: "")
     private let local = NSTextField(labelWithString: "本地互动")
     private(set) var above = true
     private(set) var tailX = panelSize.width / 2
-    private var topInset: CGFloat { above ? 0 : 14 }
+    private var topInset: CGFloat { above ? 0 : 26 }
+    private var scale: CGFloat { bounds.width / Self.panelSize.width }
+    private var contrast: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+    private(set) var line: Dialogue
+    var message: String { line.text }
     var onClose: (() -> Void)?
-    var onReply: ((ReplyKind) -> String)?
-    var message: String { response.stringValue }
+    var onReply: ((ReplyKind) -> Dialogue?)?
     override var isFlipped: Bool { true }
 
-    init(name: String, portrait: NSImage, welcome: String) {
+    init(name: String, portrait: NSImage, welcome: Dialogue) {
         self.portrait = portrait
-        dismissButton = PetButton("关闭本地互动", style: .close, frame: .zero)
+        line = welcome
         super.init(frame: CGRect(origin: .zero, size: Self.panelSize))
         nameField.stringValue = name
         nameField.font = .systemFont(ofSize: 16, weight: .bold)
-        nameField.textColor = Ink.primary
         nameField.usesSingleLineMode = true
         nameField.lineBreakMode = .byTruncatingTail
         nameField.toolTip = name
-        addSubview(nameField)
-        local.textColor = Ink.accent
         local.font = .systemFont(ofSize: 12, weight: .medium)
-        addSubview(local)
         statusLabel.usesSingleLineMode = true
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.textColor = Ink.secondary
-        addSubview(statusLabel)
-        response.maximumNumberOfLines = 3
-        response.lineBreakMode = .byWordWrapping
-        response.textColor = Ink.primary
-        addSubview(response)
+        for view in [nameField, local, statusLabel, speech] as [NSView] { addSubview(view) }
         for kind in ReplyKind.allCases {
             let button = PetButton(kind.title, style: .choice(kind), frame: .zero)
             button.actionHandler = { [weak self] in self?.choose(kind) }
@@ -139,7 +132,6 @@ final class InteractionView: NSView {
             button.nextKeyView = controls[(index + 1) % controls.count]
         }
         position(above: true, tailX: tailX)
-        showMessage(welcome)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -152,9 +144,7 @@ final class InteractionView: NSView {
     }
 
     private func fitStatus() {
-        // Preserve the complete phrase, including seven-digit day counts,
-        // when the available screen is narrower than the regular bubble.
-        for size: CGFloat in [13, 12, 11] {
+        for size: CGFloat in [13, 12, 11, 10.5] {
             statusLabel.font = .systemFont(ofSize: size, weight: .medium)
             if statusLabel.intrinsicContentSize.width <= statusLabel.frame.width { break }
         }
@@ -164,87 +154,58 @@ final class InteractionView: NSView {
         self.above = above
         self.tailX = tailX
         let t = topInset
-        let nameSize = (nameField.stringValue as NSString).size(
-            withAttributes: [.font: nameField.font ?? NSFont.systemFont(ofSize: 16)])
-        let width = min(bounds.width - 202, ceil(nameSize.width) + 6)
-        nameField.frame = CGRect(x: 70, y: t + 14, width: width, height: 23)
-        local.frame = CGRect(x: nameField.frame.maxX + 16, y: t + 17, width: 58, height: 20)
-        statusLabel.frame = CGRect(x: 70, y: t + 41, width: bounds.width - 86, height: 20)
+        let left = (100 * scale).rounded()
+        let right = (354 * scale).rounded()
+        dismissButton.frame = CGRect(x: right - 28, y: t + 39, width: 28, height: 28)
+        let nameWidth = min(right-left-106, ceil(nameField.intrinsicContentSize.width) + 8)
+        nameField.frame = CGRect(x:left, y:t+40, width:nameWidth, height:22)
+        local.frame = CGRect(x:nameField.frame.maxX+17, y:t+44, width:56, height:18)
+        statusLabel.frame = CGRect(x:left, y:t+67, width:floor(287 * scale), height:19)
         fitStatus()
-        dismissButton.frame = CGRect(x: bounds.width - 44, y: t + 11, width: 30, height: 30)
-        let step = (bounds.width - 29) / 3
+        let margin = (48 * scale).rounded()
+        let step = (bounds.width - 2*margin+6)/3
         for (index, button) in choices.enumerated() {
-            button.frame = CGRect(x: (19 + CGFloat(index) * step).rounded(),
-                                  y: t + 142, width: (step - 9).rounded(), height: 37)
+            button.frame = CGRect(x: (margin + CGFloat(index)*step).rounded(), y:t+161,
+                                  width:(step-6).rounded(), height:42)
         }
-        centerMessage()
-        needsDisplay = true
+        applyStyle()
     }
 
     private func choose(_ kind: ReplyKind) {
-        guard let text = onReply?(kind), !text.isEmpty else { return }
-        for (index, button) in choices.enumerated() {
-            button.chosen = index == Int(kind.rawValue)
-        }
-        showMessage(text)
-        NSAccessibility.post(element: response, notification: .valueChanged)
+        guard let reply = onReply?(kind) else { return }
+        for (index, button) in choices.enumerated() { button.chosen = index == Int(kind.rawValue) }
+        line = reply
+        applyStyle()
+        window?.invalidateShadow()
+        NSAccessibility.post(element: speech, notification: .valueChanged)
     }
 
-    private func showMessage(_ text: String) {
-        response.toolTip = text
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        paragraph.lineSpacing = 2
-        paragraph.alignment = .left
-        response.attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .medium),
-            .foregroundColor: Ink.primary, .paragraphStyle: paragraph
-        ])
-        centerMessage()
-    }
-
-    private func centerMessage() {
-        let area = CGRect(x: 21, y: 0, width: bounds.width - 42, height: 68)
-        let h = min(area.height, ceil(response.cell?.cellSize(forBounds: area).height ?? 45))
-        response.frame = CGRect(x: area.minX, y: topInset + 101 - (h / 2).rounded(),
-                                width: area.width, height: h)
-    }
-
-    /// A continuous curved tail, clamped away from either rounded corner.
-    private func outline() -> NSBezierPath {
-        let path = NSBezierPath()
-        let bottom = bounds.height - 15
-        let right = bounds.width - 1
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: x, y: above ? y : bounds.height - y)
-        }
-        path.move(to: p(28, 1))
-        path.line(to: p(right - 27, 1))
-        path.curve(to: p(right, 28), controlPoint1: p(right - 10, 1), controlPoint2: p(right, 11))
-        path.line(to: p(right, bottom - 27))
-        path.curve(to: p(right - 27, bottom), controlPoint1: p(right, bottom - 10),
-                   controlPoint2: p(right - 10, bottom))
-        path.line(to: p(tailX + 17, bottom))
-        path.curve(to: p(tailX - 2, bottom + 13), controlPoint1: p(tailX + 9, bottom),
-                   controlPoint2: p(tailX + 9, bottom + 12))
-        path.curve(to: p(tailX - 17, bottom), controlPoint1: p(tailX - 8, bottom + 13),
-                   controlPoint2: p(tailX - 5, bottom))
-        path.line(to: p(28, bottom))
-        path.curve(to: p(1, bottom - 27), controlPoint1: p(11, bottom), controlPoint2: p(1, bottom - 11))
-        path.line(to: p(1, 28))
-        path.curve(to: p(28, 1), controlPoint1: p(1, 11), controlPoint2: p(11, 1))
-        path.close()
-        return path
+    private func applyStyle() {
+        let ink = line.style.colors
+        nameField.textColor = ink.text
+        local.textColor = contrast ? ink.text : ink.accent
+        statusLabel.textColor = contrast ? ink.text : ink.secondary
+        for button in choices + [dismissButton] { button.skin = line.style }
+        let margin = (50 * scale).rounded()
+        speech.present(line, area: CGRect(x: margin, y: topInset+87, width: bounds.width-2*margin, height:70),
+                       contrast: contrast)
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let t = topInset
-        let shape = outline()
-        NSGradient(starting: Ink.cream, ending: .pair(0xFBF5FF, 0x352947))?.draw(in: shape, angle: 90)
-        shape.outline(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? Ink.primary :
-                      .pair(0xEBCC94, 0xA98E6D), width: 1.5)
-        Ink.oval(CGPoint(x: 40, y: t + 36), width: 46, height: 46, color: Ink.mist)
-        Ink.photo(portrait, in: CGRect(x: 18, y: t + 12, width: 44, height: 44))
-        Ink.sparkle(CGPoint(x: nameField.frame.maxX + 8, y: t + 25), 4.5, color: Ink.gold)
+        let style = line.style
+        NSGraphicsContext.saveGraphicsState()
+        let transform = NSAffineTransform()
+        transform.translateX(by: 0, yBy: topInset)
+        transform.scaleX(by: scale, yBy: 1)
+        transform.concat()
+        BubbleArt(style: style, above: above, tip: tailX / scale, contrast: contrast).draw()
+        NSGraphicsContext.restoreGraphicsState()
+        let mark = CGRect(x: 52*scale, y: topInset + 61 - 20*scale, width: 40*scale, height: 40*scale)
+        let enamel = NSBezierPath(ovalIn: mark)
+        enamel.wash(.white, NSColor(hex: 0xEBE4FF))
+        enamel.pen(style.colors.edge, 1.2)
+        Ink.photo(portrait, in: mark.insetBy(dx: 1, dy: 1))
+        Ink.sparkle(CGPoint(x: nameField.frame.maxX+8, y: topInset+52), 4.5, color:style.colors.edge)
     }
 }

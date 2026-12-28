@@ -95,10 +95,10 @@ extension SelfTest {
     func exportScene(_ bubble: InteractionView, pet: PetView) throws {
         let speech = try require(capture(bubble).cgImage, "互动视图绘制失败")
         let animal = try require(capture(pet).cgImage, "宠物视图绘制失败")
-        let canvas = try bitmap(CGSize(width: 396, height: 130 + bubble.bounds.height))
+        let canvas = try bitmap(CGSize(width: bubble.bounds.width + 46, height: 130 + bubble.bounds.height))
         let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "无法绘制互动预览")
         let cg = context.cgContext
-        cg.draw(animal, in: CGRect(x: 150, y: 14, width: 96, height: 96))
+        cg.draw(animal, in: CGRect(x: 23 + bubble.tailX - 48, y: 14, width: 96, height: 96))
         cg.draw(speech, in: CGRect(origin: CGPoint(x: 23, y: 110), size: bubble.bounds.size))
         try write(canvas, "interaction-with-pet")
     }
