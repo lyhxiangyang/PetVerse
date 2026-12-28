@@ -68,6 +68,7 @@ struct Assets {
     std::unique_ptr<g::Bitmap> portrait;
     HICON icon = nullptr;
     std::wstring displayName, defaultName, welcome, help;
+    unsigned welcomeBubble = 0;
     Assets(Core& core, const fs::path& folder);
     ~Assets() {
         if (icon) DestroyIcon(icon);

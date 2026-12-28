@@ -549,9 +549,9 @@ void App::command(Command code) {
         if (panel_.view() == View::Chat) {
             const auto index = id(code) - id(Command::Greet);
             core_.sync(calendar(), visibility_.mask());
-            const auto reply = core_.reply(index);
+            auto reply = core_.reply(index);
             step();
-            panel_.reply(index, reply, statusLine(core_.life()));
+            panel_.reply(index, std::move(reply), statusLine(core_.life()));
         }
         return;
     case Command::Find:

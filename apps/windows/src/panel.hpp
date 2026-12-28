@@ -25,6 +25,9 @@ class Panel {
     std::wstring status_;
     bool nameFits_ = false;
     bool statusFits_ = false;
+    bool textFits_ = false;
+    unsigned bubble_ = 0;
+    std::wstring typeface_;
     std::wstring text_;
     int choice_ = -1;
     int tailX_ = 0;
@@ -63,7 +66,7 @@ public:
     bool translate(const MSG& message);
     std::wstring nickname() const;
     void invalid();
-    void reply(int category, std::wstring text, std::wstring status);
+    void reply(int category, Speech speech, std::wstring status);
     void updateStatus(std::wstring status);
     const std::wstring& text() const { return text_; }
     View view() const { return view_; }

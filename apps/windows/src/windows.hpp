@@ -128,6 +128,11 @@ static_assert(offsetof(PvFrameEx, physical) == 56 && offsetof(PvFrameEx, zone_se
 static_assert(sizeof(PvLifeSnapshot) == 48 && offsetof(PvLifeSnapshot, mood) == 16 &&
               offsetof(PvLifeSnapshot, flags) == 36 && offsetof(PvLifeSnapshot, reward_left_ms) == 44);
 
+struct Speech {
+    std::wstring text;
+    unsigned bubble;
+};
+
 class Core {
     struct Free {
         void operator()(HMODULE module) const { FreeLibrary(module); }
@@ -165,7 +170,9 @@ class Core {
     decltype(&pv_release) release_ = bind<decltype(&pv_release)>("pv_release");
     decltype(&pv_release_2d) release2d_ = bind<decltype(&pv_release_2d)>("pv_release_2d");
     decltype(&pv_event) event_ = bind<decltype(&pv_event)>("pv_event");
-    decltype(&pv_reply) reply_ = bind<decltype(&pv_reply)>("pv_reply");
+    decltype(&pv_pack_welcome_bubble) welcome_ =
+        bind<decltype(&pv_pack_welcome_bubble)>("pv_pack_welcome_bubble");
+    decltype(&pv_reply_ex) reply_ = bind<decltype(&pv_reply_ex)>("pv_reply_ex");
     decltype(&pv_step_ex) step_ = bind<decltype(&pv_step_ex)>("pv_step_ex");
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
@@ -180,6 +187,7 @@ class Core {
 
 public:
     explicit Core(const fs::path& path) : dll_(load(path)) {
+        (void)bind<decltype(&pv_reply)>("pv_reply");
         require(version() == 1 && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
                     PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION, "pet_core.dll ABI mismatch");
     }
@@ -234,11 +242,18 @@ public:
         require(n > 0 && n < sizeof(text) && !text[n], "pv_name");
         return wide(text, static_cast<int>(n));
     }
-    std::wstring reply(unsigned category) {
+    unsigned welcomeBubble() const {
+        const auto bubble = welcome_(pack_);
+        require(bubble >= PV_BUBBLE_CLOUD && bubble <= PV_BUBBLE_MIST, "pv_pack_welcome_bubble");
+        return bubble;
+    }
+    Speech reply(unsigned category) {
         char text[512]{};
-        const auto n = reply_(session_, category, text, sizeof(text));
-        require(n > 0 && n < sizeof(text) && !text[n], "pv_reply");
-        return wide(text, static_cast<int>(n));
+        std::uint32_t bubble = 0;
+        const auto n = reply_(session_, category, text, sizeof(text), &bubble);
+        require(n > 0 && n < sizeof(text) && !text[n] &&
+                bubble >= PV_BUBBLE_CLOUD && bubble <= PV_BUBBLE_MIST, "pv_reply_ex");
+        return {wide(text, static_cast<int>(n)), bubble};
     }
     void bounds(const Monitor& screen) {
         auto s = screen.scale;

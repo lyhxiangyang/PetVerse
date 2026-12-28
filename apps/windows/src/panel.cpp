@@ -452,6 +452,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     name_ = name;
     status_ = std::move(status);
     text_ = assets_.welcome;
+    bubble_ = assets_.welcomeBubble;
     choice_ = -1;
     error_ = false;
     layout_ = true;
@@ -525,10 +526,14 @@ void Panel::invalid() {
     if (!testing_) SetFocus(edit_);
 }
 
-void Panel::reply(int category, std::wstring text, std::wstring status) {
+void Panel::reply(int category, Speech speech, std::wstring status) {
     status_ = std::move(status);
     choice_ = category;
-    text_ = std::move(text);
+    text_ = std::move(speech.text);
+    if (bubble_ != speech.bubble) {
+        bubble_ = speech.bubble;
+        setShape();
+    }
     refresh();
 }
 
