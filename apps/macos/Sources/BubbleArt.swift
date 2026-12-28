@@ -104,6 +104,22 @@ struct BubbleArt {
         let y: CGFloat = above ? 250 : -22
         let base: CGFloat = above ? 193 : 62
         let tail = NSBezierPath()
+        // A pet against the screen edge still owns the tip. Bring the root
+        // inside the ear or lightning bolt without rotating the drawing.
+        if !above, style == .ears || style == .burst, tip < 140 || tip > 280 {
+            func side(_ u: CGFloat) -> CGFloat { tip < 140 ? u : 420-u }
+            let apex = side(tip)
+            tail.start(side(126), 48)
+            if style == .ears {
+                tail.bend(side(122), 19, side(apex + 15), 2, tip, y)
+                tail.bend(side(apex + 34), y, side(167), 8, side(176), 48)
+            } else {
+                tail.to(tip, y)
+                tail.to(side(194), 48)
+            }
+            tail.close()
+            return NSBezierPath(cgPath: body.cgPath.union(tail.cgPath))
+        }
         tail.start(x - 32, base)
         switch style {
         case .cloud, .mist, .ears:

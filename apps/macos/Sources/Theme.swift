@@ -177,6 +177,17 @@ final class PetButton: NSButton {
         let labelSize = (title as NSString).size(withAttributes: attributes)
         let origin = CGPoint(x: (rect.midX - labelSize.width / 2).rounded(),
                              y: (rect.midY - labelSize.height / 2).rounded())
+        if labelSize.width > rect.width {
+            // A pack's display name can be wider than the adoption button.
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            paragraph.lineBreakMode = .byTruncatingTail
+            var fitted = attributes
+            fitted[.paragraphStyle] = paragraph
+            let box = CGRect(x: rect.minX, y: origin.y, width: rect.width, height: ceil(labelSize.height))
+            (title as NSString).draw(in: box, withAttributes: fitted)
+            return
+        }
         (title as NSString).draw(at: origin, withAttributes: attributes)
     }
 }

@@ -67,6 +67,13 @@ enum Ornament {
 }
 
 extension BubbleArt {
+    /// Bounds are also checked against the real close button in the narrow
+    /// and full-size panels. The drawing coordinates stay in artwork space.
+    static func lightning(_ side: CGFloat) -> NSBezierPath {
+        func x(_ u: CGFloat) -> CGFloat { 210 + u * side }
+        return .polygon([(x(189),6),(x(151),29),(x(166),33),(x(158),49),(x(199),25),(x(180),26)])
+    }
+
     func decorate() {
         let stars = NSColor(hex: 0xFFD578)
         let light = NSColor.white.withAlphaComponent(0.86)
@@ -175,8 +182,7 @@ extension BubbleArt {
         case .burst:
             for s: CGFloat in [-1,1] {
                 func x(_ u: CGFloat) -> CGFloat { 210 + u*s }
-                let bolt = NSBezierPath.polygon([(x(189),6),(x(151),29),(x(166),33),
-                                                 (x(158),49),(x(199),25),(x(180),26)])
+                let bolt = Self.lightning(s)
                 bolt.wash(NSColor(hex:s > 0 ? 0xFF5472 : 0xFFCA40), NSColor(hex:0xFF7034))
                 bolt.pen(ink.edge, 2.6)
                 for i in 0..<4 {

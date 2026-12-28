@@ -11,11 +11,12 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     ]
     let mode: Mode
     let nameField = NSTextField()
+    var guide: NSScrollView?
     let confirm: PetButton
     let dismissButton: PetButton
     var onSave: ((String) -> Bool)?
     var onClose: (() -> Void)?
-let portrait: NSImage
+    let portrait: NSImage
     let fieldFrame: CGRect
     let heroBottom: CGFloat
     let compact: Bool

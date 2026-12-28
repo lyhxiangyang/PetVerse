@@ -34,6 +34,7 @@ def check_replay(output, upgraded):
     clip = "flash" if upgraded else "blink"
     check(not result["can_walk"] and not result["can_run"] and not result["autonomous_moved"], "缺少走跑时产生位移")
     check(result["greet_reply"] == ("校验扩展" if upgraded else "校验基础") and result["greet_clip"] == clip, "回复")
+    check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1), "旧网格的默认气泡")
     check(set(result["autonomous_starts"][:2]) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
     check(result["reunion_clip"] == "tap" and result["reunion_day"] == 1, "旧网格缺省重逢")
     check(result["zone_flipped"] and not result["turned_zone_flipped"], "反向释放")
@@ -107,6 +108,10 @@ def check_loader(binary, packs):
         run()
         shutil.copyfile(source / manifest.name, manifest)
         raw = json.loads(manifest.read_bytes())
+        for bad in ("Cloud", "path/to/a/font", 1, None):
+            manifest.write_text(json.dumps({**raw, "welcomeBubble": bad}))
+            run()
+        manifest.write_text(json.dumps(raw))
         for file in (atlas, portrait):
             file.write_bytes(b"not-a-png")
             run()
@@ -167,10 +172,34 @@ def check_reunion(binary):
             check(before == [hashlib.sha256(path.read_bytes()).digest() for path in images], "重逢回放改动了 PNG")
 
 
+def check_bubbles(binary, packs):
+    # The same text and gesture appear in both entries. Only the order of
+    # presentation metadata changes between runs of the same executable.
+    with tempfile.TemporaryDirectory(prefix="petverse-bubbles-") as temp:
+        root = Path(temp)
+        pack = root / "copy"
+        shutil.copytree(packs / "a", pack)
+        manifest = pack / "manifest.json"
+        data = json.loads(manifest.read_bytes())
+        entry = data["replies"]["greet"][0]
+        replies = [{**entry, "bubble": style} for style in ("mist", "night")]
+        for welcome, expected in (("note", (4, 6)), ("ears", (2, 3))):
+            data["welcomeBubble"] = welcome
+            data["replies"]["greet"] = replies
+            manifest.write_text(json.dumps(data))
+            out = root / welcome
+            subprocess.run([binary, "--self-test-pack", pack, out], check=True, timeout=15)
+            result = json.loads((out / "report.json").read_bytes())
+            check((result["welcome_bubble"], result["greet_bubble"]) == expected, "只改样式并重排回复未生效")
+            check(result["greet_reply"] == "校验基础" and result["greet_clip"] == "blink", "气泡改变语义")
+            replies.reverse()
+
+
 if __name__ == "__main__":
     binary, packs, evidence = map(Path, sys.argv[1:])
     check_replay(evidence / "a", False)
     check_replay(evidence / "b", True)
     check_loader(binary, packs)
     check_reunion(binary)
+    check_bubbles(binary, packs)
     print("角色包回放与文件、摘要、解码及透明格边界通过。")

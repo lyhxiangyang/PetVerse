@@ -2,8 +2,8 @@ import AppKit
 
 extension ProfileCard {
     private var leftWidth: CGFloat { singlePage ? bounds.width : bounds.midX }
-    private var rowStep: CGFloat { singlePage ? 26 : (compact ? 58 : 64) }
-    private var rowsTop: CGFloat { singlePage ? 91 : 112 }
+    private var rowStep: CGFloat { compact ? 58 : 64 }
+    private var rowsTop: CGFloat { 112 }
     private var guideInk: NSColor { NSColor(hex: 0x3D3146) }
     private var guideMuted: NSColor { NSColor(hex: 0x604E49) }
     private var tones: [NSColor] { [0xA94D59, 0x4B5397, 0x297362, 0x935820].map { NSColor(hex: $0) } }
@@ -12,12 +12,9 @@ extension ProfileCard {
         let title = text("和我一起玩", frame: CGRect(x: 84, y: 52, width: 132, height: 33),
                          size: 22, weight: .bold, color: guideInk, alignment: .left)
         title.font = BubbleStyle.cloud.font(for: title.stringValue, size: 23)
-        for (i, gesture) in Self.gestures.enumerated() {
-            let y = rowsTop + CGFloat(i)*rowStep
-            if singlePage {
-                text(gesture.1, frame: CGRect(x: 62, y: y, width: leftWidth-95, height: 21),
-                     size: 14, weight: .semibold, color: tones[i], alignment: .left)
-            } else {
+        if !singlePage {
+            for (i, gesture) in Self.gestures.enumerated() {
+                let y = rowsTop + CGFloat(i)*rowStep
                 text(gesture.1, frame: CGRect(x: 89, y: y, width: 128, height: 23),
                      size: 15, weight: .semibold, color: tones[i], alignment: .left)
                 text(gesture.2, frame: CGRect(x: 89, y: y+24, width: leftWidth-103, height: 21),
@@ -33,12 +30,9 @@ extension ProfileCard {
             heading.font = BubbleStyle.night.font(for: heading.stringValue, size: 22)
         }
         let x: CGFloat = singlePage ? 31 : leftWidth+26
-        let y: CGFloat = singlePage ? 203 : 92
+        let y: CGFloat = 92
         let details = NSScrollView(frame: CGRect(x: x, y: y, width: bounds.width-x-28, height: confirm.frame.minY-y-14))
         details.drawsBackground = false
-        details.hasVerticalScroller = true
-        details.scrollerStyle = .overlay
-        details.autohidesScrollers = true
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
         paragraph.paragraphSpacing = 5
@@ -46,7 +40,6 @@ extension ProfileCard {
         // Split only after complete sentences. Preserve numbers, punctuation
         // and all text supplied by external character packs.
         var paragraphs: [String] = []
-        if singlePage { paragraphs = Self.gestures.map { $0.1 + "　" + $0.2 } }
         var part = ""
         for char in copy {
             part.append(char)
@@ -61,11 +54,31 @@ extension ProfileCard {
         article.attributedStringValue = NSAttributedString(string: paragraphs.joined(separator: "\n"), attributes: [
             .font: NSFont.systemFont(ofSize: compact ? 12.5 : 13), .foregroundColor: guideInk, .paragraphStyle: paragraph
         ])
-        article.preferredMaxLayoutWidth = details.contentSize.width-8
-        article.frame.size = CGSize(width:article.preferredMaxLayoutWidth, height:ceil(article.intrinsicContentSize.height)+3)
-        details.documentView = article
+        let width = details.contentSize.width-8
+        article.preferredMaxLayoutWidth = width
+        let intro: CGFloat = singlePage ? 208 : 0
+        article.frame = CGRect(x:0, y:intro, width:width, height:ceil(article.intrinsicContentSize.height)+3)
+        let page = GuidePage(frame: CGRect(x:0, y:0, width:width, height:article.frame.maxY))
+        if singlePage {
+            for (i, gesture) in Self.gestures.enumerated() {
+                let y = CGFloat(i)*52
+                let mark = NSImageView(frame: CGRect(x:1, y:y, width:20, height:20))
+                mark.image = NSImage(systemSymbolName: gesture.0, accessibilityDescription: nil)
+                mark.contentTintColor = tones[i]
+                page.addSubview(mark)
+                page.text(gesture.1, frame: CGRect(x:27, y:y, width:width-27, height:21),
+                          size:14, weight:.semibold, color:tones[i], alignment:.left)
+                page.text(gesture.2, frame: CGRect(x:0, y:y+21, width:width, height:22),
+                          size:12.5, color:guideMuted, alignment:.left)
+            }
+        }
+        page.addSubview(article)
+        details.documentView = page
         addSubview(details)
-        article.scrollToVisible(CGRect(x:0, y:article.isFlipped ? 0 : article.bounds.maxY-1, width:1, height:1))
+        if page.bounds.height > details.contentSize.height {
+            addSubview(ReadingMargin(details))
+        }
+        guide = details
     }
 
     func drawGuide() {
@@ -118,18 +131,17 @@ extension ProfileCard {
         ribbon.wash(NSColor(hex:0xDF6059), NSColor(hex:0xB74551))
         ribbon.pen(NSColor(hex:0xA33541),1)
         Ink.sparkle(CGPoint(x:56,y:41),7,color:NSColor(hex:0xFFECA7))
+        guard !singlePage else { return }
         for (i, item) in Self.gestures.enumerated() {
-            let center = CGPoint(x:singlePage ? 44 : 59,y:rowsTop + rowStep*CGFloat(i) + (singlePage ? 9 : 20))
-            let side: CGFloat = singlePage ? 22 : 39
+            let center = CGPoint(x:59,y:rowsTop + rowStep*CGFloat(i) + 20)
+            let side: CGFloat = 39
             let box = CGRect(x:center.x-side/2,y:center.y-side/2,width:side,height:side)
             Ink.oval(center,width:side,height:side,color:tones[i].withAlphaComponent(0.11))
-            Ink.symbol(item.0, size:singlePage ? 14 : 20, in:box, color:tones[i])
-            if !singlePage {
-                let rule = NSBezierPath()
-                rule.start(42,center.y+rowStep/2)
-                rule.to(c-25,center.y+rowStep/2)
-                rule.pen(brown.withAlphaComponent(0.5),0.9,dash:[1,4])
-            }
+            Ink.symbol(item.0, size:20, in:box, color:tones[i])
+            let rule = NSBezierPath()
+            rule.start(42,center.y+rowStep/2)
+            rule.to(c-25,center.y+rowStep/2)
+            rule.pen(brown.withAlphaComponent(0.5),0.9,dash:[1,4])
         }
     }
 }

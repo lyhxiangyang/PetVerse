@@ -46,7 +46,10 @@ final class Speech: NSScrollView {
             if measure(text) > width {
                 // Prefer one complete line if a small size adjustment suffices.
                 if size > 18 && measure(text) * 18 / size <= width { continue }
-                if let balanced = Self.balance(text, within: width, measure: measure) { display = balanced }
+                if let balanced = Self.balance(text, within: width, measure: measure) {
+                    if size > 17 && balanced.preferSmaller { continue }
+                    display = balanced.text
+                }
                 else if size > 16 { continue }
             }
             label.attributedStringValue = NSAttributedString(string: display, attributes: attributes)
@@ -64,25 +67,29 @@ final class Speech: NSScrollView {
             label.frame = CGRect(x: 0, y: 0, width: contentSize.width, height: ceil(label.intrinsicContentSize.height) + 2)
             label.toolTip = text
             label.setAccessibilityValue(text)
-            label.scrollToVisible(NSRect(x: 0, y: label.bounds.maxY-1, width: 1, height: 1))
+            label.scrollToVisible(NSRect(x: 0, y: label.isFlipped ? 0 : label.bounds.maxY-1, width: 1, height: 1))
             break
         }
     }
 
-    private static func balance(_ text: String, within width: CGFloat, measure: (String) -> CGFloat) -> String? {
+    private static func balance(_ text: String, within width: CGFloat,
+                                measure: (String) -> CGFloat) -> (text: String, preferSmaller: Bool)? {
         guard text.count <= 48, !text.contains("\n") else { return nil }
         let stops = "，。！？；：、…,.!? "
         let avoid = stops + "）】》”’」"
-        var best: (String, CGFloat)?
+        var best: (text: String, score: CGFloat, pause: Bool)?
+        var nearPause = false
         for split in text.indices.dropFirst(2).dropLast() {
             let a = String(text[..<split]), b = String(text[split...])
             guard let last = a.last, let first = b.first, !avoid.contains(first),
                   !"（【《“‘「".contains(last) else { continue }
             let l = measure(a), r = measure(b)
+            let pause = stops.contains(last)
+            if pause && max(l,r) <= width * 1.17 { nearPause = true }
             guard max(l, r) <= width else { continue }
-            let score = abs(l - r) - (stops.contains(last) ? width * 0.56 : 0)
-            if score < best?.1 ?? .infinity { best = (a + "\n" + b, score) }
+            let score = abs(l - r) - (pause ? width * 0.71 : 0)
+            if score < best?.score ?? .infinity { best = (a + "\n" + b, score, pause) }
         }
-        return best?.0
+        return best.map { ($0.text, nearPause && !$0.pause) }
     }
 }

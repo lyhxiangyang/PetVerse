@@ -12,7 +12,7 @@ extension SelfTest {
     }
 
     /// Redraw an owned AppKit view into a fresh bitmap, never reading display pixels.
-    private func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
+    func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
         let window = try require(view.window, "自有视图没有窗口")
         let saved = window.appearance
         defer { window.appearance = saved }

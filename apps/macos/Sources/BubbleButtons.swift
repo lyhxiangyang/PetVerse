@@ -30,7 +30,7 @@ extension PetButton {
             }
         }
         switch skin {
-        case .cloud: return (.white, color([0xFFE49A,0xFFCEBB,0xFFE5AB]), color([0xDA9330,0xDA8867,0xD8A049]), ink.text)
+        case .cloud: return (.white, color([0xFFE49A,0xFFCEBB,0xEFDBFF]), color([0xDA9330,0xDA8867,0xB18AD7]), ink.text)
         case .ears: return (.white, color([0xFFE7EB,0xFFDEEB,0xFFF3E4]), ink.edge, ink.text)
         case .night: return (NSColor(hex:0x444176), NSColor(hex:0x2C2854), ink.edge, ink.text)
         case .note: return (NSColor(hex:0xFFFEF5), NSColor(hex:0xFFF6D9), color([0x488275,0xC17D5B,0xAC7943]), ink.text)
@@ -45,7 +45,7 @@ extension PetButton {
         let depth: CGFloat = skin == .note || skin == .night ? 1.5 : 3
         let rect = bounds.insetBy(dx: 2, dy: 3).offsetBy(dx: 0, dy: isHighlighted ? depth/2 : -depth/2)
         let border = contrast || hovered ? skin.colors.text : edge
-        let weight: CGFloat = skin == .burst ? 2.1 : (hovered || contrast ? 2 : 1.2)
+        let weight: CGFloat = skin == .burst ? (hovered ? 3 : 2.1) : (hovered || contrast ? 2 : 1.2)
         let path = buttonShape(in: rect)
         if !isHighlighted {
             let base = buttonShape(in: rect.offsetBy(dx: skin == .burst ? 1 : 0, dy: depth))
@@ -79,7 +79,20 @@ extension PetButton {
         case .joke: name = "face.smiling"; tint = NSColor(hex: 0x58448F)
         }
         let symbol = active || skin == .night || skin == .mist ? label : tint
-        Ink.symbol(name, size: narrow ? 12 : 15, in: icon, color: symbol)
+        if kind == .joke {
+            let r = CGFloat(narrow ? 6 : 7)
+            let x = icon.midX, y = icon.midY
+            NSBezierPath(ovalIn: CGRect(x:x-r,y:y-r,width:2*r,height:2*r)).pen(symbol,1.4)
+            let smile = NSBezierPath()
+            smile.start(x-r*0.5, y+0.5)
+            smile.bend(x-r*0.3, y+r*0.64, x+r*0.3, y+r*0.64, x+r*0.5, y+0.5)
+            smile.pen(symbol,1.4)
+            for sign: CGFloat in [-1, 1] {
+                Ink.oval(CGPoint(x:x+sign*r*0.34,y:y-r*0.28),width:1.7,height:2,color:symbol)
+            }
+        } else {
+            Ink.symbol(name, size: narrow ? 12 : 15, in: icon, color: symbol)
+        }
         if kind == .greet || active {
             Ink.sparkle(CGPoint(x: icon.minX, y: icon.minY + 3), narrow ? 2.4 : 3.4, color: symbol)
         }

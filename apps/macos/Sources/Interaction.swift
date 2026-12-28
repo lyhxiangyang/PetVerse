@@ -39,6 +39,9 @@ final class ActionPanel: NSPanel {
         guard event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
             return super.performKeyEquivalent(with: event)
         }
+        if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let scroll = (contentView as? ProfileCard)?.guide ?? (contentView as? InteractionView)?.speech,
+           scroll.navigate(event.keyCode) { return true }
         if event.keyCode == 53 {
             cancelOperation(self)
             return true
@@ -112,7 +115,7 @@ final class InteractionView: NSView {
         line = welcome
         super.init(frame: CGRect(origin: .zero, size: Self.panelSize))
         nameField.stringValue = name
-        nameField.font = .systemFont(ofSize: 16, weight: .bold)
+        nameField.font = .systemFont(ofSize: 15, weight: .semibold)
         nameField.usesSingleLineMode = true
         nameField.lineBreakMode = .byTruncatingTail
         nameField.toolTip = name
@@ -158,8 +161,8 @@ final class InteractionView: NSView {
         let right = (354 * scale).rounded()
         dismissButton.frame = CGRect(x: right - 28, y: t + 39, width: 28, height: 28)
         let nameWidth = min(right-left-106, ceil(nameField.intrinsicContentSize.width) + 8)
-        nameField.frame = CGRect(x:left, y:t+40, width:nameWidth, height:22)
-        local.frame = CGRect(x:nameField.frame.maxX+17, y:t+44, width:56, height:18)
+        nameField.frame = CGRect(x:left, y:t+44, width:nameWidth, height:21)
+        local.frame = CGRect(x:nameField.frame.maxX+17, y:t+46, width:56, height:18)
         statusLabel.frame = CGRect(x:left, y:t+67, width:floor(287 * scale), height:19)
         fitStatus()
         let margin = (48 * scale).rounded()
@@ -206,6 +209,6 @@ final class InteractionView: NSView {
         enamel.wash(.white, NSColor(hex: 0xEBE4FF))
         enamel.pen(style.colors.edge, 1.2)
         Ink.photo(portrait, in: mark.insetBy(dx: 1, dy: 1))
-        Ink.sparkle(CGPoint(x: nameField.frame.maxX+8, y: topInset+52), 4.5, color:style.colors.edge)
+        Ink.sparkle(CGPoint(x: nameField.frame.maxX+8, y: topInset+54), 4.5, color:style.colors.edge)
     }
 }
