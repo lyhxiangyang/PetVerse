@@ -50,6 +50,8 @@ extension SelfTest {
         try testReunion(&report)
         try testEnvironment(&report)
         try testDisplaySleep(&report)
+        try testLockedWake(in: temp, report: &report)
+        try testReunionInput(in: temp, report: &report)
         try testInterruptions(in: temp, report: &report)
         try testLifeStorage(in: temp, report: &report)
         try testStatus(in: temp, report: &report)
@@ -150,8 +152,32 @@ extension SelfTest {
         windows = [full]
         app.checkCoverage()
         try expect(visible, "自动隐藏菜单栏和程序坞时误判全屏")
+        let nearFull = Desktop.Display(id: 1, frame: primary.frame, usable: primary.frame.insetBy(dx: 0, dy: 1))
+        app.updateDisplays(Desktop(top: base.top, displays: [nearFull]))
+        try expect(visible, "可用区只差一点时没有保留歧义")
         windows = []
         app.updateDisplays(base)
+        let area = base.flip(primary.frame)
+        let overlay = PvWindow(id: 4, rect: CGRect(x: 840, y: 80, width: 320, height: 180))
+        let work = PvWindow(id: 5, rect: CGRect(x: 70, y: 100, width: 640, height: 460))
+        let spanning = PvWindow(id: 6, rect: area.union(base.flip(secondary.frame)))
+        let inset = PvWindow(id: 7, rect: area.insetBy(dx: 1, dy: 1))
+        let outset = PvWindow(id: 8, rect: area.insetBy(dx: -1, dy: -1))
+        let offset = PvWindow(id: 9, rect: area.offsetBy(dx: -1, dy: 1))
+        let miss = PvWindow(id: 10, rect: area.offsetBy(dx: 1.01, dy: 0))
+        var coverage: [String: Bool] = [:]
+        for (name, stack, expected) in [
+            ("inset", [inset], true), ("beyond", [miss], false), ("outset", [outset], true),
+            ("spanning", [spanning], false), ("overlay", [other, overlay, offset], true),
+            ("working", [overlay, work, full], false), ("maximized", [overlay, maximized, full], false)
+        ] {
+            windows = stack
+            app.checkCoverage()
+            let covered = engine.hostFlags == PV_HOST_FULLSCREEN && app.dormant && app.nextWake == nil
+            try expect(expected ? covered : visible, "全屏几何或前后层级判断错误 \(name)")
+            coverage[name] = covered
+        }
+        report["fullscreen_cases"] = coverage
         let origin = engine.frame.rect
         windows = [other, full]
         app.checkCoverage()
@@ -182,7 +208,7 @@ extension SelfTest {
         app.updateVisibility(false)
         app.environmentChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
-        try expect(engine.hostFlags == (PV_HOST_ASLEEP | PV_HOST_HIDDEN), "挂起掩码未聚合")
+        try expect(engine.hostFlags == (PV_HOST_ASLEEP | PV_HOST_LOCKED | PV_HOST_HIDDEN), "挂起掩码未聚合")
         clock.advance(3_600_000)
         app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
         app.environmentChanged(Notification(name: NSWorkspace.sessionDidBecomeActiveNotification))

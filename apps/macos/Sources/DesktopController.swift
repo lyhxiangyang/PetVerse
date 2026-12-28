@@ -48,7 +48,12 @@ final class DesktopController: NSObject, PetInput {
     private var hostFlags: UInt32 {
         var flags: UInt32 = 0
         if sleeping { flags |= PV_HOST_ASLEEP }
-        if screensSleeping || inactiveSession || appHidden || occluded || display == nil { flags |= PV_HOST_HIDDEN }
+        // Session inactivity subsumes display sleep, never an unrelated
+        // occlusion, missing display or explicitly hidden application.
+        if inactiveSession { flags |= PV_HOST_LOCKED }
+        if (screensSleeping && !inactiveSession) || appHidden || occluded || display == nil {
+            flags |= PV_HOST_HIDDEN
+        }
         if fullScreen { flags |= PV_HOST_FULLSCREEN }
         return flags
     }
