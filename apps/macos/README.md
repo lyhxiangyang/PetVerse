@@ -82,7 +82,7 @@ npx nx run macos:preview
 npx nx run macos:preview --args="--app=/path/to/PetVerse.app"
 ```
 
-安装器会核对应用标识、版本、素材摘要与签名，并用临时档案运行自测。领养档案仍在 `~/Library/Application Support/PetVerse/pet.sqlite3`，安装器不会改动它。
+安装器会核对应用标识、版本、素材摘要与签名，并用临时档案运行自测。0.4.1 候选包需要通过过渡定义、逐格映射和全部 8 格实际播放的检查。已经受管的 0.3.0 和 0.4.0 仍按原安装记录校验，可以直接升级。领养档案仍在 `~/Library/Application Support/PetVerse/pet.sqlite3`，安装器不会改动它。
 
 首次遇到已手动安装的同名应用，只有内容完全一致才会登记。相同内容会跳过更新。遇到陌生应用、符号链接、意外改动或降级时，安装器会停止。星月正在运行时先保留当前版本，正常退出后再执行更新。
 
