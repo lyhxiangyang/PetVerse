@@ -19,10 +19,12 @@ typedef struct PvWindow {
     double left, top, right, bottom;
 } PvWindow;
 
-/* schema 2 的 cellMap。PvFrame.tile 始终是逻辑格，绘制和透明命中都先换算。
- * 8 列 × 27 行，格 46 复用站姿，另六个收势复用正坐 95（物理格 94）。 */
+/* schema 2 的 cellMap。8 列 × 28 行，共 224 个物理格。
+ * 223 个动作格中，46 复用站姿，另六个收势复用正坐 95（物理格 94）。
+ * 8 个过渡格 223..230 对应物理格 216..223。绘制和透明命中都先换算。 */
 static inline uint32_t pv_physical_tile(uint32_t tile) {
-    if (tile >= 223) return UINT32_MAX;
+    if (tile >= 231) return UINT32_MAX;
+    if (tile >= 223) return tile - 7;
     if (tile < 46) return tile;
     if (tile == 46) return 0;
     if (tile < 150) return tile - 1;
@@ -32,7 +34,7 @@ static inline uint32_t pv_physical_tile(uint32_t tile) {
 
 /* 在按下且命中不透明像素时调用一次。u、v 按显示格左上角归一化到 [0,1)，
  * 由此处还原朝向。缓存返回值，仅在确认单击时交给 pv_event。举爪交由核心
- * 按原时机处理。只为正坐、趴卧、抬头三组原画分区，尾巴和头耳默认摸摸。 */
+ * 按原时机处理。只为正坐、趴卧、抬头三组原画分区，过渡格一律返回 1。 */
 static inline uint32_t pv_touch_event(uint32_t tile, uint32_t facing_left, double u, double v) {
     if (tile < 95 || tile > 118 || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return 1;
     if (facing_left) u = 1 - u;
@@ -114,7 +116,13 @@ void pv_release_2d(void *ctx, double vx, double vy);
 void pv_event(void *ctx, uint32_t kind);
 /* 0 greeting, 1 affection, 2 joke. */
 uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
-/* Actions 1..8 use tiles 0..46. Action 2 is a low swat (4..7 at 10 fps,
+/* ABI v1 的 PvFrame 为 56 字节。action 仍为 1..26 的逻辑行为。
+ * tile 是本次实际显示的逻辑格，只能取本动作原画或过渡格 223..230。
+ * 223..226 从正坐到趴卧，227..230 从正坐到侧身，均可选帧、倒放、镜像。
+ * facing_left 为该格的显示朝向。只画这一格，按这一格命中，勿在端上补帧。
+ * next_ms 已包含过渡截止。减弱动效时不出过渡格。
+ *
+ * Actions 1..8 use tiles 0..46. Action 2 is a low swat (4..7 at 10 fps,
  * once). Actions 9..14 are look, star play, rest,
  * peek, climb and hang (eight tiles each, starting at 47). Actions 15..19
  * are front sit, loaf, hover, run and pounce (eight tiles each, starting

@@ -4,6 +4,7 @@ use crate::physics::{Bounds, Climb, Flight, Trip, body};
 use crate::pointer::{Play, Pointer};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
+use crate::transition::{Pose, Transition, stride};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 
 const LAND_MS: u64 = 350;
@@ -17,7 +18,7 @@ const HANG_MS: u64 = 4_000;
 
 #[derive(Clone, Copy, Debug)]
 enum Mode {
-    Still,
+    Still(Action),
     Travel {
         action: Action,
         manual: bool,
@@ -40,6 +41,17 @@ enum Mode {
     Hang(f64),
 }
 
+impl Mode {
+    fn pose(self) -> Pose {
+        match self {
+            Self::Still(action) | Self::Idle(action) | Self::Perform(action) => Pose::of(action),
+            Self::Travel { .. } | Self::Pat => Pose::Side,
+            Self::Play(play) => Pose::of(play.action),
+            _ => Pose::Front,
+        }
+    }
+}
+
 pub(crate) struct Pet {
     pub profile: Profile,
     pub replies: [usize; 3],
@@ -51,6 +63,7 @@ pub(crate) struct Pet {
     x: f64,
     y: f64,
     mode: Mode,
+    transition: Transition,
     now: u64,
     since: u64,
     routine: Routine,
@@ -80,7 +93,8 @@ impl Pet {
             left: true,
             x: 0.,
             y: 0.,
-            mode: Mode::Still,
+            mode: Mode::Still(Action::Front),
+            transition: Transition::default(),
             now: 0,
             since: 0,
             reward_after: 0,
@@ -182,19 +196,68 @@ impl Pet {
     }
 
     fn set_mode(&mut self, mode: Mode) {
+        self.transition = self.approach(mode);
         self.pointer.clear();
         self.mode = mode;
         self.since = self.now;
     }
 
+    fn approach(&self, mode: Mode) -> Transition {
+        if self.profile.prefs.reduced {
+            return Transition::default();
+        }
+        if matches!(mode, Mode::Land) {
+            return Transition::join(
+                Pose::Side,
+                Pose::Front,
+                None,
+                self.now + LAND_MS - 167,
+                4,
+                24,
+            );
+        }
+        let (limit, fps) = match mode {
+            Mode::Still(_) if self.autonomous() => (4, 24),
+            Mode::Idle(action) => match action.next_tile_ms(0) {
+                250 => (4, 24),
+                125 => (2, 24),
+                _ => (1, 24),
+            },
+            Mode::Hover { .. } => (2, 24),
+            Mode::Pat => (1, 24),
+            Mode::Travel {
+                action: Action::Run,
+                ..
+            } => (2, 64),
+            Mode::Travel { .. } => (2, 48),
+            // 拖起、飞行、攀爬、分区、逗玩和手动表演直接使用本动作的第一格。
+            _ => return Transition::default(),
+        };
+        Transition::join(
+            self.mode.pose(),
+            mode.pose(),
+            self.transition.sample(self.now),
+            self.now,
+            limit,
+            fps,
+        )
+    }
+
     fn settle(&mut self) {
         self.routine.settle(self.now, self.profile.habit);
-        self.set_mode(Mode::Still);
+        self.set_mode(Mode::Still(Action::Front));
+        self.transition = Transition::default();
     }
 
     fn rest(&mut self) {
         self.routine.rest(self.now);
-        self.set_mode(Mode::Still);
+        // 正坐收势与交互都留在正坐。自主计划的姿势和下一次决策时刻仍然独立。
+        let pose = match self.mode {
+            Mode::Idle(Action::Look | Action::StarPlay | Action::Rest | Action::Pounce)
+            | Mode::Travel { manual: false, .. } => self.routine.pose,
+            _ => Action::Front,
+        };
+        self.set_mode(Mode::Still(pose));
     }
 
     fn clamp(&mut self) {
@@ -389,8 +452,12 @@ impl Pet {
         self.pointer.clear();
         if self.autonomous() {
             self.routine.settle(self.now, self.profile.habit);
+            if matches!(self.mode, Mode::Still(_)) {
+                self.set_mode(Mode::Still(Action::Front));
+            }
         } else {
             match self.mode {
+                Mode::Still(_) => self.transition = Transition::default(),
                 Mode::Travel { manual: false, .. }
                 | Mode::Idle(_)
                 | Mode::Play(_)
@@ -443,8 +510,7 @@ impl Pet {
     pub fn pointer_delay(&self) -> u32 {
         if self.autonomous()
             && !self.hovering
-            && matches!(self.mode, Mode::Still)
-            && matches!(self.routine.pose, Action::Front | Action::Loaf)
+            && matches!(self.mode, Mode::Still(Action::Front | Action::Loaf))
             && self.area.right - self.area.left >= self.size()
             && self.area.bottom - self.area.top >= self.size()
         {
@@ -507,7 +573,7 @@ impl Pet {
         }
         if matches!(
             self.mode,
-            Mode::Still | Mode::Idle(_) | Mode::Play(_) | Mode::Travel { manual: false, .. }
+            Mode::Still(_) | Mode::Idle(_) | Mode::Play(_) | Mode::Travel { manual: false, .. }
         ) {
             self.hover_after = self.now + HOVER_COOLDOWN_MS;
             self.set_mode(Mode::Hover {
@@ -556,7 +622,7 @@ impl Pet {
             Action::Front | Action::Stand => {
                 self.routine.rest(self.now);
                 self.routine.set_pose(action, self.now, self.profile.habit);
-                self.set_mode(Mode::Still);
+                self.set_mode(Mode::Still(action));
             }
             Action::Walk | Action::Run => self.start_trip(action, true),
             Action::HighFive if !self.chat => self.invite(),
@@ -586,7 +652,6 @@ impl Pet {
     fn start_trip(&mut self, action: Action, manual: bool) {
         self.pointer.clear();
         let ms = self.routine.trip_ms(action, manual);
-        self.since = self.now;
         self.travel(action, manual, ms);
     }
 
@@ -594,11 +659,11 @@ impl Pet {
         let speed = self.body() * if action == Action::Run { 2.5 } else { 1. };
         if let Some(trip) = Trip::new((self.x, self.left), self.limits(), speed, self.now, ms) {
             self.left = trip.sample(self.now).1;
-            self.mode = Mode::Travel {
+            self.set_mode(Mode::Travel {
                 action,
                 manual,
                 trip,
-            };
+            });
         } else {
             self.rest();
         }
@@ -608,7 +673,7 @@ impl Pet {
         let action = self.routine.decide(self.now, &self.profile);
         match action {
             Action::Walk | Action::Run => self.start_trip(action, false),
-            Action::Front | Action::Loaf => self.set_mode(Mode::Still),
+            Action::Front | Action::Loaf => self.set_mode(Mode::Still(action)),
             _ => self.set_mode(Mode::Idle(action)),
         }
     }
@@ -619,8 +684,8 @@ impl Pet {
         let target = self.now + u64::from(elapsed_ms);
         while self.now < target {
             let boundary = match self.mode {
-                Mode::Still if self.autonomous() => self.routine.next().max(self.now),
-                Mode::Still | Mode::Held => u64::MAX,
+                Mode::Still(_) if self.autonomous() => self.routine.next().max(self.now),
+                Mode::Still(_) | Mode::Held => u64::MAX,
                 Mode::Pat => self.since + 700,
                 Mode::Land => self.since + LAND_MS,
                 Mode::Travel { trip, .. } => trip.until,
@@ -710,7 +775,7 @@ impl Pet {
                     self.rest()
                 }
                 Mode::Land if next == boundary => self.settle(),
-                Mode::Still if next == boundary => self.decide(),
+                Mode::Still(_) if next == boundary => self.decide(),
                 _ => (),
             }
         }
@@ -728,23 +793,45 @@ impl Pet {
             0
         };
         let mut special_tile = None;
-        let (action, next_ms) = match self.mode {
-            Mode::Still => (self.routine.pose, idle_ms),
-            Mode::Travel { action, .. } => (action, 16),
-            Mode::Pat => (Action::Pat, 42),
+        let (action, mut next_ms) = match self.mode {
+            Mode::Still(pose) => (pose, idle_ms.min(pose.next_tile_ms(age))),
+            Mode::Travel { action, trip, .. } => {
+                let start = self.transition.end().max(self.since);
+                if prefs.reduced || self.now < start {
+                    (action, 16.min((trip.until - self.now) as u32))
+                } else {
+                    let (tile, delay) = stride(action, self.now, start, trip.until, trip.turn_at());
+                    special_tile = Some(tile);
+                    (action, delay)
+                }
+            }
+            Mode::Pat => (
+                Action::Pat,
+                Action::Pat.next_tile_ms(age).min((700 - age) as u32),
+            ),
             Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
             Mode::Air(f, _) if age >= f.glide_at() => {
                 age -= f.glide_at();
                 (Action::Glide, 16)
             }
             Mode::Air(..) => (Action::Fall, 16),
-            Mode::Land => (Action::Land, 42),
+            Mode::Land => {
+                let delay = if prefs.reduced {
+                    42
+                } else if age < 183 {
+                    special_tile = Some(42 + (age * 24 / 1_000).min(3) as u32);
+                    Action::Land.next_tile_ms(age).min((183 - age) as u32)
+                } else {
+                    42
+                };
+                (Action::Land, delay.min((LAND_MS - age) as u32))
+            }
             Mode::Perform(action) if prefs.reduced => {
                 (action, (action.cycle_ms() - age).min(250) as u32)
             }
             Mode::Idle(action) | Mode::Perform(action) => (action, action.next_tile_ms(age)),
             Mode::Hover { .. } => (Action::Hover, Action::Hover.next_tile_ms(age)),
-            Mode::Dwell => (self.routine.pose, (DWELL_MS - age) as u32),
+            Mode::Dwell => (Action::Front, (DWELL_MS - age) as u32),
             Mode::HighFive(phase) => {
                 let (tile, delay) = phase.frame(age, prefs.reduced);
                 special_tile = Some(tile);
@@ -768,6 +855,12 @@ impl Pet {
             Mode::Hang(_) => (Action::Hang, Action::Hang.next_tile_ms(age)),
             Mode::Climb(_) => (Action::Climb, 16),
         };
+        if !prefs.reduced && next_ms != 0 {
+            if let Some((tile, delay)) = self.transition.sample(self.now) {
+                special_tile = Some(tile);
+                next_ms = next_ms.min(delay);
+            }
+        }
         PvFrame {
             x: self.x,
             y,

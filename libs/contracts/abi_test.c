@@ -17,11 +17,11 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[223];
+static unsigned char seen[231];
 
 static void test_atlas_helpers(void) {
     uint32_t next = 0;
-    for (uint32_t tile = 0; tile < 223; ++tile) {
+    for (uint32_t tile = 0; tile < 231; ++tile) {
         switch (tile) {
             case 46: assert(pv_physical_tile(tile) == 0); break;
             case 150: case 162: case 174: case 186: case 198: case 210:
@@ -32,8 +32,8 @@ static void test_atlas_helpers(void) {
         if (tile < 95 || tile > 118)
             assert(pv_touch_event(tile, 0, .5, .44) == 1);
     }
-    assert(next == 216);
-    assert(pv_physical_tile(223) == UINT32_MAX);
+    assert(next == 224);
+    assert(pv_physical_tile(231) == UINT32_MAX);
     assert(pv_physical_tile(UINT32_MAX) == UINT32_MAX);
 
     for (uint32_t tile = 95; tile <= 118; ++tile) {
@@ -67,7 +67,13 @@ static PvFrame read_frame(void *s, uint32_t ms) {
                                      199, 211, 223};
     assert(pv_step(s, ms, &f) == 0);
     assert(f.action >= 1 && f.action <= 26);
-    assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
+    if (f.tile >= 223) {
+        assert(f.tile < 231 && !f.reduced && f.next_ms && f.next_ms <= 42);
+        assert(f.action == 1 || f.action == 3 || f.action == 4 ||
+               (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) || f.action >= 22);
+    } else {
+        assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
+    }
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     if (f.adopted) seen[f.tile] = 1;
     return f;
@@ -83,16 +89,20 @@ static void sample(void *s, uint32_t action, int count, uint32_t interval) {
 static void test_motion(void *s) {
     PvFrame f;
     pv_event(s, 4);
+    assert(read_frame(s, 167).tile == 0);
     sample(s, 1, 4, 250);
     pv_event(s, 3);
+    assert(read_frame(s, 167).tile == 95);
     sample(s, 15, 8, 250);
     pv_event(s, 14);
     sample(s, 17, 8, 125);
     pv_event(s, 15);
     assert(read_frame(s, 125).action == 15);
     pv_event(s, 16);
+    read_frame(s, 32);
     sample(s, 18, 8, 42);
     pv_event(s, 2);
+    read_frame(s, 42);
     sample(s, 3, 10, 42);
     pv_event(s, 1);
     sample(s, 4, 17, 42);
@@ -528,6 +538,9 @@ int main(void) {
     assert(read_frame(s, 0).action == 4);
     pv_event(s, 8);
     pv_event(s, 9);
+    pv_drag(s, -500, 616);
+    pv_release(s, 0);
+    assert(read_frame(s, 0).tile == 46);
     f = read_frame(s, UINT32_MAX);
     assert(f.reduced && f.size == 104 && f.y == 616 && !f.next_ms);
     pv_event(s, 11);
@@ -563,6 +576,6 @@ int main(void) {
     test_touches();
     test_inertia();
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 OK (17 functions, 26 actions, 223 tiles, 12 replies)");
+    puts("C ABI v1 OK (17 functions, 26 actions, 223 + 8 logical tiles, 224 physical tiles, 12 replies)");
     return 0;
 }

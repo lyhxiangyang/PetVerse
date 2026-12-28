@@ -540,10 +540,18 @@ fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
     for _ in 0..2_000 {
         if matches!(f.action, 9..=11 | 19 | 22..=26) {
             let clip = crate::action::CLIPS[f.action as usize - 1];
-            for tile in clip.start..clip.start + clip.count {
-                assert_eq!(f.tile, tile);
+            let mut elapsed = 0;
+            while f.tile >= 223 {
+                elapsed += f.next_ms;
+                assert!(elapsed <= 167);
                 f = step(&mut p, f.next_ms);
             }
+            for tile in clip.start..clip.start + clip.count {
+                assert_eq!(f.tile, tile);
+                elapsed += f.next_ms;
+                f = step(&mut p, f.next_ms);
+            }
+            assert_eq!(elapsed, (clip.count * 1_000).div_ceil(clip.fps));
             assert!(matches!(f.action, 15 | 16));
             clips += 1;
         }

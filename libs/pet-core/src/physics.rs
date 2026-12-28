@@ -291,6 +291,16 @@ pub(crate) struct Trip {
 }
 
 impl Trip {
+    // 第一次越过折返点的整毫秒。移动窗沿平移时这个时刻不变。
+    pub fn turn_at(self) -> Option<u64> {
+        if self.distance <= self.room {
+            return None;
+        }
+        let tick = (self.room * 1_000. / self.speed.abs()) as u64;
+        let passed = self.speed.abs() * tick as f64 / 1_000. > self.room;
+        Some(self.at + tick + u64::from(!passed))
+    }
+
     pub fn translate(&mut self, dx: f64) {
         self.start += dx;
     }

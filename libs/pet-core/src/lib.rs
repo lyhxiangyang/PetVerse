@@ -8,6 +8,7 @@ mod routine;
 mod store;
 #[cfg(test)]
 mod tests;
+mod transition;
 mod windows;
 
 use std::ffi::{CStr, c_char, c_void};

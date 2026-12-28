@@ -37,8 +37,14 @@ pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     assert!(f.x.is_finite() && f.y.is_finite());
     assert!((1..=CLIPS.len()).contains(&(f.action as usize)));
     let clip = CLIPS[f.action as usize - 1];
-    assert!((clip.start..clip.start + clip.count).contains(&f.tile));
-    assert_eq!(f.tile <= 46, f.action <= 8);
+    if (223..=230).contains(&f.tile) {
+        assert_eq!(f.reduced, 0);
+        assert!(matches!(f.action, 1 | 3 | 4 | 8..=11 | 15..=19 | 22..=26));
+        assert!((1..=42).contains(&f.next_ms));
+    } else {
+        assert!((clip.start..clip.start + clip.count).contains(&f.tile));
+        assert_eq!(f.tile <= 46, f.action <= 8);
+    }
     f
 }
 
@@ -227,7 +233,8 @@ fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     assert_eq!(p.frame().next_ms, 0);
     p.gesture(Action::Walk);
     let walk = step(&mut p, 500);
-    assert_eq!((walk.action, walk.next_ms), (3, 16));
+    assert_eq!(walk.action, 3);
+    assert!((1..=16).contains(&walk.next_ms));
     assert_ne!(walk.x, anchor.x);
     p.drag(10., 0.);
     p.release(500.);
