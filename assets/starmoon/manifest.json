@@ -1,11 +1,11 @@
 {
   "schema": 3,
   "id": "H.starmoon",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "welcome": "你来啦！我刚好攒了一尾巴的故事。",
-  "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。",
+  "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。",
   "patLabel": "摸摸头",
   "acceptLabel": "回应击掌",
   "offerHint": "举爪等你击掌",
@@ -413,7 +413,8 @@
     {
       "clip": "idle.look",
       "base": 32,
-      "returnPose": "previous"
+      "returnPose": "previous",
+      "category": "idle"
     },
     {
       "clip": "h.starplay",
@@ -421,14 +422,16 @@
       "energyDiv": 6,
       "moodDiv": 3,
       "energyDelta": -12,
-      "returnPose": "previous"
+      "returnPose": "previous",
+      "category": "play"
     },
     {
       "clip": "idle.rest",
       "base": 14,
       "fatigueDiv": 3,
       "energyDelta": 20,
-      "returnPose": "previous"
+      "returnPose": "previous",
+      "category": "rest"
     },
     {
       "clip": "h.pounce",
@@ -436,36 +439,42 @@
       "moodDiv": 8,
       "energyDiv": 5,
       "energyDelta": -12,
-      "returnPose": "previous"
+      "returnPose": "previous",
+      "category": "play"
     },
     {
       "clip": "idle.wash",
       "base": 20,
-      "fatigueDiv": 6
+      "fatigueDiv": 6,
+      "category": "idle"
     },
     {
       "clip": "idle.yawn",
       "base": 12,
       "fatigueDiv": 4,
-      "energyDelta": 20
+      "energyDelta": 20,
+      "category": "rest"
     },
     {
       "clip": "play.roll",
       "base": 12,
       "moodDiv": 5,
       "energyDiv": 6,
-      "energyDelta": -12
+      "energyDelta": -12,
+      "category": "play"
     },
     {
       "clip": "h.flutter",
       "base": 12,
       "energyDiv": 4,
       "moodDiv": 10,
-      "energyDelta": -12
+      "energyDelta": -12,
+      "category": "play"
     },
     {
       "clip": "h.sneeze",
-      "base": 20
+      "base": 20,
+      "category": "idle"
     }
   ],
   "replies": {
@@ -782,5 +791,9 @@
   "sha256": {
     "atlas.png": "437c3ffa2494faf051d5ef5a04ed7d15f74242b7d997c557d5c9af567cb68e62",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
+  },
+  "reunion": {
+    "calm": "idle.yawn",
+    "play": "h.flutter"
   }
 }

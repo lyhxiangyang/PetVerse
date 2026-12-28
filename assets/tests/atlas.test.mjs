@@ -4,6 +4,7 @@ import fs, { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { decode, surface, tile } from '../tools/png.mjs'
 import { finalize, render } from '../tools/pack.mjs'
+import { formatManifest } from '../tools/write-images.mjs'
 import { newActions } from '../tools/curiosity.mjs'
 import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
@@ -108,6 +109,24 @@ test('正面与趴卧按动作分区，爪部轻拨，原地扑星仍在自主�
   assert.deepEqual(autonomy.map(a => a.clip), ['idle.look', 'h.starplay', 'idle.rest', 'h.pounce',
     'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze'])
   assert.deepEqual(autonomy.filter(a => a.returnPose === 'previous'), autonomy.slice(0, 4))
+})
+
+test('星月 0.7 保留九项自主节目的精力变化，重逢只复用短时单次动作', () => {
+  const { version, help, actions, events, autonomy, reunion } = manifest
+  assert.equal(version, '0.7.0')
+  assert.match(help, /双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。/)
+  assert.deepEqual(autonomy.map(a => [a.category, a.energyDelta ?? 0]), [
+    ['idle', 0], ['play', -12], ['rest', 20], ['play', -12], ['idle', 0],
+    ['rest', 20], ['play', -12], ['play', -12], ['idle', 0],
+  ])
+  assert.deepEqual(reunion, { calm: 'idle.yawn', play: 'h.flutter' })
+  for (const id of Object.values(reunion)) {
+    const clip = actions.find(a => a.id === id)
+    assert.ok(clip && !clip.loop, id)
+    assert.ok(![events['invite.offer'], events['invite.hit']].includes(id), id)
+    const ms = clip.ms ? clip.ms.reduce((sum, n) => sum + n, 0) : 1000 * clip.frames.length / clip.fps
+    assert.ok(ms > 0 && ms <= 2000, id)
+  }
 })
 
 test('原有三组十二句保留文字、昵称占位、轮换顺序和对应手势', () => {
@@ -722,6 +741,10 @@ test('离线重建复现完整映射和每一像素，所有分层稿都被读�
   const notes = readFileSync(new URL('prompts.md', source), 'utf8')
   for (const name of loaded) assert(notes.includes('](' + name + ')'), '缺少源图记录 ' + name)
   assert.deepEqual(rebuilt.cellMap, manifest.cellMap)
+  const regenerated = formatManifest({ ...manifest, cellMap: rebuilt.cellMap, sha256: {
+    'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')),
+  } })
+  assert.ok(Buffer.from(regenerated).equals(read('manifest.json')), '清单需逐字节复现')
   // Compare uncompressed bytes because different zlib builds can encode differently.
   assert(rebuilt.atlas.data.equals(atlas.data), 'atlas needs repacking')
   assert(rebuilt.portrait.data.equals(portrait.data), 'portrait needs repacking')

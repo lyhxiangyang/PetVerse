@@ -6,6 +6,12 @@ import { encode } from './png.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
+// Keep short arrays of numbers or booleans on one line, including a final LF.
+export function formatManifest(manifest) {
+  return JSON.stringify(manifest, null, 2).replace(/\[\n[^\[\]{}"]{1,500}\]/g,
+    row => row.replace(/\s/g, '').replaceAll(',', ', ')) + '\n'
+}
+
 // The checked-in manifest owns all behavior. An art build can update only
 // the two PNG digests and, for deduplicated art, the logical-to-physical map.
 export function writeImages(dir, { atlas, portrait, cellMap }) {
@@ -21,10 +27,5 @@ export function writeImages(dir, { atlas, portrait, cellMap }) {
 
   writeFileSync(new URL('atlas.png', dir), png)
   writeFileSync(new URL('portrait.png', dir), icon)
-  if (!isDeepStrictEqual(manifest, updated)) {
-    // Keep short arrays of numbers or booleans on one line.
-    const json = JSON.stringify(updated, null, 2).replace(/\[\n[^\[\]{}"]{1,500}\]/g,
-      row => row.replace(/\s/g, '').replaceAll(',', ', '))
-    writeFileSync(path, json + '\n')
-  }
+  if (!isDeepStrictEqual(manifest, updated)) writeFileSync(path, formatManifest(updated))
 }

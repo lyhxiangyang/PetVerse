@@ -170,6 +170,8 @@ test('重建更新图像摘要和可选映射，保留作者新写的行为和�
   authored.actions.push({ id: 'fade', frames: [5, 0], ms: [150, 90] })
   authored.events['custom.fade'] = 'fade'
   authored.manual.push({ label: '渐变', event: 'custom.fade' })
+  authored.autonomy[0].category = 'idle'
+  authored.reunion = { calm: 'fade', play: 'tap' }
   const read = name => readFileSync(new URL(name, dir))
   const images = { atlas: decode(read('atlas.png')), portrait: decode(read('portrait.png')) }
   for (const cellMap of [undefined, [0, 1, 2, 3, 4, 5]]) {
