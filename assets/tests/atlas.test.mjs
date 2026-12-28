@@ -16,10 +16,10 @@ const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('H.starmoon 0.4.1 动作编号、逻辑格和播放时钟', () => {
+test('H.starmoon 0.5.0 动作编号、逻辑格和播放时钟', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [2, 'H.starmoon', '0.4.1', 256, 8, 28, 250, 'right', 'alpha'])
+    [2, 'H.starmoon', '0.5.0', 256, 8, 29, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
     [1, 'idle.stand', 0, 4, 4, true], [2, 'touch.swat', 4, 4, 10, false],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
@@ -38,13 +38,15 @@ test('H.starmoon 0.4.1 动作编号、逻辑格和播放时钟', () => {
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
   assert.deepEqual(manifest.transitions, [
     { id: 'settle', start: 223, count: 4, fps: 24 },
-    { id: 'turn', start: 227, count: 4, fps: 24 }
+    { id: 'turn', start: 227, count: 4, fps: 24 },
+    { id: 'stalk', start: 231, count: 4, fps: 24 },
+    { id: 'miss', start: 235, count: 4, fps: 24 }
   ])
 })
 
-test('运行时只有三件套，图集为带校验的 56 MiB sRGB RGBA8', () => {
+test('运行时只有三件套，图集为带校验的 58 MiB sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7168, 56 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7424, 58 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
@@ -53,18 +55,18 @@ test('运行时只有三件套，图集为带校验的 56 MiB sRGB RGBA8', () =>
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('231 个逻辑格按顺序复用 7 个末帧，物理格 0–223 无空格、无重复', () => {
+test('239 个逻辑格按顺序复用 7 个末帧，物理格 0–231 无空格、无重复', () => {
   const clips = [...manifest.actions, ...manifest.transitions]
   const used = clips.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i))
   assert.deepEqual(used, frames.map((_, i) => i), '每个逻辑格恰好属于一个动作或过渡')
   let next = 0
-  const expected = Array.from({ length: 231 }, (_, i) => {
+  const expected = Array.from({ length: 239 }, (_, i) => {
     if (i === 46) return 0
     if ([150, 162, 174, 186, 198, 210].includes(i)) return 94
     return next++
   })
   assert.deepEqual(manifest.cellMap, expected)
-  assert.equal(next, 224)
+  assert.equal(next, 232)
   const digests = new Set()
   for (let i = 0; i < next; ++i) {
     const { data } = tile(atlas, i)
@@ -74,10 +76,9 @@ test('231 个逻辑格按顺序复用 7 个末帧，物理格 0–223 无空格�
   assert.equal(digests.size, next)
 })
 
-test('保留 4a62ee7 的 27 行和头像 RGBA，末行锁定八张过渡原画', () => {
-  const end = 2048 * 6912 * 4
-  assert.equal(sha256(atlas.data.subarray(0, end)), '3c7534465ebb007fa7c5c4390a9bb53d0f8c1fce4993cb08c5e945d4d90a5c26')
-  assert.equal(sha256(atlas.data.subarray(end)), '853d3869f5845ce514f271486c02d6f6b03a0681edc9b3d1c5e5d0be1f574535')
+test('保留 abd08f5 的前 28 行与头像 RGBA', () => {
+  const end = 2048 * 7168 * 4
+  assert.equal(sha256(atlas.data.subarray(0, end)), 'fc4a68ff342cbf52dd9ae25bbf200ed675c8f2b19f41ee2a77792c33b70c2c37')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -153,7 +154,8 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147) || (i >= 202 && i <= 208)
+    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147) ||
+      (i >= 202 && i <= 208) || (i >= 235 && i <= 238)
     const ground = i < 25 || (i >= 42 && i < 71) || (i >= 95 && !airborne)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
