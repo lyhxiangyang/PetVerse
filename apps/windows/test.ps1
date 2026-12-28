@@ -80,6 +80,7 @@ if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,
     [math]::Abs($life.reunion_dx) -gt 1e-6 -or $life.silent_next_ms -ne 0 -or
     $life.hidden_reunion_count -ne 0 -or -not $life.other_screen_visible -or -not $life.maximized_visible -or
     -not $life.current_fullscreen_hidden -or -not $life.resumed -or -not $life.foreground_resumed -or
+    $life.locked_reunion_count -ne 1 -or -not $life.sweep_kept_reunion -or -not $life.hover_interrupted -or
     -not $life.long_name_fits) {
     throw 'Incomplete Life API, calendar, visibility or reunion evidence.'
 }

@@ -15,6 +15,8 @@ struct LifeEvidence {
     Time silent = 0;
     bool otherScreen = false, maximized = false, fullscreen = false, resumed = false, longName = false;
     bool foregroundResumed = false;
+    unsigned lockedCount = 0;
+    bool sweepKeptReunion = false, hoverInterrupted = false;
 
     void report(std::ostream& out, unsigned api) const {
         const auto list = [&](const auto& values) {
@@ -35,6 +37,9 @@ struct LifeEvidence {
             << R"(,"other_screen_visible":)" << otherScreen << R"(,"maximized_visible":)" << maximized
             << R"(,"current_fullscreen_hidden":)" << fullscreen << R"(,"resumed":)" << resumed
             << R"(,"foreground_resumed":)" << foregroundResumed
+            << R"(,"locked_reunion_count":)" << lockedCount
+            << R"(,"sweep_kept_reunion":)" << sweepKeptReunion
+            << R"(,"hover_interrupted":)" << hoverInterrupted
             << R"(,"long_name_fits":)" << longName << '}';
     }
 };
@@ -63,15 +68,7 @@ void sleepAndWake(Driver& driver) {
 }
 
 template<class Driver>
-void oneReunion(Driver& driver, LifeEvidence& evidence) {
-    const auto home = driver.frame();
-    const auto initial = driver.life();
-    driver.sleep();
-    evidence.silent = driver.frame().next_ms;
-    check(!evidence.silent && !driver.delay() && (driver.life().flags & PV_LIFE_SILENT),
-          "sleep timer or missing silent flag");
-    driver.gap(fourHours);
-    driver.wake();
+void finishReunion(Driver& driver, LifeEvidence& evidence, const Frame& home, PvLifeSnapshot initial) {
     const auto awake = driver.life();
     check(awake.energy >= initial.energy && awake.mood == initial.mood &&
           (awake.flags & reunion) == PV_LIFE_REUNION_PENDING, "resume missed pending reunion");
@@ -94,6 +91,129 @@ void oneReunion(Driver& driver, LifeEvidence& evidence) {
               "reunion moved, rewarded or queued another show");
     }
     check(!playing && evidence.count == 1 && evidence.dx <= 1e-6, "repeated or moving reunion");
+}
+
+template<class Driver>
+void oneReunion(Driver& driver, LifeEvidence& evidence) {
+    const auto home = driver.frame();
+    const auto initial = driver.life();
+    driver.sleep();
+    evidence.silent = driver.frame().next_ms;
+    check(!evidence.silent && !driver.delay() && (driver.life().flags & PV_LIFE_SILENT),
+          "sleep timer or missing silent flag");
+    driver.gap(fourHours);
+    driver.wake();
+    finishReunion(driver, evidence, home, initial);
+}
+
+template<class Driver>
+void lockedWake(Driver& driver, LifeEvidence& evidence) {
+    const auto quiet = [&] {
+        check((driver.life().flags & (PV_LIFE_SILENT | reunion)) == PV_LIFE_SILENT &&
+              !driver.frame().next_ms && !driver.delay(), "lock left animation or reunion live");
+    };
+    const auto none = [&] {
+        check(!(driver.life().flags & (PV_LIFE_SILENT | reunion)), "invalid reunion on unlock");
+        driver.tick(750);
+        check(!(driver.life().flags & reunion), "late or hidden reunion");
+    };
+    const auto wakeLocked = [&](Time asleep) {
+        driver.command(Command::Sit);
+        driver.lock(true);
+        driver.display(false);
+        driver.sleep();
+        driver.gap(asleep);
+        driver.wake();
+        quiet();
+    };
+    for (const Time delay : {3000u, 30000u, 30001u}) {
+        const auto home = driver.frame();
+        const auto initial = driver.life();
+        wakeLocked(fourHours);
+        driver.gap(delay - 1000);
+        driver.wake();
+        driver.lock(true);
+        driver.display(true); // same LOCKED mask, must not reset the expiry
+        quiet();
+        driver.gap(1000);
+        driver.lock(false);
+        if (delay > 30000) none();
+        else {
+            LifeEvidence result;
+            finishReunion(driver, result, home, initial);
+            if (delay == 3000) evidence.lockedCount = result.count;
+        }
+    }
+    // Unlocking before system resume must retain ASLEEP. Unlocking before
+    // the display powers on after a resume leaves HIDDEN and cancels it.
+    driver.command(Command::Sit);
+    driver.sleep();
+    driver.lock(true);
+    driver.gap(fourHours);
+    driver.lock(false);
+    quiet();
+    driver.wake();
+    driver.tick(750);
+    check(driver.life().flags & PV_LIFE_REUNION_ACTIVE, "unlock before wake lost actual sleep");
+    wakeLocked(fourHours);
+    driver.lock(false);
+    quiet();
+    driver.display(true);
+    none();
+    wakeLocked(1799999);
+    driver.display(true);
+    driver.gap(3000);
+    driver.lock(false);
+    none(); // waiting for the lock screen must not extend sleep
+    driver.lock(true);
+    driver.gap(fourHours);
+    driver.lock(false);
+    none();
+    driver.display(false);
+    driver.gap(fourHours);
+    driver.display(true);
+    none();
+    driver.display(false);
+    driver.sleep();
+    driver.gap(fourHours);
+    driver.wake();
+    quiet();
+    driver.display(true);
+    none();
+}
+
+template<class Driver>
+void reunionHover(Driver& driver, LifeEvidence& evidence) {
+    sleepAndWake(driver);
+    driver.tick(735);
+    driver.enter();
+    check((driver.life().flags & reunion) == PV_LIFE_REUNION_PENDING &&
+          driver.frame().has(PV_FLAG_HOVER_PENDING), "pass cancelled pending reunion");
+    driver.tick(15);
+    check(driver.life().flags & PV_LIFE_REUNION_ACTIVE, "pass delayed reunion");
+    driver.tick(35);
+    driver.leave();
+    const auto clip = driver.frame().clip;
+    driver.enter();
+    check(driver.frame().has(PV_FLAG_HOVER_PENDING), "active reunion ignored local enter");
+    driver.tick(50);
+    driver.leave();
+    evidence.sweepKeptReunion = (driver.life().flags & PV_LIFE_REUNION_ACTIVE) &&
+                                driver.frame().clip == clip &&
+                                !driver.frame().has(PV_FLAG_HOVER_PENDING | PV_FLAG_HOVER_GREETING);
+    check(evidence.sweepKeptReunion, "50 ms pass interrupted reunion");
+    driver.enter();
+    driver.tick(199);
+    check((driver.life().flags & PV_LIFE_REUNION_ACTIVE) &&
+          driver.frame().has(PV_FLAG_HOVER_PENDING), "early hover interruption");
+    driver.tick(1);
+    evidence.hoverInterrupted = !(driver.life().flags & reunion) &&
+                                driver.frame().has(PV_FLAG_HOVER_GREETING);
+    check(evidence.hoverInterrupted, "200 ms hover did not greet");
+    driver.leave();
+    driver.tick(1000);
+    check(!(driver.life().flags & reunion) && !driver.life().reward_left_ms,
+          "hover rewarded or replayed an interrupted reunion");
 }
 
 template<class Driver>

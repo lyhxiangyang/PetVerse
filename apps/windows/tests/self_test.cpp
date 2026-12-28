@@ -264,6 +264,16 @@ struct SelfTest {
         return snapshot;
     }
     void sleep() { send(WM_POWERBROADCAST, PBT_APMSUSPEND); }
+    void lock(bool locked) {
+        send(WM_WTSSESSION_CHANGE, locked ? WTS_SESSION_LOCK : WTS_SESSION_UNLOCK);
+    }
+    void display(bool on) {
+        POWERBROADCAST_SETTING setting{};
+        setting.PowerSetting = GUID_SESSION_DISPLAY_STATUS;
+        setting.DataLength = sizeof(DWORD);
+        setting.Data[0] = static_cast<BYTE>(on);
+        send(WM_POWERBROADCAST, PBT_POWERSETTINGCHANGE, reinterpret_cast<LPARAM>(&setting));
+    }
     void gap(Time ms) {
         const auto samples = reads();
         app.testTime_ += ms;
@@ -291,6 +301,14 @@ struct SelfTest {
     void reunion() {
         test::oneReunion(*this, evidence.life);
         require(app.panel_.view() == View::Hidden && !app.feedback_, "automatic UI on reunion");
+        test::sleepAndWake(*this);
+        tick(749);
+        pointer(WM_LBUTTONDOWN, grip(), 0);
+        require(app.gesture_.ticket() && !(life().flags & test::reunion),
+                "press did not cancel pending reunion");
+        send(WM_CAPTURECHANGED);
+        tick(2);
+        require(!(life().flags & test::reunion) && !life().reward_left_ms, "press replayed or rewarded");
         for (const auto ms : {749u, 750u}) {
             test::sleepAndWake(*this);
             tick(ms);
@@ -1254,25 +1272,28 @@ void SelfTest::visibility() {
 
     // Clear sources in a different order. A true sleep interval overlaps
     // lock, display power, a full-screen foreground and a display change.
-    POWERBROADCAST_SETTING display{};
-    display.PowerSetting = GUID_SESSION_DISPLAY_STATUS;
-    display.DataLength = sizeof(DWORD);
-    const auto displayPower = [&](bool on) {
-        display.Data[0] = static_cast<BYTE>(on);
-        send(WM_POWERBROADCAST, PBT_POWERSETTINGCHANGE, reinterpret_cast<LPARAM>(&display));
-    };
-    send(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
-    displayPower(false);
+    lock(true);
+    display(false);
     sleep();
     sleep();
     gap(test::fourHours);
     wake();
     require(silent() && !app.visibility_.asleep, "resume woke locked desktop");
-    send(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
+    lock(false);
     require(silent() && app.visibility_.displayOff, "unlock woke powered-off screen");
     app.testForeground_ = {bounds, true};
-    displayPower(true);
+    display(true);
     require(silent() && app.visibility_.fullscreen, "screen wake bypassed fullscreen");
+    foreground({});
+    require(!app.visibility_.hidden() && !(life().flags & test::reunion), "hidden reunion after lock");
+    lock(true);
+    test::sleepAndWake(*this);
+    gap(3000);
+    app.testForeground_ = {bounds, true};
+    lock(false);
+    require(silent() && app.visibility_.fullscreen, "unlock bypassed fullscreen");
+    test::sleepAndWake(*this);
+    require(silent() && app.visibility_.fullscreen, "resume bypassed fullscreen");
     app.screen_ = {nullptr, test::work, test::scale, {-1500, -1080, 0, 60}};
     app.testForeground_.onMonitor = false;
     send(WM_DISPLAYCHANGE);
@@ -1466,7 +1487,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     Profiles profiles(core, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
     SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
-    for (int scenario = 0; scenario < 5; ++scenario) {
+    for (int scenario = 0; scenario < 7; ++scenario) {
         core.open(L":memory:");
         App app(core, assets, true);
         app.start();
@@ -1482,6 +1503,8 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         case 2: test::quietAndInterrupt(test); break;
         case 3: test.visibility(); break;
         case 4: test.rewards(); break;
+        case 5: test::lockedWake(test, evidence.life); break;
+        case 6: test::reunionHover(test, evidence.life); break;
         }
     }
     test::Autonomy routine;

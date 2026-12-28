@@ -14,6 +14,7 @@ class Driver {
     std::unique_ptr<void, decltype(&pv_close)> core_{nullptr, pv_close};
     WindowSnapshot& list_;
     WindowWatch watch_;
+    Visibility visibility_;
     Deadline animation_;
     Time now_ = 0;
     unsigned reads_ = 0;
@@ -51,17 +52,18 @@ public:
         command(Command::Open);
         command(Command::Close);
     }
-    void sleep() {
-        syncLife(core_.get(), PV_HOST_ASLEEP, calendar_);
-        animation_ = {};
+    void source(bool Visibility::*flag, bool value) {
+        visibility_.*flag = value;
+        syncLife(core_.get(), visibility_.mask(), calendar_);
+        if (visibility_.hidden()) animation_ = {};
+        else area(work);
         tick(0);
     }
+    void sleep() { source(&Visibility::asleep, true); }
     void gap(Time ms) { calendar_ += ms; }
-    void wake() {
-        syncLife(core_.get(), 0, calendar_);
-        area(work);
-        tick(0);
-    }
+    void wake() { source(&Visibility::asleep, false); }
+    void lock(bool locked) { source(&Visibility::locked, locked); }
+    void display(bool on) { source(&Visibility::displayOff, !on); }
     void area(Area screen) {
         pv_bounds(core_.get(), scale.points(screen.left), scale.points(screen.top),
                   scale.points(screen.right), scale.points(screen.bottom));
@@ -245,15 +247,19 @@ int main(int argc, char** argv) {
         fixture(Pack(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json"), true);
         pv::WindowSnapshot list;
         LifeEvidence life;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 5; ++i) {
             Driver driver(list, pack);
             if (!i) dates(driver, life);
             else if (i == 1) oneReunion(driver, life);
-            else quietAndInterrupt(driver);
+            else if (i == 2) quietAndInterrupt(driver);
+            else if (i == 3) lockedWake(driver, life);
+            else reunionHover(driver, life);
             driver.finish();
         }
         std::cout << "PASS calendar rollback, sleep, quiet and direct interruption, "
                   << life.count << " reunion with dx=" << life.dx << '\n';
+        std::cout << "PASS locked wake " << life.lockedCount
+                  << " reunion, 30000/30001 ms, display power, 50/199/200 ms hover\n";
         const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
             std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
         Autonomy routine;
