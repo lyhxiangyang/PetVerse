@@ -1,4 +1,4 @@
-# PetVerse Windows 0.7.0（构建 9）
+# PetVerse Windows 0.8.0（构建 10）
 
 支持 Windows 10 1703 及以上版本和 Windows 11，x64。请保留 `PetVerse.exe`、同目录下的 `pet_core.dll` 和完整的 `starmoon/`。双击应用即可离线使用，无需安装 Node、Rust 或注册账号。
 

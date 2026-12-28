@@ -1,0 +1,201 @@
+#include "app.hpp"
+
+namespace pv {
+namespace {
+using Action = PromptAction;
+}
+
+bool Prompt::translate(const MSG& message) {
+    if (!window_ || (message.hwnd != window_ && !IsChild(window_, message.hwnd)) ||
+        message.message != WM_KEYDOWN) return false;
+    if (message.wParam == VK_ESCAPE) {
+        activate(Action::Close);
+        return true;
+    }
+    if (message.wParam == VK_TAB) {
+        auto next = GetNextDlgTabItem(window_, message.hwnd == window_ ? nullptr : message.hwnd,
+                                      !owner_.testing_ && GetKeyState(VK_SHIFT) < 0);
+        if (next && !owner_.testing_) SetFocus(next);
+        return true;
+    }
+    if (message.wParam != VK_RETURN && message.wParam != VK_SPACE) return false;
+    if (message.hwnd != window_ && !(message.lParam & (1L << 30)))
+        SendMessageW(message.hwnd, BM_CLICK, 0, 0);
+    return true;
+}
+
+void Prompt::activate(Action key) {
+    if (!changing_ && window_) owner_.promptAction(ticket_, key);
+}
+
+void Prompt::reading(unsigned before) {
+    if (before != hold() && ticket_ && presented_) activate(Action::Reading);
+}
+
+void Prompt::fail() {
+    failed_ = true;
+    if (window_ && !changing_) PostMessageW(window_, WM_CLOSE, 0, 0);
+}
+
+void Prompt::hover(HWND window) {
+    if (hovered_ == window) return;
+    const unsigned before = hold();
+    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+    if (!owner_.testing_ && !TrackMouseEvent(&track)) {
+        fail();
+        return;
+    }
+    if (hovered_) InvalidateRect(hovered_, nullptr, FALSE);
+    hovered_ = window;
+    inside_ = true;
+    if (window != window_) InvalidateRect(window, nullptr, FALSE);
+    reading(before);
+}
+
+void Prompt::release() {
+    const auto button = std::exchange(pressed_, nullptr);
+    if (button) {
+        if (!owner_.testing_ && GetCapture() == button) ReleaseCapture();
+        InvalidateRect(button, nullptr, FALSE);
+    }
+}
+
+LRESULT CALLBACK Prompt::procedure(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+    auto* prompt = reinterpret_cast<Prompt*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        prompt = static_cast<Prompt*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(prompt));
+    }
+    if (!prompt) return DefWindowProcW(window, message, wp, lp);
+    try {
+        return prompt->handle(window, message, wp, lp);
+    } catch (...) {
+        prompt->fail();
+        return 0;
+    }
+}
+
+LRESULT CALLBACK Prompt::childProcedure(HWND window, UINT message, WPARAM wp, LPARAM lp,
+                                       UINT_PTR, DWORD_PTR ref) {
+    auto& prompt = *reinterpret_cast<Prompt*>(ref);
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(window, childProcedure, 1);
+    if (prompt.changing_) return DefSubclassProc(window, message, wp, lp);
+    try {
+        return prompt.child(window, message, wp, lp);
+    } catch (...) {
+        prompt.fail();
+        return 0;
+    }
+}
+
+LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+    const auto action = static_cast<Action>(GetDlgCtrlID(window));
+    const unsigned before = hold();
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        if (!layout_.preview) return MA_NOACTIVATE;
+        break;
+    case WM_NCHITTEST:
+        return HTCLIENT;
+    case WM_MOUSEMOVE:
+    case WM_MOUSELEAVE:
+    case WM_ERASEBKGND:
+    case WM_PAINT:
+        return handle(window, message, wp, lp);
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS: {
+        const auto other = reinterpret_cast<HWND>(wp);
+        focused_ = message == WM_SETFOCUS ? window : IsChild(window_, other) ? other : nullptr;
+        InvalidateRect(window, nullptr, FALSE);
+        reading(before);
+        return 0;
+    }
+    case WM_LBUTTONDBLCLK:
+    case WM_LBUTTONDOWN:
+        // The stock BUTTON proc calls SetFocus on a mouse press, even with
+        // WS_EX_NOACTIVATE on its owner. Keep the full press path local.
+        pressed_ = window;
+        if (!owner_.testing_) SetCapture(window);
+        hover(window);
+        if (window_ && pressed_) InvalidateRect(window, nullptr, FALSE);
+        reading(before);
+        return 0;
+    case WM_LBUTTONUP: {
+        if (pressed_ != window) return 0;
+        RECT rect{};
+        const POINT cursor{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const bool click = GetClientRect(window, &rect) && PtInRect(&rect, cursor);
+        release();
+        if (click && action != Action::Body) activate(action);
+        else reading(before);
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        if (pressed_ == window) {
+            release();
+            activate(Action::Close);
+        }
+        return 0;
+    case BM_CLICK:
+        if (action != Action::Body) activate(action);
+        return 0;
+    default:
+        break;
+    }
+    return DefSubclassProc(window, message, wp, lp);
+}
+
+LRESULT Prompt::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+    switch (message) {
+    case WM_MOUSEACTIVATE:
+        if (!layout_.preview) return MA_NOACTIVATE;
+        break;
+    case WM_CLOSE:
+        activate(Action::Close);
+        return 0;
+    case WM_SHOWWINDOW:
+        if (!wp && presented_) activate(Action::Close);
+        break;
+    case WM_DPICHANGED:
+        if (presented_) activate(Action::Close);
+        return 0;
+    case WM_COMMAND: {
+        const auto code = LOWORD(wp);
+        if (HIWORD(wp) == BN_CLICKED && code >= static_cast<unsigned>(Action::Close) &&
+            code <= static_cast<unsigned>(Action::Another) && lp &&
+            control(static_cast<Action>(code)).window == reinterpret_cast<HWND>(lp))
+            activate(static_cast<Action>(code));
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+        hover(window);
+        return 0;
+    case WM_MOUSELEAVE:
+        if (window == hovered_) {
+            const auto before = hold();
+            hovered_ = nullptr;
+            inside_ = false;
+            if (window != window_) InvalidateRect(window, nullptr, FALSE);
+            reading(before);
+        }
+        return 0;
+    case WM_ERASEBKGND:
+        return TRUE;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        const auto dc = BeginPaint(window, &ps);
+        const bool painted = changing_ || (dc && paint(window, dc));
+        EndPaint(window, &ps);
+        if (!painted) fail();
+        return 0;
+    }
+    case WM_PRINTCLIENT:
+        return paintAll(reinterpret_cast<HDC>(wp)) ? TRUE : FALSE;
+    default:
+        break;
+    }
+    return DefWindowProcW(window, message, wp, lp);
+}
+
+} // namespace pv

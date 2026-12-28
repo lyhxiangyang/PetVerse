@@ -10,45 +10,12 @@ constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
 
-// Some GDI+ drivers ignore smoothing on a DIB-backed DC. Resolve the vector
-// layer once at cache/owner-draw time. Text remains native at the final DPI.
-// Expose and pet movement only copy the background or reposition the HWND.
-template<class Paint>
-void vectors(Surface& target, Scale scale, bool preserve, Paint paint) {
-    const int w = target.width(), h = target.height();
-    const bool sample = w <= 1600 && h <= 1600;
-    Surface scratch;
-    if (sample) {
-        scratch.resize(2 * w, 2 * h);
-        if (preserve) StretchBlt(scratch.dc(), 0, 0, 2 * w, 2 * h, target.dc(), 0, 0, w, h, SRCCOPY);
-    }
-    {
-        g::Graphics graphics(sample ? scratch.dc() : target.dc());
-        quality(graphics);
-        const float k = art::factor(scale) * (sample ? 2 : 1);
-        graphics.ScaleTransform(k, k);
-        paint(graphics);
-    }
-    if (!sample) return;
-    GdiFlush();
-    for (int y = 0; y < h; ++y) {
-        const auto* a = scratch.pixels() + 4 * w * y;
-        const auto* b = a + 2 * w;
-        auto* out = target.pixels() + w * y;
-        for (int x = 0; x < w; ++x, a += 2, b += 2) {
-            const auto channel = [&](BYTE Pixel::*part) {
-                return static_cast<BYTE>((a[0].*part + a[1].*part + b[0].*part + b[1].*part + 2) / 4);
-            };
-            out[x] = {channel(&Pixel::b), channel(&Pixel::g), channel(&Pixel::r), 255};
-        }
-    }
-}
 } // namespace
 
 void Panel::background() {
     HDC dc = background_.dc();
     const int top = cardTop();
-    vectors(background_, scale_, false, [&](g::Graphics& graphics) {
+    art::vectors(background_, scale_, false, [&](g::Graphics& graphics) {
         if (view_ == View::Chat) {
             graphics.TranslateTransform(0.f, static_cast<float>(top));
             art::bubble(graphics, bubble_, scale_, below_, tailX_);
@@ -84,7 +51,7 @@ void Panel::button(HWND control, HDC target, UINT state) {
     const bool hover = control == hot_;
     const bool focus = (state & ODS_FOCUS) != 0 && !(state & ODS_NOFOCUSRECT);
     COLORREF labelColor = ink;
-    vectors(local, scale_, true, [&](g::Graphics& graphics) {
+    art::vectors(local, scale_, true, [&](g::Graphics& graphics) {
         const auto widthPt = static_cast<float>(w), heightPt = static_cast<float>(h);
         const art::Key key{active, pressed, hover, focus};
         if (close) {
@@ -170,7 +137,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
         place(id(Command::Dismiss), form.close.x, form.close.y, 36, 36);
         if (edit_) {
             HFONT previous = editFont_;
-            editFont_ = font(px(17), FW_NORMAL);
+            editFont_ = uiFont(px(17), FW_NORMAL);
             SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(editFont_), FALSE);
             if (previous) DeleteObject(previous);
             place(editId, fieldLeft() + 14, fieldTop() + 10, 356 - fieldLeft(), 26);

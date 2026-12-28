@@ -5,6 +5,7 @@
 #include "dialogue.hpp"
 #include "menu.hpp"
 #include "upgrade.hpp"
+#include "prompt.hpp"
 #include <bitset>
 #include <fstream>
 #include <set>
@@ -1668,6 +1669,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
+    PromptTest::run(core, assets, profiles.root, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
     SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
     for (int scenario = 0; scenario < 8; ++scenario) {

@@ -14,6 +14,7 @@ struct Foreground {
     bool onMonitor = false;
     bool caption = false;
     bool maximized = false;
+    bool reliable = false;
 
     bool fullscreen(Area monitor) const {
         return onMonitor && !caption && !maximized &&
@@ -46,6 +47,7 @@ struct Visibility {
 struct Calendar {
     std::int64_t unixMs;
     std::int32_t offsetMin;
+    bool reliable = true;
 };
 
 // A snapshot lives only until pv_windows has copied it. The monitor's work

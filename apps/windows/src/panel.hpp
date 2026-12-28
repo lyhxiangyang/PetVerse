@@ -4,6 +4,12 @@
 
 namespace pv {
 
+HFONT uiFont(int pixels, int weight);
+bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int width, int height,
+               int points, COLORREF color, int weight, UINT align, int minimumPoints);
+bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
+                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact);
+
 enum class View { Hidden, Adoption, Rename, Chat, Help };
 
 // One accessible, keyboard-navigable native popup. It only takes focus after
@@ -45,10 +51,11 @@ class Panel {
     int cardTop() const { return below_ ? bubbleTail : 0; }
     int fieldTop() const { return view_ == View::Adoption ? 296 : 137; }
     int fieldLeft() const { return view_ == View::Adoption ? 32 : 65; }
-    static HFONT font(int pixels, int weight);
     bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
-               int minimumPoints = 0) const;
+               int minimumPoints = 0) const {
+        return drawLabel(dc, scale_, text, x, y, width, height, points, color, weight, align, minimumPoints);
+    }
     void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
     void formArt(g::Graphics& graphics);
     void formLabels(HDC dc);

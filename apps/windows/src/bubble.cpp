@@ -88,7 +88,7 @@ void silhouette(Path& p, unsigned theme) {
 
 // The tip changes sides independently of the artwork. Both roots extend
 // safely inside even the lowest cloud scallop or the shoulders of the arch.
-void pointer(Path& p, unsigned theme, float x, bool below) {
+void pointer(Path& p, unsigned theme, float x, bool below, float length) {
     // Sweep past the ears or a lightning bolt from the outside. Keep the
     // point aimed at the pet even in the corner of a narrow work area.
     if (below && (theme == PV_BUBBLE_EARS || theme == PV_BUBBLE_BURST) &&
@@ -97,11 +97,11 @@ void pointer(Path& p, unsigned theme, float x, bool below) {
         const float local = side(x);
         const float bow = theme == PV_BUBBLE_EARS && x > 269 ? 29.f : 0.f;
         p.cursor = {side(110 + bow), 36};
-        p.bend(side(108 + bow), 5, side(local + 16), 0, x, -14);
+        p.bend(side(108 + bow), 5, side(local + 16), 0, x, -length);
         p.bend(side(local + 35), -8, side(137 + bow), 2, side(147 + bow), 36);
         return;
     }
-    const float s = below ? -1.f : 1.f, tip = below ? -14.f : 247.f;
+    const float s = below ? -1.f : 1.f, tip = below ? -length : 233.f + length;
     const float base = below ? 44.f : 201.f;
     const float left = std::max(below ? 41.f : 37.f, x - 28);
     const float right = std::min(below ? 331.f : 335.f, x + 28);
@@ -282,20 +282,24 @@ void mist(g::Graphics& c) {
 }
 } // namespace
 
-HRGN bubbleRegion(unsigned theme, Scale scale, bool below, int tail) {
+HRGN bubbleRegion(unsigned theme, Scale scale, bool below, int tail, Proportions fit) {
     const int offset = below ? scale.pixels(bubbleTail) : 0;
     Path body(0, 0), tip(0, 0);
     silhouette(body, theme);
-    pointer(tip, theme, static_cast<float>(scale.points(tail)), below);
+    pointer(tip, theme, static_cast<float>(scale.points(tail)) / fit.x, below, 14 / fit.y);
+    g::Matrix shapeScale(fit.x, 0, 0, fit.y, 0, 0);
+    body.shape.Transform(&shapeScale);
+    tip.shape.Transform(&shapeScale);
     auto result = body.region(scale, offset);
     merge(result, tip.region(scale, offset));
     return result;
 }
 
-void bubble(g::Graphics& c, unsigned theme, Scale scale, bool below, int tail) {
+void bubble(g::Graphics& c, unsigned theme, Scale scale, bool below, int tail, Proportions fit) {
     Path body(0, 0), tip(0, 0);
     silhouette(body, theme);
-    pointer(tip, theme, static_cast<float>(scale.points(tail)), below);
+    pointer(tip, theme, static_cast<float>(scale.points(tail)) / fit.x, below, 14 / fit.y);
+    c.ScaleTransform(fit.x, fit.y);
     const auto p = palette(theme);
     const float border = theme == PV_BUBBLE_BURST ? 6.f : theme == PV_BUBBLE_NOTE ? 3.f : 4.f;
     c.Clear(color(p.rim));

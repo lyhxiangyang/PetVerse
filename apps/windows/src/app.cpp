@@ -72,6 +72,8 @@ void App::start() {
         foregroundNotifications(true);
     }
     step();
+    updateSpeech(true);
+    schedule();
     if (frame_.adopted) tray(true);
     else if (!visibility_.hidden()) show(View::Adoption);
     check();
@@ -90,7 +92,7 @@ int App::run() {
         require(status != -1, "message loop");
         if (!status) break;
         dispatched_ = &message;
-        if (!panel_.translate(message)) {
+        if (!prompt_.translate(message) && !panel_.translate(message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -168,7 +170,8 @@ Time App::nextWake(Time current) const {
     if (!frame_.adopted || visibility_.hidden() || inMenu_) return 0;
     if (gesture_.held() && !gesture_.dragging())
         return windows_.delay(current, 0, core_.support() != 0, false);
-    const Time frameDelay = pendingHighFive() ? 0 : animation_.remaining(current);
+    const auto speech = earlier(speech_.remaining(current), safety_.remaining(current));
+    const Time frameDelay = pendingHighFive() ? 0 : earlier(animation_.remaining(current), speech);
     return windows_.delay(current, frameDelay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
@@ -215,6 +218,8 @@ void App::step(bool advance) {
     }
     animation_.frame(current, before, frame_);
     render();
+    if (!speechBusy_ && speechEnabled_)
+        serviceSpeech(advance && speech_.due(current), advance && safety_.due(current));
     schedule();
 }
 
@@ -342,6 +347,7 @@ void App::press(Point point) {
     // Capture intent on the displayed frame before a leave, tick, or a prior
     // independent tap can change its zone or invitation phase.
     const auto ticket = core_.probe(frame_, {point.x - origin_.x, point.y - origin_.y}, sprite_.width());
+    withdrawSpeech();
     leaveHover();
     hover_.ignore(point);
     // 以用户看到的举爪帧判定。按下时不推进到下一帧，避免提前点击变成击掌。
@@ -464,6 +470,7 @@ void App::cancel() {
 }
 
 void App::show(View view) {
+    withdrawSpeech();
     if (panel_.view() == view) {
         if (view == View::Chat) {
             step();
@@ -479,6 +486,7 @@ void App::show(View view) {
     }
     panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
                 view == View::Chat ? statusLine(core_.life()) : L"");
+    if (speechEnabled_) schedule();
 }
 
 void App::dismiss() {
@@ -488,6 +496,9 @@ void App::dismiss() {
     if (previous == View::Chat) {
         core_.event(Command::Close);
         step();
+    } else if (speechEnabled_) {
+        updateSpeech();
+        schedule();
     }
 }
 
@@ -500,6 +511,11 @@ void App::quit() {
 }
 
 void App::command(Command code) {
+    if (id(code) >= id(Command::Speak) && id(code) <= id(Command::Examples)) {
+        if (code != Command::Examples) settleBoundary();
+        changeSpeech(code);
+        return;
+    }
     if (visibility_.hidden() && code != Command::Find && code != Command::Exit &&
         code != Command::Pause && code != Command::Resume && code != Command::Small &&
         code != Command::Large && code != Command::Reduce && code != Command::Normal) return;
@@ -525,6 +541,7 @@ void App::command(Command code) {
         }
         dismiss();
         step();
+        if (!rename) updateSpeech(true);
         tray(true);
         return;
     }
@@ -632,7 +649,8 @@ HMENU App::menu() const {
                        id(frame_.size == 104 ? Command::Large : Command::Small), MF_BYCOMMAND);
     AppendMenuW(settings, MF_SEPARATOR, 0, nullptr);
     item(settings, frame_.reduced ? Command::Normal : Command::Reduce, L"减弱动效", frame_.reduced != 0);
-    submenu(options, L"外观与动效设置(&O)");
+    speechMenu(settings);
+    submenu(options, L"设置(&O)");
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
     item(list, Command::Find, L"找回伙伴(&F)");
     item(list, Command::Help, L"手势帮助(&H)");
@@ -646,6 +664,7 @@ HMENU App::menu() const {
 }
 
 void App::beginMenu() {
+    withdrawSpeech();
     cancel();
     interruptReunion();
     stopFeedback();
@@ -801,6 +820,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         cancel();
         break;
     case WM_RBUTTONDOWN:
+        withdrawSpeech();
         cancel();
         interruptReunion();
         return 0;
@@ -830,8 +850,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (pet_) cancel();
         [[fallthrough]];
     case WM_DPICHANGED:
+    case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            withdrawSpeech();
             leaveHover(true);
             syncing_ = true;
             if (testing_) sync(false, visibility_);

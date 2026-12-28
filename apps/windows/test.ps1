@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.7.0' -or $version.ProductVersion -ne '0.7.0' -or
-    $version.FilePrivatePart -ne 9 -or $version.ProductPrivatePart -ne 9) {
+if ($version.FileVersion -ne '0.8.0' -or $version.ProductVersion -ne '0.8.0' -or
+    $version.FilePrivatePart -ne 10 -or $version.ProductPrivatePart -ne 10) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {

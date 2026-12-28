@@ -60,15 +60,22 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
 
 Foreground foregroundWindow(const Monitor& screen) {
     const auto window = GetForegroundWindow();
+    if (!window) return {};
+    const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+    if (!monitor) return {};
+    if (monitor != screen.id || window == GetShellWindow() || window == GetDesktopWindow())
+        return {{}, false, false, false, true};
     DWORD pid = 0;
     RECT visible{};
-    if (!window || MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != screen.id ||
-        !normalWindow(window, {}, pid) ||
+    if (!normalWindow(window, {}, pid) ||
         FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
         return {};
     const auto style = GetWindowLongPtrW(window, GWL_STYLE);
-    if (!style) return {};
-    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE};
+    if (!style || visible.right <= visible.left || visible.bottom <= visible.top) return {};
+    DWORD cloaked = 0;
+    const bool reliable = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+                          !cloaked;
+    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE, reliable};
 }
 
 WindowSnapshot desktopWindows(const Monitor& screen) {

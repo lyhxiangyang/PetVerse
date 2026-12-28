@@ -111,7 +111,8 @@ inline Calendar systemCalendar() {
                       (mode == TIME_ZONE_ID_DAYLIGHT ? zone.DaylightBias :
                        mode == TIME_ZONE_ID_STANDARD ? zone.StandardBias : 0L);
     return {static_cast<std::int64_t>(ticks / 10000) - 11644473600000LL,
-            static_cast<std::int32_t>(std::clamp(-bias, -720L, 840L))};
+            static_cast<std::int32_t>(std::clamp(-bias, -720L, 840L)),
+            mode != TIME_ZONE_ID_INVALID && -bias >= -720 && -bias <= 840};
 }
 
 inline Point clientToScreen(HWND hwnd, LPARAM lp) {
@@ -127,6 +128,10 @@ static_assert(sizeof(PvPackInfo) == 104 && sizeof(PvFrameEx) == 72, "unexpected 
 static_assert(offsetof(PvFrameEx, physical) == 56 && offsetof(PvFrameEx, zone_set) == 68);
 static_assert(sizeof(PvLifeSnapshot) == 48 && offsetof(PvLifeSnapshot, mood) == 16 &&
               offsetof(PvLifeSnapshot, flags) == 36 && offsetof(PvLifeSnapshot, reward_left_ms) == 44);
+static_assert(sizeof(PvProactiveInput) == 32 && offsetof(PvProactiveInput, idle) == 24);
+static_assert(sizeof(PvProactiveState) == 56 && offsetof(PvProactiveState, phase) == 20 &&
+              offsetof(PvProactiveState, interval_ms) == 48);
+static_assert(sizeof(PvProactiveExample) == 12 && offsetof(PvProactiveExample, kind) == 8);
 
 struct Speech {
     std::wstring text;
@@ -174,9 +179,15 @@ class Core {
         bind<decltype(&pv_pack_welcome_bubble)>("pv_pack_welcome_bubble");
     decltype(&pv_reply_ex) reply_ = bind<decltype(&pv_reply_ex)>("pv_reply_ex");
     decltype(&pv_step_ex) step_ = bind<decltype(&pv_step_ex)>("pv_step_ex");
+    decltype(&pv_proactive_state) state_ = bind<decltype(&pv_proactive_state)>("pv_proactive_state");
+    decltype(&pv_proactive_set) set_ = bind<decltype(&pv_proactive_set)>("pv_proactive_set");
+    decltype(&pv_proactive_event) proEvent_ = bind<decltype(&pv_proactive_event)>("pv_proactive_event");
+    decltype(&pv_proactive_text) line_ = bind<decltype(&pv_proactive_text)>("pv_proactive_text");
+    decltype(&pv_proactive_preview) example_ = bind<decltype(&pv_proactive_preview)>("pv_proactive_preview");
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     void* session_ = nullptr;
+    bool transient_ = true;
 
     static HMODULE load(const fs::path& path) {
         auto dll = LoadLibraryExW(path.c_str(), nullptr,
@@ -189,7 +200,9 @@ public:
     explicit Core(const fs::path& path) : dll_(load(path)) {
         (void)bind<decltype(&pv_reply)>("pv_reply");
         require(version() == 1 && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
-                    PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION, "pet_core.dll ABI mismatch");
+                    PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION &&
+                    bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
+                    PV_PROACTIVE_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
@@ -219,9 +232,11 @@ public:
     }
     bool tryOpen(const fs::path& file) {
         close();
+        transient_ = file == L":memory:";
         session_ = open_(utf8(file.wstring()).c_str(), pack_);
         return session_ != nullptr;
     }
+    bool transient() const { return transient_; }
     void open(const fs::path& file) { require(tryOpen(file), "pv_open_pack"); }
     bool sync(Calendar clock, unsigned flags) {
         const auto result = sync_(session_, clock.unixMs, clock.offsetMin, flags);
@@ -232,6 +247,26 @@ public:
         PvLifeSnapshot result{};
         if (snapshot_(session_, &result) != PV_PACK_OK) return {};
         return result;
+    }
+    PvProactiveState proactive() const {
+        PvProactiveState state{};
+        return state_(session_, &state) == PV_PACK_OK ? state : PvProactiveState{};
+    }
+    int configureSpeech(unsigned options) { return set_(session_, options); }
+    int notify(PvProactiveInput input, PvProactiveState& state) {
+        const int result = proEvent_(session_, &input, &state);
+        if (result != PV_PACK_OK) state = proactive();
+        return result;
+    }
+    std::wstring line(unsigned number, unsigned field) const {
+        char buffer[PV_PRO_TEXT_CAPACITY]{};
+        const auto n = line_(session_, number, field, buffer, sizeof(buffer));
+        if (!n || n >= sizeof(buffer) || buffer[n]) return {};
+        return wide(buffer, static_cast<int>(n));
+    }
+    PvProactiveExample example(unsigned bubble, unsigned number = 0) const {
+        PvProactiveExample info{};
+        return example_(session_, bubble, number, &info) == PV_PACK_OK ? info : PvProactiveExample{};
     }
     bool namePet(bool rename, const std::wstring& name) {
         return (rename ? rename_ : adopt_)(session_, utf8(name).c_str()) == 0;

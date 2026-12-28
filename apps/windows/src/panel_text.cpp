@@ -111,7 +111,7 @@ int splitPages(HDC dc, const std::wstring& text, int width, int capacity, std::v
 }
 } // namespace
 
-HFONT Panel::font(int pixels, int weight) {
+HFONT uiFont(int pixels, int weight) {
     // CreateFont can silently substitute a Latin-only family. Check the actual
     // glyphs once, using only locally installed fonts and an offscreen DC.
     static const wchar_t* family = [] {
@@ -141,9 +141,10 @@ HFONT Panel::font(int pixels, int weight) {
     return makeFont(family, pixels, weight);
 }
 
-bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int height, int points,
-                  COLORREF color, int weight, UINT align, int minimumPoints) const {
-    auto face = font(px(points), weight);
+bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int width, int height, int points,
+                  COLORREF color, int weight, UINT align, int minimumPoints) {
+    const auto px = [scale](int n) { return scale.pixels(n); };
+    auto face = uiFont(px(points), weight);
     const auto old = SelectObject(dc, face);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, color);
@@ -165,42 +166,42 @@ bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int
         while (!fits && minimumPoints && points > minimumPoints) {
             SelectObject(dc, old);
             DeleteObject(face);
-            face = font(px(--points), weight);
+            face = uiFont(px(--points), weight);
             SelectObject(dc, face);
             fits = fitsLine();
         }
     }
-    DrawTextW(dc, text.c_str(), -1, &rect, flags);
+    fits &= DrawTextW(dc, text.c_str(), -1, &rect, flags) != 0;
     SelectObject(dc, old);
     DeleteObject(face);
     return fits;
 }
 
-void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
-    const bool chat = view_ == View::Chat;
-    const auto theme = chat ? bubble_ : 0u;
+bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
+                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact) {
+    const auto px = [scale](int n) { return scale.pixels(n); };
+    const bool chat = theme != 0;
     const int weight = theme == PV_BUBBLE_BURST ? FW_BOLD :
                        theme == PV_BUBBLE_CLOUD ? FW_SEMIBOLD : FW_NORMAL;
     const bool shortLine = chat && text.size() <= 28;
     const auto* family = shortLine ? familyFor(dc, theme, text) : nullptr;
     const int first = shortLine ? (theme == PV_BUBBLE_MIST || theme == PV_BUBBLE_CLOUD ? 18 :
                       theme == PV_BUBBLE_BURST ? 19 : 20) : chat ? 16 : pt;
-    textFits_ = false;
-    typeface_.clear();
-    for (int points = first; points >= 12; --points) {
-        auto face = family ? makeFont(family, px(points), weight) : font(px(points), shortLine ? weight : FW_NORMAL);
+    typeface.clear();
+    for (int points = first; points >= (compact ? 15 : 12); --points) {
+        auto face = family ? makeFont(family, px(points), weight) : uiFont(px(points), shortLine ? weight : FW_NORMAL);
         if (!face) continue;
         const auto old = SelectObject(dc, face);
         const auto lineWidth = px(w) - 2;
         auto rows = wrap(dc, text, lineWidth, chat);
         TEXTMETRICW tm{};
-        GetTextMetricsW(dc, &tm);
-        const int spacing = px(shortLine ? 6 : 2);
+        const bool measured = GetTextMetricsW(dc, &tm) != FALSE;
+        const int spacing = px(compact ? 4 : shortLine ? 6 : 2);
         const int step = std::max(1L, tm.tmHeight + spacing);
         const int split = chat ? static_cast<int>(rows.size()) :
             splitPages(dc, text, lineWidth, (px(h) + spacing) / step, rows);
         const int height = std::max(split, static_cast<int>(rows.size()) - split) * step - spacing;
-        bool fits = height <= px(h) && !rows.empty();
+        bool fits = measured && height <= px(h) && !rows.empty() && (!compact || rows.size() <= 2);
         for (const auto& row : rows) {
             SIZE extent{};
             if (!GetTextExtentPoint32W(dc, row.c_str(), static_cast<int>(row.size()), &extent) ||
@@ -209,7 +210,7 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
         if (fits) {
             wchar_t actual[LF_FACESIZE]{};
             GetTextFaceW(dc, LF_FACESIZE, actual);
-            typeface_ = actual;
+            typeface = actual;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, chat ? art::rgb(art::palette(theme).ink) : RGB(54, 38, 82));
             const int start = px(y) + (px(h) - height) / 2;
@@ -219,20 +220,26 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
                 const int left = x + (i < split ? 0 : 254);
                 const int top = start + (i < split ? i : i - split) * step;
                 RECT rect{px(left), top, px(left + w), top + tm.tmHeight};
-                DrawTextW(dc, row.c_str(), -1, &rect, DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER |
-                          (chat ? DT_CENTER : DT_LEFT));
+                fits &= DrawTextW(dc, row.c_str(), -1, &rect, DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER |
+                          (chat ? DT_CENTER : DT_LEFT)) != 0;
             }
         }
         SelectObject(dc, old);
         DeleteObject(face);
-        if (fits) {
-            if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
-            textFits_ = true;
-            return;
-        }
+        if (fits) return true;
+    }
+    return false;
+}
+
+void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
+    const bool chat = view_ == View::Chat;
+    textFits_ = drawParagraph(dc, scale_, chat ? bubble_ : 0u, typeface_, text, x, y, w, h, pt, false);
+    if (textFits_) {
+        if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
+        return;
     }
     // Unusually long pack text stays fully accessible with a native reading control.
-    auto face = font(px(15), FW_NORMAL);
+    auto face = uiFont(px(15), FW_NORMAL);
     if (!reading_) {
         reading_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
                                     WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,

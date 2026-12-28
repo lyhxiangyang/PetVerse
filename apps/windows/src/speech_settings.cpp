@@ -1,0 +1,98 @@
+#include "app.hpp"
+
+namespace pv {
+namespace {
+unsigned option(Command command) {
+    switch (command) {
+    case Command::Speak: return PV_PRO_ON;
+    case Command::IdleTime: return PV_PRO_IDLE;
+    case Command::Goodnight: return PV_PRO_NIGHT;
+    case Command::Mute: return PV_PRO_MUTED;
+    default: return 0;
+    }
+}
+}
+
+void App::speechMenu(HMENU settings) const {
+    const auto state = core_.proactive();
+    if (!(state.flags & PV_PRO_AVAILABLE)) return;
+    const auto list = CreatePopupMenu();
+    if (!list || !AppendMenuW(settings, MF_POPUP, reinterpret_cast<UINT_PTR>(list), L"主动交流(&D)")) {
+        if (list) DestroyMenu(list);
+        throw std::runtime_error("speech settings");
+    }
+    const auto info = [list](const wchar_t* text) {
+        require(AppendMenuW(list, MF_STRING | MF_GRAYED, 0, text) != FALSE, "speech note");
+    };
+    const auto item = [list, &state](Command cmd, const wchar_t* text, bool enabled) {
+        const UINT flags = MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED) |
+                           (state.options & option(cmd) ? MF_CHECKED : MF_UNCHECKED);
+        require(AppendMenuW(list, flags, id(cmd), text) != FALSE, "speech setting");
+    };
+    const bool available = !preview_ && !core_.transient();
+    const bool enabled = available && (state.options & PV_PRO_ON);
+    if (state.flags & PV_PRO_DIRTY) info(L"本次已停，设置待保存");
+    else if (speechSaveFailed_) info(L"未保存，未开启");
+    else if (!available) info(L"临时预览只可查看示例");
+    else info(L"仅在本机判断，系统专注可能不同步");
+    item(Command::Speak, L"允许主动说话(&S)", available);
+    info(L"默认只在互动后接一句");
+    item(Command::IdleTime, L"参考本机空闲时长(&I)", enabled);
+    info(L"允许后，输入短暂停顿时也可能开口");
+    info(L"只看距上次输入的时长，不记录、不上传");
+    item(Command::Goodnight, L"允许晚安（21–23 点）(&N)", enabled);
+    item(Command::Mute, L"保持静音（直到手动取消）(&M)", enabled);
+    AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
+    bool example = false;
+    for (const auto theme : exampleOrder) {
+        if (core_.example(theme).line_id) {
+            example = true;
+            break;
+        }
+    }
+    item(Command::Examples, L"看看示例(&E)", example && !visibility_.hidden() && panel_.view() == View::Hidden);
+}
+
+void App::changeSpeech(Command command) {
+    if (command == Command::Examples) {
+        showExample(false);
+        return;
+    }
+    const auto state = core_.proactive();
+    const auto flag = option(command);
+    if (!flag || preview_ || core_.transient() || !(state.flags & PV_PRO_AVAILABLE) ||
+        (flag != PV_PRO_ON && !(state.options & PV_PRO_ON))) return;
+    withdrawSpeech();
+    const auto next = flag == PV_PRO_ON && (state.options & flag) ? 0u : (state.options ^ flag);
+    speechSaveFailed_ = core_.configureSpeech(next) != PV_PACK_OK;
+    const auto after = core_.proactive();
+    speechEnabled_ = canSpeak(after);
+    if (speechSaveFailed_ && !testing_) {
+        const auto warning = (after.flags & PV_PRO_DIRTY) ?
+            L"本次已停，设置待保存。重启后可能恢复上次的设置。" :
+            L"未保存，未开启。请稍后再试。";
+        MessageBoxW(pet_, warning, L"主动交流", MB_OK | MB_ICONWARNING);
+    }
+    updateSpeech(!speechSaveFailed_);
+    schedule();
+}
+
+void App::showExample(bool next) {
+    if (visibility_.hidden() || panel_.view() != View::Hidden || inMenu_ || !frame_.adopted ||
+        gesture_.held() || gesture_.waiting() || prompt_.ticket()) return;
+    if (!next) previewIndex_ = 0;
+    for (unsigned attempt = 0; attempt < std::size(exampleOrder); ++attempt) {
+        const auto theme = exampleOrder[previewIndex_];
+        previewIndex_ = (previewIndex_ + 1) % static_cast<unsigned>(std::size(exampleOrder));
+        const auto entry = core_.example(theme);
+        if (!entry.line_id) continue;
+        const auto layout = promptLayout(screen_.work, screen_.scale, origin_, sprite_.width(),
+                                         true, entry.kind == PV_PRO_ASK);
+        if (!layout || !prompt_.prepare(entry, 0, *layout) || !prompt_.present()) prompt_.close();
+        updateSpeech();
+        schedule();
+        return;
+    }
+}
+
+} // namespace pv
