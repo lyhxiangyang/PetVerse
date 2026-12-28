@@ -16,10 +16,10 @@ const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('H.starmoon 0.4.0 动作编号、逻辑格和播放时钟', () => {
+test('H.starmoon 0.4.1 动作编号、逻辑格和播放时钟', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [2, 'H.starmoon', '0.4.0', 256, 8, 27, 250, 'right', 'alpha'])
+    [2, 'H.starmoon', '0.4.1', 256, 8, 28, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
     [1, 'idle.stand', 0, 4, 4, true], [2, 'touch.swat', 4, 4, 10, false],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
@@ -36,11 +36,15 @@ test('H.starmoon 0.4.0 动作编号、逻辑格和播放时钟', () => {
     [25, 'h.flutter', 199, 12, 12, false], [26, 'h.sneeze', 211, 12, 12, false]
   ])
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
+  assert.deepEqual(manifest.transitions, [
+    { id: 'settle', start: 223, count: 4, fps: 24 },
+    { id: 'turn', start: 227, count: 4, fps: 24 }
+  ])
 })
 
-test('运行时只有三件套，图集为带校验的 54 MiB sRGB RGBA8', () => {
+test('运行时只有三件套，图集为带校验的 56 MiB sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 6912, 54 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7168, 56 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
@@ -49,15 +53,15 @@ test('运行时只有三件套，图集为带校验的 54 MiB sRGB RGBA8', () =>
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('223 个逻辑格按顺序复用 7 个末帧，物理格 0–215 无空格、无重复', () => {
+test('231 个逻辑格按顺序复用 7 个末帧，物理格 0–223 无空格、无重复', () => {
   let next = 0
-  const expected = Array.from({ length: 223 }, (_, i) => {
+  const expected = Array.from({ length: 231 }, (_, i) => {
     if (i === 46) return 0
     if ([150, 162, 174, 186, 198, 210].includes(i)) return 94
     return next++
   })
   assert.deepEqual(manifest.cellMap, expected)
-  assert.equal(next, 216)
+  assert.equal(next, 224)
   const digests = new Set()
   for (let i = 0; i < next; ++i) {
     const { data } = tile(atlas, i)

@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，以及 27–30 的四张分层稿。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27–30 的四张分层稿和 31–33 整理的过渡原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -372,3 +372,52 @@ TOP RIGHT: stretchy rising pounce, hind legs extended to lower LEFT, both forear
 BOTTOM LEFT: dramatic apex! Both front arms stretching out as far as possible diagonally UP and RIGHT, WIDE APART with open pink pads showing, paws as high as eyes or even higher, body an agile diagonal. Face upturned with enthusiastic focus, little open mouth. Rear feet beginning to curl in. This is the most important pose.
 BOTTOM RIGHT: misses the invisible target, both front paws clap TOGETHER and curl inward past the right cheek as if clutching air. Feet tucked forward, big round surprised eyes peeking over touching forepaws, little open O mouth.
 ```
+
+## v0.4.1 正坐衔接
+
+[八张过渡原画](transitions.png) 是 4 列 × 2 行的透明分格稿。第一行正坐到正趴，第二行正坐转向右侧站立，均按时间从左到右排列。工具离线读取这张 1024 × 512 源图，不依赖高分辨率中间稿。
+
+31 和 32 各用内置 `image_gen` 编辑一次，均开启透明背景。第一张输入为 [16 正面图](front.png)，第二张将 `4a62ee7` 的起止逻辑格按原尺寸左右并排，第三张为[原画头像](../starmoon/portrait.png)。以下是两次共有的提示词开头。
+
+```text
+Use case: identity-preserve. Original PetVerse Starmoon animation production artwork. Edit the poses ONLY in image 1, the 2 by 2 plush sprite sheet. Image 2 shows the required START pose (left) and END pose (right), from our actual game. Image 3 is the master identity and lighting reference. Draw the FOUR missing IN-BETWEEN key poses in reading order, without repeating the start or end. ONE square true transparent RGBA sheet, exactly 2 x 2 isolated complete full-body cutouts of the SAME character. One centered per equal quadrant with empty transparent margins all around. Big clear silhouettes with no clipping or overlap. Locked camera, steady head size and soft bright lighting. Match the references EXACTLY: adorable plump kitten, short dense indigo violet fur and fine silky fibers, round puffy lilac muzzle, blush, little dark rose nose, tiny closed W smile. Luminous OPEN honey-amber eyes with white sclera, dark pupils, a single white highlight each. No blink, tongue or open mouth. Same large round ears with lilac centers, two short curved golden horns, little embroidered GOLD CRESCENT opening to screen RIGHT, three gold freckles either side on forehead. Two tiny lavender bat wings, lilac chest bib, two hind legs, two front legs with pale lilac tips. One fat plush purple curled tail with a single gold five point star attached to its TIP. No props, stray stars, lines, shadow, floor, border, effects or text. Genuine alpha with clean edges.
+```
+
+### 31 正坐到正趴
+
+参考格 95、103。四格均入选。原始输出 SHA-256 为 `bddce66a38cb5bf87e7bf4c27f9fc987df84b78fa0866957eaacdd3a7bdbf7a8`。
+
+```text
+Redraw all four as ONE continuous motion of folding forward from sitting to lying down. Strictly symmetrical FRONT VIEW looking right at viewer on ALL FOUR. Keep tail curled on floor on screen RIGHT, the gold star always on the floor at same right edge. Head moves steadily lower. Keep wide round cheeks and ears perked up like input. Important: change the paws and bend elbows over the four drawings. Keep body weight and same head size!
+TOP LEFT: Still mostly sitting tall, leaning a little forwards, both big round soles with peach-pink paw pads visible, but little arms reaching DOWN apart toward the ground between the hind feet. Chin has lowered a little.
+TOP RIGHT: Halfway down, round rump still on ground. Both little front paws NOW just touched down, straight front arms supporting the chest high over paws. Hind legs roll out to sides, partial soles visible to sides behind the front feet. Head lower than first.
+BOTTOM LEFT: Now low on all fours, back legs folding underneath and out of view, no pads showing anymore. Elbows bend halfway as front feet reach forward, a triangle of chest fur still showing below face, wings dropping to sides.
+BOTTOM RIGHT: Belly almost on floor, both little front paws stretched forward, elbows deeply bent, chin now just hovering ABOVE both paws, tiny bit of bib between paws. Almost as low as END reference but still slightly raised.
+```
+
+### 32 正坐转向起身
+
+参考格 95、0。保留右下的起身姿势，其余三格采用 33。原始输出 SHA-256 为 `991a601706a02efdfcd1018370104ec3826aef61c3168e0e67dada6370a0566d`。
+
+```text
+This sheet is ONE smooth sequence of turning from a frontal sit toward screen RIGHT and getting up on all fours. The head moves FIRST then the body follows and the rump rises. Gradually turn the head farther RIGHT each time. Open eyes remain clearly BOTH visible, even when foreshortened, iris looking slightly to screen right. Match END reference, NOT full side profile. Head stays large. ONLY THE FIRST of these frames shows the star on the RIGHT.
+TOP LEFT: Almost FRONTAL SITTING with pink hind paw pads visible just like start. Front paws lower, beginning to reach down. Turn just the nose and gaze a little to the RIGHT, small 10 degree head turn only. Star at bottom right curling back behind hip.
+TOP RIGHT: Still mostly frontal, head now 20 degrees to RIGHT and looking right. Dips forward to plant both little front paws on the floor, rear feet rolling down to tuck beside them. Tail swings directly BEHIND the rump, completely hidden by body and no star visible in this pose.
+BOTTOM LEFT: Three-quarter turn 32 degrees to RIGHT. Weight forward on planted forepaws, haunches assume a mid-rise crouch, both back feet pressing into the ground on screen left. Tail starts emerging from behind body LOW to the LEFT, attached gold star low at left hip. Keep head lifted, both eyes looking right.
+BOTTOM RIGHT: Nearly standing like END reference, facing RIGHT about 45 degrees, back slightly crouched, FOUR short legs with delicate lilac toes. Tail curling up over back at LEFT, star at the height of ear. Little wings folded swept back, large round head at RIGHT, chin tilted up slightly, far eye narrower, looking slightly up to right.
+```
+
+### 33 回卷的星尾
+
+以 32 为唯一输入，使用内置 `image_gen` 开启透明背景重绘尾巴。选取左上、右上和左下，分别对应 227、228 和 229。原始输出 SHA-256 为 `db2ed650c19c66f0acf37d3c5419356a00d702db7fae71c458cfd2f5fdaa142c`。
+
+```text
+Use case: precise-object-edit. Edit this exact 2 by 2 cutout sheet of our own Starmoon character. Keep the four existing drawings and their scale, lighting, colors, camera, poses, exact heads and eyes, feet, crescent, horns, wings, dense plush indigo fur, all details EXACTLY IN PLACE. Keep a clean true transparent RGBA background and no shadows, props, text or lines. Do not move or crop any of the subjects. Change ONLY the curl and position of their plush purple star tails to smooth the turning motion.
+TOP LEFT: Lift the tip from the floor so its attached gold star is higher, at the level of the top of the right foot. Curl the very end away from viewer and out to screen right, partly behind hip. Keep both feet and wings exactly in place.
+TOP RIGHT: As it is now. Leave its entire tail hidden completely behind its body. No star here.
+BOTTOM LEFT: This is the critical edit. Lift the star tip OFF THE GROUND. Curl the thick purple tail upward at screen LEFT behind the back, in a small upside-down U shape, a short hook with one attached golden plush star hanging at the height of the WING on the extreme left of frame. The star must be MUCH HIGHER up than in the input. It reaches LEFTWARDS, just outside the wing. Keep this cat in a LOW CROUCH just like it is.
+BOTTOM RIGHT: Lower the existing tail arc a bit and curl to left so the single attached star is at the height of the bottom of the ear, level with the chin. Preserve the rest precisely.
+Four separate complete sprites. Ensure clear transparent space around each sprite and extremities.
+```
+
+三张原始输出均为 1254 × 1254，分别滤去 alpha 小于 80、40、40 的底噪。用 [分层工具](../tools/layers.mjs) 在预乘 alpha 下按面积缩小，按脚底 y = 250 套准。坐趴分开调整颈肩和尾尖，保留双爪接触位置。转身时分开耳翼与尾巴，229 和 230 的尾尖分别比入选原画低 17 和 21 个格内像素。按两端紫绒毛校色后保存为直通 RGBA，金色部位保持原色。
