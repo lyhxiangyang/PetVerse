@@ -43,9 +43,28 @@ void checkPortable() {
               watch.delay(epoch + 150, 250, true, 15) == 50 &&
               !watch.due(epoch + 199, 15, true) && watch.due(epoch + 200, 16, true),
           "support deadline, animation and clock wrap");
-    check(watch.delay(epoch, 0, true, 20) == 96 && watch.delay(epoch + 90, 42, false, 20) == 6 &&
-              watch.due(epoch + 96, 20, false), "lost window clock between jump and fall");
+    struct ChaseSession {
+        PvFrame frame{};
+        bool perched = true;
+        bool refreshed = false;
+        std::uint64_t support() const { return perched ? 81 : 0; }
+        PvFrame step(Time) const { return frame; }
+    } jump;
+    jump.frame.adopted = 1;
+    jump.frame.action = 15;
+    const auto refresh = [&] { jump.refreshed = true; };
+    watch.advance(jump, 15, epoch, 0, refresh);
+    jump.frame.action = 20;
+    jump.perched = false;
+    watch.advance(jump, 20, epoch + 90, 90, refresh);
+    check(!jump.refreshed && watch.delay(epoch, 0, true, 20) == 96 &&
+              watch.delay(epoch + 90, 42, false, 20) == 6 && watch.due(epoch + 96, 20, false),
+          "lost window clock between jump and fall");
     watch.invalidate();
+    watch.advance(jump, 20, epoch + 91, 1, refresh);
+    check(jump.refreshed, "closing the menu disabled mid-jump scans");
+    jump.frame.action = 15;
+    watch.advance(jump, 20, epoch + 92, 1, refresh);
     for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U,
                             20U, 21U, 22U, 23U, 24U, 25U, 26U})
         check(!watch.due(epoch + 5000, action, false), "floor must not enumerate");
@@ -79,6 +98,25 @@ void checkPortable() {
     check(nearby({-1128, -468}, desktop, {144}, moved).kind == PointerKind::Nearby &&
               nearby({-1020, -540}, desktop, {144}, moved).kind == PointerKind::Unavailable,
           "pointer used stale sprite coordinates");
+    struct InputSession {
+        Time period = 180;
+        unsigned clears = 0;
+        Time pointerDelay() const { return period; }
+        void pointer(PointerSample sample) { if (sample.kind == PointerKind::Unavailable) ++clears; }
+        PvFrame step(Time) const { return {}; }
+    } input;
+    PointerWatch pointer;
+    PvFrame observed{};
+    unsigned reads = 0;
+    const auto read = [&] { ++reads; return nearSample; };
+    pointer.update(input, observed, epoch, true, read);
+    pointer.update(input, observed, epoch + 180, true, read);
+    input.period = 60;
+    pointer.update(input, observed, epoch + 225, true, read);
+    check(reads == 1 && pointer.remaining(epoch + 225) == 15, "new delay reset the observation clock");
+    pointer.update(input, observed, epoch + 440, true, read);
+    pointer.update(input, observed, epoch + 440, false, read);
+    check(reads == 2 && input.clears == 1 && !pointer.remaining(epoch + 440), "replay or stale candidate");
     Deadline animation;
     animation.frame(epoch, {}, resting);
     animation.frame(epoch + 180, resting, resting);

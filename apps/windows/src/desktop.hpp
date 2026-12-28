@@ -54,6 +54,7 @@ public:
         return due(now) ? 1 : delay_ - (now - start_);
     }
     void set(Time now, Time delay) { start_ = now; delay_ = delay; }
+    void shorten(Time delay) { delay_ = std::min(delay_, delay); }
     void frame(Time now, const PvFrame& before, const PvFrame& after) {
         const bool pending = before.action == after.action && before.tile == after.tile &&
                              before.facing_left == after.facing_left && after.next_ms && !due(now);
@@ -105,7 +106,9 @@ public:
             clear(core, frame);
         } else if (!next_.active()) {
             next_.set(now, period);
-        } else if (next_.due(now)) {
+        } else {
+            next_.shorten(period); // Landing can restore fast sampling between two observations.
+            if (!next_.due(now)) return;
             const auto point = read();
             core.pointer(point);
             frame = core.step(0);
@@ -122,11 +125,12 @@ class WindowWatch {
     static constexpr Time supportedMs = 200;
     Time sampled_ = 0;
     bool fresh_ = false;
+    bool fromWindow_ = false;
 
     // 跳出窗沿时，核心可先解除支撑，仍用 20 播完空中段。保留起跳前
     // 窗沿的采样时钟，直到交给 6/7 或落稳。地面起扑没有这个时钟。
     Time interval(unsigned action, bool supported) const {
-        if (flying(action) || (action == 20 && (supported || fresh_))) return airMs;
+        if (flying(action) || (action == 20 && (supported || fromWindow_))) return airMs;
         return supported ? supportedMs : 0;
     }
 
@@ -160,7 +164,9 @@ public:
             sampled(now);
             frame = core.step(0);
         }
-        if (!interval(frame.action, core.support() != 0)) invalidate();
+        // 菜单、缩放或休眠可以使快照过期，不能抹掉已离窗的起跳来源。
+        fromWindow_ = core.support() || (fromWindow_ && frame.action == 20);
+        if (!fromWindow_ && !flying(frame.action)) invalidate();
         return frame;
     }
 };

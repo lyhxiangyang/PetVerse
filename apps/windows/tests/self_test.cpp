@@ -102,7 +102,7 @@ unsigned checkTiles(const Assets& assets) {
         }
         const bool peek = i >= starts[11] && i < starts[12];
         require(ink > (peek ? 280 : 800) && clear > 800, "missing or opaque atlas tile");
-        if (i >= starts[14] && i < starts[16]) {
+        if (!peek) {
             require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
                     "pointer visibility probe missed the body");
         }

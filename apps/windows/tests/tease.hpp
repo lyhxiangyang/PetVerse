@@ -126,7 +126,67 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
         }
         check(driver.pointerWake() == 180, "cross-display sample did not reset the clock");
 
+        // 腾空时换侧，下一拍迟到 30 ms。第三个新点应在坐稳后 83 ms
+        // 触发回扑，若飞行中重置了观察时限，这里就只会看到两点。
+        place();
+        for (const int y : {-12, -36, -60}) aim(256, y);
+        for (int t = 0; t < 540; t += advance(540 - t)) record("air-turn", t);
+        check(driver.pointerWake() == 60, "lost airborne observation phase");
+        aim(-62, -12);
+        record("air-turn", 600);
+        check(f.action == 20 && f.y < home.y, "first reverse sample was not airborne");
+        const auto right = f.x;
+        driver.target(point(-62, -36));
+        driver.tick(90);
+        record("air-turn", 690);
+        check(f.action == 15 && driver.pointerWake() == 60, "missed landing observation");
+        aim(-62, -60);
+        record("air-turn", 750);
+        check(f.action == 20 && f.tile == 135 && f.facing_left, "missed airborne change of direction");
+        for (int t = 0; t < 667; t += advance(667 - t)) record("air-return", t);
+        record("air-return", 667);
+        check(f.action == 15 && f.x < right - 128 * k && f.y == home.y, "did not chase back");
+
+        // 模拟窗口消息积压。每 100 ms 只有一个新点，持续横摆先低后高。
+        // 按屏幕绝对曲线移动，末点不动时必须停下，不可把漏掉的点补发。
+        place();
+        unsigned runs = 0, leaps = 0, turns = 0;
+        std::optional<unsigned> facing;
+        for (int t = 100; t <= 18000; t += 100) {
+            const double phase = 6.283185307179586 * t / 4800;
+            driver.target(point(224 * std::sin(phase), t < 9000 ? 2 : -64 + 25.6 * std::sin(4 * phase)));
+            const auto previous = f;
+            const auto count = driver.samples();
+            driver.tick(100);
+            check(driver.samples() <= count + 1 && f.mood == home.mood &&
+                      f.x >= 0 && f.x + size <= 1000, "late tick replayed or rewarded a sample");
+            if ((f.action == 18 || f.action == 20) &&
+                (previous.action != f.action || previous.facing_left != f.facing_left)) {
+                if (f.action == 18) ++runs;
+                else ++leaps;
+                if (facing && *facing != f.facing_left) ++turns;
+                facing = f.facing_left;
+            }
+        }
+        check(runs >= 2 && leaps >= 2 && turns >= 3, "low frame rate lost the continuous chase");
+        for (int i = 0; i < 10; ++i) driver.tick(100);
+        const auto stopped = f;
+        for (int i = 0; i < 10; ++i) {
+            driver.tick(100);
+            check(f.x == stopped.x && f.y == home.y && f.action != 18 && f.action != 20 &&
+                      f.action != 2 && f.mood == home.mood, "restarted after the last sample");
+        }
+
         for (const int sign : {-1, 1}) {
+            place(false, sign < 0 ? 80 : 1000 - size - 80);
+            for (const int y : {-12, -36, -58}) aim(sign * 120, y);
+            check(f.action == 20, "no chase near screen edge");
+            for (int t = 0; t < 667; t += advance(667 - t)) {
+                check(f.x >= 0 && f.x + size <= 1000 && f.y >= 0 && f.y + size <= 720,
+                      "left the screen during chase");
+            }
+            check(f.action == 15 && f.x >= 0 && f.x + size <= 1000 && f.y == home.y &&
+                      (f.x - home.x) * sign > 20, "screen edge landing");
             const auto center = 400 + size / 2;
             const auto edge = center + sign * size * 5. / 12;
             const auto outward = [&](bool down) {
@@ -155,7 +215,7 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
                 const auto landing = lower ? 540 - foot : 720 - size;
                 const auto support = lower ? 82U : 0U;
                 std::bitset<4> miss;
-                bool glided = false, landed = false;
+                bool descending = false, glided = false, landed = false;
                 int t = 0;
                 for (; t < 4000; t += advance(4000 - t)) {
                     record(name, t);
@@ -163,7 +223,12 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
                     if (t < 542) {
                         check(f.action == 20 && f.facing_left == unsigned(sign < 0) &&
                                   driver.support() == (t < 125 ? 81U : 0U), "outward chase did not detach");
-                        if (t == 375) {
+                        if (t >= 334) {
+                            check(f.tile == (t < 404 ? 143U : t < 473 ? 144U : 145U),
+                                  "withdrew paws before missing the window");
+                        }
+                        if (t >= 375 && !descending) {
+                            descending = true;
                             check(driver.reads() >= reads + 3 && driver.samples() >= samples + 5,
                                   "no window or pointer samples on the arc");
                             if (lower && sign < 0) catchWindow(); // 起跳后才出现的下层窗
@@ -184,13 +249,13 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
                         landed = true;
                     }
                 }
-                check(t < 4000 && miss.all() && landed && f.action == 15 &&
+                check(t < 4000 && descending && miss.all() && landed && f.action == 15 &&
                           driver.reads() >= reads + 12, "incomplete miss flight");
                 if (lower) ++result.ledge;
                 else ++result.floor;
             }
+            list = {};
         }
-        list = {};
     }
     return result;
 }
