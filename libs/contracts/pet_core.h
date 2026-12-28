@@ -66,7 +66,9 @@ int32_t pv_rename(void *ctx, const char *nickname_utf8);
 uint32_t pv_name(void *ctx, char *buf, uint32_t capacity);
 /* Absolute logical coordinates, +x right, +y down. Drag the top-left corner.
  * Release once per drag with recent pointer velocity in logical points/second.
- * Sample both axes over the last ~100 ms and pass zero after a stop. */
+ * Keep ~100 ms of samples plus the preceding endpoint. Interpolate both axes
+ * over the final 48 ms (shorter if needed). Pass zero for spans below 8 ms,
+ * displacement below 0.5 pt, or a stationary tail of 50 ms or longer. */
 void pv_bounds(void *ctx, double left, double top, double right, double bottom);
 /* Visible normal windows, front to back, stable nonzero IDs. Use full,
  * unclipped rectangles in the bounds coordinate system. The core copies at
