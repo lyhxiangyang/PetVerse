@@ -7,7 +7,8 @@ bool App::canPresent() const {
     return speechEnabled_ && !preview_ && !core_.transient() && !visibility_.hidden() &&
            !quitting_ && !exitStarted_ && !syncing_ && frame_.adopted && !frame_.paused &&
            !inMenu_ && !prompt_.preview() && panel_.view() == View::Hidden &&
-           !gesture_.held() && !gesture_.waiting() && !hover_.inside() && !feedback_;
+           !gesture_.held() && !gesture_.waiting() && !hover_.inside() && !feedback_ &&
+           promptLayout(screen_.work, screen_.scale, origin_, sprite_.width(), false, true).has_value();
 }
 
 // The synthetic source replaces the system call, never its interpretation.
@@ -28,6 +29,15 @@ unsigned App::notificationGate() {
         if (!sessionNotification_ || !displayNotification_ || !IsWindowVisible(pet_) ||
             MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) != screen_.id ||
             GetDpiForWindow(pet_) != screen_.scale.dpi) return PV_PRO_UNKNOWN;
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        RECT rect{};
+        const auto work = screen_.work;
+        if (!GetMonitorInfoW(screen_.id, &info) || work.left != info.rcWork.left ||
+            work.top != info.rcWork.top || work.right != info.rcWork.right || work.bottom != info.rcWork.bottom ||
+            !GetWindowRect(pet_, &rect) || rect.left != origin_.x || rect.top != origin_.y ||
+            rect.right - rect.left != sprite_.width() || rect.bottom - rect.top != sprite_.height())
+            return PV_PRO_UNKNOWN;
         // Only ask whether this UI thread's own desktop is receiving input.
         BOOL input = FALSE;
         DWORD length = 0, cloaked = 0;

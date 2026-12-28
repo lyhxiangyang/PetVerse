@@ -64,16 +64,17 @@ void App::changeSpeech(Command command) {
         (flag != PV_PRO_ON && !(state.options & PV_PRO_ON))) return;
     withdrawSpeech();
     const auto next = flag == PV_PRO_ON && (state.options & flag) ? 0u : (state.options ^ flag);
-    speechSaveFailed_ = core_.configureSpeech(next) != PV_PACK_OK;
+    const bool saved = core_.configureSpeech(next) == PV_PACK_OK;
     const auto after = core_.proactive();
+    speechSaveFailed_ = !saved && !(after.flags & PV_PRO_DIRTY);
     speechEnabled_ = canSpeak(after);
-    if (speechSaveFailed_ && !testing_) {
+    if (!saved && !testing_) {
         const auto warning = (after.flags & PV_PRO_DIRTY) ?
             L"本次已停，设置待保存。重启后可能恢复上次的设置。" :
             L"未保存，未开启。请稍后再试。";
         MessageBoxW(pet_, warning, L"主动交流", MB_OK | MB_ICONWARNING);
     }
-    updateSpeech(!speechSaveFailed_);
+    updateSpeech(saved);
     schedule();
 }
 

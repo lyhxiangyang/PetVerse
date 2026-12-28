@@ -81,6 +81,7 @@ bool App::decision(PvProactiveState& state, unsigned op) {
     }
     const auto clock = calendar();
     const bool synced = clock.reliable && core_.sync(clock, visibility_.mask());
+    if (!synced) speechBlocked_ = true;
     state = core_.proactive();
     if (state.token != token || !canSpeak(state)) return false;
     const auto gate = synced ? notificationGate() : PV_PRO_UNKNOWN;
@@ -129,7 +130,10 @@ void App::serviceSpeech(bool due, bool recheck) {
     if (prompt_.ticket()) {
         if (state.token != prompt_.ticket() || !prompt_.visible()) withdrawSpeech();
         else if (due) {
-            if (!decision(state, PV_PRO_EXPIRE)) withdrawSpeech();
+            const bool assist = screenReader();
+            const auto operation = prompt_.assist_ != assist ? PV_PRO_READ : PV_PRO_EXPIRE;
+            prompt_.assist_ = assist;
+            if (!decision(state, operation)) withdrawSpeech();
         } else {
             const auto gate = notificationGate();
             if (!permitted(gate)) {

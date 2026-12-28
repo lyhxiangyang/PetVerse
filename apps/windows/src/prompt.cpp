@@ -75,7 +75,7 @@ void Prompt::configure() {
                             (layout_.preview ? 0 : WS_EX_NOACTIVATE);
         window_ = CreateWindowExW(style, promptClass, layout_.preview ? L"主动交流示例" : L"主动交流",
             WS_POPUP | WS_CLIPCHILDREN, place.origin.x, place.origin.y, width, height,
-            owner_.pet_, nullptr, instance, this);
+            owner_->pet_, nullptr, instance, this);
         require(window_ != nullptr, "speech popup");
     } else {
         require(SetWindowPos(window_, nullptr, place.origin.x, place.origin.y, width, height,
@@ -91,15 +91,19 @@ void Prompt::configure() {
     });
     const int shift = !layout_.preview ? 0 : layout_.asking ? 18 : 38;
     const auto body = layout_.body;
-    const auto text = owner_.core_.line(entry_.line_id, entry_.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT);
+    const auto text = owner_->core_.line(entry_.line_id, entry_.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT);
     std::wstring typeface;
-    require(drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
-                          layout_.top() + body.top + shift, body.width(), body.height(), 18, true),
+    const auto textTop = layout_.top() + body.top + shift;
+    const bool centered = !layout_.asking && !layout_.preview &&
+        drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
+                      textTop, body.width(), 36, 18, true);
+    require(centered || drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
+                          textTop, body.width(), body.height(), 18, true),
             "proactive text did not fit");
     add(Action::Body, layout_.physical(body, shift), text);
     if (layout_.asking) {
-        add(Action::Accept, layout_.physical(layout_.accept, shift), owner_.core_.line(entry_.line_id, PV_PRO_ACCEPT));
-        add(Action::Later, layout_.physical(layout_.later, shift), owner_.core_.line(entry_.line_id, PV_PRO_DEFER));
+        add(Action::Accept, layout_.physical(layout_.accept, shift), owner_->core_.line(entry_.line_id, PV_PRO_ACCEPT));
+        add(Action::Later, layout_.physical(layout_.later, shift), owner_->core_.line(entry_.line_id, PV_PRO_DEFER));
     }
     if (layout_.preview) add(Action::Another, layout_.physical(layout_.another), L"示例 · 换一句");
     add(Action::Close, layout_.physical(layout_.close), L"关闭");
@@ -187,10 +191,10 @@ bool Prompt::present() {
     if (!window_ || failed_) return false;
     painted_ = 0;
     changing_ = false;
-    if (owner_.testing_) {
+    if (owner_->testing_) {
         // Inject only the physical display boundary. No visible UI or input.
         Surface image(background_.width(), background_.height());
-        if (!owner_.testSignals_.display ||
+        if (!owner_->testSignals_.display ||
             !SendMessageW(window_, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(image.dc()),
                           PRF_CLIENT | PRF_CHILDREN)) return false;
     } else {
@@ -205,7 +209,7 @@ bool Prompt::present() {
 
 bool Prompt::visible() const {
     if (!window_ || !presented_ || failed_ || !(painted_ & 1)) return false;
-    if (owner_.testing_ ? !owner_.testSignals_.display : !IsWindowVisible(window_)) return false;
+    if (owner_->testing_ ? !owner_->testSignals_.display : !IsWindowVisible(window_)) return false;
     RECT outer{};
     const auto origin = layout_.place.origin;
     if (!GetWindowRect(window_, &outer) || outer.left != origin.x || outer.top != origin.y ||

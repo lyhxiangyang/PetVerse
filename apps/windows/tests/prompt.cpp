@@ -167,9 +167,10 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     SpeechEvidence proof;
     const auto folder = output / L"proactive";
     std::wstring firstReply;
-    const auto scenario = [&](const wchar_t* name, auto exercise) {
+    const auto scenario = [&](const wchar_t* name, auto exercise, Time start = 0) {
         test::fixedProfile(core, root / (std::wstring(name) + L".sqlite3"));
         App app(core, assets, true);
+        app.testCalendar_.unixMs += start;
         app.start();
         PromptTest test{app, folder, proof};
         try {
@@ -196,6 +197,121 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     scenario(L"撤下", [](PromptTest& test) { test.interruption(); });
     scenario(L"降级", [](PromptTest& test) { test.environment(); });
     scenario(L"撤权", [](PromptTest& test) { test.revoke(); });
+    scenario(L"悬停离开", [](PromptTest& test) {
+        auto& app = test.app;
+        test.menu(Command::Speak);
+        test.menu(Command::IdleTime);
+        const auto point = MAKELPARAM(app.sprite_.width() / 2, app.sprite_.height() * 2 / 3);
+        SendMessageW(app.pet_, WM_MOUSEMOVE, 0, point);
+        require(app.hover_.inside() && !app.speech_.active(), "body hover retained speech timer");
+        test.advance(180000);
+        require(!app.prompt_.window() && !app.testSignals_.reads, "hover sampled idle");
+        SendMessageW(app.pet_, WM_MOUSELEAVE, 0, 0);
+        require(!app.hover_.inside() && app.speech_.active(), "leaving body did not rearm speech");
+        for (int i = 0; i < 10 && !app.prompt_.window(); ++i)
+            test.advance(app.speech_.remaining(app.now()));
+        require(app.prompt_.visible() && app.testSignals_.reads >= 2, "no delivery after leaving body");
+    });
+    scenario(L"时钟", [](PromptTest& test) {
+        auto& app = test.app;
+        test.enable();
+        test.waitForDisplay();
+        const auto reads = app.testSignals_.reads;
+        const auto stamp = app.testCalendar_;
+        app.testCalendar_.unixMs = 999;
+        SendMessageW(app.pet_, WM_TIMECHANGE, 0, 0);
+        app.check();
+        require(!app.prompt_.window() && !app.core_.proactive().missed &&
+                !app.core_.proactive().next_ms, "invalid wall time did not invalidate speech");
+        app.testCalendar_ = stamp;
+        app.testCalendar_.unixMs -= 60000;
+        SendMessageW(app.pet_, WM_TIMECHANGE, 0, 0);
+        test.advance(59999);
+        require(!app.prompt_.window() && app.testSignals_.reads == reads, "rollback sampled or replayed");
+        app.testCalendar_ = stamp;
+        SendMessageW(app.pet_, WM_TIMECHANGE, 0, 0);
+        require(app.speech_.active(), "valid clock did not recover");
+    });
+    scenario(L"正常动效", [](PromptTest& test) {
+        test.menu(Command::Speak);
+        test.menu(Command::IdleTime);
+        test.advance(180000);
+        test.waitForDisplay();
+        const auto& app = test.app;
+        const auto before = app.frame_.clip;
+        require(!app.frame_.reduced && app.prompt_.entry().kind == PV_PRO_ASK, "ordinary invitation");
+        test.click(Action::Accept);
+        const auto started = app.frame_.physical;
+        require(app.frame_.clip != before && app.frame_.next_ms &&
+                app.core_.proactive().phase == PV_PRO_ANSWERED, "ordinary reply first frame");
+        test.advance(app.frame_.next_ms);
+        require(app.frame_.physical != started && app.prompt_.visible(), "reply did not animate");
+        test.click(Action::Close);
+        require(!app.prompt_.window() && !app.core_.proactive().missed, "close kept an answer");
+    });
+    scenario(L"未上屏", [](PromptTest& test) {
+        auto& app = test.app;
+        test.enable();
+        app.testSignals_.display = false;
+        test.advance(180000);
+        require(!app.core_.proactive().token && !app.prompt_.window() && app.testSignals_.reads == 2,
+                "failed display left a ticket");
+        const auto failed = app.now();
+        app.testSignals_.display = true;
+        test.waitForDisplay();
+        require(app.now() - failed < 3600000 && !app.core_.proactive().missed,
+                "failed display consumed a cooldown");
+        const auto pose = app.frame_.clip;
+        test.click(Action::Later);
+        require(!app.prompt_.window() && !app.core_.proactive().missed && app.frame_.clip == pose,
+                "later button played an action or retained a ticket");
+    });
+    for (const bool night : {false, true}) {
+        scenario(night ? L"晚安截止" : L"日间截止", [night](PromptTest& test) {
+            auto& app = test.app;
+            test.menu(Command::Reduce);
+            test.menu(Command::Speak);
+            if (night) test.menu(Command::Goodnight);
+            test.menu(Command::IdleTime);
+            test.advance(180000);
+            test.waitForDisplay();
+            SendMessageW(test.child(Action::Body), WM_MOUSEMOVE, 0, MAKELPARAM(14, 14));
+            const auto held = app.core_.proactive();
+            require((held.flags & PV_PRO_HELD) && held.next_ms == 3000, "no held daypart deadline");
+            test.advance(2999);
+            require(app.prompt_.visible() && app.core_.proactive().remaining_ms == held.remaining_ms,
+                    "daypart hold leaked time");
+            test.advance(1);
+            require(!app.prompt_.window() && !app.core_.proactive().missed && !app.safety_.active(),
+                    "held prompt crossed a daypart");
+        }, (night ? 15u : 13u) * 3600000 - 183000);
+    }
+    for (const bool preview : {false, true}) {
+        scenario(preview ? L"示例中退出" : L"邀请中退出", [preview](PromptTest& test) {
+            auto& app = test.app;
+            if (preview) test.menu(Command::Examples);
+            else {
+                test.enable();
+                test.waitForDisplay();
+            }
+            const auto popup = app.prompt_.window();
+            const auto button = test.child(Action::Accept);
+            require(popup && button, "missing popup before exit");
+            SendMessageW(app.pet_, WM_CLOSE, 0, 0);
+            require(!IsWindow(popup) && !IsWindow(button) && app.exitSaved_ &&
+                    !app.timer_.active() && !app.speech_.active() && !app.safety_.active(),
+                    "exit left a visible or timed prompt");
+        });
+    }
+    core.open(root / L"邀请中退出.sqlite3");
+    {
+        App app(core, assets, true);
+        app.testCalendar_.unixMs += 180000;
+        app.start();
+        PromptTest test{app, folder, proof};
+        test.advance(180000);
+        require(!app.prompt_.window() && !core.proactive().missed, "exit counted or replayed an invitation");
+    }
     scenario(L"按下", [&](PromptTest& test) {
         test.enable();
         test.waitForDisplay();

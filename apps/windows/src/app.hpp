@@ -29,7 +29,7 @@ class App {
     const bool testing_;
     const bool preview_;
     Panel panel_;
-    Prompt prompt_{*this};
+    Prompt prompt_;
     Deadline speech_;
     Deadline safety_;
     bool speechEnabled_ = false;

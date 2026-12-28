@@ -122,19 +122,42 @@ void trail(g::Graphics& canvas, float x, float y, float x1, float y1,
     stroke(canvas, p, c, width);
 }
 
-void cloud(g::Graphics& c) {
+// Keep circular ornaments round on the two shorter cards. The outline
+// stretches to fit its text, the moons and stars retain their aspect ratio.
+class Ornament {
+    g::Graphics& canvas_;
+    g::GraphicsState saved_;
+public:
+    Ornament(g::Graphics& canvas, Proportions fit, float x, float y)
+        : canvas_(canvas), saved_(canvas.Save()) {
+        canvas_.TranslateTransform(x, y);
+        canvas_.ScaleTransform(1, fit.x / fit.y);
+        canvas_.TranslateTransform(-x, -y);
+    }
+    ~Ornament() { canvas_.Restore(saved_); }
+};
+
+void cloud(g::Graphics& c, Proportions fit) {
     trail(c, 37, 50, 37, 28, 61, 19, 75, 24, 0xffffff, 4);
     trail(c, 15, 100, 16, 83, 21, 74, 34, 70, 0xffffff, 5);
     trail(c, 317, 34, 332, 32, 344, 46, 342, 58, 0xffffff, 4);
     trail(c, 268, 16, 278, 14, 292, 17, 297, 24, 0xffffff, 3);
-    moon(c, 159, 18, 13);
-    star(c, 169, 13, 5, 0xea9b19, 0xffef8e);
-    glint(c, 139, 23, 6, 0xf3b441);
+    {
+        const float x = fit.x == 1 ? 159.f : 185.f;
+        const float y = fit.x == 1 ? 18.f : 18.f / fit.y;
+        Ornament accent(c, fit, x, y);
+        moon(c, x, y, 13);
+        star(c, x + 10, y - 5, 5, 0xea9b19, 0xffef8e);
+        glint(c, x - 20, y + 5, 6, 0xf3b441);
+    }
     glint(c, 25, 117, 8, 0xf4b032);
     glint(c, 340, 80, 6, 0xf1a535);
     trail(c, 342, 121, 353, 118, 345, 150, 326, 156, 0xebae43, 1.25f);
     trail(c, 350, 137, 348, 149, 340, 156, 336, 158, 0xf7be57, 1.25f);
-    star(c, 339, 147, 11, 0xd68b1e, 0xffed87);
+    {
+        Ornament accent(c, fit, 339, 147);
+        star(c, 339, 147, 11, 0xd68b1e, 0xffed87);
+    }
     dot(c, 26, 147, 3, 3, 0xffcb70);
     trail(c, 20, 157, 13, 151, 18, 139, 22, 136, 0xffca69, 1.1f);
 }
@@ -182,12 +205,16 @@ void ears(g::Graphics& c) {
     c.Restore(saved);
 }
 
-void night(g::Graphics& c) {
+void night(g::Graphics& c, Proportions fit) {
     Path trim(0, 0);
     arch(trim, 7);
     stroke(c, trim, 0xffd389, 1);
-    moon(c, 186, 21, 14);
-    glint(c, 198, 15, 5, 0xffdf83);
+    {
+        const float y = fit.x == 1 ? 21.f : 20.f / fit.y;
+        Ornament accent(c, fit, 186, y);
+        moon(c, 186, y, 14);
+        glint(c, 198, y - 6, 5, 0xffdf83);
+    }
     line(c, 0xffdc94, .85f, {{21, 107}, {32, 119}, {20, 144}, {31, 151}}, 180);
     line(c, 0xffdc94, .85f, {{338, 85}, {350, 105}, {340, 117}, {350, 145}}, 170);
     for (const auto& p : {g::PointF(21, 107), {20, 144}, {31, 151}, {350, 105}, {350, 145},
@@ -201,14 +228,16 @@ void night(g::Graphics& c) {
     star(c, 43, 66, 6, 0xffcd66, 0xfff5c5);
 }
 
-void note(g::Graphics& c) {
+void note(g::Graphics& c, Proportions fit) {
     Path sheet(9, 25);
     sheet.to(359, 18); sheet.to(358, 187);
     sheet.to(326, 224); sheet.to(14, 230); sheet.close();
     wash(c, sheet, 0xfffdf0, 0xfff4d9, 10, 225);
     stroke(c, sheet, 0x925835, 1.6f);
-    for (const float y : {68.f, 94.f, 167.f, 216.f})
+    for (const float y : {68.f, 94.f, 167.f, 216.f}) {
+        if (fit.x < 1 && (y == 94 || y == 167 || (y == 68 && fit.y > .8f))) continue;
         line(c, 0x619b94, .85f, {{13, y}, {332, y - 2}}, 66);
+    }
     line(c, 0xd47e61, 1, {{35, 25}, {38, 227}}, 120);
     for (int n = 0; n < 6; ++n) {
         const float y = 52.f + static_cast<float>(n) * 31;
@@ -228,12 +257,14 @@ void note(g::Graphics& c) {
     fill(c, tape, 0x69b79e, 220);
     for (float x = 5; x < 77; x += 12) line(c, 0xffffff, 5, {{x + 8, 3}, {x + 1, 17}}, 95);
     c.Restore(saved);
+    Ornament sticker(c, fit, 255, 46);
+    if (fit.x < 1) c.TranslateTransform(21, 2);
     dot(c, 255, 46, 10, 10, 0xf8bd7c);
     dot(c, 252, 43, 1.3f, 1.5f, 0x713720); dot(c, 258, 43, 1.3f, 1.5f, 0x713720);
     trail(c, 250, 48, 253, 53, 257, 53, 260, 48, 0x713720, 1.5f);
 }
 
-void burst(g::Graphics& c) {
+void burst(g::Graphics& c, Proportions fit) {
     for (const bool left : {true, false}) {
         const auto saved = c.Save();
         if (!left) { c.TranslateTransform(372, 0); c.ScaleTransform(-1.f, 1.f); }
@@ -253,12 +284,16 @@ void burst(g::Graphics& c) {
         line(c, 0x592043, 2, {{26, 160}, {38, 153}});
         c.Restore(saved);
     }
-    star(c, 250, 42, 11, 0x47203b, 0xffde63);
-    glint(c, 267, 52, 6, 0xfd5223);
+    {
+        Ornament accent(c, fit, 250, 42);
+        if (fit.x < 1) c.TranslateTransform(18, 4);
+        star(c, 250, 42, 11, 0x47203b, 0xffde63);
+        glint(c, 267, 52, 6, 0xfd5223);
+    }
     glint(c, 56, 29, 5, 0xffb73d);
 }
 
-void mist(g::Graphics& c) {
+void mist(g::Graphics& c, Proportions fit) {
     const auto saved = c.Save();
     c.TranslateTransform(7, 6);
     c.ScaleTransform(.962f, .947f);
@@ -267,9 +302,12 @@ void mist(g::Graphics& c) {
     stroke(c, inset, 0xffffff, 4.5f);
     stroke(c, inset, 0x9eafe6, .9f);
     c.Restore(saved);
+    const auto waves = c.Save();
+    if (fit.x < 1) c.TranslateTransform(0, fit.y < .6f ? 47.f : 2.f);
     trail(c, 32, 169, 86, 149, 176, 178, 244, 156, 0xffffff, 1.8f);
     trail(c, 173, 162, 246, 179, 298, 136, 352, 164, 0x96bae8, 1.3f);
     trail(c, 213, 169, 282, 167, 307, 148, 354, 173, 0xffffff, 2);
+    c.Restore(waves);
     for (const auto& p : {g::PointF(32, 109), {44, 141}, {341, 124}, {323, 28}, {49, 163}}) {
         dot(c, p.X, p.Y, 4, 4, 0x93afe6);
         dot(c, p.X, p.Y, 3, 3, 0xcceaff);
@@ -311,12 +349,12 @@ void bubble(g::Graphics& c, unsigned theme, Scale scale, bool below, int tail, P
     stroke(c, tip, p.rim, border);
     c.Restore(saved);
     switch (theme) {
-    case PV_BUBBLE_CLOUD: cloud(c); break;
+    case PV_BUBBLE_CLOUD: cloud(c, fit); break;
     case PV_BUBBLE_EARS: ears(c); break;
-    case PV_BUBBLE_NIGHT: night(c); break;
-    case PV_BUBBLE_NOTE: note(c); break;
-    case PV_BUBBLE_BURST: burst(c); break;
-    case PV_BUBBLE_MIST: mist(c); break;
+    case PV_BUBBLE_NIGHT: night(c, fit); break;
+    case PV_BUBBLE_NOTE: note(c, fit); break;
+    case PV_BUBBLE_BURST: burst(c, fit); break;
+    case PV_BUBBLE_MIST: mist(c, fit); break;
     }
 }
 

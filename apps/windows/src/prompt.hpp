@@ -18,7 +18,7 @@ class Prompt {
         Area rect{};
         std::wstring label;
     };
-    App& owner_;
+    App* owner_ = nullptr;
     HWND window_ = nullptr;
     HWND hovered_ = nullptr;
     HWND pressed_ = nullptr;
@@ -51,7 +51,6 @@ class Prompt {
     void fail();
 
 public:
-    explicit Prompt(App& owner) : owner_(owner) {}
     ~Prompt() { close(); }
     HWND window() const { return window_; }
     Ticket ticket() const { return ticket_; }

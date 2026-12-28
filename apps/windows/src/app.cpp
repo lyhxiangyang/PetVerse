@@ -39,6 +39,7 @@ App::~App() {
 }
 
 void App::start() {
+    prompt_.owner_ = this;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
     visibility_.fullscreen = !visibility_.noScreen && fullscreen();
@@ -258,6 +259,10 @@ bool App::touch(Ticket ticket) {
     stopFeedback();
     const auto result = core_.commit(ticket);
     step();
+    if (speechBlocked_) {
+        updateSpeech(true);
+        schedule();
+    }
     if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     if (result == PV_TOUCH_PAT_EFFECT) startFeedback();
     return result == PV_PACK_OK || result == PV_TOUCH_PAT_EFFECT;
@@ -496,6 +501,10 @@ void App::dismiss() {
     if (previous == View::Chat) {
         core_.event(Command::Close);
         step();
+        if (speechBlocked_) {
+            updateSpeech(true);
+            schedule();
+        }
     } else if (speechEnabled_) {
         updateSpeech();
         schedule();
@@ -587,6 +596,10 @@ void App::command(Command code) {
             stopFeedback();
             core_.event(Command::Pat);
             step();
+            if (speechBlocked_) {
+                updateSpeech(true);
+                schedule();
+            }
             startFeedback();
         }
         return;

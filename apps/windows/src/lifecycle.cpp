@@ -183,6 +183,8 @@ void App::saveExit() {
     try {
         if (!exitStarted_) {
             withdrawSpeech();
+            timer_ = {};
+            if (pet_ && !testing_) KillTimer(pet_, tickTimer);
             settleBoundary();
             core_.cancel(gesture_.cancel());
             exitStarted_ = true;

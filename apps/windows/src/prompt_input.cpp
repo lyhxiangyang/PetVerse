@@ -14,8 +14,8 @@ bool Prompt::translate(const MSG& message) {
     }
     if (message.wParam == VK_TAB) {
         auto next = GetNextDlgTabItem(window_, message.hwnd == window_ ? nullptr : message.hwnd,
-                                      !owner_.testing_ && GetKeyState(VK_SHIFT) < 0);
-        if (next && !owner_.testing_) SetFocus(next);
+                                      !owner_->testing_ && GetKeyState(VK_SHIFT) < 0);
+        if (next && !owner_->testing_) SetFocus(next);
         return true;
     }
     if (message.wParam != VK_RETURN && message.wParam != VK_SPACE) return false;
@@ -25,7 +25,7 @@ bool Prompt::translate(const MSG& message) {
 }
 
 void Prompt::activate(Action key) {
-    if (!changing_ && window_) owner_.promptAction(ticket_, key);
+    if (!changing_ && window_) owner_->promptAction(ticket_, key);
 }
 
 void Prompt::reading(unsigned before) {
@@ -41,7 +41,7 @@ void Prompt::hover(HWND window) {
     if (hovered_ == window) return;
     const unsigned before = hold();
     TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
-    if (!owner_.testing_ && !TrackMouseEvent(&track)) {
+    if (!owner_->testing_ && !TrackMouseEvent(&track)) {
         fail();
         return;
     }
@@ -55,7 +55,7 @@ void Prompt::hover(HWND window) {
 void Prompt::release() {
     const auto button = std::exchange(pressed_, nullptr);
     if (button) {
-        if (!owner_.testing_ && GetCapture() == button) ReleaseCapture();
+        if (!owner_->testing_ && GetCapture() == button) ReleaseCapture();
         InvalidateRect(button, nullptr, FALSE);
     }
 }
@@ -118,7 +118,7 @@ LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (window_ && hovered_ == window) {
             const auto previous = hold();
             pressed_ = window;
-            if (!owner_.testing_) SetCapture(window);
+            if (!owner_->testing_) SetCapture(window);
             InvalidateRect(window, nullptr, FALSE);
             reading(previous);
         }

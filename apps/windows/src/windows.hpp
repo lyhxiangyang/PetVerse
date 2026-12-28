@@ -240,6 +240,12 @@ public:
     void open(const fs::path& file) { require(tryOpen(file), "pv_open_pack"); }
     bool sync(Calendar clock, unsigned flags) {
         const auto result = sync_(session_, clock.unixMs, clock.offsetMin, flags);
+        if (!clock.inRange()) {
+            // The Life API invalidates the speech clock on bad host time.
+            // Do not treat a bad observation as a valid wall-clock anchor.
+            require(result == PV_PACK_INVALID_ARG, "invalid calendar accepted");
+            return false;
+        }
         require(result == PV_PACK_OK || result == PV_LIFE_STORAGE, "pv_life_sync");
         return result == PV_PACK_OK;
     }
