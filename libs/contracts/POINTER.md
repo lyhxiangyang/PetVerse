@@ -192,6 +192,7 @@
 - `cargo test --locked -p pet_core tests::tease -- --nocapture` 重放冷启动、8 字、18 秒往返、近扑距离梯度、静止和快速路过。另测窗外上挑、下引、提前接住、多次快照、途中改向、空中打断及手动放置后第 150、299 秒开始逗玩的安静期。
 - `cargo test --locked -p pet_core tests::transitions` 验证 96、104 点下的正反播放、左右折返、首尾支撑、悬停与击掌衔接、暂停、打断和窗沿变化。
 - `cargo build --release --locked -p pet_core` 后运行 `node tools/abi.mjs`。C11 和 C++17 分别链接核心，检查 17 个函数、26 个动作、223 个动作格、16 个过渡格、232 个物理格、12 条回复和两项头文件辅助函数。
+- macOS 还可用 `cc -std=c11 libs/contracts/abi_test.c target/release/libpet_core.dylib -Wl,-rpath,"$PWD/target/release" -o target/abi-dylib && target/abi-dylib` 检查动态链接。移动动态库后让宿主的运行时搜索路径指向新目录。
 - `cargo test --locked -p pet_core tests::statistics -- --nocapture` 在 96 和 104 点下各用 128 个固定种子模拟 5 分钟，每 50 ms 采样。两档平均原地动作间隔都为 17.29 秒，九种最晚在 158.5 秒内到齐。每轮正面坐趴占静止时间至少 91.2%，首次走动在 12.05 至 26.05 秒，首次小跑最晚 110.2 秒，首次扑星最晚 154.45 秒。
 
 以上检查使用模拟指针与窗口矩形。真实桌面命中、平台采样调度、透明穿透和窗口枚举由原生端另行验证。

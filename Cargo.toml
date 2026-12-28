@@ -4,3 +4,8 @@ resolver = "3"
 
 [profile.release]
 strip = "debuginfo"
+
+# Rewriting the Mach-O string table after linking can misalign it for Apple ld.
+# Release builds already omit debug info. Leave the final library intact.
+[profile.release.package.pet_core]
+strip = "none"
