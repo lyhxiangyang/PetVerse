@@ -249,7 +249,7 @@ extension SelfTest {
                 let landed = time
                 try wave(high: false)
                 intervals.append(Int(((time - landed) * 1000).rounded()))
-                try finishPlay(code, dx: code == 20 ? direction * 28.4 : 0)
+                try finishPlay(code, dx: code == 20 ? direction * 14.4 : 0)
             }
             try expect(Array(intervals.suffix(4)) == [200, 500, 233, 200],
                        "连续轻拨没有交替留出停顿，实测 \(intervals)")
