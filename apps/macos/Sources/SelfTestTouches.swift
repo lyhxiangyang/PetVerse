@@ -14,13 +14,12 @@ extension SelfTest {
         (0.20, 0.80, 25), (0.78, 0.71, 25), (0.76, 0.84, 4)
     ]
 
-    private func testTouchPixels() throws {
+    private func testTouchPixels(in temp: URL) throws {
         let view = PetView()
         let panel = PetPanel(view: view)
         defer { panel.close() }
-        let engine = try Engine(art: art, storage: .memory, uptime: { 0 })
+        let engine = try seededEngine(in: temp, uptime: { 0 })
         engine.bounds(base.flip(base.displays[0].usable))
-        try expect(engine.save(name: "", renaming: false), "分区领养失败")
         var samples = 0
         for size in [96, 104] {
             engine.send(size == 96 ? .size96 : .size104)
@@ -67,10 +66,10 @@ extension SelfTest {
         facts["touch_pixel_samples"] = samples
     }
 
-    func testTouches() throws {
-        try testTouchPixels()
+    func testTouches(in temp: URL) throws {
+        try testTouchPixels(in: temp)
         let area = base.flip(base.displays[0].usable)
-        let engine = try Engine(art: art, storage: .memory, uptime: { 100 })
+        let engine = try makeEngine(storage: .memory, uptime: { 100 })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "分区测试领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)

@@ -2,12 +2,13 @@
 //! here. Inputs issue commands, rendering only samples the resulting state.
 mod display;
 mod input;
+mod life;
 
 use crate::action::{Event, Invitation, Join, Key};
 use crate::pack::Pack;
 use crate::physics::{Bounds, Climb, Flight, Trip, body};
 use crate::routine::{Decision, Routine};
-use crate::store::{Preferences, Profile};
+use crate::store::{LifeRecord, Preferences, Profile};
 use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 
@@ -30,6 +31,7 @@ const HANG_MS: u64 = 4_000;
 #[derive(Clone, Copy, Debug)]
 enum Origin {
     Auto { previous: bool },
+    Reunion,
     Manual,
     Touch,
     Reply,
@@ -80,6 +82,10 @@ pub(crate) struct Pet {
     now: u64,
     since: u64,
     routine: Routine,
+    last_accrual: u64,
+    pub last_decision: u64,
+    pub silent: bool,
+    reunion_at: Option<u64>,
     reward_after: u64,
     hover_after: u64,
     invite_after: u64,
@@ -95,14 +101,26 @@ impl Pet {
     pub fn new(profile: Profile, bounds: Option<Bounds>, entering: bool) -> Self {
         Self::with_pack(profile, bounds, entering, crate::pack::bundled().unwrap())
     }
+    #[cfg(test)]
     pub fn with_pack(
         profile: Profile,
         bounds: Option<Bounds>,
         entering: bool,
         pack: Arc<Pack>,
     ) -> Self {
+        let life = LifeRecord::new(profile.seed, 1);
+        Self::restore(profile, life, bounds, entering, pack)
+    }
+
+    pub fn restore(
+        profile: Profile,
+        life: LifeRecord,
+        bounds: Option<Bounds>,
+        entering: bool,
+        pack: Arc<Pack>,
+    ) -> Self {
         let mut pet = Self {
-            routine: Routine::new(profile.seed, pack.clone()),
+            routine: Routine::restore(profile.seed, life, pack.clone()),
             profile,
             replies: [0; 3],
             area: Bounds {
@@ -121,7 +139,11 @@ impl Pet {
             transition: Transition::default(),
             now: 0,
             since: 0,
-            reward_after: 0,
+            last_accrual: 0,
+            last_decision: 0,
+            silent: false,
+            reunion_at: None,
+            reward_after: life.reward_left_ms.into(),
             hover_after: 0,
             invite_after: 0,
             hovering: false,
@@ -130,6 +152,7 @@ impl Pet {
             revision: 0,
             chat: false,
         };
+        pet.routine.refresh_mind(pet.profile.mood);
         if let Some(area) = bounds {
             pet.bounds(area);
         }
@@ -219,6 +242,7 @@ impl Pet {
     }
 
     fn begin(&mut self, mode: Mode, transition: Transition) {
+        self.accrue();
         self.transition = transition;
         self.mode = mode;
         self.since = self.now;
@@ -289,7 +313,7 @@ impl Pet {
         }
         let join = match mode {
             Mode::Still(_) if self.autonomous() => Some(Join { limit: 4, fps: 24 }),
-            Mode::Show(k, Origin::Auto { .. }) => self.pack.clips[k].auto_join,
+            Mode::Show(k, Origin::Auto { .. } | Origin::Reunion) => self.pack.clips[k].auto_join,
             Mode::Show(k, Origin::Manual) if self.autonomous() => self.pack.clips[k].manual_join,
             Mode::Hover { .. } | Mode::PatReturn => Some(Join { limit: 4, fps: 48 }),
             Mode::Pat => Some(Join { limit: 2, fps: 48 }),
@@ -313,12 +337,12 @@ impl Pet {
 
     fn rest(&mut self) {
         self.routine.rest(self.now);
-        // 正坐收势与交互都留在正坐。自主计划的姿势和下一次决策时刻仍然独立。
+        // 正坐收势保留原有截止时间，下一次换姿从实际姿势开始。
         if !matches!(
             self.mode,
             Mode::Show(_, Origin::Auto { previous: true }) | Mode::Travel { manual: false, .. }
         ) {
-            self.routine.pose = Event::Front;
+            self.routine.face_front();
         }
         self.set_mode(Mode::Still(self.routine.pose));
     }
@@ -357,7 +381,11 @@ impl Pet {
         let first = !self.area.valid();
         self.area = area;
         if first {
+            let pending = self.reunion_at.take();
             self.recover();
+            if pending.is_some() {
+                self.queue_reunion();
+            }
             if self.entering && !self.profile.prefs.reduced {
                 self.y = (self.y - self.body() * 0.6).max(self.area.top);
                 self.drop(0., false);
@@ -378,7 +406,7 @@ impl Pet {
     }
 
     pub fn drag(&mut self, x: f64, y: f64) {
-        if !x.is_finite() || !y.is_finite() || !self.area.valid() {
+        if self.silent || !x.is_finite() || !y.is_finite() || !self.area.valid() {
             return;
         }
         if !matches!(self.mode, Mode::Held) {
@@ -507,7 +535,7 @@ impl Pet {
     }
 
     fn autonomous(&self) -> bool {
-        !self.chat && !self.profile.prefs.paused && !self.profile.prefs.reduced
+        !self.silent && !self.chat && !self.profile.prefs.paused && !self.profile.prefs.reduced
     }
 
     fn sync_autonomy(&mut self) {
@@ -531,6 +559,7 @@ impl Pet {
     }
 
     pub fn preferences(&mut self, prefs: Preferences) {
+        self.accrue();
         self.interrupt();
         let active = self.autonomous();
         let before = self.profile.prefs;
@@ -580,6 +609,7 @@ impl Pet {
         if !open && matches!(self.mode, Mode::Show(_, Origin::Reply)) {
             self.rest();
         }
+        self.accrue();
         self.chat = open;
         self.sync_autonomy();
     }
@@ -587,6 +617,12 @@ impl Pet {
     fn start_trip(&mut self, action: Event, manual: bool) {
         let ms = self.routine.trip_ms(action, manual);
         self.travel(action, manual, ms);
+        if !manual && matches!(self.mode, Mode::Travel { .. }) {
+            self.routine.spend(
+                if action == Event::Run { -12 } else { -8 },
+                self.profile.mood,
+            );
+        }
     }
 
     fn travel(&mut self, action: Event, manual: bool, ms: u64) {
@@ -659,7 +695,12 @@ impl Pet {
     }
 
     fn decide(&mut self) {
+        self.last_decision = self.now;
+        if self.start_reunion() {
+            return;
+        }
         match self.routine.decide(self.now, &self.profile) {
+            Decision::Wait => (),
             Decision::Pose(action) => self.set_mode(Mode::Still(action)),
             Decision::Trip(action) => self.start_trip(action, false),
             Decision::Show(key, previous) => {
@@ -680,7 +721,11 @@ impl Pet {
 
     fn deadline(&self) -> u64 {
         match self.mode {
-            Mode::Still(_) if self.autonomous() => self.routine.next().max(self.now),
+            Mode::Still(_) if self.autonomous() => self
+                .reunion_at
+                .filter(|_| self.area.valid())
+                .unwrap_or_else(|| self.routine.next())
+                .max(self.now),
             Mode::Still(_) | Mode::Held => u64::MAX,
             Mode::Pat => self.pat_deadline(),
             Mode::PatReturn => self.since + PAT_RETURN_MS,
@@ -699,11 +744,17 @@ impl Pet {
     /// Advance across decisions, contacts and the entry gate, without
     /// simulating any missed draw calls. Reading a frame never advances time.
     pub fn advance(&mut self, elapsed_ms: u32) {
+        if self.silent {
+            return;
+        }
         let target = self.now + u64::from(elapsed_ms);
         while self.now < target {
             let boundary = self.deadline();
             let next = target.min(boundary).min(self.hover_deadline());
             self.now = next;
+            if next == boundary || next == self.hover_deadline() {
+                self.accrue();
+            }
             let age = self.now - self.since;
             let attach = |from: f64, to: f64| {
                 let u = age.min(ATTACH_MS) as f64 / ATTACH_MS as f64;

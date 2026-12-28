@@ -121,14 +121,14 @@ extension SelfTest {
 
         var clock: TimeInterval = 10
         var reads = 0, ticks = 0
-        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+        let engine = try makeEngine(storage: .memory, uptime: { clock })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "窗口自测领养失败")
         engine.send(.recover)
-        let app = DesktopController(engine: engine, testDesktop: desktop) { region in
+        let app = DesktopController(engine: engine, testDesktop: desktop, testWindows: { region in
             reads += 1
             return sample(region)
-        }
+        })
         app.start()
         defer { app.stop() }
         app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
@@ -373,7 +373,7 @@ extension SelfTest {
 
 }
 
-private extension PvWindow {
+extension PvWindow {
     init(id: UInt64, rect: CGRect) {
         self.init(id: id, left: rect.minX, top: rect.minY, right: rect.maxX, bottom: rect.maxY)
     }

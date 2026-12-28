@@ -3,6 +3,7 @@
 mod action;
 mod api;
 mod flags;
+mod life;
 mod pack;
 mod pet;
 mod physics;
@@ -59,6 +60,7 @@ struct Session {
     pet: Option<Pet>,
     area: Option<Bounds>,
     pending_windows: Windows,
+    host: life::Host,
 }
 
 impl Session {
@@ -72,9 +74,9 @@ impl Session {
         }
         let store = Store::open(path).ok()?;
         let pet = store
-            .load()
+            .load_with_life()
             .ok()?
-            .map(|p| Pet::with_pack(p, None, false, pack.clone()));
+            .map(|(p, life)| Pet::restore(p, life, None, false, pack.clone()));
         Some(Self {
             store,
             pet,
@@ -82,12 +84,16 @@ impl Session {
             pending_windows: Windows::new(pack.info),
             pack,
             tickets: [None; 2],
+            host: life::Host::default(),
         })
     }
 
     fn step(&mut self, ms: u32) -> PvFrameEx {
         if let Some(pet) = &mut self.pet {
             pet.advance(ms);
+            if ms != 0 && !pet.silent {
+                self.host.checkpoint(pet, &mut self.store);
+            }
             pet.display()
         } else {
             PvFrameEx {
@@ -103,25 +109,28 @@ impl Session {
         }
     }
 
-    fn reward(&mut self) {
-        let Some(pet) = self.pet.as_mut() else {
+    fn reward(&mut self, hit: bool) {
+        let Some(pet) = self.pet.as_mut() else { return };
+        let Some((mood, habit, mut life)) = pet.reward_candidate(hit) else {
             return;
         };
-        if pet.reward_due() {
-            let mood = (pet.profile.mood + 5).min(100);
-            let habit = (pet.profile.habit + 1).min(20);
-            if (mood != pet.profile.mood || habit != pet.profile.habit)
-                && self.store.reward(mood, habit)
-            {
-                pet.rewarded(mood, habit);
-            }
+        life.away = false;
+        if self.store.save_life(mood, habit, &life).is_ok() {
+            pet.profile.mood = mood;
+            pet.profile.habit = habit;
+            pet.apply_record(life);
+            self.host.saved(pet);
         }
     }
 
     fn event(&mut self, kind: u32) {
         let Some(pet) = self.pet.as_mut() else { return };
+        if pet.silent && !matches!(kind, 5..=10 | 12 | 15) {
+            return;
+        }
         match kind {
             1 | 28..=31 => {
+                let hit = kind == 1 && pet.accepting().is_some();
                 let accepted = if kind == 1 {
                     pet.pat()
                 } else {
@@ -130,7 +139,7 @@ impl Session {
                 };
                 if accepted {
                     pet.interrupt();
-                    self.reward();
+                    self.reward(hit);
                 }
             }
             2..=4 => {
@@ -228,13 +237,13 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
         else {
             return -1;
         };
-        if s.pet.is_some() {
+        if s.pet.is_some() || s.host.silent() {
             return -1;
         }
-        let Ok(profile) = s.store.adopt(name) else {
+        let Ok((profile, life)) = s.store.adopt_with_life(name, s.host.clock) else {
             return -1;
         };
-        let mut pet = Pet::with_pack(profile, s.area, true, s.pack.clone());
+        let mut pet = Pet::restore(profile, life, s.area, true, s.pack.clone());
         pet.set_windows(std::mem::replace(
             &mut s.pending_windows,
             Windows::new(s.pack.info),
@@ -350,8 +359,26 @@ unsafe extern "C" fn pv_event(ctx: Handle, kind: u32) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capacity: u32) -> u32 {
+    let mut ignored = 0;
+    unsafe { pv_reply_ex(ctx, category, buf, capacity, &mut ignored) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_reply_ex(
+    ctx: Handle,
+    category: u32,
+    buf: *mut c_char,
+    capacity: u32,
+    bubble_out: *mut u32,
+) -> u32 {
+    if bubble_out.is_null() {
+        return 0;
+    }
     with_session(ctx, 0, |s| {
         let Some(pet) = s.pet.as_mut() else { return 0 };
+        if pet.silent {
+            return 0;
+        }
         let index = category as usize;
         let Some(variants) = s.pack.replies.get(index) else {
             return 0;
@@ -362,6 +389,7 @@ unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capa
         if bytes > 0 {
             pet.replies[index] = (pet.replies[index] + 1) % variants.len();
             pet.reply(line.motion);
+            unsafe { bubble_out.write(line.bubble as u32) };
         }
         bytes
     })

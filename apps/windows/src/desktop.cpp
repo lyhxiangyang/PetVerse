@@ -4,9 +4,7 @@
 namespace pv {
 namespace {
 
-struct Enumeration {
-    const Monitor& screen;
-    WindowSnapshot& snapshot;
+struct Exclusions {
     DWORD self = GetCurrentProcessId();
     HWND shell = GetShellWindow();
     HWND desktop = GetDesktopWindow();
@@ -23,19 +21,28 @@ bool shellClass(HWND window) {
     return false;
 }
 
-BOOL CALLBACK collect(HWND window, LPARAM param) {
-    auto& list = *reinterpret_cast<Enumeration*>(param);
-    DWORD pid = 0;
+bool normalWindow(HWND window, const Exclusions& list, DWORD& pid) {
     if (window == list.desktop || window == list.shell ||
         !GetWindowThreadProcessId(window, &pid) || !pid || pid == list.self ||
-        !IsWindowVisible(window) || IsIconic(window)) return TRUE;
+        !IsWindowVisible(window) || IsIconic(window)) return false;
     const auto style = GetWindowLongPtrW(window, GWL_STYLE);
     const auto extra = GetWindowLongPtrW(window, GWL_EXSTYLE);
     if ((style & WS_CHILD) || (extra & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
-        (!(extra & WS_EX_APPWINDOW) && GetWindow(window, GW_OWNER)) || shellClass(window)) return TRUE;
+        (!(extra & WS_EX_APPWINDOW) && GetWindow(window, GW_OWNER)) || shellClass(window)) return false;
     DWORD cloaked = 0;
-    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
-        cloaked) return TRUE;
+    return FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) || !cloaked;
+}
+
+struct Enumeration {
+    const Monitor& screen;
+    WindowSnapshot& snapshot;
+    Exclusions excluded{};
+};
+
+BOOL CALLBACK collect(HWND window, LPARAM param) {
+    auto& list = *reinterpret_cast<Enumeration*>(param);
+    DWORD pid = 0;
+    if (!normalWindow(window, list.excluded, pid)) return TRUE;
 
     // PerMonitorV2: both the visible DWM frame (no resize gutters) and the
     // fallback are physical desktop pixels. Use the pet's DPI, not the peer's.
@@ -45,13 +52,24 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
     // USER handles carry 32 significant bits on x64. Include the process to
     // distinguish handles recycled across apps. Enumeration rank is not an ID.
     const auto windowId = (static_cast<std::uint64_t>(pid) << 32) | HandleToULong(window);
-    list.snapshot.add(windowId, {static_cast<int>(rect.left), static_cast<int>(rect.top),
-                                 static_cast<int>(rect.right), static_cast<int>(rect.bottom)},
-                      list.screen.work, list.screen.scale);
+    list.snapshot.add(windowId, pixelsOf(rect), list.screen.work, list.screen.scale);
     return list.snapshot.full() ? FALSE : TRUE;
 }
 
 } // namespace
+
+Foreground foregroundWindow(const Monitor& screen) {
+    const auto window = GetForegroundWindow();
+    DWORD pid = 0;
+    RECT visible{};
+    if (!window || MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != screen.id ||
+        !normalWindow(window, {}, pid) ||
+        FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
+        return {};
+    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
+    if (!style) return {};
+    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE};
+}
 
 WindowSnapshot desktopWindows(const Monitor& screen) {
     WindowSnapshot snapshot;

@@ -438,12 +438,11 @@ fn a_show_ending_front_changes_the_next_pose_without_rescheduling_it() {
             r.set_pose(Event::Loaf, 0, profile.habit);
             r.rest(1_500);
         }
-        performed.pose = Event::Front;
+        performed.face_front();
+        assert_eq!(performed.next(), reference.next());
         for _ in 0..32 {
-            let now = reference.next();
-            assert_eq!(performed.next(), now);
+            let now = performed.next();
             let previous = performed.pose;
-            reference.decide(now, &profile);
             performed.decide(now, &profile);
             assert_ne!(performed.pose, previous);
         }

@@ -28,6 +28,30 @@ struct Desktop {
         CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// Native full-screen Spaces already exclude the pet panel. Compare all
+    /// four edges here so a window spanning screens cannot pass as borderless.
+    func covered(_ display: Display, windows: (CGRect) -> [PvWindow]) -> Bool {
+        func matches(_ a: CGRect, _ b: CGRect) -> Bool {
+            abs(a.minX - b.minX) <= 1 && abs(a.maxX - b.maxX) <= 1 &&
+                abs(a.minY - b.minY) <= 1 && abs(a.maxY - b.maxY) <= 1
+        }
+        let area = flip(display.frame), usable = flip(display.usable)
+        // Auto-hiding both bars can make the two rectangles indistinguishable.
+        guard !matches(area, usable) else { return false }
+        for window in windows(area) {
+            let rect = CGRect(x: window.left, y: window.top, width: window.right - window.left,
+                              height: window.bottom - window.top)
+            guard !rect.intersection(area).isEmpty else { continue }
+            if matches(rect, usable) { return false }
+            if matches(rect, area) { return true }
+            // Skip only a small, wholly local overlay. Stop at the first
+            // working window instead of hiding behind a background player.
+            guard area.contains(rect), rect.width <= min(420, area.width / 3),
+                  rect.height <= min(300, area.height / 3) else { return false }
+        }
+        return false
+    }
+
     func display(at point: CGPoint, preferred id: UInt32? = nil) -> Display? {
         displays.first { $0.frame.contains(point) }
             ?? displays.first { $0.id == id }

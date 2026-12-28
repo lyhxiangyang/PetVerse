@@ -1,5 +1,6 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
 #include "fixtures.hpp"
+#include "../life.hpp"
 #include <bitset>
 #include <fstream>
 #include <iostream>
@@ -13,6 +14,7 @@ class Driver {
     std::unique_ptr<void, decltype(&pv_close)> core_{nullptr, pv_close};
     WindowSnapshot& list_;
     WindowWatch watch_;
+    Visibility visibility_;
     Deadline animation_;
     Time now_ = 0;
     unsigned reads_ = 0;
@@ -25,13 +27,43 @@ class Driver {
     }
 
 public:
-    Driver(WindowSnapshot& list, const Pack& pack) : pack_(pack), list_(list) {
-        core_.reset(pv_open_pack(":memory:", pack_.handle.get()));
+    std::int64_t calendar_ = adoption;
+    Driver(WindowSnapshot& list, const Pack& pack, const FixedProfile* fixed = nullptr)
+        : pack_(pack), list_(list) {
+        core_.reset(pv_open_pack(fixed ? fixed->path.string().c_str() : ":memory:", pack_.handle.get()));
         check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open pack");
+        syncLife(core_.get());
         area(work);
-        check(!pv_adopt(core_.get(), ""), "adoption");
-        command(Command::Find);
+        if (fixed) command(Command::Find);
+        else {
+            syncLife(core_.get());
+            check(!pv_adopt(core_.get(), ""), "life adoption");
+            tick(0);
+            for (int i = 0; i < 400 && frame_.action != 15; ++i) tick(16);
+            check(frame_.action == 15, "adoption landing");
+        }
+        check(life().days == 1, "initial day");
     }
+    void finish() { syncLife(core_.get(), PV_HOST_EXIT, calendar_); }
+    PvLifeSnapshot life() const { return snapshotOf(core_.get()); }
+    void dateAt(std::int64_t elapsed) {
+        calendar_ = adoption + elapsed;
+        check(!pv_life_sync(core_.get(), calendar_, -300, 0), "date refresh");
+        command(Command::Open);
+        command(Command::Close);
+    }
+    void source(bool Visibility::*flag, bool value) {
+        visibility_.*flag = value;
+        syncLife(core_.get(), visibility_.mask(), calendar_);
+        if (visibility_.hidden()) animation_ = {};
+        else area(work);
+        tick(0);
+    }
+    void sleep() { source(&Visibility::asleep, true); }
+    void gap(Time ms) { calendar_ += ms; }
+    void wake() { source(&Visibility::asleep, false); }
+    void lock(bool locked) { source(&Visibility::locked, locked); }
+    void display(bool on) { source(&Visibility::displayOff, !on); }
     void area(Area screen) {
         pv_bounds(core_.get(), scale.points(screen.left), scale.points(screen.top),
                   scale.points(screen.right), scale.points(screen.bottom));
@@ -56,14 +88,32 @@ public:
         tick(0);
     }
     void replies() {
+        constexpr unsigned expected[]{PV_BUBBLE_CLOUD, PV_BUBBLE_MIST, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT,
+            PV_BUBBLE_EARS, PV_BUBBLE_MIST, PV_BUBBLE_NOTE, PV_BUBBLE_EARS,
+            PV_BUBBLE_BURST, PV_BUBBLE_NOTE, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT};
+        check(pv_pack_welcome_bubble(pack_.handle.get()) == PV_BUBBLE_CLOUD, "bundled welcome");
         command(Command::Open);
-        for (unsigned i = 0; i < 12; ++i) {
-            char text[512]{};
-            check(pv_reply(core_.get(), i / 4, text, sizeof(text)) > 0, "chat reply");
+        char text[512]{};
+        std::array<std::string, 12> lines{};
+        uint32_t theme = 0;
+        for (unsigned i = 0; i < std::size(expected); ++i) {
+            theme = 77;
+            check(!pv_reply_ex(core_.get(), i / 4, text, 1, &theme) && theme == 77 &&
+                  !pv_reply_ex(core_.get(), i / 4, text, sizeof(text), nullptr), "invalid reply outputs");
+            const auto bytes = pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
+            check(bytes && bytes < sizeof(text) && text[bytes] == 0 && theme == expected[i],
+                  "chat reply, theme or cursor after rejected call");
+            lines[i] = text;
             tick(0);
             check(frame_.action == 15 || frame_.action == 4, "unexpected chat gesture");
         }
+        for (unsigned i = 0; i < lines.size(); ++i) {
+            const auto count = i % 2 == 0 ? pv_reply(core_.get(), i / 4, text, sizeof(text)) :
+                pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
+            check(count && lines[i] == text && (!(i % 2) || theme == expected[i]), "shared legacy cursor");
+        }
         command(Command::Close);
+        std::cout << "PASS real welcome and 12 reply themes, failure atomicity and shared legacy cursor\n";
     }
     bool complete() const { return seen_.all(); }
     void drop(double x = dropX, double y = dropY) {
@@ -214,13 +264,36 @@ int main(int argc, char** argv) {
         fixture(Pack(argc >= 4 ? argv[3] : "assets/tests/fixtures/grid-a.json"), false);
         fixture(Pack(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json"), true);
         pv::WindowSnapshot list;
-        {
-            Driver fresh(list, pack);
-            const auto showsSeen = autonomy(fresh);
-            std::cout << showsSeen << " autonomous clips, nine different debuts and five-minute hold\n";
+        LifeEvidence life;
+        for (int i = 0; i < 5; ++i) {
+            Driver driver(list, pack);
+            if (!i) dates(driver, life);
+            else if (i == 1) oneReunion(driver, life);
+            else if (i == 2) quietAndInterrupt(driver);
+            else if (i == 3) lockedWake(driver, life);
+            else reunionHover(driver, life);
+            driver.finish();
         }
+        std::cout << "PASS calendar rollback, sleep, quiet and direct interruption, "
+                  << life.count << " reunion with dx=" << life.dx << '\n';
+        std::cout << "PASS locked wake " << life.lockedCount
+                  << " reunion, 30000/30001 ms, display power, 50/199/200 ms hover\n";
+        const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
+            std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
+        Autonomy routine;
+        for (const auto prefix : {"first", "second"}) {
+            FixedProfile fixed(input, prefix);
+            Driver fresh(list, pack, &fixed);
+            auto stream = autonomy(fresh);
+            fresh.finish();
+            if (routine.shows) check(routine.samples == stream.samples, "non-deterministic replay");
+            routine = std::move(stream);
+        }
+        std::cout << routine.shows << " autonomous clips, nine distinct actions, five-minute hold and "
+                  << routine.samples.size() << " matching samples\n";
         {
-            pv::test::Driver transitionDriver(list, pack);
+            FixedProfile fixed(input, "transitions");
+            pv::test::Driver transitionDriver(list, pack, &fixed);
             pv::test::Timeline timeline;
             for (const int size : {96, 104})
                 pv::test::transitions(transitionDriver, list, timeline, size);
@@ -249,8 +322,10 @@ int main(int argc, char** argv) {
             std::cout << '{';
             pv::test::writeReport(std::cout, pv::actionTiles, seen, glides, gate, delay);
             std::cout << '}' << std::endl;
+            transitionDriver.finish();
         }
-        pv::test::Driver driver(list, pack);
+        FixedProfile fixed(input, "actions");
+        pv::test::Driver driver(list, pack, &fixed);
         pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);
         for (std::size_t i = 0; i < paths.size(); ++i) {
@@ -264,6 +339,7 @@ int main(int argc, char** argv) {
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);
+        driver.finish();
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

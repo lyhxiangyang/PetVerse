@@ -1,9 +1,88 @@
 import AppKit
 
 extension SelfTest {
+    /// Compare rendered frames with the same adoption and no pointer input.
+    /// Dispatch local events through PetPanel.sendEvent and PetView.track.
+    func testReunionInput(in temp: URL, report: inout [String: Any]) throws {
+        var reference: [[UInt32]] = []
+        var passed: [String] = []
+        for (name, entry) in [("baseline", -100), ("pending", 500), ("crossing", 725), ("playing", 850),
+                              ("dwell", 850), ("pressPending", 500), ("pressPlaying", 850)] {
+            let clock = Clock()
+            let file = try legacyFile(in: temp, seed: 4)
+            let app = try lifeHost(clock, storage: .file(file))
+            defer { app.stop() }
+            let engine = app.engine
+            app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+            clock.advance(3_600_000)
+            app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+            let box = app.desktop.flip(app.panel.frame)
+            let body = CGPoint(x: box.midX, y: box.midY)
+            let clear = CGPoint(x: box.minX + 1, y: box.minY + 1)
+            let mood = engine.frame.mood
+            app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
+            app.panel.orderFrontRegardless()
+            app.panel.display()
+            try expect(app.panel.isVisible && !app.panel.isKeyWindow, "本地事件未进入自有非激活面板")
+            func step(_ ms: Int) {
+                clock.advance(ms)
+                app.advanceFrame()
+            }
+            if name.hasPrefix("press") {
+                step(entry)
+                try expect(engine.life?.flags == (entry < 750 ? PV_LIFE_REUNION_PENDING : PV_LIFE_REUNION_ACTIVE),
+                           "未在重逢前后分别测试按下")
+                try mouse(.leftMouseDown, app, at: body)
+                try expect(app.gesture.isDown && app.nextWake == nil && engine.life?.flags == 0,
+                           "实际按下没有立即撤销重逢 \(name)")
+                try mouse(.leftMouseUp, app, at: body)
+                let deadline = try require(app.gesture.deadline, "单击没有等待双击")
+                step(251)
+                try expect(engine.life?.flags == 0 && engine.frame.mood == mood && app.gesture.pendingTouch != nil,
+                           "等待双击时重逢抢播或提前奖励")
+                app.settleClick(at: deadline)
+                try expect(engine.frame.mood == mood + 5 && engine.life?.flags == 0, "按下撤销重逢后丢失有效点击")
+            } else if name == "dwell" {
+                step(entry)
+                try mouse(.mouseMoved, app, at: body)
+                step(199)
+                try expect(engine.life?.flags == PV_LIFE_REUNION_ACTIVE && engine.frame.has(PV_FLAG_HOVER_PENDING) &&
+                           !engine.frame.has(PV_FLAG_HOVER_GREETING), "未停够 200 毫秒就打断重逢")
+                step(1)
+                try expect(engine.life?.flags == 0 && engine.frame.has(PV_FLAG_HOVER_GREETING) &&
+                           app.pet.tile == engine.frame.tile && engine.frame.mood == mood,
+                           "满 200 毫秒后实际问候没有接管重逢")
+            } else {
+                var trace: [[UInt32]] = []
+                for t in stride(from: 25, through: 2_750, by: 25) {
+                    step(25)
+                    if t == entry {
+                        try mouse(.mouseMoved, app, at: body)
+                        try expect(app.handVisible && app.hoverPoint != nil && engine.frame.has(PV_FLAG_HOVER_PENDING),
+                                   "本地移动未命中重逢姿势 \(name)")
+                    } else if t == entry + 50 {
+                        try mouse(.mouseMoved, app, at: clear)
+                        try expect(!app.handVisible && app.hoverPoint == nil, "掠过后仍在悬停")
+                    }
+                    let state = try require(engine.life, "掠过后没有快照")
+                    let frame = app.pet.displayed
+                    trace.append([frame.clip, frame.tile, frame.facing_left, state.flags, state.mood])
+                }
+                if name == "baseline" {
+                    try expect(trace[29][3] == PV_LIFE_REUNION_ACTIVE && engine.life?.flags == 0, "基准重逢未完整播放")
+                    reference = trace
+                } else {
+                    try expect(trace == reference, "短暂掠过改变了重逢的实显动作或节奏 \(name)")
+                }
+            }
+            passed.append(name)
+        }
+        report["reunion_input"] = passed
+    }
+
     func testHoverGate() throws {
         var clock: TimeInterval = 100
-        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+        let engine = try makeEngine(storage: .memory, uptime: { clock })
         try expect(engine.save(name: "", renaming: false), "实体停留自测领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start(recover: true)

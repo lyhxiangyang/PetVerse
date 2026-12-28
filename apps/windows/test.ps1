@@ -6,6 +6,11 @@ if (-not $IsWindows) { throw 'The Windows integration test requires Windows x64.
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+if ($version.FileVersion -ne '0.7.0' -or $version.ProductVersion -ne '0.7.0' -or
+    $version.FilePrivatePart -ne 9 -or $version.ProductPrivatePart -ne 9) {
+    throw 'Unexpected PetVerse version resource.'
+}
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $root ('dist/windows-test/' + [guid]::NewGuid().ToString('N'))
 }
@@ -54,7 +59,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
               'front', 'loaf', 'hover', 'run', 'pounce', 'swat',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
-              'window-landing', 'window-moved', 'window-occluded', 'transitions')
+              'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     $report.actions -ne 25 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
@@ -66,8 +71,75 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     [math]::Abs($report.glideSpeed - 176) -gt 1 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
-    $report.panels -ne 4 -or $report.autonomousShows -lt 15 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
+    $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
+    $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     -not $report.upgraded -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$life = $report.life
+if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,91,365,366,366' -or
+    ($life.phases -join ',') -ne '1,1,2,2,3,3' -or $life.reunion_count -ne 1 -or
+    [math]::Abs($life.reunion_dx) -gt 1e-6 -or $life.silent_next_ms -ne 0 -or
+    $life.hidden_reunion_count -ne 0 -or -not $life.other_screen_visible -or -not $life.maximized_visible -or
+    -not $life.current_fullscreen_hidden -or -not $life.resumed -or -not $life.foreground_resumed -or
+    $life.locked_reunion_count -ne 1 -or -not $life.sweep_kept_reunion -or -not $life.hover_interrupted -or
+    -not $life.long_name_fits) {
+    throw 'Incomplete Life API, calendar, visibility or reunion evidence.'
+}
+$bubbles = $report.bubbles
+if ($bubbles.welcome -ne 1 -or $bubbles.replies.Count -ne 3 -or
+    ($bubbles.replies[0] -join ',') -cne '1,6,5,3' -or
+    ($bubbles.replies[1] -join ',') -cne '2,6,4,2' -or
+    ($bubbles.replies[2] -join ',') -cne '5,4,5,3' -or
+    -not $bubbles.buttons_stable -or -not $bubbles.long_text_fits -or
+    $bubbles.outlines -ne 6 -or $bubbles.theme_fonts.Count -ne 6 -or
+    -not $bubbles.keyboard_reply -or $bubbles.composition_checks -ne 6 -or
+    $bubbles.form_scales -ne 9 -or -not $bubbles.long_help_scroll) {
+    throw 'Incomplete dialogue, native keyboard or form evidence.'
+}
+foreach ($font in $bubbles.theme_fonts) {
+    if ([string]::IsNullOrWhiteSpace($font)) { throw 'Missing dialogue typeface.' }
+}
+function Assert-PanelImage {
+    param([string] $Name, [int] $Width, [int] $Height, [switch] $Bounded)
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$Name.png"))
+    if ($bytes.Length -lt 512 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+        $bytes[24] -ne 8 -or $bytes[25] -ne 6) { throw "Invalid RGBA image $Name.png" }
+    $w = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 16))
+    $h = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 20))
+    if ($w -le 0 -or $h -le 0 -or $w -gt $Width -or $h -gt $Height -or
+        (-not $Bounded -and ($w -ne $Width -or $h -ne $Height))) {
+        throw "Unexpected dimensions for $Name.png"
+    }
+}
+foreach ($style in 'cloud', 'ears', 'night', 'note', 'burst', 'mist') {
+    Assert-PanelImage "bubbles/$style" 744 494
+    Assert-PanelImage "bubbles/dark/$style" 808 558
+    Assert-PanelImage "bubbles/compact/$style" 330 344 -Bounded
+    Assert-PanelImage "bubbles/right/$style" 330 344 -Bounded
+}
+Assert-PanelImage 'bubbles/narrow' 360 376 -Bounded
+Assert-PanelImage 'bubbles/lines/welcome' 744 494
+foreach ($group in 'greet', 'affection', 'joke') {
+    foreach ($n in 1..4) { Assert-PanelImage "bubbles/lines/$group-$n" 744 494 }
+}
+foreach ($dpi in 96, 144, 192) {
+    Assert-PanelImage "forms/adoption-$dpi" (416 * $dpi / 96) ([math]::Floor(523 * $dpi / 96 + 0.5))
+    Assert-PanelImage "forms/rename-$dpi" (416 * $dpi / 96) (280 * $dpi / 96)
+    Assert-PanelImage "forms/help-$dpi" (524 * $dpi / 96) (426 * $dpi / 96)
+}
+foreach ($name in 'scales/short-96', 'scales/short-144', 'scales/short-192', 'scales/long-96',
+                  'scales/long-144', 'life', 'scales/small') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
+    $width = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 16))
+    $height = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 20))
+    if ($name -eq 'scales/small') {
+        if ($width -gt 360 -or $height -gt 376) { throw 'Small screen bubble overflow.' }
+    } else {
+        $dpi = if ($name -eq 'life') { 192 } else { [int]($name.Split('-')[-1]) }
+        if ($width -ne 372 * $dpi / 96 -or $height -ne [math]::Floor(247 * $dpi / 96 + 0.5)) {
+            throw "Incorrect DPI for $name.png"
+        }
+    }
+}
 $tails = 35.72233, 35.72233, 38.62977, 38.62977
 for ($i = 0; $i -lt 4; ++$i) {
     if ([math]::Abs($report.glide_tail_pt[$i] - $tails[$i]) -gt 0.001 -or
@@ -118,6 +190,7 @@ try {
         $still = if ($expanded) { 8 } else { 5 }
         $reduced = (@($still) * 14 + @(0)) -join ','
         if (-not $result.passed -or $result.id -cne 'test.grid' -or $result.default_name -cne '校验' -or
+            $result.welcome_bubble -ne 1 -or $result.greet_bubble -ne 1 -or
             $result.hold_tile -ne $hold -or $result.cell -ne 128 -or $result.columns -ne 3 -or $result.rows -ne $rows -or $result.baseline -ne 112 -or
             ($result.menu -join ',') -cne $labels -or ($result.samples_ms -join ',') -cne $times -or
             $result.menu_clip -cne $clip -or $result.face_clip -cne $clip -or $result.zone_clip -cne $zone -or
@@ -151,6 +224,16 @@ try {
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
     $escaped = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
     if ($escaped.menu[0] -cne $data.manual[0].label) { throw 'Menu accelerator escaped incorrectly.' }
+    Add-Member -InputObject $data -MemberType NoteProperty -Name welcomeBubble -Value 'night' -Force
+    Add-Member -InputObject ($data.replies.greet[0]) -MemberType NoteProperty -Name bubble -Value 'mist' -Force
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch '仅改样式'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
+    $restyled = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($escaped.welcome_bubble -ne 1 -or $escaped.greet_bubble -ne 1 -or
+        $restyled.welcome_bubble -ne 3 -or $restyled.greet_bubble -ne 6) {
+        throw 'Changing only the dialogue styles did not reach the native panels.'
+    }
     $data.manual = @()
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch 'empty'

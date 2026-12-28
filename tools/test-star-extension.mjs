@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { checkPackExit } from './pack-progress.mjs';
 
 assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
 const exe = resolve(process.argv[2]);
@@ -45,24 +47,33 @@ try {
 
   function replay(stage, action) {
     const out = join(temp, stage);
+    const started = performance.now();
     const result = spawnSync(exe, ['--self-test-pack', pack, out], {
       cwd: temp, encoding: 'utf8', timeout: 90_000, windowsHide: true,
+      env: { ...process.env, PV_PACK_TRACE: '1' },
     });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, `${stage} --self-test-pack ${result.stderr}`);
+    checkPackExit(result, stage, out, started);
     assert.deepEqual(files.map(sha256), before, `${stage} binary or PNG changed`);
-    const report = read(join(out, 'report.json'));
+    let report;
+    try {
+      report = read(join(out, 'report.json'));
+    } catch {
+      assert.fail(`${stage} missing or invalid report.json`);
+    }
     const menuTiles = tiles(action, m.cellMap);
     const original = stage === 'original';
     const expected = {
       passed: true, id: 'H.starmoon', default_name: '星月', alpha_hit: true, corner_passthrough: true,
+      welcome_bubble: original ? 1 : 3, greet_bubble: original ? 1 : 4,
       menu: m.manual.map(item => item.label), samples_ms: samples,
       menu_clip: action.id, end_clip: action.id, menu_tiles: menuTiles,
       reduced_tiles: samples.map(() => m.cellMap[action.reduced]),
       face_clip: sneeze.id, face_tiles: tiles(sneeze, m.cellMap),
       zone_clip: original ? 'touch.pat' : wave.id, zone_tiles: original ? patTiles : menuTiles,
     };
-    for (const [key, value] of Object.entries(expected)) assert.deepEqual(report[key], value, `${stage} ${key}`);
+    for (const [key, value] of Object.entries(expected)) {
+      assert.ok(isDeepStrictEqual(report?.[key], value), `${stage} ${key}`);
+    }
     assert.ok(Number.isFinite(report.ledge_error_pt) && Math.abs(report.ledge_error_pt) <= 1e-6);
   }
 
@@ -71,11 +82,12 @@ try {
   m.events['custom.wave'] = wave.id;
   m.zones.front.push({ event: 'custom.wave', rect: [0.29, 0.66, 0.35, 0.76] });
   m.manual.push({ label: '挥挥爪', event: 'custom.wave' });
-  m.replies.greet[0] = { text: '{name}向你挥挥爪。', event: 'custom.wave' };
+  m.welcomeBubble = 'night';
+  m.replies.greet[0] = { text: '{name}向你挥挥爪。', event: 'custom.wave', bubble: 'note' };
   m.autonomy.push({ event: 'custom.wave', base: 10 });
   writeFileSync(manifest, JSON.stringify(m));
   replay('wave', wave);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-console.log(`PASS  星月菜单 6 → 7，「挥挥爪」菜单与点区 ${samples.length} 次采样一致，减弱动效与脸部喷嚏通过，程序和两张 PNG 摘要不变。`);
+console.log(`PASS  星月菜单 6 → 7，「挥挥爪」菜单与点区 ${samples.length} 次采样一致，欢迎语和首句问候改用星夜和便笺，减弱动效与脸部喷嚏通过，程序和两张 PNG 摘要不变。`);

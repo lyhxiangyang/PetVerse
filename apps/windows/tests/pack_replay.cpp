@@ -40,6 +40,7 @@ struct PackReplay {
     bool faceHit = false, cornerClear = false;
     double ledgeError = 0;
     unsigned holdTile = PV_PACK_NONE;
+    unsigned welcomeBubble = 0, greetBubble = 0;
 
     void start(App& app) {
         app.start();
@@ -158,6 +159,22 @@ struct PackReplay {
         return result;
     }
 
+    void bubbles() {
+        // Separate preview so the first greeting has a fresh reply cursor.
+        core.open(L":memory:");
+        App app(core, assets, true, true);
+        start(app);
+        app.command(Command::Open);
+        const auto card = app.panel_.window();
+        const auto button = GetDlgItem(card, id(Command::Greet));
+        require(card && button && !IsWindowVisible(card), "hidden greeting");
+        welcomeBubble = app.panel_.bubble();
+        SendMessageW(card, WM_COMMAND, MAKEWPARAM(id(Command::Greet), BN_CLICKED),
+                     reinterpret_cast<LPARAM>(button));
+        app.check();
+        greetBubble = app.panel_.bubble();
+    }
+
     void run() {
         inspect();
         Sequence normal, reduced;
@@ -166,11 +183,14 @@ struct PackReplay {
         if (!menu.empty()) reduced = replay(menu.back().choice, true);
         const auto face = replay(0, false, L"face.png", .43, .42);
         const auto zone = replay(0, false, nullptr, .32, .72);
+        bubbles();
         const auto& info = core.info();
         std::ofstream out(output / L"report.json", std::ios::binary);
         out << std::boolalpha << std::setprecision(14)
             << R"({"passed":true,"id":)" << std::quoted(utf8(core.text(PV_TEXT_ID)))
             << R"(,"default_name":)" << std::quoted(utf8(name))
+            << R"(,"welcome_bubble":)" << welcomeBubble
+            << R"(,"greet_bubble":)" << greetBubble
             << R"(,"cell":)" << info.cell << R"(,"columns":)" << info.columns
             << R"(,"rows":)" << info.rows << R"(,"baseline":)" << info.baseline
             << R"(,"menu":[)";

@@ -15,6 +15,7 @@ final class DesktopController: NSObject, PetInput {
     let offscreen: Bool
     private let smoke: SmokeProbe?
     private let readWindows: (CGRect) -> [PvWindow]
+    private let readCoverage: (CGRect) -> [PvWindow]
     private var trackingMenu = false
     private var animationDeadline: TimeInterval?
     private var lastSnapshot: TimeInterval?
@@ -37,15 +38,32 @@ final class DesktopController: NSObject, PetInput {
     private var lastStep: TimeInterval = 0
     private var missedUp = false
     private var sleeping = false
+    private var screensSleeping = false
     private var inactiveSession = false
+    private var appHidden = false
     private var occluded = false
+    private var fullScreen = false
     private var stopped = false
-    private var dormant: Bool { sleeping || inactiveSession || stopped || display == nil }
+    private var unavailable: Bool { sleeping || screensSleeping || inactiveSession || appHidden }
+    private var hostFlags: UInt32 {
+        var flags: UInt32 = 0
+        if sleeping { flags |= PV_HOST_ASLEEP }
+        // Session inactivity subsumes display sleep, never an unrelated
+        // occlusion, missing display or explicitly hidden application.
+        if inactiveSession { flags |= PV_HOST_LOCKED }
+        if (screensSleeping && !inactiveSession) || appHidden || occluded || display == nil {
+            flags |= PV_HOST_HIDDEN
+        }
+        if fullScreen { flags |= PV_HOST_FULLSCREEN }
+        return flags
+    }
+    var dormant: Bool { stopped || hostFlags != 0 }
     var ticking: Bool { tick?.isValid == true }
     private var now: TimeInterval { engine.uptime() }
 
     /// The test harness supplies a synthetic desktop and never presents a surface.
     init(engine: Engine, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
+         testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil) {
         self.engine = engine
         gesture = PetGesture(discard: engine.cancel)
@@ -54,8 +72,10 @@ final class DesktopController: NSObject, PetInput {
         offscreen = testDesktop != nil
         if offscreen || smoke != nil {
             readWindows = testWindows ?? { _ in [] }
+            readCoverage = testCoverage ?? { _ in [] }
         } else {
             readWindows = { WindowSnapshot.current(in: $0) }
+            readCoverage = readWindows
             onHandChange = { show in
                 if show {
                     NSCursor.pointingHand.set()
@@ -83,10 +103,10 @@ final class DesktopController: NSObject, PetInput {
     func start(recover: Bool = false) {
         if !offscreen {
             if smoke?.active != true { menuBar = installStatusItem() }
+            appHidden = NSApp.isHidden
             observeEnvironment()
         }
         updateDisplays(desktop, recover: recover)
-        if !engine.frame.hasPet { showProfile(.adopt) }
     }
 
     func stop() {
@@ -96,28 +116,36 @@ final class DesktopController: NSObject, PetInput {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let menuBar { NSStatusBar.system.removeStatusItem(menuBar) }
         menuBar = nil
-        cancelGesture()
-        stopClock()
-        feedback.stop()
-        closeInteraction()
+        changeHost(to: PV_HOST_EXIT)
         profile?.panel.orderOut(nil)
         profile = nil
         panel.orderOut(nil)
     }
 
     func updateDisplays(_ replacement: Desktop, recover: Bool = false) {
-        resetPointer()
+        guard !stopped else { return }
         let previous = display?.id
         let wanted = recover ? nil : previous
-        let next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
-        if gesture.isDown || gesture.deadline != nil { cancelGesture() }
+        var next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
+        if !unavailable {
+            fullScreen = next.map { replacement.covered($0, windows: readCoverage) } ?? false
+            if recover, fullScreen, let free = replacement.displays.dropFirst().first(where: {
+                !replacement.covered($0, windows: readCoverage)
+            }) {
+                next = free
+                fullScreen = false
+            }
+        }
+        if next?.id != previous || recover || (!offscreen && occluded && (!panel.isVisible || canAnimate)) {
+            occluded = false
+        }
         desktop = replacement
         display = next
-        guard let next, !dormant else {
-            suspend()
-            return
-        }
+        reconcileVisibility()
+        guard let next, !dormant else { return }
+        cancelGesture()
         engine.bounds(desktop.flip(next.usable))
+        if !engine.frame.hasPet && profile == nil { showProfile(.adopt) }
         if engine.frame.hasPet && (recover || (previous != nil && previous != next.id)) {
             engine.send(.recover)
         }
@@ -170,6 +198,10 @@ final class DesktopController: NSObject, PetInput {
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
+            // An already hidden Space may produce no initial occlusion edge.
+            // Reconcile once after AppKit has applied the order, even if the
+            // animation clock never started.
+            DispatchQueue.main.async { [weak self] in self?.visibilityChanged() }
         }
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
@@ -216,7 +248,7 @@ final class DesktopController: NSObject, PetInput {
 
     // Animation and window geometry keep independent deadlines.
     var nextWake: TimeInterval? {
-        guard !dormant, !occluded, engine.frame.hasPet, !poseFrozen || engine.support != 0 else { return nil }
+        guard !dormant, engine.frame.hasPet, !poseFrozen || engine.support != 0 else { return nil }
         var deadline = poseFrozen ? .infinity : (animationDeadline ?? .infinity)
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
@@ -226,6 +258,7 @@ final class DesktopController: NSObject, PetInput {
 
     private func startClock(advancedAt: TimeInterval? = nil) {
         stopClock()
+        guard !dormant else { return }
         lastStep = advancedAt ?? now
         if advancedAt == nil { animationDeadline = nil }
         if engine.frame.next_ms == 0 || poseFrozen {
@@ -244,7 +277,8 @@ final class DesktopController: NSObject, PetInput {
 
     @objc private func advance() {
         tick = nil
-        guard !dormant, canAnimate else { resetPointer(); return }
+        guard !dormant else { return }
+        guard canAnimate else { updateVisibility(false); return }
         smoke?.advances += 1
         advanceFrame()
     }
@@ -253,14 +287,14 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         let prior = engine.frame
-        let dt = max(0, min((time - lastStep) * 1000, Double(UInt32.max)))
+        let dt = Engine.elapsed(from: lastStep, to: time)
         // Update airborne obstacles before crossing the ledge. On a support,
         // advance the old pose first so a newly triggered fall starts at t=0.
         let due = windowInterval.map { time + 0.0005 >= (lastSnapshot ?? 0) + $0 } ?? false
         let before = engine.frame.flying
         if due && before { refreshWindows() }
         if engine.frame.next_ms > 0 && !poseFrozen {
-            guard engine.step(UInt32(dt.rounded())) else { stopClock(); return }
+            guard engine.step(dt) else { stopClock(); return }
         }
         if due && !before { refreshWindows() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
@@ -276,7 +310,17 @@ final class DesktopController: NSObject, PetInput {
 
     func trackMenu(_ open: Bool) {
         trackingMenu = open
-        if open { cancelGesture() }
+        if open {
+            cancelGesture()
+            interruptReunion()
+        }
+    }
+
+    private func interruptReunion() {
+        guard !dormant, let snapshot = engine.life,
+              snapshot.flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE) != 0 else { return }
+        engine.send(engine.frame.has(PV_FLAG_STANDING) ? .stand : .sit)
+        render()
     }
 
     // MARK: Gestures
@@ -428,6 +472,7 @@ final class DesktopController: NSObject, PetInput {
         case .release(let velocity):
             refreshWindows()
             engine.release(velocity: velocity)
+            checkCoverage()
             render()
         }
     }
@@ -503,17 +548,25 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func performMenuItem(_ index: UInt32) {
+        guard !dormant else { return }
         endHover()
         lastPerformance = engine.perform(index) ? index : nil
         render()
     }
 
     func trigger(_ event: PetEvent) {
+        guard !stopped else { return }
         endHover()
         if event == .recover {
             closeInteraction()
             updateDisplays(offscreen ? desktop : .current(), recover: true)
             return
+        }
+        if dormant {
+            switch event {
+            case .pause, .resume, .size96, .size104, .reduceMotion, .normalMotion: break
+            default: return
+            }
         }
         let highFive = engine.frame.awaitingHighFive
         engine.send(event)
@@ -546,15 +599,18 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func showProfile(_ mode: ProfileCard.Mode) {
+        guard !dormant else { return }
         if let profile, profile.view.mode == mode {
             if !offscreen { profile.panel.makeKeyAndOrderFront(nil) }
             return
         }
         guard let area = display?.usable else { return }
         cancelGesture()
+        interruptReunion()
         closeInteraction()
         profile?.panel.orderOut(nil)
-        let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548)
+        let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548,
+                               availableWidth: floor(area.width - 12))
         let window = ActionPanel(view: view, title: mode == .help ? "手势帮助" : view.confirm.title, movable: true)
         profile = Surface(panel: window, view: view)
         center(window, in: area)
@@ -587,19 +643,25 @@ final class DesktopController: NSObject, PetInput {
             if !offscreen { profile.panel.makeKeyAndOrderFront(nil) }
             return
         }
+        engine.settleIdle()
+        engine.sync(hostFlags)
         if let interaction {
+            interaction.view.updateStatus(engine.life)
             if !offscreen { interaction.panel.makeKeyAndOrderFront(nil) }
             return
         }
         cancelGesture()
         engine.send(.openChat)
-        let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: art.pack.text(PV_TEXT_WELCOME))
+        let welcome = Dialogue(text: art.pack.text(PV_TEXT_WELCOME), style: art.pack.welcomeStyle)
+        let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: welcome)
+        view.updateStatus(engine.life)
         let window = ActionPanel(view: view, title: "本地互动", movable: false)
         interaction = Surface(panel: window, view: view)
         view.onClose = { [weak self] in self?.closeInteraction() }
         view.onReply = { [weak self] category in
-            guard let self else { return "" }
-            let message = self.engine.reply(category)
+            guard let self, !self.dormant, let message = self.engine.reply(category) else { return nil }
+            self.engine.sync(self.hostFlags)
+            self.interaction?.view.updateStatus(self.engine.life)
             self.render()
             self.sparkle(heart: category == .cuddle)
             return message
@@ -617,10 +679,12 @@ final class DesktopController: NSObject, PetInput {
 
     private func positionInteraction() {
         guard let interaction, let display else { return }
-        let placement = Desktop.bubble(size: InteractionView.panelSize, pet: panel.frame, in: display.usable)
-        if placement.rect != interaction.panel.frame {
-            interaction.view.position(above: placement.above, tailX: placement.tailX)
+        let size = InteractionView.size(in: display.usable)
+        let placement = Desktop.bubble(size: size, pet: panel.frame, in: display.usable)
+        let view = interaction.view
+        if placement.rect != interaction.panel.frame || placement.above != view.above || placement.tailX != view.tailX {
             interaction.panel.setFrame(placement.rect, display: false)
+            view.position(above: placement.above, tailX: placement.tailX)
             interaction.panel.invalidateShadow()
         }
     }
@@ -653,9 +717,16 @@ final class DesktopController: NSObject, PetInput {
                            name: NSApplication.didResignActiveNotification, object: nil)
         system.addObserver(self, selector: #selector(cancelGesture),
                            name: NSWindow.willCloseNotification, object: panel)
+        for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+            system.addObserver(self, selector: #selector(environmentChanged(_:)), name: name, object: nil)
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(cancelGesture),
                               name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            workspace.addObserver(self, selector: #selector(checkCoverage), name: name, object: nil)
+        }
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
@@ -669,41 +740,86 @@ final class DesktopController: NSObject, PetInput {
     @objc private func backingChanged() { render(keepClock: true) }
 
     @objc private func visibilityChanged() {
+        // Our own orderOut is not a second reason to stay asleep. An externally
+        // occluded panel stays ordered so AppKit can tell us when it reappears.
+        guard panel.isVisible, !unavailable, display != nil, !fullScreen else { return }
         updateVisibility(canAnimate)
     }
 
     func updateVisibility(_ visible: Bool) {
-        occluded = !visible
-        if visible {
-            startClock()
+        let obscured = !visible
+        guard !stopped, occluded != obscured else { return }
+        occluded = obscured
+        if visible && !unavailable {
+            refreshDisplays()
         } else {
-            cancelGesture()
-            stopClock()
-            feedback.stop()
+            reconcileVisibility()
         }
     }
 
-    private func suspend() {
-        cancelGesture()
-        feedback.stop()
+    /// Foreground, Space and display changes are independent of the animation
+    /// clock. No polling, app identity, input monitoring or screen pixels.
+    @objc func checkCoverage() {
+        guard !stopped, !unavailable, let display else { return }
+        let covered = desktop.covered(display, windows: readCoverage)
+        guard covered != fullScreen else { return }
+        if covered {
+            fullScreen = true
+            reconcileVisibility()
+        } else { refreshDisplays() }
+    }
+
+    private func reconcileVisibility() {
+        let withdraw = unavailable || display == nil || fullScreen
+        changeHost(to: hostFlags)
+        if withdraw { panel.orderOut(nil) }
+    }
+
+    /// Settle only the interval preceding the *first* interruption. Repeated
+    /// notifications and changes between overlapping reasons carry no elapsed
+    /// animation time. The next visible frame revalidates bounds and support.
+    private func changeHost(to flags: UInt32) {
+        guard engine.hostFlags != flags else { return }
+        if engine.hostFlags == 0 {
+            if engine.frame.next_ms == 0 {
+                engine.settleIdle()
+            } else if !poseFrozen, animationDeadline != nil {
+                engine.step(Engine.elapsed(from: lastStep, to: now))
+            }
+            cancelGesture()
+            feedback.stop()
+            closeInteraction()
+        }
         stopClock()
-        closeInteraction()
-        panel.orderOut(nil)
+        animationDeadline = nil
+        lastStep = now
+        lastSnapshot = nil
+        trackingUntil = 0
+        engine.sync(flags)
     }
 
     @objc func environmentChanged(_ note: Notification) {
+        guard !stopped else { return }
+        let previous = hostFlags
+        let wasUnavailable = unavailable
         switch note.name {
-        case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification: sleeping = true
-        case NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification: sleeping = false
+        case NSWorkspace.screensDidSleepNotification: screensSleeping = true
+        case NSWorkspace.screensDidWakeNotification: screensSleeping = false
+        case NSWorkspace.willSleepNotification: sleeping = true
+        case NSWorkspace.didWakeNotification: sleeping = false
         case NSWorkspace.sessionDidResignActiveNotification: inactiveSession = true
         case NSWorkspace.sessionDidBecomeActiveNotification: inactiveSession = false
-        default: closeInteraction()
-        }
-        if sleeping || inactiveSession {
-            suspend()
-        } else {
-            // Reset the monotonic clock rather than replaying sleep or a space change.
+        case NSApplication.didHideNotification: appHidden = true
+        case NSApplication.didUnhideNotification: appHidden = false
+        case NSWorkspace.activeSpaceDidChangeNotification:
+            guard !unavailable else { return }
+            closeInteraction()
             refreshDisplays()
+            return
+        default: return
         }
+        guard previous != hostFlags || wasUnavailable != unavailable else { return }
+        if unavailable { reconcileVisibility() }
+        else { refreshDisplays() }
     }
 }

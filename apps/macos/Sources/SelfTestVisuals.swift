@@ -12,7 +12,7 @@ extension SelfTest {
     }
 
     /// Redraw an owned AppKit view into a fresh bitmap, never reading display pixels.
-    private func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
+    func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
         let window = try require(view.window, "自有视图没有窗口")
         let saved = window.appearance
         defer { window.appearance = saved }
@@ -30,8 +30,8 @@ extension SelfTest {
         try data.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
     }
 
-    func export(_ view: NSView, _ name: String, dark: Bool = false) throws {
-        try write(capture(view, dark: dark), name)
+    func export(_ view: NSView, _ name: String, dark: Bool = false, scale: Int = 2) throws {
+        try write(capture(view, dark: dark, scale: scale), name)
     }
 
     /// No tile selection here. The running core chooses a pose, the controller
@@ -95,10 +95,10 @@ extension SelfTest {
     func exportScene(_ bubble: InteractionView, pet: PetView) throws {
         let speech = try require(capture(bubble).cgImage, "互动视图绘制失败")
         let animal = try require(capture(pet).cgImage, "宠物视图绘制失败")
-        let canvas = try bitmap(CGSize(width: 396, height: 324))
+        let canvas = try bitmap(CGSize(width: bubble.bounds.width + 46, height: 130 + bubble.bounds.height))
         let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "无法绘制互动预览")
         let cg = context.cgContext
-        cg.draw(animal, in: CGRect(x: 150, y: 14, width: 96, height: 96))
+        cg.draw(animal, in: CGRect(x: 23 + bubble.tailX - 48, y: 14, width: 96, height: 96))
         cg.draw(speech, in: CGRect(origin: CGPoint(x: 23, y: 110), size: bubble.bounds.size))
         try write(canvas, "interaction-with-pet")
     }

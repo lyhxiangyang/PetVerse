@@ -17,11 +17,12 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.6.0", "7")
+CURRENT = ("0.7.0", "9")
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
-                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), CURRENT}
+                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
+                   ("0.7.0", "8"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -140,7 +141,7 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     if info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != EXECUTABLE:
         raise PreviewError("Info.plist 缺少有效的 APPL 或 PetVerse 可执行声明。")
     if (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")) != CURRENT:
-        raise PreviewError("候选应用必须是 PetVerse 0.6.0（构建 7），禁止自动降级。")
+        raise PreviewError(f"候选应用必须是 PetVerse {CURRENT[0]}（构建 {CURRENT[1]}），禁止自动降级。")
     for rel in REQUIRED_FILES:
         item = source / rel
         if item.is_symlink() or not item.is_file() or item.stat().st_size == 0:
@@ -168,7 +169,7 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     if (not isinstance(manifest, dict) or manifest.get("schema") != 3 or
             manifest.get("id") != "H.starmoon" or manifest.get("version") != CURRENT[0] or
             [manifest.get(k) for k in ("cell", "columns", "rows", "baseline")] != [256, 11, 19, 250]):
-        raise PreviewError("需要 0.6.0 正式星月素材。")
+        raise PreviewError(f"需要 {CURRENT[0]} 正式星月素材。")
     hashes = manifest.get("sha256")
     for fname in ("atlas.png", "portrait.png"):
         if not isinstance(hashes, dict) or hashes.get(fname) != _sha256(starmoon / fname):
@@ -206,6 +207,30 @@ def default_run_self_test(app_path: Path) -> None:
                               ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
             if type(report.get(key)) is not int or report[key] != expected:
                 raise PreviewError(f"隔离自测的 {key} 不符合预期。")
+        life = report.get("life")
+        if not isinstance(life, dict):
+            raise PreviewError("隔离自测缺少 life 报告。")
+        for key, expected in (("api", 1), ("bytes", 48), ("reunion_count", 1),
+                              ("silent_next_ms", 0), ("hidden_reunion_count", 0)):
+            if type(life.get(key)) is not int or life[key] != expected:
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        for key in ("other_screen_visible", "maximized_visible", "current_fullscreen_hidden",
+                    "resumed", "long_name_fits"):
+            if life.get(key) is not True:
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        for key, expected in (("days", [1, 90, 91, 365, 366, 366]), ("phases", [1, 1, 2, 2, 3, 3])):
+            if life.get(key) != expected or any(type(v) is not int for v in life[key]):
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        dx = life.get("reunion_dx")
+        if type(dx) not in (int, float) or not math.isfinite(dx) or abs(dx) > 1e-6:
+            raise PreviewError("隔离自测的 life.reunion_dx 不符合原地重逢预期。")
+        bubbles = report.get("bubbles")
+        if (not isinstance(bubbles, dict) or type(bubbles.get("welcome")) is not int or
+                bubbles["welcome"] != 1 or bubbles.get("buttons_stable") is not True or
+                bubbles.get("long_text_fits") is not True or
+                bubbles.get("replies") != [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]] or
+                any(type(code) is not int for row in bubbles["replies"] for code in row)):
+            raise PreviewError("隔离自测的 bubbles 未确认六种气泡、逐句样式、按键稳定性与长文本排版。")
         for key, bounds in (("glide_tail_pt", [(35.7, 35.8)] * 2 + [(38.6, 38.7)] * 2),
                             ("glide_last_quarter", [(0.12, 0.26)] * 4)):
             values = report.get(key)

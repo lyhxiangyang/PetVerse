@@ -4,10 +4,12 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
+| `life.gif` | 0.7.0 两份合成档案的同步回放 | 同样的起点，一边扑星，另一边打盹。休眠后从同一帧时间开始，分别扇翅膀和伸懒腰 |
 | `transition.gif` | 0.4.0 与 0.4.1 各自的共享核心回放 | 左右对比正坐转趴、悬停抬头与击掌。检查从抬头到举爪保持正坐，尾星和前爪清楚 |
 | `starmoon.png` | macOS 的 `pet-pat.png` | 抚摸后的耳朵、金角、尾尖和透明边缘 |
-| `adoption-dark.png` | macOS 的 `adoption-dark.png` | 首次领养和名称提示 |
-| `interaction.png` | macOS 的 `interaction-with-pet.png` | 双击后完整气泡、回应按钮与龙猫相对位置 |
+| `adoption-dark.png`、`rename.png`、`help.png` | macOS 的同名输出 | 星空拱窗、改名吊牌、手势图鉴，核对输入位置、主按钮和关闭键 |
+| `bubbles/` 下六张图 | macOS 的 `bubbles/lines/` 下同名输出 | 欢迎语、猫耳撒娇、星夜问候、手写便笺、漫画笑话和薄雾。使用实际轮换到的句子，保留原生按钮状态 |
+| `interaction.png` | macOS 的 `interaction-with-pet.png` | 双击后的天数、性格、近况、完整气泡、回应按钮与龙猫相对位置 |
 | `actions.png` | macOS 的 `actions.png` | 浅色和深色背景下的动作顺序，击掌的邀请与接掌各一列 |
 | `idle.front.png`、`idle.loaf.png`、`touch.hover.png`、`h.pounce.png`、`run.edge.png` | macOS 的同名输出 | 正面坐趴、抬头、扑星和奔跑剪影 |
 | `show.gif` | 表演菜单回放 | 逐项核对击掌、洗脸、伸懒腰、打滚、扇翅膀和星星喷嚏，星光出现时机与点击一致 |
@@ -19,9 +21,20 @@
 | `zones.gif` | 分区触摸回放 | 头顶、鼻脸、肚皮、翅膀与前爪的五次单击，触摸动作以点击时的可见姿势为准 |
 | `edges.gif` | 共享核心轨迹与同版图集并排回放 | 分别在左、上、右边缘轻放，检查探头、交替抓握、着地和顶边挂住后的展翅 |
 | `windows-adoption.png` | Windows 的 `adoption.png` | Windows 领养页与虚构昵称 |
-| `windows-chat.png` | Windows 的 `chat.png` | 互动时是否沿用昵称 |
+| `windows-chat.png` | Windows 的 `chat.png` | 同时展示昵称和近况，不截断问候 |
+| `windows-rename.png`、`windows-help.png` | Windows 的 `rename.png`、`help.png` | 昵称输入、图鉴双栏和末行位置 |
 
 维护者在对应平台运行 `npm ci` 和 `npm test`。Mac 默认目录为 `dist/mac-selftest/`，Windows 以测试日志输出的 `dist/windows-test/<运行标识>/` 为准。仅选取表中的图片，不上传用户桌面、真实昵称或数据库。
+
+### 0.7.0 的回放
+
+对话图从 `bubbles/lines` 取 `welcome`、`affection-1`、`greet-4`、`affection-3`、`joke-1`、`greet-2` 对应的透明 PNG。双端各有含欢迎语在内的 13 张逐句图。先对照[台词顺序](../starmoon.md#双击与本地互动)，再看 `bubbles/compact`、`bubbles/dark` 和右侧贴边样例里的尾巴、中文换行和按钮位置。字体取自各自的运行环境，不随程序打包。
+
+以 400 × 290 逻辑点的可用区、96 点的星月、初始心情 65、精力 75 和空白习惯为起点。左右档案的领养种子分别是 20、11，行为随机流都从 20 开始。用同一张图集，按 `pv_step_ex` 返回的实际物理格、横坐标和朝向绘制。两端逐个截止时间取样，核对结果一致后取其中一份绘制。窗外景色、日月、动作名和文字仅用来区分两段回放。
+
+1. 自在玩耍取第 2600 至 5200 毫秒。到第 3000 毫秒，两边分别自主扑星和休息。
+2. 重开相同的初始档案，前进 1100 毫秒后模拟睡眠 4 小时。取唤醒后 0 至 2640 毫秒。第 750 毫秒开始原地重逢。
+3. 两段各隔 40 毫秒取一帧，每秒播放 20 帧，合计 133 帧。查看状态行时另核对两端的 `life.png`，它们使用虚构长昵称。Windows 窗口图由 x64 程序在 Wine 11 中导出。
 
 ### 0.6.0 的回放
 

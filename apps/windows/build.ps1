@@ -45,6 +45,8 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
+    & node.exe --experimental-sqlite "$PSScriptRoot/tests/profile.mjs" $obj
+    if ($LASTEXITCODE) { throw 'Could not create the v2 self-test database.' }
     & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
     if ($LASTEXITCODE) { throw "rc.exe failed with code $LASTEXITCODE" }
     Set-Location -LiteralPath $obj
@@ -52,7 +54,7 @@ try {
                  '/DUNICODE', '/D_UNICODE', '/D_WIN32_WINNT=0x0A00', "/I$include", "/Fe$exe")
     $link = @('/link', '/SUBSYSTEM:WINDOWS', '/MACHINE:X64', '/MANIFEST:NO', '/INCREMENTAL:NO',
               'gdiplus.lib', 'comctl32.lib', 'shcore.lib', 'shell32.lib', 'ole32.lib', 'uuid.lib',
-              'gdi32.lib', 'user32.lib', 'dwmapi.lib', 'bcrypt.lib', 'shlwapi.lib')
+              'gdi32.lib', 'user32.lib', 'dwmapi.lib', 'bcrypt.lib', 'shlwapi.lib', 'wtsapi32.lib')
     & cl.exe @options @sources $resource @link
     if ($LASTEXITCODE) { throw "cl.exe failed with code $LASTEXITCODE" }
 } finally {

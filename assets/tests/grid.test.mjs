@@ -103,6 +103,7 @@ test('A、B 同一标识，所有格均可达，菜单、触摸、拖动、自�
       [3, 'test.grid', expanded ? '1.1.0' : '1.0.0', '校验', '校验', '测试', 128, 3, expanded ? 3 : 2, 112])
     assert.deepEqual([pack.facing, pack.hit], ['right', 'alpha'])
     assert(!('cellMap' in pack))
+    assert(!('welcomeBubble' in pack))
     assert.deepEqual(actions, expanded ? [sit, blink, tap, flash, hold] : [sit, blink, tap])
     assert.deepEqual(new Set(Object.values(events)), new Set(actions.map(a => a.id)))
     assert.deepEqual(new Set(actions.flatMap(a => a.frames)), new Set(Array.from({ length: 3 * rows }, (_, i) => i)))
@@ -170,6 +171,11 @@ test('重建更新图像摘要和可选映射，保留作者新写的行为和�
   authored.actions.push({ id: 'fade', frames: [5, 0], ms: [150, 90] })
   authored.events['custom.fade'] = 'fade'
   authored.manual.push({ label: '渐变', event: 'custom.fade' })
+  authored.autonomy[0].category = 'idle'
+  authored.reunion = { calm: 'fade', play: 'tap' }
+  authored.welcomeBubble = 'note'
+  authored.replies.greet[0].bubble = 'night'
+  authored.replies.greet.unshift({ ...authored.replies.greet[0], bubble: 'mist' })
   const read = name => readFileSync(new URL(name, dir))
   const images = { atlas: decode(read('atlas.png')), portrait: decode(read('portrait.png')) }
   for (const cellMap of [undefined, [0, 1, 2, 3, 4, 5]]) {

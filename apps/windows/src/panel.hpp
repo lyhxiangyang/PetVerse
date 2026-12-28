@@ -9,6 +9,7 @@ enum class View { Hidden, Adoption, Rename, Chat, Help };
 // One accessible, keyboard-navigable native popup. It only takes focus after
 // explicit interaction (or first launch). The pet itself is always nonactivating.
 class Panel {
+    friend struct SelfTest;
     Assets& assets_;
     bool testing_;
     HWND owner_ = nullptr;
@@ -21,6 +22,12 @@ class Panel {
     View view_ = View::Hidden;
     Surface background_;
     std::wstring name_;
+    std::wstring status_;
+    bool nameFits_ = false;
+    bool statusFits_ = false;
+    bool textFits_ = false;
+    unsigned bubble_ = 0;
+    std::wstring typeface_;
     std::wstring text_;
     int choice_ = -1;
     int tailX_ = 0;
@@ -35,11 +42,16 @@ class Panel {
                                            UINT_PTR, DWORD_PTR ref);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
     int px(int points) const { return scale_.pixels(points); }
-    int cardTop() const { return below_ ? 14 : 0; }
-    int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
-    void label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
-               int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER) const;
+    int cardTop() const { return below_ ? bubbleTail : 0; }
+    int fieldTop() const { return view_ == View::Adoption ? 296 : 137; }
+    int fieldLeft() const { return view_ == View::Adoption ? 32 : 65; }
+    static HFONT font(int pixels, int weight);
+    bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
+               int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
+               int minimumPoints = 0) const;
     void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
+    void formArt(g::Graphics& graphics);
+    void formLabels(HDC dc);
     void background();
     void button(HWND control, HDC target, UINT state);
     void addButton(Command command, const wchar_t* text);
@@ -49,7 +61,8 @@ class Panel {
 public:
     explicit Panel(Assets& assets, bool testing) : assets_(assets), testing_(testing) {}
     ~Panel() { close(); }
-    void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size);
+    void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
+              std::wstring status);
     void position(Monitor screen, Point pet, int size);
     void follow(Monitor screen, Point pet, int size);
     void close();
@@ -57,13 +70,15 @@ public:
     bool translate(const MSG& message);
     std::wstring nickname() const;
     void invalid();
-    void reply(int category, std::wstring text);
+    void reply(int category, Speech speech, std::wstring status);
+    void updateStatus(std::wstring status);
     const std::wstring& text() const { return text_; }
     View view() const { return view_; }
     HWND window() const { return window_; }
     HWND edit() const { return edit_; }
     bool failed() const { return failed_; }
     bool hasError() const { return error_; }
+    unsigned bubble() const { return bubble_; }
 };
 
 } // namespace pv

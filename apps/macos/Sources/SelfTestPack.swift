@@ -4,15 +4,19 @@ extension SelfTest {
     /// Replay the production selectors and local input on ordered-out panels.
     /// Only the caller knows the expected program, pictures and menu labels.
     func testPack() throws {
+        PackStage.mark(.output)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let pack = art.pack, info = pack.info
         let samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400]
         var clock: TimeInterval = 100
         let edge = PvWindow(id: 1, left: 180, top: 360, right: 920, bottom: 600)
         func scene() throws -> DesktopController {
-            let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+            PackStage.mark(.engine)
+            let engine = try makeEngine(storage: .memory, uptime: { clock })
             try expect(engine.save(name: "", renaming: false), "内存领养失败")
-            let app = DesktopController(engine: engine, testDesktop: base) { _ in [edge] }
+            PackStage.mark(.panel)
+            let app = DesktopController(engine: engine, testDesktop: base, testWindows: { _ in [edge] })
+            PackStage.mark(.start)
             app.start(recover: true)
             try expect(engine.frame.idle && engine.frame.size == 96 && app.profile == nil &&
                        !app.panel.isVisible && !app.ticking, "预览未在隐藏窗口中坐稳")
@@ -21,6 +25,7 @@ extension SelfTest {
 
         let first = try scene()
         defer { first.stop() }
+        PackStage.mark(.menu)
         let root = NSMenu()
         let menu = first.populate(root, inMenuBar: false)
         let titles = menu?.items.map(\.title) ?? []
@@ -43,10 +48,16 @@ extension SelfTest {
         try expect(name == pack.text(PV_TEXT_DEFAULT_NAME), "空昵称未采用角色包的名字")
         var firstClips: [String] = []
         for index in titles.indices {
+            if index == 1 { PackStage.mark(.otherMenus) }
             let app = try scene()
-            defer { app.stop() }
+            defer {
+                PackStage.mark(.stop)
+                app.stop()
+            }
+            PackStage.mark(.menuAction)
             try selectPerformance(app, index: index, status: true)
             firstClips.append(pack.text(PV_TEXT_CLIP_ID, app.engine.frame.clip))
+            PackStage.mark(.capture)
             _ = try capturePose(app)
         }
         report["menu_first_clips"] = firstClips
@@ -103,25 +114,36 @@ extension SelfTest {
             report[key + "_next_ms"] = remaining
             if key == "menu" || titles.isEmpty && key == "face" { report["end_clip"] = clips.last }
         }
+        PackStage.mark(.menuReplay)
         try replay("menu")
+        PackStage.mark(.face)
         try replay("face", touch: face)
+        PackStage.mark(.zone)
         try replay("zone", touch: zone)
+        PackStage.mark(.reduced)
         try replay("reduced", reduced: true)
+        PackStage.mark(.turned)
         try replay("turned_zone", touch: zone, turn: true)
+        PackStage.mark(.opposite)
         try replay("opposite", touch: CGPoint(x: 1 - zone.x, y: zone.y))
 
         let conversation = try scene()
         defer { conversation.stop() }
         let mood = conversation.engine.frame.mood
+        PackStage.mark(.chat)
         conversation.showInteraction()
         let chat = try require(conversation.interaction?.view, "本地互动未打开")
         try expect(chat.message == pack.text(PV_TEXT_WELCOME), "欢迎语与当前角色包不符")
+        report["welcome_bubble"] = chat.line.style.code
+        PackStage.mark(.greeting)
         chat.choices[0].performClick(nil)
         report["greet_reply"] = chat.message
+        report["greet_bubble"] = chat.line.style.code
         report["greet_clip"] = pack.text(PV_TEXT_CLIP_ID, conversation.engine.frame.clip)
         try expect(conversation.engine.frame.mood == mood, "对话误触奖励")
         _ = try capturePose(conversation)
 
+        PackStage.mark(.passive)
         let passive = try scene()
         defer { passive.stop() }
         let still = passive.engine.frame
@@ -139,6 +161,28 @@ extension SelfTest {
         report["autonomous_starts"] = started
         report["autonomous_moved"] = moved
 
+        // Exercise the same sleep and wake path even for old/minimal packs.
+        // No clip ID or package name participates in the selection.
+        let calendar = Clock()
+        PackStage.mark(.adoption)
+        let returning = try lifeHost(calendar)
+        defer { returning.stop() }
+        let resting = returning.engine.frame
+        returning.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+        calendar.advance(4 * 3_600_000)
+        PackStage.mark(.wake)
+        returning.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+        calendar.advance(750)
+        returning.advanceFrame()
+        let state = try require(returning.engine.life, "角色包重逢缺少快照")
+        let active = state.flags & PV_LIFE_REUNION_ACTIVE != 0
+        report["reunion_clip"] = active ? pack.text(PV_TEXT_CLIP_ID, returning.engine.frame.clip) : ""
+        report["reunion_day"] = state.days
+        try expect(returning.interaction == nil && (!active || returning.engine.frame.rect == resting.rect),
+                   "角色包重逢占用界面或发生位移")
+        _ = try capturePose(returning)
+
+        PackStage.mark(.ledge)
         let engine = first.engine
         engine.drag(to: CGPoint(x: 420, y: edge.top - pack.foot(96) + 2))
         first.render()
@@ -159,8 +203,10 @@ extension SelfTest {
         try expect(!NSApp.isActive && NSApp.keyWindow == nil && !NSApp.windows.contains(where: \.isVisible),
                    "角色包自测窗口意外显示或激活")
         report["passed"] = true
+        PackStage.mark(.report)
         let json = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent("report.json"), options: .atomic)
+        PackStage.mark(.cleanup)
     }
 
     func selectPerformance(_ app: DesktopController, index: Int, status: Bool = false) throws {

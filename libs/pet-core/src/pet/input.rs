@@ -11,6 +11,7 @@ impl Pet {
     pub fn interrupt(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.pending = None;
+        self.cancel_reunion();
     }
 
     pub(super) fn hover_eligible(&self) -> bool {
@@ -20,7 +21,7 @@ impl Pet {
             && matches!(
                 self.mode,
                 Mode::Still(_)
-                    | Mode::Show(_, Origin::Auto { .. })
+                    | Mode::Show(_, Origin::Auto { .. } | Origin::Reunion)
                     | Mode::Travel { manual: false, .. }
             )
     }
@@ -29,6 +30,8 @@ impl Pet {
         if inside == self.hovering {
             return;
         }
+        // Crossing a visible body is only a candidate. A confirmed
+        // dwell in greet(), or an actual press, can interrupt a reunion.
         self.hovering = inside;
         if !inside {
             self.pending = None;
@@ -53,6 +56,7 @@ impl Pet {
     pub(super) fn greet(&mut self) {
         let Some(p) = self.pending.take() else { return };
         if self.hover_eligible() && self.hovering {
+            self.reunion_at = None;
             self.hover_after = p.entered + HOVER_COOLDOWN_MS;
             self.set_mode(Mode::Hover { invite: p.invite });
         }
@@ -70,10 +74,11 @@ impl Pet {
     }
 
     pub(super) fn grounded(&self) -> bool {
-        !matches!(
-            self.mode,
-            Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
-        )
+        !self.silent
+            && !matches!(
+                self.mode,
+                Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
+            )
     }
 
     pub(super) fn tappable(&self) -> bool {
@@ -128,6 +133,7 @@ impl Pet {
         if !self.tappable() {
             return None;
         }
+        self.reunion_at = None;
         match touch {
             Touch::Accept(id) => {
                 if self.accepting() != Some(id) {
@@ -197,11 +203,5 @@ impl Pet {
 
     pub fn reward_due(&self) -> bool {
         self.now >= self.reward_after
-    }
-
-    pub fn rewarded(&mut self, mood: u32, habit: u32) {
-        self.profile.mood = mood;
-        self.profile.habit = habit;
-        self.reward_after = self.now + 5000;
     }
 }

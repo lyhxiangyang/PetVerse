@@ -54,11 +54,14 @@ final class SelfTest {
         try test.testGeometryAndInput()
         try test.testVelocity()
         try test.testQuietTime()
+        try test.testLife(in: temp)
+        try test.testBubbles(in: temp)
         try test.testMigration(in: temp)
-        try test.testRoutine()
+        try test.testRoutine(in: temp)
         try test.testSprites()
         try test.testProfile(storage)
-        try test.testTouches()
+        try test.testGroundAndDrag(in: temp)
+        try test.testTouches(in: temp)
         try test.testGlide()
         try test.testPerformances()
         try test.testHoverGate()
@@ -71,7 +74,7 @@ final class SelfTest {
         try test.expect(test.observedActions == expected, "实际动作与星月行为不符 \(test.observedActions.sorted())")
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
-        try test.testTransitions()
+        try test.testTransitions(in: temp)
         try test.testNativeHit()
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
@@ -188,7 +191,7 @@ final class SelfTest {
 
     private func testQuietTime() throws {
         var clock: TimeInterval = 100
-        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+        let engine = try makeEngine(storage: .memory, uptime: { clock })
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "时钟", renaming: false), "内存领养失败")
         engine.drag(to: CGPoint(x: 220, y: 555))
@@ -256,7 +259,7 @@ final class SelfTest {
     }
 
     private func testProfile(_ storage: Engine.Storage) throws {
-        let engine = try Engine(art: art, storage: storage, uptime: { 10 })
+        let engine = try makeEngine(storage: storage, uptime: { 10 })
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }
@@ -279,8 +282,6 @@ final class SelfTest {
         app.panel.display()
         try testHoverAndRun(app)
         try testInteraction(app)
-        try testPlay(app)
-        try testDragging(app)
         try menu("改名…", on: app)
         let rename = try require(app.profile, "改名窗口缺失")
         for bad in ["  ", String(repeating: "星", count: 25)] {
@@ -331,7 +332,7 @@ final class SelfTest {
     }
 
     private func testReopen(_ storage: Engine.Storage) throws {
-        let engine = try Engine(art: art, storage: storage, uptime: { 10 })
+        let engine = try makeEngine(storage: storage, uptime: { 10 })
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }
@@ -562,6 +563,18 @@ extension SelfTest {
         app.updateDisplays(base)
         try expect(base.displays[0].usable.contains(app.panel.frame), "恢复显示器后越界")
         facts["flight_actions"] = seen.sorted()
+    }
+
+    private func testGroundAndDrag(in temp: URL) throws {
+        let engine = try seededEngine(in: temp, uptime: { 10 })
+        let app = DesktopController(engine: engine, testDesktop: base)
+        app.start()
+        defer { app.stop() }
+        app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
+        app.panel.orderFrontRegardless()
+        app.panel.display()
+        try testPlay(app)
+        try testDragging(app)
     }
 
     private func testPlay(_ app: DesktopController) throws {

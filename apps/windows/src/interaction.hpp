@@ -52,6 +52,9 @@ struct BubblePosition {
     bool below;
 };
 
+constexpr int bubbleWidth = 372, bubbleCard = 233, bubbleTail = 14;
+constexpr int bubbleHeight = bubbleCard + bubbleTail, bubbleMargin = 42;
+
 inline BubblePosition placeBubble(Area work, Point pet, int size, int width, int height,
                                   int margin) {
     const int center = pet.x + size / 2;

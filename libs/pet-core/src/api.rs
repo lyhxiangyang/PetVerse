@@ -97,6 +97,13 @@ unsafe extern "C" fn pv_pack_text(
 }
 
 #[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_pack_welcome_bubble(pack: *const Arc<Pack>) -> u32 {
+    guard(0, || {
+        unsafe { pack.as_ref() }.map_or(0, |p| p.welcome_bubble as u32)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn pv_open_pack(
     path: *const c_char,
     pack: *const Arc<Pack>,
@@ -204,6 +211,7 @@ impl Session {
         // A verified press ends this visit before the click is classified.
         // The native leave event, if sent immediately afterward, is idempotent.
         pet.hover(false);
+        pet.cancel_reunion();
         Some(token)
     }
 }
@@ -242,7 +250,7 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
         let Some(pat) = pet.commit(t.touch) else {
             return REJECTED;
         };
-        s.reward();
+        s.reward(matches!(t.touch, Touch::Accept(_)));
         i32::from(pat)
     })
 }

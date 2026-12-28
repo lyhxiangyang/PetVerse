@@ -1,6 +1,8 @@
 #pragma once
 
 #include "panel.hpp"
+#include "status.hpp"
+#include <wtsapi32.h>
 #include <exception>
 #include <tuple>
 
@@ -9,9 +11,12 @@ constexpr auto petClass = L"PetVerse.Starmoon.Desktop";
 constexpr UINT restoreMessage = WM_APP + 3;
 constexpr UINT trayMessage = WM_APP + 4;
 constexpr UINT syncMessage = WM_APP + 5;
+constexpr UINT shellMessage = WM_APP + 6;
+constexpr UINT foregroundMessage = WM_APP + 7;
 constexpr UINT_PTR tickTimer = 1;
 constexpr UINT_PTR clickTimer = 2;
 constexpr UINT_PTR effectTimer = 3;
+constexpr UINT_PTR displayTimer = 4;
 constexpr Time effectDuration = 490;
 
 class App {
@@ -27,6 +32,10 @@ class App {
     Surface sprite_;
     Surface sparkle_;
     Monitor screen_{};
+    Visibility visibility_{};
+    HPOWERNOTIFY displayNotification_ = nullptr;
+    bool sessionNotification_ = false;
+    bool shellNotification_ = false;
     Frame frame_{};
     Point origin_{};
     Point lastHit_{};
@@ -42,6 +51,8 @@ class App {
     unsigned testReads_ = 0;
     std::optional<Point> testPointer_;
     bool testCovered_ = false;
+    Foreground testForeground_{};
+    Calendar testCalendar_{1704067200000LL, 480};
     double grabX_ = 0;
     double grabY_ = 0;
     Time testTime_ = 1000;
@@ -55,17 +66,31 @@ class App {
     bool feedback_ = false;
     bool tray_ = false;
     bool syncing_ = false;
-    bool suspended_ = false;
+    bool exitSaved_ = false;
+    bool exitStarted_ = false;
     bool inMenu_ = false;
     bool quitting_ = false;
     UINT taskbarCreated_ = 0;
     std::exception_ptr fault_;
 
     Time now() const { return testing_ ? testTime_ : GetTickCount(); }
+    Calendar calendar() const { return testing_ ? testCalendar_ : systemCalendar(); }
     Time eventTime() const { return testing_ ? testTime_ : static_cast<Time>(GetMessageTime()); }
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
-    void sync(bool find);
+    void shellNotifications(bool enable);
+    void foregroundNotifications(bool enable);
+    void displayHint(bool foreground);
+    std::optional<Monitor> monitorAt(Point point) const;
+    bool fullscreen() const;
+    void settleBoundary();
+    void sync(bool find, Visibility target);
+    void refreshVisibility();
+    void setSource(bool Visibility::*source, bool on);
+    void saveExit();
+    void adoptPreview();
+    void interruptReunion();
     void refreshWindows();
     void render();
     void step(bool advance = false);
@@ -103,7 +128,9 @@ class App {
 
 public:
     App(Core& core, Assets& assets, bool testing, bool preview = false)
-        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {}
+        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {
+        if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
+    }
     ~App();
     void start();
     void check() const;

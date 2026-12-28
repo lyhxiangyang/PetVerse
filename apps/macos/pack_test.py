@@ -34,7 +34,9 @@ def check_replay(output, upgraded):
     clip = "flash" if upgraded else "blink"
     check(not result["can_walk"] and not result["can_run"] and not result["autonomous_moved"], "缺少走跑时产生位移")
     check(result["greet_reply"] == ("校验扩展" if upgraded else "校验基础") and result["greet_clip"] == clip, "回复")
+    check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1), "旧网格的默认气泡")
     check(set(result["autonomous_starts"][:2]) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
+    check(result["reunion_clip"] == "tap" and result["reunion_day"] == 1, "旧网格缺省重逢")
     check(result["zone_flipped"] and not result["turned_zone_flipped"], "反向释放")
     check(result["menu_next_ms"][-2] == 1 and result["menu_next_ms"][1 if not upgraded else 3] == 1,
           "菜单非等速时钟")
@@ -106,6 +108,10 @@ def check_loader(binary, packs):
         run()
         shutil.copyfile(source / manifest.name, manifest)
         raw = json.loads(manifest.read_bytes())
+        for bad in ("Cloud", "path/to/a/font", 1, None):
+            manifest.write_text(json.dumps({**raw, "welcomeBubble": bad}))
+            run()
+        manifest.write_text(json.dumps(raw))
         for file in (atlas, portrait):
             file.write_bytes(b"not-a-png")
             run()
@@ -143,6 +149,50 @@ def check_loader(binary, packs):
         report = run(link / pack.name, ok=True)
         check(report["menu"] == [] and report["menu_tiles"] == [] and report["face_clip"] == "rest",
               "无表演、空白尾格的最小角色无法回放")
+        check(report["reunion_clip"] == "", "没有问候动作的最小包凭空重逢")
+
+
+def check_reunion(binary):
+    source = binary.parents[1] / "Resources" / "starmoon"
+    with tempfile.TemporaryDirectory(prefix="petverse-reunion-") as temp:
+        root = Path(temp)
+        pack = root / "pack"
+        shutil.copytree(source, pack)
+        manifest = pack / "manifest.json"
+        data = json.loads(manifest.read_bytes())
+        images = [pack / file for file in ("atlas.png", "portrait.png")]
+        before = [hashlib.sha256(path.read_bytes()).digest() for path in images]
+        for number, clip in enumerate(("idle.wash", "h.sneeze")):
+            data["reunion"] = {"calm": clip, "play": clip}
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            out = root / str(number)
+            subprocess.run([binary, "--self-test-pack", pack, out], check=True, timeout=15)
+            report = json.loads((out / "report.json").read_bytes())
+            check(report["reunion_clip"] == clip, "仅修改清单没有改变重逢动作")
+            check(before == [hashlib.sha256(path.read_bytes()).digest() for path in images], "重逢回放改动了 PNG")
+
+
+def check_bubbles(binary, packs):
+    # The same text and gesture appear in both entries. Only the order of
+    # presentation metadata changes between runs of the same executable.
+    with tempfile.TemporaryDirectory(prefix="petverse-bubbles-") as temp:
+        root = Path(temp)
+        pack = root / "copy"
+        shutil.copytree(packs / "a", pack)
+        manifest = pack / "manifest.json"
+        data = json.loads(manifest.read_bytes())
+        entry = data["replies"]["greet"][0]
+        replies = [{**entry, "bubble": style} for style in ("mist", "night")]
+        for welcome, expected in (("note", (4, 6)), ("ears", (2, 3))):
+            data["welcomeBubble"] = welcome
+            data["replies"]["greet"] = replies
+            manifest.write_text(json.dumps(data))
+            out = root / welcome
+            subprocess.run([binary, "--self-test-pack", pack, out], check=True, timeout=15)
+            result = json.loads((out / "report.json").read_bytes())
+            check((result["welcome_bubble"], result["greet_bubble"]) == expected, "只改样式并重排回复未生效")
+            check(result["greet_reply"] == "校验基础" and result["greet_clip"] == "blink", "气泡改变语义")
+            replies.reverse()
 
 
 if __name__ == "__main__":
@@ -150,4 +200,6 @@ if __name__ == "__main__":
     check_replay(evidence / "a", False)
     check_replay(evidence / "b", True)
     check_loader(binary, packs)
+    check_reunion(binary)
+    check_bubbles(binary, packs)
     print("角色包回放与文件、摘要、解码及透明格边界通过。")

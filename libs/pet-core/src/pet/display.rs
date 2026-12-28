@@ -176,7 +176,7 @@ impl Pet {
         } else {
             clip.zones
         };
-        PvFrameEx {
+        let mut frame = PvFrameEx {
             base: PvFrame {
                 x: self.x,
                 y: self.y,
@@ -194,7 +194,13 @@ impl Pet {
             clip: key as u32,
             flags,
             zone_set,
+        };
+        if self.silent {
+            frame.base.next_ms = 0;
+            frame.flags = 0;
+            frame.zone_set = 0;
         }
+        frame
     }
 
     #[cfg(test)]

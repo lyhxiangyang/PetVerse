@@ -7,6 +7,47 @@
 
 namespace pv {
 
+// Only the current foreground window can hide the pet. Compare the visible
+// frame against the whole monitor in physical pixels, including the taskbar.
+struct Foreground {
+    Area frame{};
+    bool onMonitor = false;
+    bool caption = false;
+    bool maximized = false;
+
+    bool fullscreen(Area monitor) const {
+        return onMonitor && !caption && !maximized &&
+               monitor.left < monitor.right && monitor.top < monitor.bottom &&
+               frame.left <= monitor.left && frame.top <= monitor.top &&
+               frame.right >= monitor.right && frame.bottom >= monitor.bottom;
+    }
+};
+
+// Power and session notifications may be repeated or arrive in either order.
+// A resume clears only its own reason. User pause is a separate preference.
+struct Visibility {
+    bool asleep = false;
+    bool locked = false;
+    bool displayOff = false;
+    bool fullscreen = false;
+    bool noScreen = false;
+    bool sleeping() const { return asleep || locked || displayOff; }
+    unsigned mask() const {
+        // Display power often returns after the lock screen. Only the WTS
+        // lock may keep a short wake-to-unlock opportunity. A missing
+        // monitor remains a separate reason to suppress it.
+        return (asleep ? PV_HOST_ASLEEP : 0u) | (fullscreen ? PV_HOST_FULLSCREEN : 0u) |
+               (locked ? PV_HOST_LOCKED : 0u) |
+               (noScreen || (displayOff && !locked) ? PV_HOST_HIDDEN : 0u);
+    }
+    bool hidden() const { return mask() != 0; }
+};
+
+struct Calendar {
+    std::int64_t unixMs;
+    std::int32_t offsetMin;
+};
+
 // A snapshot lives only until pv_windows has copied it. The monitor's work
 // area selects candidates, but clipping would change the window's anchor.
 class WindowSnapshot {

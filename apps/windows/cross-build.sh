@@ -11,6 +11,7 @@ out="$(cd "$out" && pwd)"
 assets="$root/assets/starmoon"
 if [[ -n "${PV_EXCHANGE:-}" ]]; then assets="$include/starmoon"; fi
 node "$root/apps/windows/icon.mjs" "$assets/portrait.png" "$out/PetVerse.ico"
+node --experimental-sqlite "$root/apps/windows/tests/profile.mjs" "$out"
 rcflags=(-O coff -D PV_HAS_ICON -I "$out")
 (
     cd "$root/apps/windows"
@@ -20,5 +21,5 @@ rcflags=(-O coff -D PV_HAS_ICON -I "$out")
     -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -I"$include" \
     "$root"/apps/windows/src/*.cpp "$root"/apps/windows/tests/*.cpp "$out/PetVerse.res.o" \
     -static -municode -mwindows -lgdiplus -lcomctl32 -lshcore -lshell32 -lole32 -luuid \
-    -lgdi32 -luser32 -ldwmapi -lbcrypt -lshlwapi -o "$out/PetVerse.exe"
+    -lgdi32 -luser32 -ldwmapi -lbcrypt -lshlwapi -lwtsapi32 -o "$out/PetVerse.exe"
 echo "$out/PetVerse.exe"

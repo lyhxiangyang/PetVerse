@@ -215,6 +215,25 @@ void pv_pack_close(PvPack *pack); /* NULL is harmless */
 uint32_t pv_pack_text(const PvPack *pack, uint32_t field, uint32_t index,
                       char *buf, uint32_t capacity);
 
+/* Presentation of one welcome or reply. The host renders the returned
+ * style directly, independent of the text and the order of previous calls. */
+#define PV_BUBBLE_CLOUD            1u
+#define PV_BUBBLE_EARS             2u
+#define PV_BUBBLE_NIGHT            3u
+#define PV_BUBBLE_NOTE             4u
+#define PV_BUBBLE_BURST            5u
+#define PV_BUBBLE_MIST             6u
+
+/* Paired with PV_TEXT_WELCOME. Returns PV_BUBBLE_* or 0 for NULL. */
+uint32_t pv_pack_welcome_bubble(const PvPack *pack);
+/* Same categories, action and per-category cursor as pv_reply. Call one
+ * reply function per interaction. On success writes a NUL-terminated UTF-8
+ * string and PV_BUBBLE_* to a separate, required bubble_out. Returns the
+ * byte count excluding NUL. Failure returns 0, leaves bubble_out unchanged
+ * and neither advances the cursor nor starts an action. */
+uint32_t pv_reply_ex(void *ctx, uint32_t category, char *buf, uint32_t capacity,
+                     uint32_t *bubble_out);
+
 /* Shares immutable compiled data. Use existing pv_close on the session.
  * The session remains valid after pv_pack_close. NULL on failure. */
 void *pv_open_pack(const char *db_path_utf8, const PvPack *pack);
@@ -232,6 +251,52 @@ int32_t pv_perform(void *ctx, uint32_t menu_index);
 uint64_t pv_probe_touch(void *ctx, const PvFrameEx *displayed, double u, double v);
 int32_t pv_commit_touch(void *ctx, uint64_t ticket);
 void pv_cancel_touch(void *ctx, uint64_t ticket);
+
+/* Life API v1. Additive to ABI v1 and Pack API v1. */
+#define PV_LIFE_API_VERSION        1u
+#define PV_HOST_ASLEEP             1u
+#define PV_HOST_FULLSCREEN         2u
+#define PV_HOST_HIDDEN             4u
+#define PV_HOST_EXIT               8u
+#define PV_HOST_LOCKED            16u
+#define PV_LIFE_STORAGE          (-9)
+
+#define PV_MIND_CALM               0u
+#define PV_MIND_PLAYFUL            1u
+#define PV_MIND_RESTING            2u
+#define PV_LIFE_REUNION_PENDING    1u
+#define PV_LIFE_REUNION_ACTIVE     2u
+#define PV_LIFE_SILENT             4u
+#define PV_LIFE_SAVE_PENDING       8u
+
+typedef struct PvLifeSnapshot {
+    uint32_t days, phase, activity, curiosity;           /* 0,4,8,12 */
+    uint32_t mood, energy, calm_habit, play_habit;       /* 16,20,24,28 */
+    uint32_t mind, flags, quiet_left_ms, reward_left_ms; /* 32,36,40,44 */
+} PvLifeSnapshot;
+
+uint32_t pv_life_api_version(void);
+/* UTC Unix milliseconds [1000,253402300799999]. Offset east of UTC in
+ * minutes [-720,840], fixed at adoption or the first sync of an old save.
+ * Supply the complete current host mask, zero for awake and visible. The
+ * ASLEEP, FULLSCREEN, HIDDEN and LOCKED bits combine. EXIT is standalone
+ * and flushes before pv_close. LOCKED means confirmed session lock or
+ * inactivity only. Display sleep without lock uses HIDDEN. Only ASLEEP
+ * counts as sleep. A wake into LOCKED alone can keep one reunion eligible
+ * until unlock within 30000 ms, without extending any offline interval.
+ * Call after opening, before adoption, on context changes and before
+ * reading the status line. Never pass suspended time to either step.
+ * No animation advance. Read step(0) and reschedule after a change.
+ * PV_LIFE_STORAGE means persistence failed. Still honor the supplied mask.
+ * Retry at the next event, never in a tight loop. Other errors use
+ * PV_PACK_INVALID_ARG, PV_PACK_REJECTED and PV_PACK_INTERNAL. */
+int32_t pv_life_sync(void *ctx, int64_t unix_ms, int32_t offset_min, uint32_t host_flags);
+/* Pure read. 48 bytes. Before adoption returns PV_PACK_REJECTED.
+ * Failure clears a valid output. days starts at 1, phase at days 1/91/366
+ * is 1/2/3 respectively. Traits, mood and energy are 0..100, the two habits
+ * total at most 20. Use PV_MIND_* and PV_LIFE_* for mind and flags.
+ * Remaining milliseconds are descriptive, never separate timer requests. */
+int32_t pv_life_snapshot(void *ctx, PvLifeSnapshot *out);
 
 #ifdef __cplusplus
 }

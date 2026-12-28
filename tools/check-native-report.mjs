@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -8,9 +9,12 @@ const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + 
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
 const reduced = action => action.reduced ?? action.frames[0];
 const frames = actions => unique(actions.flatMap(a => [...a.frames, reduced(a)]));
+// PV_BUBBLE_* values start at 1. The evidence file names use the manifest names.
+const bubbleNames = ['cloud', 'ears', 'night', 'note', 'burst', 'mist'];
+const replyGroups = ['greet', 'affection', 'joke'];
 
-function fields(actual, expected) {
-  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
+function fields(actual, expected, prefix = '') {
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, prefix + key);
 }
 
 function readReport(file) {
@@ -62,9 +66,12 @@ function pack(file) {
 function starmoon() {
   const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
   fields(m, {
-    id: 'H.starmoon', version: '0.6.0', displayName: '星月龙猫', defaultName: '星月',
+    id: 'H.starmoon', version: '0.7.0', displayName: '星月龙猫', defaultName: '星月',
     cell: 256, columns: 11, rows: 19, baseline: 250, facing: 'right', hit: 'alpha',
+    reunion: { calm: 'idle.yawn', play: 'h.flutter' },
   });
+  assert.deepEqual(m.autonomy.map(a => a.category),
+    ['idle', 'play', 'rest', 'play', 'idle', 'rest', 'play', 'play', 'idle'], 'autonomy categories');
   const codes = unique(m.actions.map(a => a.legacyAction));
   assert.deepEqual(codes, [...range(1, 20), ...range(21, 27)]);
   assert.deepEqual(m.actions.map(a => a.legacyAction), codes.flatMap(code => code === 21 ? [21, 21] : [code]));
@@ -94,9 +101,15 @@ function starmoon() {
   const pounce = autonomy.find(a => a.id === 'h.pounce');
   assert.equal(pounce?.legacyAction, 19);
   assert.deepEqual(live.map(a => a.legacyAction), [2, 15, 16, 17, 18]);
-  const replies = ['greet', 'affection', 'joke'].map(group => m.replies[group].length);
+  const groups = replyGroups.map(group => m.replies[group]);
+  const replies = groups.map(group => group.length);
   assert.deepEqual(replies, [4, 4, 4]);
-  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies,
+  const bubbles = {
+    welcome: bubbleNames.indexOf(m.welcomeBubble) + 1,
+    replies: groups.map(group => group.map(line => bubbleNames.indexOf(line.bubble) + 1)),
+  };
+  assert.deepEqual(bubbles, { welcome: 1, replies: [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]] }, 'starmoon bubbles');
+  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies, bubbles,
     live: frames([...live, pounce]), swats: frames([event('touch.paw')]) };
 }
 
@@ -107,6 +120,34 @@ function near(actual, expected, tolerance, field) {
 function series(values, targets, tolerance, field) {
   assert.ok(Array.isArray(values) && values.length === targets.length, field);
   targets.forEach((target, i) => near(values[i], target, tolerance, `${field}[${i}]`));
+}
+
+function checkLife(life, mac) {
+  assert.ok(life && typeof life === 'object' && !Array.isArray(life), 'expected a life object');
+  fields(life, {
+    api: 1, bytes: 48, days: [1, 90, 91, 365, 366, 366], phases: [1, 1, 2, 2, 3, 3],
+    reunion_count: 1, silent_next_ms: 0, hidden_reunion_count: 0,
+    other_screen_visible: true, maximized_visible: true, current_fullscreen_hidden: true,
+    resumed: true, long_name_fits: true,
+  }, 'life.');
+  near(life.reunion_dx, 0, 1e-6, 'life.reunion_dx');
+  // The hosts drive these scenarios with injected clocks and local test events.
+  if (mac) {
+    fields(life, {
+      unlock_reunions: {
+        wakeFirst: true, unlockFirst: true, deadline: true, late: false, longLock: false, lockOnly: false,
+        shortSleep: false, rollback: false, darkUnlock: false, hidden: false, hideAfterWake: false,
+        fullscreen: false, fullscreenOnUnlock: false, noDisplay: false, paused: false, reduced: false,
+        sleepAgain: false, writeFailure: false,
+      },
+      reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
+      display_sleep_reunions: [false, false, true],
+    }, 'life.');
+  } else {
+    fields(life, {
+      locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
+    }, 'life.');
+  }
 }
 
 function checkGlide(r, mac) {
@@ -129,18 +170,26 @@ function checkGlide(r, mac) {
 const macPreviews = `
   actions adoption adoption-dark edge.climb edge.hang edge.peek-left edge.peek-right h.flutter h.pounce
   h.sneeze h.starplay help help-compact idle.front idle.loaf idle.look idle.rest idle.wash idle.yawn
-  interaction interaction-dark interaction-reply interaction-with-pet live-actions performances pet pet-pat
+  interaction interaction-dark interaction-reply interaction-with-pet life live-actions performances pet pet-pat
   play.roll rename run.edge swat touch.highfive touch.hover touch.swat transitions window-follow window-glide
   window-landing window-occluded window-run window-walk`.trim().split(/\s+/);
 const winPreviews = `
-  adoption pet pat chat glide wall-catch rename help pet-150 look starplay rest peek-left peek-right climb
+  adoption pet pat chat life glide wall-catch rename help pet-150 look starplay rest peek-left peek-right climb
   hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
   window-occluded transitions`.trim().split(/\s+/);
+
+function readPreview(file) {
+  try {
+    return decode(readFileSync(file), false);
+  } catch (error) {
+    throw new Error(`${file}: ${error.message}`, { cause: error });
+  }
+}
 
 function checkPreviews(directory, names) {
   for (const name of names) {
     const file = join(directory, name + '.png');
-    const { data } = decode(readFileSync(file), false);
+    const { data } = readPreview(file);
     // Screen-sized sheets may be opaque. Every preview needs more than a flat background.
     const first = data.readUInt32BE(0);
     let i = 0;
@@ -149,16 +198,82 @@ function checkPreviews(directory, names) {
   }
 }
 
-function checkDefault(mac) {
+// Compare at the same relative positions across DPI settings. Discard RGB
+// outside the silhouette so transparent padding cannot make copies distinct.
+function sampleBubble(file, lines) {
+  const { data, width, height } = readPreview(file);
+  const columns = 96, rows = 64;
+  assert.ok(width >= columns && height >= rows, `${file}: too small for a full bubble`);
+  const pixels = Buffer.alloc(columns * rows * 4);
+  let count = 0, sum = 0, squares = 0;
+  for (let y = 0; y < rows; y++) {
+    const row = Math.floor((y + 0.5) * height / rows) * width;
+    for (let x = 0; x < columns; x++) {
+      const src = 4 * (row + Math.floor((x + 0.5) * width / columns));
+      if (data[src + 3] < 128) continue;
+      const dst = 4 * (y * columns + x);
+      pixels.writeUInt32BE(data.readUInt32BE(src), dst);
+      const light = (data[src] + 2 * data[src + 1] + data[src + 2]) / 4;
+      count++;
+      sum += light;
+      squares += light * light;
+    }
+  }
+  const coverage = count / (columns * rows);
+  assert.ok(coverage >= 0.25 && (lines || coverage <= 0.995), `${file}: missing bubble silhouette`);
+  // Look for contrast inside the artwork, independently of the transparent margin.
+  assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat bubble interior`);
+  return { pixels, width, height };
+}
+
+function checkBubbleImages(directory, names, { lines }) {
+  const seen = new Map();
+  let size;
+  for (const name of names) {
+    const file = join(directory, name + '.png');
+    const { pixels, width, height } = sampleBubble(file, lines);
+    if (lines) {
+      size ??= [width, height];
+      assert.deepEqual([width, height], size, `${file}: inconsistent line dimensions`);
+    }
+    for (const [other, previous] of seen) {
+      let outline = 0, changed = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (!!pixels[i + 3] !== !!previous[i + 3]) {
+          outline++;
+          changed++;
+        } else if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]),
+          Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) changed++;
+      }
+      // Lines can share a theme, in which case only the text may differ.
+      // A recolor or a few changed pixels cannot stand in for a separate theme.
+      const total = pixels.length / 4;
+      assert.ok(lines ? changed / total >= 0.001 : outline / total >= 0.005 && changed / total >= 0.02,
+        `${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
+    }
+    seen.set(name, pixels);
+  }
+}
+
+function checkBubbles(directory, actual, expected) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a bubbles object');
+  fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
+  const names = ['welcome', ...replyGroups.flatMap((group, i) =>
+    expected.replies[i].map((_, j) => `${group}-${j + 1}`))];
+  checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
+  checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
+}
+
+export function checkDefault(file, mac) {
   const s = starmoon();
-  const files = mac ? ['dist/mac-selftest/results.json'] : globSync('dist/windows-test/*/report.json');
-  assert.equal(files.length, 1, 'expected a single native report');
-  const directory = dirname(files[0]);
-  const r = readReport(files[0]);
+  const directory = dirname(file);
+  const r = readReport(file);
   fields(r, {
     physical_tiles: s.used.length, transition_tiles: s.transitions.length, transition_seen: s.transitions,
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
+  checkLife(r.life, mac);
+  checkBubbles(directory, r.bubbles, s.bubbles);
   checkGlide(r, mac);
   if (mac) {
     fields(r, {
@@ -184,7 +299,7 @@ function checkDefault(mac) {
     fields(r, {
       passed: true, abi: 1, hidden: true, upgraded: true, reopens: 3, actions: s.codes.length,
       tiles: s.actionFrames.length, swatTiles: s.swats.length, performanceTiles: s.shows.length,
-      replies: s.replies.reduce((a, b) => a + b), panels: 4, clockTestMs: 360000, pngs: winPreviews.length,
+      replies: s.replies.reduce((a, b) => a + b), panels: 5, clockTestMs: 360000, pngs: winPreviews.length,
       zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
     });
     assert.ok(Number.isInteger(r.autonomousShows) && r.autonomousShows >= 15, 'autonomousShows');
@@ -193,6 +308,10 @@ function checkDefault(mac) {
       r.flightSamples > 0 && r.flightSamples * 3 < r.flightTicks, 'flightSamples');
   }
   checkPreviews(directory, mac ? macPreviews : winPreviews);
+  if (!mac) {
+    const pngs = readdirSync(directory, { withFileTypes: true }).filter(f => f.isFile() && /\.png$/i.test(f.name));
+    assert.equal(pngs.length, r.pngs, 'Windows root PNG count');
+  }
 }
 
 const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
@@ -238,7 +357,7 @@ function checkGridImage(file, color) {
   }
 }
 
-function checkGrid(stage, mac) {
+export function checkGrid(stage, mac, directory = join('dist/pack-test', stage)) {
   const grid = pack(`assets/tests/fixtures/grid-${stage}.json`);
   const { m, event, manual, physical } = grid;
   const expanded = stage === 'b';
@@ -262,13 +381,12 @@ function checkGrid(stage, mac) {
   assert.equal(face, menu);
   assert.equal(zone.id, expanded ? 'flash' : 'tap');
   assert.equal(physical(hold.frames[0]), expanded ? 7 : 0);
-  const directory = join('dist/pack-test', stage);
   const r = readReport(join(directory, 'report.json'));
   fields(r, {
     passed: true, id: m.id, default_name: m.defaultName, cell: m.cell, columns: m.columns, rows: m.rows,
     baseline: m.baseline, menu: labels, samples_ms: samples, menu_clip: menu.id, face_clip: face.id,
     zone_clip: zone.id, end_clip: sit.id, alpha_hit: true, corner_passthrough: true,
-    hold_tile: physical(hold.frames[0]),
+    hold_tile: physical(hold.frames[0]), welcome_bubble: 1, greet_bubble: 1,
   });
   if (mac) fields(r, { version: m.version, menu_first_clips: ids, reduced_clip: menu.id });
   for (const key of mac ? ['ledge_error_pt', 'ledge_error_104_pt'] : ['ledge_error_pt']) {
@@ -300,8 +418,13 @@ function checkGrid(stage, mac) {
   }
 }
 
-assert.ok(['darwin', 'win32'].includes(process.platform), 'expected a native desktop host');
-const mac = process.platform === 'darwin';
-checkDefault(mac);
-checkGrid('a', mac);
-checkGrid('b', mac);
+// Node 22.12 predates import.meta.main.
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
+  assert.ok(['darwin', 'win32'].includes(process.platform), 'expected a native desktop host');
+  const mac = process.platform === 'darwin';
+  const files = mac ? ['dist/mac-selftest/results.json'] : globSync('dist/windows-test/*/report.json');
+  assert.equal(files.length, 1, 'expected a single native report');
+  checkDefault(files[0], mac);
+  checkGrid('a', mac);
+  checkGrid('b', mac);
+}

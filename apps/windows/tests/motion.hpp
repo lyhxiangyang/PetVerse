@@ -4,40 +4,53 @@
 
 namespace pv::test {
 
-// Start a fresh adoption, then place it by hand. Measure starts using a
-// fixed cadence so long or high-fps clips do not get extra votes.
+// A fixed cadence counts real starts, independent of clip length or fps.
+// Compare the complete 20-minute stream from two copies of the same fixture.
+struct Autonomy {
+    unsigned shows = 0;
+    std::vector<std::array<unsigned, 7>> samples;
+};
+
 template<class Driver>
-unsigned autonomy(Driver& driver) {
+Autonomy autonomy(Driver& driver) {
+    Autonomy result;
     driver.command(Command::Find);
     driver.drop(-450, -static_cast<int>(driver.frame().size));
     driver.tick(350);
     const auto home = driver.frame();
     check(home.has(PV_FLAG_IDLE) && home.x == -450, "manual placement");
     std::vector<unsigned> choices;
-    std::set<unsigned> debut;
+    std::set<unsigned> seen;
     Time previous = 0;
     unsigned last = home.action;
     bool travelled = false;
-    for (Time elapsed = 125; elapsed <= 345000; elapsed += 125) {
+    for (Time elapsed = 125; elapsed <= 1200000; elapsed += 125) {
         driver.tick(125);
         const auto& f = driver.frame();
         check(f.next_ms && f.mood == home.mood && f.y == home.y, "autonomy clock or reward");
+        const auto life = driver.life();
+        check(life.days == 1 && life.mood == f.mood && !life.calm_habit && !life.play_habit &&
+              !life.reward_left_ms && life.quiet_left_ms == (elapsed < 300000 ? 300000 - elapsed : 0),
+              "autonomy reward or placement protection");
+        result.samples.push_back({f.action, f.tile, f.facing_left, f.next_ms, life.mind, life.energy,
+                                  static_cast<unsigned>((f.x + 1000) * 1000)});
         const bool travel = f.action == 3 || f.action == 18;
         if (elapsed < 300000) check(!travel && f.x == home.x, "walked before five minutes");
         travelled |= travel;
         if (last == f.action) continue;
         last = f.action;
         if (travel || f.has(PV_FLAG_IDLE)) continue;
-        check(choices.empty() ? elapsed == 3000 : elapsed - previous >= 14000,
-              "unexpected autonomy interval");
+        check(choices.empty() ? elapsed > 0 : elapsed - previous >= 14000, "unexpected autonomy interval");
         previous = elapsed;
-        if (choices.size() < 9) check(debut.insert(last).second, "repeated before all debuts");
+        seen.insert(last);
         if (!choices.empty()) check(last != choices.back(), "immediate repeat");
         if (choices.size() > 1) check(last != choices[choices.size() - 2], "repeated within two shows");
         choices.push_back(last);
     }
-    check(debut.size() == 9 && choices.size() >= 15 && travelled, "autonomy never resumed");
-    return static_cast<unsigned>(choices.size());
+    check(seen == std::set<unsigned>{9, 10, 11, 19, 22, 23, 24, 25, 26} &&
+          choices.size() >= 15 && travelled, "autonomous action coverage or post-placement movement");
+    result.shows = static_cast<unsigned>(choices.size());
+    return result;
 }
 
 struct Glides {

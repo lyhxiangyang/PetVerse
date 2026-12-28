@@ -185,6 +185,7 @@ Assets::Assets(Core& core, const fs::path& folder) {
     displayName = core.text(PV_TEXT_DISPLAY_NAME);
     defaultName = core.text(PV_TEXT_DEFAULT_NAME);
     welcome = core.text(PV_TEXT_WELCOME);
+    welcomeBubble = core.welcomeBubble();
     help = core.text(PV_TEXT_HELP);
     g::Bitmap badge(48, 48, PixelFormat32bppPARGB);
     {

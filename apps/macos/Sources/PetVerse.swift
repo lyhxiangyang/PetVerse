@@ -92,6 +92,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 enum PetVerse {
     @MainActor static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
+        PackStage.mark(.application)
         let app = NSApplication.shared
         let mode = args.first
         var preview: Artwork?
@@ -107,10 +108,14 @@ enum PetVerse {
             // desktop, or creating any normal application surfaces.
             switch mode {
             case "--self-test-pack" where args.count == 3:
+                PackStage.mark(.artwork)
                 let art = try Artwork(directory: directory(1))
-                _ = app.setActivationPolicy(.prohibited)
+                PackStage.mark(.activation)
+                if !app.setActivationPolicy(.prohibited) { PackStage.mark(.policyRejected) }
+                PackStage.mark(.launch)
                 app.finishLaunching()
                 try SelfTest(art: art, output: directory(2)).testPack()
+                PackStage.mark(.returned)
                 return
             case "--character-pack" where args.count == 2:
                 preview = try Artwork(directory: directory(1))
