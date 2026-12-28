@@ -1,5 +1,6 @@
 //! 过渡只选原画。物理、行为截止和随机数仍由 Pet 和 Routine 推进。
-use crate::action::Action;
+use crate::action::{Action, CLIPS};
+use crate::physics::Trip;
 
 // 两条原画在正坐相接。索引是姿势之间的分界，正趴 → 正坐 → 侧身。
 const PATH: [u32; 8] = [226, 225, 224, 223, 227, 228, 229, 230];
@@ -7,22 +8,19 @@ const PATH: [u32; 8] = [226, 225, 224, 223, 227, 228, 229, 230];
 pub(crate) enum Pose {
     Loaf = 0,
     Front = 4,
+    HeadTurn = 5,
+    Crouch = 7,
     Side = 8,
 }
 
 impl Pose {
     pub fn of(action: Action) -> Self {
         match action {
-            Action::Loaf => Self::Loaf,
-            Action::Stand
-            | Action::Pat
-            | Action::Walk
-            | Action::Run
-            | Action::Look
-            | Action::StarPlay
-            | Action::Rest
-            | Action::Pounce
-            | Action::Swat => Self::Side,
+            Action::Loaf | Action::Rest => Self::Loaf,
+            // 玩星仍坐着，只偏头。张望、低拨和扑星的收势都是屈腿侧身。
+            Action::StarPlay => Self::HeadTurn,
+            Action::Look | Action::Pounce | Action::Swat => Self::Crouch,
+            Action::Stand | Action::Pat | Action::Walk | Action::Run => Self::Side,
             _ => Self::Front,
         }
     }
@@ -66,7 +64,7 @@ impl Transition {
             let offset = if keep && i == 0 {
                 0
             } else {
-                ((i + 1) * (count + 1)) / (len + 1) - 1
+                ((i + 1) * (count + 1) + len / 2) / (len + 1) - 1
             };
             *tile = PATH[if first < end {
                 first + offset
@@ -96,50 +94,87 @@ impl Transition {
     }
 }
 
-// 原图小跑第 2、6、7 拍（从 0 计）腾空。每一段都从支撑爪起步，
-// 收尾两拍连续触地，即便宿主错过最后一个极短的尾拍也能踏稳。
-fn run_phase(duration: u64) -> u64 {
-    let last = (duration - 1) * 24 / 1_000;
-    [0, 3, 1, 4, 5]
-        .into_iter()
-        .find(|offset| matches!((last + offset) % 8, 1 | 4 | 5))
-        .unwrap()
+// 记录本段迈出第一步的时刻和支撑相位。改变窗沿宽度时只重算前方的路程。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gait {
+    start: u64,
+    phase: u64,
 }
 
-pub(crate) fn stride(
-    action: Action,
-    now: u64,
-    mut start: u64,
-    mut end: u64,
-    turn: Option<u64>,
-) -> (u32, u32) {
-    // 转向前收爪，经过近正面姿势才换朝向。高速下缩短静态姿势，
-    // 每格滑动不超过 0.04 身位。中段始终以原画套准的 24 fps 前进。
-    if let Some(pivot) = turn {
-        let tick = if action == Action::Run { 16 } else { 24 };
-        let enter = pivot.saturating_sub(2 * tick).max(start);
-        let exit = (pivot + 2 * tick).min(end);
-        if (enter..exit).contains(&now) {
-            let i = (now + 2 * tick - pivot) / tick;
-            return (
-                [230, 227, 227, 230][i as usize],
-                ((pivot + (i + 1) * tick - 2 * tick).min(exit) - now) as u32,
-            );
-        }
-        if now < enter {
-            end = enter;
+impl Gait {
+    // 高速折返的静态姿势每格最多平移 0.04 身位。
+    fn tick(action: Action) -> u64 {
+        if action == Action::Run { 16 } else { 21 }
+    }
+
+    pub fn cancel_entry(&mut self, now: u64) {
+        self.start = self.start.min(now);
+    }
+
+    pub fn new(action: Action, start: u64, trip: Trip) -> Self {
+        let end = trip.turn_at().map_or(trip.until, |pivot| {
+            pivot.saturating_sub(3 * Self::tick(action))
+        });
+        Self::leg(action, start, end)
+    }
+
+    fn leg(action: Action, start: u64, end: u64) -> Self {
+        // 小跑从 0 数起的 2、6、7 拍腾空。选取一拍支撑爪起步，末两拍
+        // 连续触地，即便宿主错过最后一个极短的尾拍也能踏稳。
+        let phase = if action == Action::Run && end > start {
+            let last = (end - start - 1) * 24 / 1_000;
+            [0, 3, 1, 4, 5]
+                .into_iter()
+                .find(|offset| matches!((last + offset) % 8, 1 | 4 | 5))
+                .unwrap()
         } else {
-            start = exit;
+            0
+        };
+        Self { start, phase }
+    }
+
+    pub fn current(self, action: Action, now: u64, trip: Trip) -> Self {
+        if let Some(pivot) = trip.turn_at().filter(|&p| now >= p) {
+            Self::leg(action, pivot + 3 * Self::tick(action), trip.until)
+        } else {
+            self
         }
     }
-    let age = now - start;
-    let phase = if action == Action::Run {
-        run_phase(end - start)
-    } else {
-        0
-    };
-    let clip = crate::action::CLIPS[action as usize - 1];
-    let tile = clip.start + ((age * 24 / 1_000 + phase) % u64::from(clip.count)) as u32;
-    let next = action.next_tile_ms(age).min(16).min((end - now) as u32);
-    (tile, next)
+
+    pub fn frame(self, action: Action, now: u64, trip: Trip) -> (u32, u32) {
+        let tick = Self::tick(action);
+        let leg = self.current(action, now, trip);
+        let mut end = trip.until;
+        // 进弯先收爪，星尾藏到背后时才换向。出弯的三拍也跟着当前腿段，
+        // 因此途中重算窗沿不会重播转身。
+        if let Some(pivot) = trip.turn_at().filter(|&p| now < p) {
+            if pivot - now <= 3 * tick {
+                return turn_frame(pivot - now, tick, true);
+            }
+            end = pivot - 3 * tick;
+        }
+        if now < leg.start {
+            let (tile, delay) = turn_frame(leg.start - now, tick, false);
+            return (tile, delay.min((end - now) as u32));
+        }
+        let age = now - leg.start;
+        let clip = CLIPS[action as usize - 1];
+        let mut offset = (age * 24 / 1_000 + leg.phase) % u64::from(clip.count);
+        // 只有窗沿突然缩短、原定落脚点消失时才需要提前踏地。
+        if action == Action::Run && end - now <= u64::from(action.next_tile_ms(age)) {
+            offset = match offset {
+                2 => 3,
+                6 | 7 => 0,
+                n => n,
+            };
+        }
+        let next = action.next_tile_ms(age).min(16).min((end - now) as u32);
+        (clip.start + offset as u32, next)
+    }
+}
+
+fn turn_frame(remaining: u64, tick: u64, entering: bool) -> (u32, u32) {
+    let i = ((remaining - 1) / tick) as u32;
+    let tile = if entering { 228 + i } else { 230 - i };
+    (tile, (1 + (remaining - 1) % tick).min(16) as u32)
 }

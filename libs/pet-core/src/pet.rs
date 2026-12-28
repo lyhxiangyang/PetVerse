@@ -4,10 +4,11 @@ use crate::physics::{Bounds, Climb, Flight, Trip, body};
 use crate::pointer::{Play, Pointer};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
-use crate::transition::{Pose, Transition, stride};
+use crate::transition::{Gait, Pose, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 
 const LAND_MS: u64 = 350;
+const LAND_TURN_MS: u64 = LAND_MS - 167;
 const QUIET_MS: u64 = 300_000;
 const HOVER_COOLDOWN_MS: u64 = 6_000;
 const INVITE_COOLDOWN_MS: u64 = 45_000;
@@ -23,6 +24,7 @@ enum Mode {
         action: Action,
         manual: bool,
         trip: Trip,
+        gait: Gait,
     },
     Pat,
     Held,
@@ -161,6 +163,7 @@ impl Pet {
                     action,
                     manual,
                     trip,
+                    ..
                 } = &mut self.mode
                 {
                     let dx = support.window.left - old.window.left;
@@ -196,10 +199,33 @@ impl Pet {
     }
 
     fn set_mode(&mut self, mode: Mode) {
-        self.transition = self.approach(mode);
+        self.begin(mode, self.approach(mode));
+    }
+
+    fn begin(&mut self, mode: Mode, transition: Transition) {
+        self.transition = transition;
         self.pointer.clear();
         self.mode = mode;
         self.since = self.now;
+    }
+
+    fn current_transition(&self) -> Option<(u32, u32)> {
+        if self.profile.prefs.reduced {
+            return None;
+        }
+        if let Some(frame) = self.transition.sample(self.now) {
+            return Some(frame);
+        }
+        if let Mode::Travel {
+            action, trip, gait, ..
+        } = self.mode
+        {
+            if self.now < trip.until {
+                let frame = gait.frame(action, self.now, trip);
+                return (frame.0 >= 223).then_some(frame);
+            }
+        }
+        None
     }
 
     fn approach(&self, mode: Mode) -> Transition {
@@ -211,7 +237,7 @@ impl Pet {
                 Pose::Side,
                 Pose::Front,
                 None,
-                self.now + LAND_MS - 167,
+                self.now + LAND_TURN_MS,
                 4,
                 24,
             );
@@ -223,20 +249,17 @@ impl Pet {
                 125 => (2, 24),
                 _ => (1, 24),
             },
-            Mode::Hover { .. } => (2, 24),
-            Mode::Pat => (1, 24),
-            Mode::Travel {
-                action: Action::Run,
-                ..
-            } => (2, 64),
-            Mode::Travel { .. } => (2, 48),
-            // 拖起、飞行、攀爬、分区、逗玩和手动表演直接使用本动作的第一格。
+            Mode::Perform(Action::Wash | Action::Yawn) if self.autonomous() => (2, 24),
+            // 悬停从趴卧起身完整经过四格，84 ms 内抬头，首个动作格仍有 41 ms。
+            Mode::Hover { .. } => (4, 48),
+            Mode::Pat => (2, 48),
+            // 拖起、飞行、攀爬、分区、逗玩和击掌直接使用本动作的第一格。
             _ => return Transition::default(),
         };
         Transition::join(
             self.mode.pose(),
             mode.pose(),
-            self.transition.sample(self.now),
+            self.current_transition(),
             self.now,
             limit,
             fps,
@@ -245,8 +268,7 @@ impl Pet {
 
     fn settle(&mut self) {
         self.routine.settle(self.now, self.profile.habit);
-        self.set_mode(Mode::Still(Action::Front));
-        self.transition = Transition::default();
+        self.begin(Mode::Still(Action::Front), Transition::default());
     }
 
     fn rest(&mut self) {
@@ -453,7 +475,7 @@ impl Pet {
         if self.autonomous() {
             self.routine.settle(self.now, self.profile.habit);
             if matches!(self.mode, Mode::Still(_)) {
-                self.set_mode(Mode::Still(Action::Front));
+                self.begin(Mode::Still(Action::Front), Transition::default());
             }
         } else {
             match self.mode {
@@ -481,6 +503,13 @@ impl Pet {
         }
         let delta = self.size() - f64::from(prefs.size);
         self.profile.prefs = prefs;
+        if prefs.reduced && !before.reduced {
+            // 手动走跑和抚摸仍可继续。取消当前起势，恢复动效时不回放。
+            self.transition = Transition::default();
+            if let Mode::Travel { gait, .. } = &mut self.mode {
+                gait.cancel_entry(self.now);
+            }
+        }
         if delta != 0. {
             self.x += delta / 2.;
             self.y += if self.support.is_some() {
@@ -650,7 +679,6 @@ impl Pet {
     }
 
     fn start_trip(&mut self, action: Action, manual: bool) {
-        self.pointer.clear();
         let ms = self.routine.trip_ms(action, manual);
         self.travel(action, manual, ms);
     }
@@ -658,15 +686,55 @@ impl Pet {
     fn travel(&mut self, action: Action, manual: bool, ms: u64) {
         let speed = self.body() * if action == Action::Run { 2.5 } else { 1. };
         if let Some(trip) = Trip::new((self.x, self.left), self.limits(), speed, self.now, ms) {
-            self.left = trip.sample(self.now).1;
-            self.set_mode(Mode::Travel {
-                action,
-                manual,
-                trip,
-            });
+            let left = trip.sample(self.now).1;
+            // 同向重新规划时，保留已经迈出的那一拍及剩余的过渡。
+            let (entry, gait) = match self.mode {
+                Mode::Travel {
+                    action: old,
+                    trip: prior,
+                    gait,
+                    ..
+                } if old == action && self.left == left => {
+                    (self.transition, gait.current(action, self.now, prior))
+                }
+                _ => {
+                    let entry = self.start_step(action, left);
+                    (entry, Gait::new(action, entry.end().max(self.now), trip))
+                }
+            };
+            self.left = left;
+            self.begin(
+                Mode::Travel {
+                    action,
+                    manual,
+                    trip,
+                    gait,
+                },
+                entry,
+            );
         } else {
             self.rest();
         }
+    }
+
+    fn start_step(&self, action: Action, left: bool) -> Transition {
+        if self.profile.prefs.reduced {
+            return Transition::default();
+        }
+        let from = if left != self.left && matches!(self.mode.pose(), Pose::Side | Pose::Crouch) {
+            Pose::Front
+        } else {
+            self.mode.pose()
+        };
+        let fps = if action == Action::Run { 64 } else { 48 };
+        Transition::join(
+            from,
+            Pose::Side,
+            self.current_transition(),
+            self.now,
+            2,
+            fps,
+        )
     }
 
     fn decide(&mut self) {
@@ -795,12 +863,14 @@ impl Pet {
         let mut special_tile = None;
         let (action, mut next_ms) = match self.mode {
             Mode::Still(pose) => (pose, idle_ms.min(pose.next_tile_ms(age))),
-            Mode::Travel { action, trip, .. } => {
+            Mode::Travel {
+                action, trip, gait, ..
+            } => {
                 let start = self.transition.end().max(self.since);
                 if prefs.reduced || self.now < start {
                     (action, 16.min((trip.until - self.now) as u32))
                 } else {
-                    let (tile, delay) = stride(action, self.now, start, trip.until, trip.turn_at());
+                    let (tile, delay) = gait.frame(action, self.now, trip);
                     special_tile = Some(tile);
                     (action, delay)
                 }
@@ -816,11 +886,14 @@ impl Pet {
             }
             Mode::Air(..) => (Action::Fall, 16),
             Mode::Land => {
-                let delay = if prefs.reduced {
+                let delay = if prefs.reduced || self.transition.end() == 0 {
+                    special_tile = Some(Action::Land.tile(0, true));
                     42
-                } else if age < 183 {
+                } else if age < LAND_TURN_MS {
                     special_tile = Some(42 + (age * 24 / 1_000).min(3) as u32);
-                    Action::Land.next_tile_ms(age).min((183 - age) as u32)
+                    Action::Land
+                        .next_tile_ms(age)
+                        .min((LAND_TURN_MS - age) as u32)
                 } else {
                     42
                 };
