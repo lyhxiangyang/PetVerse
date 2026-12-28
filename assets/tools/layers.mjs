@@ -1,7 +1,6 @@
-// Additional key art is kept at the resolution of the transparent source
-// sheets. Everything below runs at pack time, never in the native players.
+// 离线分层与面积采样。运行时只读取已合成的图集。
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import fs from 'node:fs'
 import { decode, surface, tile } from './png.mjs'
 import { over, place } from './motion.mjs'
 
@@ -11,8 +10,8 @@ export const band = (v, center, inner, outer) => ramp(Math.abs(v - center), oute
 export const cycle = draw => Array.from({ length: 8 }, (_, i) => draw(i))
 export const bend = (src, map) => place(src, 0, 0, 0, 0, 0, 256, map)
 
-export function sheet(file, width, height) {
-  const image = decode(readFileSync(new URL('../source/' + file, import.meta.url)), false)
+export function sheet(file, width, height, requireSRGB = false) {
+  const image = decode(fs.readFileSync(new URL('../source/' + file, import.meta.url)), requireSRGB)
   assert.deepEqual([image.width, image.height], [width, height])
   return image
 }

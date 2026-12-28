@@ -4,7 +4,7 @@ import { over, place, stitch } from './motion.mjs'
 import { surface, tile } from './png.mjs'
 
 function keys(file) {
-  const poses = sheet(file, 512, 512)
+  const poses = sheet(file, 512, 512, true)
   return [0, 1, 2, 3].map(i => tile(poses, i))
 }
 

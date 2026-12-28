@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { copy, decode, encode, surface } from './png.mjs'
+import { copy, encode, surface } from './png.mjs'
+import { sheet } from './layers.mjs'
 import { animate } from './motion.mjs'
 import { extraActions } from './play.mjs'
 import { newActions } from './curiosity.mjs'
@@ -23,8 +24,7 @@ export function finalize(image, name, minimum = .25) {
 }
 
 export function render() {
-  const source = decode(readFileSync(new URL('../source/poses.png', import.meta.url)))
-  assert.deepEqual([source.width, source.height], [1536, 1024])
+  const source = sheet('poses.png', 1536, 1024, true)
   const portrait = finalize(copy(surface(512, 512), source, 0, 0, 1024, 512, 512, 512), 'portrait')
   const frames = animate(source, swat())
   assert.equal(frames.length, 47)

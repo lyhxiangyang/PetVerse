@@ -6,7 +6,7 @@ import { copy, decode, encode, surface } from './png.mjs'
 import { cut } from './layers.mjs'
 
 const [, , input, output] = process.argv
-assert(input && output, '用法：node assets/tools/prepare-chase.mjs 原画目录 输出目录')
+assert(input && output, '请运行 node assets/tools/prepare-chase.mjs 原画目录 输出目录')
 mkdirSync(output, { recursive: true })
 
 // 每行依次为原画裁切框、等比缩放、格内横纵偏移。保留每个姿势在分层合成前的直通 RGBA。
