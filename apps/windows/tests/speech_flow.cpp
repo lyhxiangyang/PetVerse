@@ -143,8 +143,8 @@ void PromptTest::sequence() {
         waitForDisplay();
         const auto shown = app.now();
         const auto state = app.core_.proactive();
-        require(state.kind == (i == 1 ? PV_PRO_SAY : PV_PRO_ASK) && (i == 0 || shown - previous >= 3600000),
-                "unexpected fixed invitation sequence or short cooldown");
+        require(i == 0 || shown - previous >= 3600000, "delivery before one-hour cooldown");
+        require(state.kind == (i == 1 ? PV_PRO_SAY : PV_PRO_ASK), "unexpected fixed invitation sequence");
         previous = shown;
         const auto index = state.kind == PV_PRO_ASK ? 1u : 0u;
         require(state.remaining_ms > 1, "missing reading duration");

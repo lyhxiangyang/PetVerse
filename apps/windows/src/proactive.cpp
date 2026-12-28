@@ -145,12 +145,10 @@ void App::serviceSpeech(bool due, bool recheck) {
                 if (!decision(state, PV_PRO_READ)) withdrawSpeech();
             }
         }
-    } else if (speechBlocked_ || (state.flags & PV_PRO_DIRTY)) {
-        // A retry deadline is exclusively for the pending write. Even if
-        // sync commits it, never turn that same callback into an idle poll.
-        decision(state, PV_PRO_ENV);
-    } else if (due && !state.token) {
-        if (decision(state, PV_PRO_POLL) && state.phase == PV_PRO_PREPARED) deliver(state);
+    } else if (!state.token) {
+        const auto op = speechWake(state, speechBlocked_);
+        if ((due || op == PV_PRO_ENV) && decision(state, op) &&
+            op == PV_PRO_POLL && state.phase == PV_PRO_PREPARED) deliver(state);
     }
     // Showing and withdrawing can both change the animation deadline.
     step(true);

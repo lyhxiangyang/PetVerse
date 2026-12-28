@@ -15,6 +15,19 @@ bool enabledItem(HMENU menu, UINT command) {
     }
     return false;
 }
+
+bool hasNotice(HMENU menu, const wchar_t* expected) {
+    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+        if (const auto child = GetSubMenu(menu, i)) {
+            if (hasNotice(child, expected)) return true;
+        } else {
+            wchar_t label[80]{};
+            if (GetMenuStringW(menu, static_cast<UINT>(i), label, 80, MF_BYPOSITION) > 0 &&
+                std::wcscmp(label, expected) == 0) return true;
+        }
+    }
+    return false;
+}
 }
 
 void PromptTest::menu(Command choice) {
@@ -197,6 +210,66 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     scenario(L"撤下", [](PromptTest& test) { test.interruption(); });
     scenario(L"降级", [](PromptTest& test) { test.environment(); });
     scenario(L"撤权", [](PromptTest& test) { test.revoke(); });
+    // The native upgrade check independently requires this system component.
+    // Keep the lock real, including when a second permission change fails.
+    if (test::FixtureDatabase writer; writer.available()) {
+        scenario(L"补存", [&](PromptTest& test) {
+            auto& app = test.app;
+            test.enable();
+            test.waitForDisplay();
+            const auto reads = app.testSignals_.reads;
+            writer.open(root / L"补存.sqlite3");
+            writer.run("CREATE TEMP TABLE original AS SELECT revision FROM pet_proactive;"
+                       "CREATE TEMP TABLE verified(n INTEGER CHECK(n=1)); BEGIN IMMEDIATE;");
+            test.advance(15000);
+            const auto menu = app.menu();
+            const bool notice = hasNotice(menu, L"记录待保存，暂不主动说话");
+            DestroyMenu(menu);
+            require(notice && !app.prompt_.window() && app.core_.proactive().missed == 1,
+                    "missing pending receipt notice");
+            for (const Time wait : {60000u, 120000u}) {
+                const auto pending = app.core_.proactive();
+                require((pending.flags & (PV_PRO_DIRTY | PV_PRO_SAMPLE)) == PV_PRO_DIRTY &&
+                        pending.next_ms == wait && app.nextWake(app.now()) == wait,
+                        "pending write lost its deadline");
+                const auto gates = app.testSignals_.gates;
+                test.advance(wait - 1);
+                require(app.testSignals_.gates == gates, "early retry");
+                if (wait == 120000) writer.run("ROLLBACK;");
+                test.advance(1);
+                require(!app.prompt_.window() && app.testSignals_.reads == reads &&
+                        !(app.core_.proactive().flags & PV_PRO_SAMPLE), "retry sampled or replayed");
+            }
+            require(!(app.core_.proactive().flags & PV_PRO_DIRTY) && app.speech_.active(),
+                    "successful retry did not rearm");
+            writer.run("INSERT INTO verified SELECT count(*) FROM pet_proactive p, original o "
+                       "WHERE p.revision=o.revision+1 AND p.missed=1 AND p.last_shown_ms=1704067380000;");
+            writer.close();
+        });
+        scenario(L"设置写锁", [&](PromptTest& test) {
+            auto& app = test.app;
+            test.enable();
+            writer.open(root / L"设置写锁.sqlite3");
+            writer.run("BEGIN IMMEDIATE;");
+            test.menu(Command::IdleTime);
+            test.menu(Command::IdleTime);
+            const auto pending = app.core_.proactive();
+            const auto menu = app.menu();
+            const bool notices = hasNotice(menu, L"未保存，未开启") &&
+                                 hasNotice(menu, L"本次已停，设置待保存");
+            DestroyMenu(menu);
+            require(notices && pending.options == PV_PRO_ON &&
+                    pending.saved_options == (PV_PRO_ON | PV_PRO_IDLE) &&
+                    (pending.flags & PV_PRO_DIRTY), "new grant hidden by pending revocation");
+            writer.run("ROLLBACK;");
+            writer.close();
+            test.advance(pending.next_ms);
+            const auto saved = app.core_.proactive();
+            require(saved.options == PV_PRO_ON && saved.saved_options == PV_PRO_ON &&
+                    !(saved.flags & PV_PRO_DIRTY) && !app.testSignals_.reads,
+                    "retry restored failed idle grant");
+        });
+    }
     scenario(L"悬停离开", [](PromptTest& test) {
         auto& app = test.app;
         test.menu(Command::Speak);
@@ -319,10 +392,12 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
                 "speech broke body press / double-click");
     });
     Calendar reopen{};
+    // Fixed 09:00 UTC+8 start. Each display is selected by the real core
+    // on its own deadline. Do not force a line or synthesize a receipt.
     scenario(L"冷却", [&](PromptTest& test) {
         test.sequence();
         reopen = test.app.testCalendar_;
-    });
+    }, 3600000);
     core.open(root / L"冷却.sqlite3");
     {
         App app(core, assets, true);

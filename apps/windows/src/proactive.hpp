@@ -17,6 +17,12 @@ inline bool canSpeak(const PvProactiveState& state) {
            (state.options & (PV_PRO_ON | PV_PRO_MUTED)) == PV_PRO_ON;
 }
 
+// Choose before syncing the clock. A successful retry can clear DIRTY
+// during sync, but this wake must never start an idle observation.
+inline unsigned speechWake(const PvProactiveState& state, bool blocked) {
+    return blocked || (state.flags & PV_PRO_DIRTY) ? PV_PRO_ENV : PV_PRO_POLL;
+}
+
 inline bool needsIdle(const PvProactiveState& state, unsigned op, unsigned gate) {
     return canSpeak(state) && !(state.flags & PV_PRO_DIRTY) &&
            (state.options & PV_PRO_IDLE) && (state.flags & PV_PRO_SAMPLE) &&

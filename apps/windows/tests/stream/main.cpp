@@ -1,5 +1,6 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
 #include "fixtures.hpp"
+#include "speech.hpp"
 #include "../life.hpp"
 #include <bitset>
 #include <fstream>
@@ -280,6 +281,7 @@ int main(int argc, char** argv) {
                   << " reunion, 30000/30001 ms, display power, 50/199/200 ms hover\n";
         const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
             std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
+        retrySpeech(pack, input);
         Autonomy routine;
         for (const auto prefix : {"first", "second"}) {
             FixedProfile fixed(input, prefix);
