@@ -1,4 +1,4 @@
-// 构建时使用 Node 标准库解析清单。资源中保存 223 + 8 字节的物理格号和
+// 构建时使用 Node 标准库解析清单。资源中保存 223 + 16 字节的物理格号和
 // 清单原文，运行时分别核对共享头文件和随程序交付的 JSON。
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const bytes = readFileSync(process.argv[2]);
 const pack = JSON.parse(bytes.toString('utf8'));
 for (const [key, value] of Object.entries({
-    schema: 2, id: 'H.starmoon', version: '0.4.1', cell: 256, columns: 8, rows: 28,
+    schema: 2, id: 'H.starmoon', version: '0.5.0', cell: 256, columns: 8, rows: 29,
     facing: 'right', baseline: 250, hit: 'alpha',
 })) assert.equal(pack[key], value, key);
 
@@ -32,10 +32,12 @@ assert.equal(start, 223);
 assert.deepEqual(pack.transitions, [
     { id: 'settle', start: 223, count: 4, fps: 24 },
     { id: 'turn', start: 227, count: 4, fps: 24 },
+    { id: 'stalk', start: 231, count: 4, fps: 24 },
+    { id: 'miss', start: 235, count: 4, fps: 24 },
 ], 'transitions');
 
 let next = 0;
-const map = Array.from({ length: start + 8 }, (_, tile) => {
+const map = Array.from({ length: start + 16 }, (_, tile) => {
     if (tile === 46) return 0;
     if ([150, 162, 174, 186, 198, 210].includes(tile)) return 94;
     return next++;

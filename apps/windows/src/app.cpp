@@ -92,12 +92,13 @@ int App::run() {
         check();
         require(status != -1, "message loop");
         if (!status) break;
+        dispatched_ = &message;
         if (!panel_.translate(message)) {
             TranslateMessage(&message);
-            dispatched_ = &message;
             DispatchMessageW(&message);
-            dispatched_ = nullptr;
         }
+        serviceTimer();
+        dispatched_ = nullptr;
         check();
     }
     return 0;
@@ -187,9 +188,12 @@ void App::clearPointer() {
 }
 
 PointerSample App::readPointer() {
+    // 用当前显示的实心像素判断本窗是否被遮挡。指针与宠物的距离
+    // 则交给 nearby，按物理推进后的新位置计算。
     const auto side = sprite_.width();
     const Point body{origin_.x + side / 2, origin_.y + side * 2 / 3};
-    const auto scene = testing_ ? testForeground_ : foregroundScene(pet_, body);
+    if (!hit(body)) return {};
+    const auto scene = testing_ ? (testCovered_ ? 0 : testForeground_) : foregroundScene(pet_, body);
     const auto previous = std::exchange(foreground_, scene);
     if (!scene || (previous && scene != previous) || (testing_ ? testButtons_ : mouseDown()))
         return {};
@@ -203,7 +207,6 @@ PointerSample App::readPointer() {
         if (!GetCursorPos(&pos)) return {};
         p = {static_cast<int>(pos.x), static_cast<int>(pos.y)};
     }
-    if (hit(p)) return {}; // Body entry belongs to WM_MOUSEMOVE.
     return nearby(p, screen_.work, screen_.scale, frame_);
 }
 
@@ -217,20 +220,27 @@ bool App::pendingHighFive() const {
 Time App::nextWake(Time current) const {
     if (!frame_.adopted || suspended_ || inMenu_ || (gesture_.held() && !gesture_.dragging())) return 0;
     const Time frameDelay = pendingHighFive() ? 0 : animation_.remaining(current);
-    return windows_.delay(current, earlier(frameDelay, pointer_.remaining(current)), core_.support() != 0);
+    return windows_.delay(current, earlier(frameDelay, pointer_.remaining(current)),
+                          core_.support() != 0, frame_.action);
 }
 
 void App::schedule() {
-    if (testing_) return;
     const Time current = now();
     const Time delay = nextWake(current);
-    if (!delay) {
-        KillTimer(pet_, tickTimer);
-    } else {
-        if (!timer_.due(current) && timer_.remaining(current) == delay) return;
-        require(SetTimer(pet_, tickTimer, delay, nullptr) != 0, "pet timer");
+    if (!testing_) {
+        if (!delay) KillTimer(pet_, tickTimer);
+        else {
+            if (!timer_.due(current) && timer_.remaining(current) == delay) return;
+            require(SetTimer(pet_, tickTimer, delay, nullptr) != 0, "pet timer");
+        }
     }
     timer_.set(current, delay);
+}
+
+void App::serviceTimer() {
+    // WM_TIMER has lower priority than input. Service an expired clock
+    // after the current gesture, even in a continuous stream of messages.
+    if (!quitting_ && timer_.due(now())) step(true);
 }
 
 void App::step(bool advance) {
@@ -247,7 +257,7 @@ void App::step(bool advance) {
         gesture_.cancel();
         if (!testing_) KillTimer(pet_, clickTimer);
     }
-    if (before.x != frame_.x || before.y != frame_.y || before.size != frame_.size) clearPointer();
+    if (before.size != frame_.size) clearPointer();
     const bool allowed = !syncing_ && !inMenu_ && !gesture_.held() && !gesture_.waiting() &&
                          !hover_.inside() && !feedback_ && panel_.view() == View::Hidden &&
                          !frame_.paused && !frame_.reduced;
@@ -360,13 +370,14 @@ void App::hover(Point point, WPARAM buttons) {
         leaveHover(true);
         return;
     }
+    // 即使当前动作不接受悬停，真实的身体进入也应中止上一段外部引导。
+    clearPointer();
     if (!canHover(frame_.action) || !frame_.adopted || frame_.paused || frame_.reduced || inMenu_ ||
         suspended_ || feedback_ || gesture_.waiting() || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
     }
     if (!hover_.enter(point)) return;
-    clearPointer();
     if (!trackLeave()) {
         hover_.leave();
         return;

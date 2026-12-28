@@ -5,5 +5,6 @@ mod motion;
 mod perform;
 mod profile;
 mod statistics;
+mod tease;
 mod transitions;
 mod windows;

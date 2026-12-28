@@ -147,10 +147,10 @@ extension SelfTest {
         var wrong = original
         wrong.swapAt(95, 96)
         var swapped = original
-        swapped.swapAt(223, 230)
+        swapped.swapAt(231, 238)
         var errors: [(String, Any)] = [
-            ("schema", 1), ("version", "0.4.0"), ("rows", 27), ("cellMap", Array(original.dropLast())),
-            ("cellMap", wrong), ("cellMap", swapped), ("cellMap", [224] + original.dropFirst()),
+            ("schema", 1), ("version", "0.4.1"), ("rows", 28), ("cellMap", Array(original.dropLast())),
+            ("cellMap", wrong), ("cellMap", swapped), ("cellMap", [232] + original.dropFirst()),
             ("cellMap", [-1] + original.dropFirst()), ("cellMap", NSNull()),
             ("transitions", NSNull()), ("transitions", Array(transitions.reversed()))
         ]
@@ -179,10 +179,10 @@ extension SelfTest {
         frame.next_ms = 42
         for action in 0...27 {
             frame.action = UInt32(action)
-            for tile in 0...231 {
+            for tile in 0...239 {
                 frame.tile = UInt32(tile)
                 let valid = (1...26).contains(action) &&
-                    (Artwork.clips[action - 1].tiles.contains(tile) || (223...230).contains(tile))
+                    (Artwork.clips[action - 1].tiles.contains(tile) || (223...238).contains(tile))
                 try expect(Artwork.tile(for: frame) == (valid ? tile : nil), "动作 \(action) 错误地接受或拒绝了格 \(tile)")
             }
         }
@@ -193,12 +193,12 @@ extension SelfTest {
         frame.reduced = 0
         frame.next_ms = 0
         try expect(Artwork.tile(for: frame) == nil, "停在了过渡格")
-        try expect(art.sprite(tile: 231, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
-                   pv_physical_tile(231) == .max, "越界逻辑格未被拒绝")
+        try expect(art.sprite(tile: 239, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
+                   pv_physical_tile(239) == .max, "越界逻辑格未被拒绝")
         try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
         let physical = Set((0..<Artwork.tileCount).map { pv_physical_tile(UInt32($0)) })
-        try expect(physical == Set(0..<224) && pv_physical_tile(95) == 94 &&
-                   (223...230).map { pv_physical_tile($0) } == Array(216...223), "图集映射缺格或错位")
+        try expect(physical == Set(0..<232) && pv_physical_tile(95) == 94 &&
+                   (223...238).map { pv_physical_tile($0) } == Array(216...231), "图集映射缺格或错位")
         for tile in [46, 150, 162, 174, 186, 198, 210] {
             let first = tile == 46 ? 0 : 95
             let sprite = try require(art.sprite(tile: first, pixels: 192), "缺少复用格")
@@ -251,7 +251,7 @@ extension SelfTest {
         try write(sheet, "actions")
         let actions = checked.subtracting(Artwork.transitionTiles)
         let transitions = checked.intersection(Artwork.transitionTiles)
-        try expect(actions == Set(0..<223) && transitions == Set(223...230), "图集动作格或过渡格缺失")
+        try expect(actions == Set(0..<223) && transitions == Set(223...238), "图集动作格或过渡格缺失")
         facts["atlas_frames"] = actions.count
         facts["transition_tiles"] = transitions.count
         facts["physical_tiles"] = physical.count
@@ -333,8 +333,9 @@ extension SelfTest {
             for (i, pair) in samples.enumerated() {
                 for (index, sample) in pair.enumerated() {
                     let body = index == 1
-                    let point = body && (223...226).contains(tile) ? CGPoint(x: sample.x, y: sample.y - 16) : sample
-                    try expect((pet.hitTest(point) === pet) == body, "自有视图逐像素命中错误")
+                    let lowPose = (223...226).contains(tile) || (231...234).contains(tile)
+                    let point = body && lowPose ? CGPoint(x: sample.x, y: sample.y - 16) : sample
+                    try expect((pet.hitTest(point) === pet) == body, "自有视图逐像素命中错误，帧 \(tile)，样本 \(i)")
                     let actual = target(point)
                     let owner = actual == upper.windowNumber ? "桌宠" : (actual == lower.windowNumber ?
                         "下层自有窗口" : (actual == 0 ? "未命中任何窗口" : "未命中自有窗口"))

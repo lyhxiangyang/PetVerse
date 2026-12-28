@@ -74,6 +74,7 @@ class App {
     bool pendingHighFive() const;
     Time nextWake(Time current) const;
     void schedule();
+    void serviceTimer();
     void clearPointer();
     PointerSample readPointer();
     Time settleIdle();

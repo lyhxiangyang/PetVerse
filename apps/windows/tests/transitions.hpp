@@ -14,7 +14,15 @@ struct Snapshot {
     Time wake;
     std::uint64_t support;
     std::vector<Pixel> pixels;
+    Time pointerWake;
+    unsigned observations, scans;
 };
+
+template<class Driver>
+Snapshot snapshot(const Driver& driver) {
+    return {driver.frame(), driver.delay(), driver.support(), driver.sprite(),
+            driver.pointerWake(), driver.samples(), driver.reads()};
+}
 
 struct Timeline {
     struct Sample {
@@ -31,6 +39,14 @@ struct Timeline {
     }
 
     void layout() {
+        for (const int size : {96, 104}) {
+            std::bitset<transitionTiles> seen;
+            for (const auto& s : samples) {
+                const auto& f = s.shot.frame;
+                if (f.size == size && transition(f.tile)) seen.set(f.tile - actionTiles);
+            }
+            check(seen.all(), "incomplete transition timeline at one size");
+        }
         // 新旧格的实际接点，包含同一格在折返前后的两个朝向。
         for (std::size_t i = 1; i < samples.size(); ++i) {
             const auto& first = samples[i];
@@ -56,13 +72,15 @@ struct Timeline {
     }
 
     void write(std::ostream& out) const {
-        out << "size,scene,ms,action,tile,facing_left,next_ms,wake_ms,x,y,support,row,column\n"
+        out << "size,scene,ms,action,tile,facing_left,next_ms,wake_ms,x,y,support,row,column,"
+               "pointer_wake_ms,pointer_reads,window_reads\n"
             << std::setprecision(12);
         for (const auto& s : samples) {
             const auto& f = s.shot.frame;
             out << f.size << ',' << s.scene << ',' << s.ms << ',' << f.action << ',' << f.tile << ','
                 << f.facing_left << ',' << f.next_ms << ',' << s.shot.wake << ',' << f.x << ','
-                << f.y << ',' << s.shot.support << ',' << s.row << ',' << s.column << '\n';
+                << f.y << ',' << s.shot.support << ',' << s.row << ',' << s.column << ','
+                << s.shot.pointerWake << ',' << s.shot.observations << ',' << s.shot.scans << '\n';
         }
         out.flush();
         check(out.good(), "transition timeline");
@@ -70,22 +88,19 @@ struct Timeline {
 };
 
 // 使用同一组事件驱动隐藏窗口与静态库。坐标为负值工作区内的逻辑点，
-// 两档尺寸均测试全部八格。换边轻放使两次走跑分别朝右、朝左。
+// 两档尺寸均测试原有的趴卧、起身和转身。换边轻放使走跑分别朝右、朝左。
 template<class Driver>
 void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) {
     const auto& f = driver.frame();
     const bool left = size == 104;
-    const auto snapshot = [&] { return Snapshot{f, driver.delay(), driver.support(), driver.sprite()}; };
-    std::bitset<transitionTiles> seen;
     const auto record = [&](const char* scene, Time elapsed) {
         checkFrame(f);
         check(f.size == size, "transition size");
         if (transition(f.tile)) {
             check(f.next_ms <= 42 && driver.delay() && driver.delay() <= f.next_ms,
                   "transition deadline");
-            seen.set(f.tile - actionTiles);
         }
-        log.append(scene, elapsed, snapshot());
+        log.append(scene, elapsed, snapshot(driver));
     };
     const auto advance = [&] {
         const auto wake = driver.delay();
@@ -115,7 +130,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     // 自主趴下没有专用指令。跟随真实截止时间等到正坐开始变化，保留上一张画面。
     const auto settle = [&](const char* scene) {
         for (Time waited = 0; waited < 40000;) {
-            auto previous = snapshot();
+            auto previous = snapshot(driver);
             waited += advance();
             if (f.action != 16) continue;
             check(previous.frame.action == 15 && !transition(previous.frame.tile) && f.tile == 223,
@@ -159,7 +174,6 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     record("sit", 0);
     driver.command(Command::Sit);
     still("sit", 15, 230, 95);
-    check(seen.all(), "not all transition poses were displayed at this size");
 
     // 保留每次实际唤醒。走、跑必须照常移动，完成完整步态，折返前后均有原画。
     const auto trip = [&](bool run) {

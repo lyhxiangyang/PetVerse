@@ -14,6 +14,7 @@ pub(crate) struct Routine {
     play_at: u64,
     move_at: u64,
     quiet_until: u64,
+    play_rest_until: u64,
     walks_before_run: u32,
     gaps: [u8; 9],
     energy: u32,
@@ -29,6 +30,7 @@ impl Routine {
             play_at: u64::MAX,
             move_at: u64::MAX,
             quiet_until: 0,
+            play_rest_until: 0,
             walks_before_run: 1 + (seed % 3) as u32,
             gaps: [MAX_GAP; 9],
             energy: 75,
@@ -46,10 +48,18 @@ impl Routine {
         self.move_at = deadline + 12_000 + u64::from(self.random(12_001));
     }
 
+    // 逗玩只推迟眼前的一次走跑。保留原来的较晚计划，连越窗落地或被
+    // 聊天打断重新排程也不能改写手动放置的五分钟期限。
+    pub fn rest_after_play(&mut self, end: u64) {
+        self.move_at = self.move_at.max(end + 12_000);
+        self.play_rest_until = self.move_at;
+    }
+
     pub fn settle(&mut self, now: u64, habit: u32) {
         self.set_pose(Action::Front, now, habit);
         self.play_at = now + 3_000;
-        self.move_at = now.max(self.quiet_until) + 12_000 + u64::from(self.random(12_001));
+        let walk = now.max(self.quiet_until) + 12_000 + u64::from(self.random(12_001));
+        self.move_at = walk.max(self.play_rest_until);
     }
 
     pub fn set_pose(&mut self, pose: Action, now: u64, habit: u32) {

@@ -36,14 +36,14 @@ export function render() {
   assert.equal(frames.length, 151)
   frames.push(...performances(frames[95], frames[100]))
   assert.equal(frames.length, 223)
-  // 两行分别从正坐衔接正趴和侧站。起止格沿用动作原画，返回时倒序取帧。
-  const poses = sheet('transitions.png', 1024, 512, true)
-  for (const { start, count } of transitions) {
-    assert.equal(frames.length, start)
-    for (let i = 0; i < count; i++) frames.push(tile(poses, start - 223 + i))
+  // 每张透明稿两行，每行一段过渡。过渡只占逻辑格，不分配动作编号。
+  for (const file of ['transitions.png', 'hunt.png']) {
+    const poses = sheet(file, 1024, 512, true)
+    for (let i = 0; i < 8; i++) frames.push(tile(poses, i))
   }
+  assert.equal(frames.length, 239)
   // 动作和时钟始终使用逻辑格。按首次出现顺序装入，复用前核对完整 RGBA。
-  const atlas = surface(2048, 7168)
+  const atlas = surface(2048, 7424)
   const packed = new Map()
   const cellMap = frames.map((frame, i) => {
     // Only the head and a paw may be visible while peeking from behind the edge.
@@ -60,7 +60,7 @@ export function render() {
     packed.set(key, { index, data: frame.data })
     return index
   })
-  assert.equal(packed.size, 224)
+  assert.equal(packed.size, 232)
   return { atlas, portrait, cellMap }
 }
 
@@ -83,7 +83,9 @@ const actions = [
 
 const transitions = [
   { id: 'settle', start: 223, count: 4, fps: 24 },
-  { id: 'turn', start: 227, count: 4, fps: 24 }
+  { id: 'turn', start: 227, count: 4, fps: 24 },
+  { id: 'stalk', start: 231, count: 4, fps: 24 },
+  { id: 'miss', start: 235, count: 4, fps: 24 }
 ]
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -92,7 +94,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const png = encode(images.atlas, { filtered: true })
   const portrait = encode(images.portrait)
   const manifest = {
-    schema: 2, id: 'H.starmoon', version: '0.4.1', cell: 256, columns: 8, rows: 28,
+    schema: 2, id: 'H.starmoon', version: '0.5.0', cell: 256, columns: 8, rows: 29,
     cellMap: images.cellMap, actions, transitions,
     facing: 'right', baseline: 250, hit: 'alpha',
     durationMs: { 'touch.pat': 700, land: 350 },

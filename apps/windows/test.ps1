@@ -43,8 +43,10 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 224 -or
-    $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((223..230) -join ',') -or
+    $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 232 -or
+    $report.transition_tiles -ne 16 -or ($report.transition_seen -join ',') -ne ((223..238) -join ',') -or
+    $report.tease_far_dx_pt -lt 128 -or $report.tease_run_dx_pt -lt 48 -or
+    $report.tease_miss_floor -lt 4 -or $report.tease_miss_ledge -lt 2 -or
     $report.transitionTouches -ne 4 -or $report.chaseTiles -ne 16 -or
     $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or $report.waveResponses -lt 28 -or
     $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
@@ -58,7 +60,7 @@ $timeline = Import-Csv -LiteralPath "$output/transitions.csv"
 foreach ($size in 96, 104) {
     $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and [int]$_.tile -ge 223 } |
         ForEach-Object { [int]$_.tile } | Sort-Object -Unique
-    if (($tiles -join ',') -ne ((223..230) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
+    if (($tiles -join ',') -ne ((223..238) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
 }
 foreach ($name in $previews) {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))

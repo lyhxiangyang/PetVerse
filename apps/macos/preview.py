@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import argparse, fcntl, hashlib, json, os, plistlib, re, shutil, subprocess, sys, tempfile
+import argparse, fcntl, hashlib, json, math, os, plistlib, re, shutil, subprocess, sys, tempfile
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,7 +20,10 @@ MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
 TRANSITIONS = [
     {"id": "settle", "start": 223, "count": 4, "fps": 24},
     {"id": "turn", "start": 227, "count": 4, "fps": 24},
+    {"id": "stalk", "start": 231, "count": 4, "fps": 24},
+    {"id": "miss", "start": 235, "count": 4, "fps": 24},
 ]
+TRANSITION_COUNTS = {"0.4.0": 0, "0.4.1": 8, "0.5.0": 16}
 
 
 class PreviewError(RuntimeError):
@@ -155,9 +158,10 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     if manifest.get("id") != "H.starmoon" or not isinstance(manifest.get("actions"), list) or not isinstance(sha_map, dict):
         raise PreviewError("正式素材 manifest.json 不符合 H.starmoon 规范。")
     version = info.get("CFBundleShortVersionString")
-    if version in ("0.4.0", "0.4.1"):
+    if version in TRANSITION_COUNTS:
         # 只校验源包。升级时仍用原受管摘要识别目标，不要求旧应用含有新素材。
-        physical = 224 if version == "0.4.1" else 216
+        count = TRANSITION_COUNTS[version]
+        physical = 216 + count
         expected = list(range(physical))
         expected.insert(46, 0)
         for tile in range(150, 211, 12):
@@ -166,10 +170,10 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
         if (manifest.get("version") != version or manifest.get("schema") != 2
                 or manifest.get("rows") != physical // 8 or manifest.get("columns") != 8
                 or cells != expected or any(type(cell) is not int for cell in cells)):
-            extra = "和 8 个过渡格" if version == "0.4.1" else ""
+            extra = f"和 {count} 个过渡格" if count else ""
             raise PreviewError(f"{version} 需要 223 个动作格{extra}按顺序映射到 {physical} 个物理格。")
-        if version == "0.4.1" and manifest.get("transitions") != TRANSITIONS:
-            raise PreviewError("0.4.1 需要完整的趴卧和转身过渡定义。")
+        if count and manifest.get("transitions") != TRANSITIONS[:count // 4]:
+            raise PreviewError(f"{version} 需要按顺序列出全部 {count} 个过渡格的定义。")
     for fname in ("atlas.png", "portrait.png"):
         if not sha_map.get(fname) or _sha256(starmoon / fname) != sha_map[fname]:
             raise PreviewError(f"正式素材 {fname} 校验失败。")
@@ -205,13 +209,21 @@ def default_run_self_test(app_path: Path) -> None:
         if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
         version = _read_plist(app_path).get("CFBundleShortVersionString")
-        if version == "0.4.0" and (
-                report.get("atlas_frames") != 223 or report.get("physical_tiles") != 216):
-            raise PreviewError("隔离自测未确认 223 个逻辑帧和 216 个物理格。")
-        if version == "0.4.1" and (
-                report.get("atlas_frames") != 223 or report.get("physical_tiles") != 224
-                or report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(223, 231))):
-            raise PreviewError("隔离自测未确认 223 个动作格、8 个实际播放的过渡格和 224 个物理格。")
+        if version in TRANSITION_COUNTS:
+            count = TRANSITION_COUNTS[version]
+            if (report.get("atlas_frames") != 223 or report.get("physical_tiles") != 216 + count
+                    or count and (report.get("transition_tiles") != count
+                                  or report.get("transition_seen") != list(range(223, 223 + count)))):
+                raise PreviewError(f"隔离自测未确认 223 个动作格、{count} 个实际播放的过渡格和 {216 + count} 个物理格。")
+        if version == "0.5.0":
+            for key, minimum in (("tease_far_dx_pt", 128), ("tease_run_dx_pt", 48)):
+                value = report.get(key)
+                if type(value) not in (int, float) or not math.isfinite(value) or value < minimum:
+                    raise PreviewError(f"追玩位移未通过隔离自测，{key} 应至少为 {minimum} 点。")
+            for key, minimum in (("tease_miss_floor", 4), ("tease_miss_ledge", 2)):
+                value = report.get(key)
+                if type(value) is not int or value < minimum:
+                    raise PreviewError(f"踏空未通过隔离自测，{key} 应至少通过 {minimum} 次。")
 
 
 def default_is_app_running(target_app: Path) -> bool:

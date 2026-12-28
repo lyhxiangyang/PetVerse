@@ -497,3 +497,80 @@ fn a_body_sized_exposed_segment_is_usable_but_not_walkable() {
     assert_eq!(p.support(), 0);
     assert_eq!(step(&mut p, 4_000).y, 624.);
 }
+
+#[test]
+fn repeating_fraction_at_either_edge_is_standable_but_real_slivers_are_not() {
+    for size in [96, 104] {
+        let mut p = pet(9);
+        p.bounds(Bounds {
+            right: 680.,
+            bottom: 446.,
+            ..AREA
+        });
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let s = f64::from(size);
+        let b = s * 5. / 6.;
+        let y = 256. - foot(s);
+        for right in [true, false] {
+            let cx = if right { 211. } else { 469. };
+            let x = cx - s / 2.;
+            let (l, r) = (cx - b / 2., cx + b / 2.);
+            let wide = PvWindow {
+                id: 81,
+                left: if right { 28. } else { l },
+                top: 256.,
+                right: if right { r } else { 652. },
+                bottom: 361.,
+            };
+            let exact = PvWindow {
+                left: l,
+                right: r,
+                ..wide
+            };
+            for w in [wide, exact] {
+                p.windows(&[w]);
+                drop_at(&mut p, x, y + 1.);
+                assert_eq!(step(&mut p, 650).action, 15);
+                assert_on(&p, 81, x, 256.);
+                // In particular, translating an exact-width lane must be safe.
+                p.windows(&[PvWindow {
+                    left: w.left - 0.25,
+                    right: w.right - 0.25,
+                    ..w
+                }]);
+                assert_on(&p, 81, x - 0.25, 256.);
+                p.windows(&[w]);
+                drop_at(&mut p, x, y - 50.);
+                step(&mut p, 1_000);
+                assert_on(&p, 81, x, 256.);
+            }
+            let tiny = 1e-6;
+            for narrow in [
+                PvWindow {
+                    left: l + tiny,
+                    ..exact
+                },
+                PvWindow {
+                    right: r - tiny,
+                    ..exact
+                },
+            ] {
+                p.windows(&[narrow]);
+                drop_at(&mut p, x, y + 1.);
+                assert_eq!(p.support(), 0);
+            }
+            for cover in [
+                window(82, l - 60., 200., l + tiny),
+                window(82, r - tiny, 200., r + 60.),
+            ] {
+                p.windows(&[cover, exact]);
+                drop_at(&mut p, x, y + 1.);
+                assert_eq!(p.support(), 0);
+                assert_eq!(step(&mut p, 2_000).y, 446. - s);
+            }
+        }
+    }
+}

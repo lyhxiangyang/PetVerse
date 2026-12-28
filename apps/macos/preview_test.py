@@ -23,7 +23,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_assets_dir(root: Path, *, version: str = "0.4.1") -> Path:
+def make_assets_dir(root: Path, *, version: str = "0.5.0") -> Path:
     assets_dir = root / "assets" / "starmoon"
     assets_dir.mkdir(parents=True, exist_ok=True)
     atlas_bytes = f"ATLAS-{version}".encode()
@@ -50,11 +50,18 @@ def make_assets_dir(root: Path, *, version: str = "0.4.1") -> Path:
         del manifest["cellMap"]
     else:
         manifest["actions"].append({"id": "touch.swat", "code": 2, "start": 4, "count": 4, "fps": 10, "loop": False})
-        if version == "0.4.1":
+        if version in ("0.4.1", "0.5.0"):
             cells.extend(range(216, 224))
             manifest.update(rows=28, transitions=[
                 {"id": "settle", "start": 223, "count": 4, "fps": 24},
                 {"id": "turn", "start": 227, "count": 4, "fps": 24},
+            ])
+        if version == "0.5.0":
+            cells.extend(range(224, 232))
+            manifest.update(rows=29)
+            manifest["transitions"].extend([
+                {"id": "stalk", "start": 231, "count": 4, "fps": 24},
+                {"id": "miss", "start": 235, "count": 4, "fps": 24},
             ])
     (assets_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (assets_dir / "atlas.png").write_bytes(atlas_bytes)
@@ -68,8 +75,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.4.1",
-    bundle_version: str = "5",
+    short_version: str = "0.5.0",
+    bundle_version: str = "6",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -236,7 +243,7 @@ class PreviewInstallerTests(unittest.TestCase):
         old_art = make_assets_dir(self.root / "old", version="0.3.0")
         v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
         v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="6", binary_bytes=b"#!/bin/sh\necho v3\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="7", binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
@@ -276,7 +283,7 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(preview.bundle_digest(preserved), v2_digest)
         self.assertEqual(preview.bundle_digest(up.backup_path), v1_digest)
 
-    def test_upgrade_03_to_040_to_041_rotates_backup_once(self) -> None:
+    def test_upgrade_03_to_040_to_041_to_050_rotates_backup_once(self) -> None:
         rec = MockVerifiers()
 
         def install(app: Path, assets: Path, dry_run: bool = False) -> preview.InstallResult:
@@ -288,9 +295,12 @@ class PreviewInstallerTests(unittest.TestCase):
         old = make_app_bundle(self.root / "v3", old_art, short_version="0.3.0", bundle_version="3")
         prior_art = make_assets_dir(self.root / "prior", version="0.4.0")
         prior = make_app_bundle(self.root / "v4", prior_art, short_version="0.4.0", bundle_version="4")
-        current = make_app_bundle(self.root / "v5", self.assets_dir)
+        managed_art = make_assets_dir(self.root / "managed", version="0.4.1")
+        managed = make_app_bundle(self.root / "v5", managed_art, short_version="0.4.1", bundle_version="5")
+        current = make_app_bundle(self.root / "v6", self.assets_dir)
         self.assertEqual(install(old, old_art).status, "installed")
         self.assertEqual(install(prior, prior_art).status, "updated")
+        self.assertEqual(install(managed, managed_art).status, "updated")
         backup = self.state_dir / preview.BACKUP_NAME
         state = self.state_dir / "state.json"
         before = state.read_bytes()
@@ -300,17 +310,18 @@ class PreviewInstallerTests(unittest.TestCase):
         rec.running = False
         self.assertEqual(install(current, self.assets_dir, dry_run=True).status, "dry_run_update")
         self.assertEqual(state.read_bytes(), before)
-        self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(prior))
-        self.assertEqual(preview.bundle_digest(backup), preview.bundle_digest(old))
+        self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(managed))
+        self.assertEqual(preview.bundle_digest(backup), preview.bundle_digest(prior))
         self.assertEqual(install(current, self.assets_dir).status, "updated")
         after = state.read_bytes()
-        self.assertEqual(json.loads(after)["previous"]["short_version"], "0.4.0")
+        self.assertEqual(json.loads(after)["previous"]["short_version"], "0.4.1")
+        self.assertEqual(json.loads(after)["current"]["bundle_version"], "6")
         self.assertEqual(install(current, self.assets_dir).status, "up_to_date")
         with self.assertRaisesRegex(preview.PreviewError, "禁止自动降级"):
-            install(prior, prior_art)
+            install(managed, managed_art)
         self.assertEqual(state.read_bytes(), after)
         self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(current))
-        self.assertEqual(preview.bundle_digest(backup), preview.bundle_digest(prior))
+        self.assertEqual(preview.bundle_digest(backup), preview.bundle_digest(managed))
 
     def test_reject_symlink_state_dir_and_lock_file(self) -> None:
         src = make_app_bundle(self.root / "dist1", self.assets_dir)
@@ -382,10 +393,11 @@ class PreviewInstallerTests(unittest.TestCase):
         path = src / "Contents" / "Resources" / "starmoon" / "manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
         cells = manifest["cellMap"]
-        for key, value in (("schema", 1), ("version", "0.4.0"), ("rows", 27),
+        for key, value in (("schema", 1), ("version", "0.4.1"), ("rows", 28),
                            ("cellMap", cells[:-1]), ("cellMap", [True] + cells[1:]),
-                           ("cellMap", [0, True] + cells[2:]), ("cellMap", [224] + cells[1:]),
-                           ("cellMap", cells[:223] + cells[223:][::-1]),
+                           ("cellMap", [0, True] + cells[2:]), ("cellMap", [232] + cells[1:]),
+                           ("cellMap", cells[:231]), ("cellMap", cells[:231] + cells[231:][::-1]),
+                           ("transitions", manifest["transitions"][:2]),
                            ("cellMap", cells[1::-1] + cells[2:]),
                            ("transitions", None), ("transitions", manifest["transitions"][::-1]),
                            ("transitions", [{**t, "fps": 25} for t in manifest["transitions"]])):
@@ -397,9 +409,10 @@ class PreviewInstallerTests(unittest.TestCase):
                 self.assertFalse(rec.self_test_calls)
 
     def test_require_all_transitions_in_native_report(self) -> None:
-        src = make_app_bundle(self.root / "v5", self.assets_dir)
-        good = {"result": "passed", "atlas_frames": 223, "physical_tiles": 224,
-                "transition_tiles": 8, "transition_seen": list(range(223, 231))}
+        src = make_app_bundle(self.root / "v6", self.assets_dir)
+        good = {"result": "passed", "atlas_frames": 223, "physical_tiles": 232,
+                "transition_tiles": 16, "transition_seen": list(range(223, 239)),
+                "tease_far_dx_pt": 193.6, "tease_run_dx_pt": 89.6, "tease_miss_floor": 4, "tease_miss_ledge": 2}
 
         def check(report: dict) -> None:
             def run(command, **kwargs):
@@ -412,11 +425,19 @@ class PreviewInstallerTests(unittest.TestCase):
                 preview.default_run_self_test(src)
 
         check(good)
-        for key, value in (("atlas_frames", 231), ("physical_tiles", 216), ("transition_tiles", 7),
+        for key, value in (("atlas_frames", 239), ("physical_tiles", 224), ("transition_tiles", 8),
                            ("transition_seen", None), ("transition_seen", good["transition_seen"][:-1]),
-                           ("transition_seen", [223] * 8)):
+                           ("transition_seen", [223] * 16), ("transition_seen", good["transition_seen"][::-1])):
             with self.subTest(key=key), self.assertRaisesRegex(preview.PreviewError, "实际播放"):
                 check({**good, key: value})
+        for key, value in (("tease_far_dx_pt", 127.9), ("tease_run_dx_pt", 47.99),
+                           ("tease_far_dx_pt", float("nan")), ("tease_run_dx_pt", "89.6"),
+                           ("tease_miss_floor", 3), ("tease_miss_ledge", 1),
+                           ("tease_miss_floor", 4.0), ("tease_miss_ledge", True)):
+            with self.subTest(key=key):
+                for invalid in ({**good, key: value}, {k: v for k, v in good.items() if k != key}):
+                    with self.assertRaisesRegex(preview.PreviewError, key):
+                        check(invalid)
 
 
 if __name__ == "__main__":

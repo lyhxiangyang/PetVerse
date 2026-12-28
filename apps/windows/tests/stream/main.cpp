@@ -1,15 +1,18 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
-#include "../transitions.hpp"
+#include "../tease.hpp"
 #include <bitset>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 
 namespace pv::test {
 
 class Driver {
-    std::unique_ptr<void, decltype(&pv_close)> core_{pv_open(":memory:"), pv_close};
+    std::unique_ptr<void, decltype(&pv_close)> core_{nullptr, pv_close};
     WindowSnapshot& list_;
+    Area screen_{};
+    Scale dpi_{};
     WindowWatch watch_;
     Deadline animation_;
     PointerWatch pointer_;
@@ -26,10 +29,18 @@ class Driver {
     }
 
 public:
-    explicit Driver(WindowSnapshot& list) : list_(list) {
+    explicit Driver(WindowSnapshot& list) : list_(list) { reset(work, scale); }
+    void reset(Area screen, Scale dpi) {
+        core_.reset(pv_open(":memory:"));
+        watch_ = {};
+        pointer_ = {};
+        animation_ = {};
+        target_.reset();
+        screen_ = screen;
+        dpi_ = dpi;
         check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open v1");
-        pv_bounds(core_.get(), scale.points(work.left), scale.points(work.top),
-                  scale.points(work.right), scale.points(work.bottom));
+        pv_bounds(core_.get(), dpi.points(screen.left), dpi.points(screen.top),
+                  dpi.points(screen.right), dpi.points(screen.bottom));
         check(!pv_adopt(core_.get(), ""), "adoption");
         command(Command::Find);
     }
@@ -46,7 +57,7 @@ public:
         frame_ = watch_.advance(*this, frame_.action, now_, elapsed, [this] { refresh(); });
         pointer_.update(*this, frame_, now_, true, [this] {
             ++samples_;
-            return target_ ? nearby(*target_, work, scale, frame_) : PointerSample{};
+            return target_ ? nearby(*target_, screen_, dpi_, frame_) : PointerSample{};
         });
         animation_.frame(now_, before, frame_);
     }
@@ -106,7 +117,8 @@ public:
     void highFive() { command(Command::Pat); }
     void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
     Time delay() const {
-        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()), support() != 0);
+        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()),
+                            support() != 0, frame_.action);
     }
     const PvFrame& frame() const { return frame_; }
     void enter() { command(Command::Hover); }
@@ -191,13 +203,22 @@ int main(int argc, char** argv) {
             pv::test::Timeline timeline;
             for (const int size : {96, 104})
                 pv::test::transitions(transitionDriver, list, timeline, size);
+            const auto tease = pv::test::tease(transitionDriver, list, timeline);
             timeline.layout();
             if (argc == 2) {
                 std::ofstream output(argv[1]);
                 timeline.write(output);
             }
             std::cout << timeline.samples.size() << " transition samples, " << timeline.height
-                      << " sequences at 96pt, all 8 transition tiles at 96/104pt" << std::endl;
+                      << " sequences at 96pt, all " << pv::transitionTiles
+                      << " transition tiles at 96/104pt" << std::endl;
+            std::set<unsigned> seen;
+            for (const auto& s : timeline.samples) {
+                if (pv::transition(s.shot.frame.tile)) seen.insert(s.shot.frame.tile);
+            }
+            std::cout << '{';
+            pv::test::writePlayReport(std::cout, pv::actionTiles, seen, tease);
+            std::cout << '}' << std::endl;
         }
         pv::test::Driver driver(list);
         pv::test::touches(driver);

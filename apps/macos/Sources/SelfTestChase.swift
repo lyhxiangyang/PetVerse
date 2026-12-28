@@ -63,7 +63,7 @@ extension SelfTest {
             func sample(_ point: CGPoint?, after milliseconds: Int? = nil) throws {
                 let start = time, previous = reads
                 location = point
-                for _ in 0..<8 where reads == previous { try tick() }
+                for _ in 0..<24 where reads == previous { try tick() }
                 try expect(reads == previous + 1, "第 \(previous + 1) 次观察未恰好读取一个模拟点，当前动作 \(engine.frame.action)")
                 if let milliseconds {
                     try expect(abs((time - start) * 1000 - Double(milliseconds)) < 0.01,
@@ -89,6 +89,15 @@ extension SelfTest {
                 try sample(target(-120, -12))
                 try sample(target(-46, -46))
                 try expect(engine.pointerDelay == 180 && app.hoverPoint == nil, "透明区成为了追逐或悬停目标")
+                try sample(target(-120, -12))
+                try sample(target(-120, -36))
+                try expect(app.pet.tile == 231, "未能在伏低时测试单击")
+                let paw = CGPoint(x: origin.midX, y: origin.minY + 0.68 * origin.height)
+                try mouse(.leftMouseDown, app, at: paw)
+                try mouse(.leftMouseUp, app, at: paw)
+                try expect(app.gesture.pendingTouch == .pat && engine.pointerDelay == 180,
+                           "伏低时没有按当前实体格保存触摸或取消追玩")
+                app.cancelGesture()
                 let menu = NSMenu()
                 app.menuWillOpen(menu)
                 try blocked("菜单打开时读取了指针")
@@ -143,12 +152,12 @@ extension SelfTest {
                     CGPoint(x: engine.frame.x - origin.minX - (sampledLedge.left - base.left),
                             y: engine.frame.y - origin.minY - (sampledLedge.top - base.top))
                 }
-                try expect(engine.frame.action == code, "逗玩动作错误，期望 \(code)，收到 \(engine.frame.action)")
+                try expect(engine.frame.action == code, "逗玩动作错误，期望 \(code)，收到 \(engine.frame.action)，已落地 \(landings.count) 次、轻拨 \(swats) 次")
                 for _ in 0..<80 where engine.frame.action == code {
                     let frame = engine.frame, delta = relative()
                     seen.insert(frame.tile)
                     try sampleLiveTile(app, rendered: true)
-                    try expect(engine.pointerDelay == 0 && !frame.idle, "逗玩期间继续观察或进入待机")
+                    try expect(engine.pointerDelay != 0 && !frame.idle, "逗玩期间停止观察或进入待机")
                     if let location {
                         try expect(!frame.rect.contains(desktop.flip(location)), "前扑过程中挡住了指针目标")
                     }
@@ -159,7 +168,7 @@ extension SelfTest {
                                        "前扑中途后退或镜像错误")
                         }
                         if frame.tile == 150 {
-                            try expect(abs(delta.x - goal) < 0.01 && abs(delta.y) < 0.01, "收爪帧未落到目标位置")
+                            try expect(abs(delta.x - goal) < 0.01 && abs(delta.y) < 0.01, "收爪帧前进 \(delta.x)，应为 \(goal)")
                         }
                         if carry && frame.tile == 139 && ledge.top == base.top {
                             ledge.left += 20
@@ -181,7 +190,10 @@ extension SelfTest {
                     try expect(abs(end.x - goal) < 0.01 && abs(previousX - end.x) < 0.01 &&
                                (goal == 0 || app.pet.facingLeft == (goal < 0)),
                                "收爪后复位或丢失朝向，实际前移 \(end.x)，期望 \(goal)")
-                    if abs(dx) == 47.2 { try expect(abs(rise - 48.64 * scale) < 0.1, "前扑高度不符合缩放") }
+                    if abs(dx) >= 57.6 {
+                        try expect(rise >= 40 * scale && rise <= origin.minY - area.minY,
+                                   "近距高扑过低或超出上方净空")
+                    }
                     if carry { try expect(sampledLedge.top == base.top + 15, "前扑时漏掉窗沿平移") }
                     landings.append(end.x)
                     facts["chase_duration_ms"] = ms
@@ -190,8 +202,8 @@ extension SelfTest {
                     swats += 1
                     facts["swat_duration_ms"] = ms
                 }
-                try expect(abs(end.y) < 0.01 && engine.frame.idle && reads == samples &&
-                           engine.frame.mood == mood && app.interaction == nil, "逗玩未落稳、额外读取指针或触发了交互")
+                try expect(abs(end.y) < 0.01 && engine.frame.idle && reads > samples &&
+                           engine.frame.mood == mood && app.interaction == nil, "逗玩未落稳、漏读指针或触发了交互")
                 try expect(left ? engine.support == 0 : engine.support == ledge.id, "逗玩后丢失了承托")
                 origin = engine.frame.rect
             }
@@ -206,25 +218,25 @@ extension SelfTest {
             }
             try sample(target(direction * 264, -32), after: 180)
             try expect(engine.frame.tile == 95, "首个远点提前改变姿态")
+            try sample(target(direction * 192, -32), after: 60)
             try tick()
-            try expect(abs(time - start - 0.25) < 0.0001 && reads == before + 1 &&
+            try expect(abs(time - start - 0.25) < 0.0001 && reads == before + 2 &&
                        engine.frame.tile == 96, "指针观察延迟了 250 毫秒换帧")
-            try sample(target(direction * 192, -32), after: 110)
             for dx: CGFloat in [166, 144, 124] {
-                try sample(target(direction * dx, -32), after: 60)
+                try sample(target(direction * dx, -32), after: dx == 166 ? 50 : 60)
             }
             try expect(engine.frame.action == 20 && engine.frame.tile == 135 &&
                        engine.frame.facing_left == (left ? 1 : 0) && reads == before + 5, "靠近没有触发正确方向的蓄力首帧")
             facts["chase_input_reads"] = reads - before
-            try finishPlay(20, dx: direction * 47.2)
-            try expect(left ? windowReads == windowsBefore : windowReads - windowsBefore == 4,
+            try finishPlay(20, dx: direction * 61.6)
+            try expect(windowReads - windowsBefore == (left ? 0 : 8),
                        "追逐期间漏查承托或额外枚举窗口")
 
             // 不移远、不重置宠物，落稳后直接低拨、反向前扑。移动中的窗沿不能将落点重置。
-            for dx: CGFloat in [120, 108, 96] { try sample(target(dx, 8), after: 60) }
+            for dx: CGFloat in [120, 108, 96, 84] { try sample(target(dx, 8), after: dx == 120 ? 53 : 60) }
             try finishPlay(2, dx: 0)
-            for dy: CGFloat in [-12, -36, -58] { try sample(target(-120, dy), after: 60) }
-            try finishPlay(20, dx: -43.2, carry: !left)
+            for dy: CGFloat in [-12, -36, -58, -80] { try sample(target(-120, dy), after: dy == -12 ? 20 : 60) }
+            try finishPlay(20, dx: -57.6, carry: !left)
             if !left {
                 let landed = origin
                 ledge.left -= 12
@@ -248,7 +260,7 @@ extension SelfTest {
                 intervals.append(Int(((time - landed) * 1000).rounded()))
                 try finishPlay(code, dx: code == 20 ? direction * 14.4 : 0)
             }
-            try expect(Array(intervals.suffix(4)) == [180, 480, 180, 180],
+            try expect(Array(intervals.suffix(4)) == [200, 500, 233, 200],
                        "连续轻拨没有交替留出停顿，实测 \(intervals)")
             facts["repeat_play_intervals_ms"] = intervals
             try sample(nil)
@@ -260,7 +272,7 @@ extension SelfTest {
             for dy: CGFloat in [-120, -108, -96] { try sample(target(0, dy)) }
             try finishPlay(20, dx: 0)
             if !left {
-                // 头顶只有 1 点净空、或者前方没有落脚位置，仍可在原地拨动。
+                // 头顶只有 1 点净空时原地拨动。前方悬空但上方有净空时会越窗。
                 ceiling = PvWindow(id: 81, left: ledge.left, top: area.minY,
                                    right: ledge.right, bottom: origin.minY - 1)
                 let prior = windowReads
@@ -272,7 +284,17 @@ extension SelfTest {
                 let refresh = windowReads
                 for _ in 0..<8 where windowReads == refresh { try tick() }
                 try wave(high: true)
-                try finishPlay(2, dx: 0)
+                try expect(engine.frame.action == 20, "向窗外挑逗未起跳")
+                for _ in 0..<80 where engine.frame.action == 20 { try tick() }
+                try expect(engine.frame.tile == 235 && engine.support == 0 && engine.frame.x > origin.minX,
+                           "短窗沿没有接上踏空")
+                let miss = desktop.flip(app.panel.frame)
+                let claw = CGPoint(x: miss.midX, y: miss.midY)
+                try mouse(.leftMouseDown, app, at: claw)
+                try expect(app.gesture.isDown && app.nextWake == nil, "不能按住踏空中的星月")
+                try mouse(.leftMouseUp, app, at: claw)
+                try expect(app.gesture.pendingTouch == nil && engine.frame.mood == mood,
+                           "踏空中按下产生了延迟奖励")
                 continue
             }
             try wave(high: true)
@@ -342,18 +364,19 @@ extension SelfTest {
             try expect(reads == before + 1, "手动放置后漏读近处指针")
         }
         try expect(engine.frame.action == 20, "手动放置后的五分钟不允许逗玩")
+        // 保持诱饵可见直到落稳。蓄力中移出屏幕会主动收手。
+        for _ in 0..<80 where engine.frame.action == 20 { try tick() }
         target = nil
-        for _ in 0..<40 where engine.frame.action == 20 { try tick() }
         let landing = engine.frame.x
-        try expect(abs(landing - 443.2) < 0.01 && engine.frame.idle, "安静期内前扑没有落到新位置")
+        try expect(abs(landing - 457.6) < 0.01 && engine.frame.idle, "安静期内前扑没有落到新位置")
         for _ in 0..<8000 {
             try tick()
             if [3, 18].contains(engine.frame.action) { break }
             try expect(abs(engine.frame.x - landing) < 0.01, "逗玩后复位或擅自走开")
         }
         let elapsed = time - placed
-        try expect((300...350).contains(elapsed) && [3, 18].contains(engine.frame.action),
-                   "逗玩后原有五分钟计时被清空或重启")
+        try expect((312...328).contains(elapsed) && [3, 18].contains(engine.frame.action),
+                   "逗玩后首次自主行走于 \(elapsed) 秒，动作 \(engine.frame.action)")
         facts["first_walk_after_placement_ms"] = Int((elapsed * 1000).rounded())
     }
 }

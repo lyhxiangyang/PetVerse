@@ -275,8 +275,12 @@ extension SelfTest {
         try drop(onto: try require(sample(area).first, "恢复轻放夹具失败"), gentle: true)
         app.trigger(.pause)
         try expect(engine.frame.next_ms == 0 && app.nextWake != nil, "暂停时没有维护承托")
-        if let base {
+        if let base, let front {
             try testWindowClock(area: area, ledge: first, sample: sample, hide: { base.orderOut(nil) })
+            // Leave room to the right for a complete outward leap and a catcher.
+            arrange(original.offsetBy(dx: -190, dy: 0))
+            let launch = try require(sample(area).first, "未能摆放起跳窗沿")
+            try testWindowLeap(desktop: desktop, area: area, ledge: launch, lower: front, sample: sample)
             arrange(original)
         }
         app.trigger(.roll)
@@ -290,7 +294,86 @@ extension SelfTest {
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
         facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "pending-highfive",
                                  "turn", "pending-touch", "pending-transition", "shrink", "gentle", "performance", "close"]
-            + (native ? ["orderOut", "runLoop"] : ["new-window-in-flight", "display-change"])
+            + (native ? ["orderOut", "runLoop", "tease-ledge", "late-catch"] :
+                ["new-window-in-flight", "display-change"])
+    }
+
+    /// Exercise the production timer on an off-screen pet. Both empty,
+    /// click-through panels belong to this test. The catcher enters the
+    /// WindowServer list only after the pet has actually left its support.
+    private func testWindowLeap(desktop: Desktop, area: CGRect, ledge: PvWindow, lower: NSPanel,
+                                sample: @escaping (CGRect) -> [PvWindow]) throws {
+        let engine = try Engine(storage: .memory)
+        engine.bounds(area)
+        try expect(engine.save(name: "", renaming: false), "真实窗沿追玩测试未能领养")
+        let x = ledge.right - 40 - 48
+        let contact = engine.frame.size * 250 / 256
+        engine.windows(sample(area))
+        engine.drag(to: CGPoint(x: x, y: ledge.top - contact + 2))
+        engine.release(velocity: .zero)
+        engine.step(350)
+        let origin = engine.frame.rect
+        let room = area.maxX - origin.midX
+        try expect(engine.support == ledge.id && room > 256 && area.maxY - ledge.top > 178,
+                   "显示器可用区不足以摆放上下两层窗沿和追玩目标")
+        let smoke = SmokeProbe(active: true)
+        var reads = 0, inFlight = 0, airSnapshots = 0
+        let input = DesktopController.PointerInput(buttonDown: { false }, location: {
+            let dy = [12.0, 36, 60][min(reads, 2)]
+            reads += 1
+            if engine.frame.action == 20 && engine.support == 0 { inFlight += 1 }
+            return desktop.flip(CGPoint(x: origin.midX + 256, y: origin.midY - dy))
+        })
+        let app = DesktopController(engine: engine, art: art, smoke: smoke, testPointer: input) { region in
+            if engine.support == 0 { airSnapshots += 1 }
+            return sample(region)
+        }
+        app.start()
+        defer { app.stop(); lower.orderOut(nil) }
+        let lowerID = UInt64(lower.windowNumber)
+        let start = engine.uptime()
+        var introduced = false, missed = false, glided = false
+        let top = min(ledge.top + 172, area.maxY - 104)
+        while engine.uptime() - start < 5 {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.008))
+            let frame = engine.frame
+            if !introduced && frame.action == 20 && engine.support == 0 {
+                lower.setFrame(desktop.flip(CGRect(x: origin.midX + 40, y: top, width: 288, height: 96)),
+                               display: false)
+                lower.orderBack(nil)
+                CATransaction.flush()
+                introduced = true
+            }
+            if (235...238).contains(frame.tile) { missed = true }
+            if frame.action == 7 { glided = true }
+            if frame.idle && engine.support == lowerID { break }
+        }
+        // AppKit may constrain even a transparent panel to the usable area.
+        // Compare contact against the measured surface, as the core does.
+        let catcher = try require(sample(area).first { $0.id == lowerID }, "未采集到新下层窗口")
+        let error = engine.frame.y + contact - catcher.top
+        try expect(introduced && missed && glided && engine.support == lowerID && engine.frame.action == 15 &&
+                   catcher.top > ledge.top && abs(error) < 0.1 && inFlight >= 2 && airSnapshots >= 5,
+                   "真实主循环踏空或承接失败，空中观察 \(inFlight)，窗口采样 \(airSnapshots)，" +
+                   "踏空 \(missed)，滑翔 \(glided)，格 \(engine.frame.tile)，落差 \(error)，" +
+                   "支撑正确 \(engine.support == lowerID)")
+        let landed = engine.frame.rect
+        lower.setFrameOrigin(lower.frame.offsetBy(dx: -13, dy: 10).origin)
+        CATransaction.flush()
+        let moved = engine.uptime()
+        while engine.frame.rect == landed && engine.uptime() - moved < 1 {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        let movedWindow = try require(sample(area).first { $0.id == lowerID }, "移动时下层窗口消失")
+        let dx = movedWindow.left - catcher.left, dy = movedWindow.top - catcher.top
+        try expect(dx < 0 && dy < 0 && engine.support == lowerID && engine.frame.rect == landed.offsetBy(dx: dx, dy: dy),
+                   "真实窗口移动 \(dx)、\(dy)，跟随 \(engine.frame.x - landed.minX)、\(engine.frame.y - landed.minY)")
+        try expect(!NSApp.isActive && smoke.draws > 0, "离屏追玩未绘制或抢焦点")
+        facts["tease_live_pointer_reads"] = reads
+        facts["tease_live_air_reads"] = inFlight
+        facts["tease_live_air_window_reads"] = airSnapshots
+        facts["tease_live_contact_error_pt"] = error
+        facts["tease_live_ledge_catches"] = 1
     }
 
     /// A second pet uses the real run loop, not the simulated stepper. The

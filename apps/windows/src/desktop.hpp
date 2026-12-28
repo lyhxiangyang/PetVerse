@@ -54,6 +54,7 @@ public:
         return due(now) ? 1 : delay_ - (now - start_);
     }
     void set(Time now, Time delay) { start_ = now; delay_ = delay; }
+    void shorten(Time delay) { delay_ = std::min(delay_, delay); }
     void frame(Time now, const PvFrame& before, const PvFrame& after) {
         const bool pending = before.action == after.action && before.tile == after.tile &&
                              before.facing_left == after.facing_left && after.next_ms && !due(now);
@@ -71,10 +72,14 @@ struct PointerSample {
 inline PointerSample nearby(Point p, Area work, Scale scale, const PvFrame& f) {
     if (p.x < work.left || p.y < work.top || p.x >= work.right || p.y >= work.bottom)
         return {};
+    // 先推进物理再观察。排除即将呈现的整块矩形（包括透明角），不能用
+    // 上一次绘制的原点或轮廓判断，也不能把宠物自己的移动算进指针位移。
+    const int left = scale.pixels(f.x), top = scale.pixels(f.y), side = scale.pixels(f.size);
+    if (p.x >= left && p.x < left + side && p.y >= top && p.y < top + side) return {};
     const Vector v{scale.points(p.x), scale.points(p.y)};
     const double dx = v.x - (f.x + f.size / 2), dy = v.y - (f.y + f.size / 2);
     // 远处只报告已离开，不传递坐标。近处再次挥动无需先离开。
-    if (std::hypot(dx, dy) > 3 * f.size * 5 / 6) return {PointerKind::Far, {}};
+    if (std::hypot(dx, dy) > 4 * f.size * 5 / 6) return {PointerKind::Far, {}};
     return {PointerKind::Nearby, v};
 }
 
@@ -101,7 +106,9 @@ public:
             clear(core, frame);
         } else if (!next_.active()) {
             next_.set(now, period);
-        } else if (next_.due(now)) {
+        } else {
+            next_.shorten(period); // Landing can restore fast sampling between two observations.
+            if (!next_.due(now)) return;
             const auto point = read();
             core.pointer(point);
             frame = core.step(0);
@@ -118,19 +125,28 @@ class WindowWatch {
     static constexpr Time supportedMs = 200;
     Time sampled_ = 0;
     bool fresh_ = false;
+    bool fromWindow_ = false;
+
+    // 跳出窗沿时，核心可先解除支撑，仍用 20 播完空中段。保留起跳前
+    // 窗沿的采样时钟，直到交给 6/7 或落稳。地面起扑没有这个时钟。
+    Time interval(unsigned action, bool supported) const {
+        if (flying(action) || (action == 20 && (supported || fromWindow_))) return airMs;
+        return supported ? supportedMs : 0;
+    }
 
 public:
     void invalidate() { fresh_ = false; }
     void sampled(Time now) { sampled_ = now; fresh_ = true; }
     bool due(Time now, unsigned action, bool supported) const {
-        if (!supported && !flying(action)) return false;
-        return !fresh_ || now - sampled_ >= (supported ? supportedMs : airMs);
+        const auto period = interval(action, supported);
+        return period && (!fresh_ || now - sampled_ >= period);
     }
-    Time delay(Time now, Time next, bool supported) const {
-        if (!supported) return next;
+    Time delay(Time now, Time next, bool supported, unsigned action) const {
+        const auto period = interval(action, supported);
+        if (!period) return next;
         const Time elapsed = now - sampled_;
-        const Time poll = !fresh_ || elapsed >= supportedMs ? 1 : supportedMs - elapsed;
-        return next ? std::min(next, poll) : poll;
+        const Time poll = !fresh_ || elapsed >= period ? 1 : period - elapsed;
+        return earlier(next, poll);
     }
 
     // In flight, refresh before crossing a ledge. On a ledge, advance the
@@ -148,7 +164,9 @@ public:
             sampled(now);
             frame = core.step(0);
         }
-        if (!flying(frame.action) && !core.support()) invalidate();
+        // 菜单、缩放或休眠可以使快照过期，不能抹掉已离窗的起跳来源。
+        fromWindow_ = core.support() || (fromWindow_ && frame.action == 20);
+        if (!fromWindow_ && !flying(frame.action)) invalidate();
         return frame;
     }
 };

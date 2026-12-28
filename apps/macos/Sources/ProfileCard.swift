@@ -11,11 +11,13 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     ]
     private static let helpRows = gestures + [
         ("sparkles", "摸摸哪里", "点鼻脸打喷嚏，点翅扑翅，点爪轻拨。"),
-        ("hand.raised", "一起击掌", "悬停或选「击掌」，等我举爪再单击。"),
-        ("cursorarrow", "来回逗我", "坐好或趴下时，在我身旁轻晃鼠标。"),
-        ("pawprint", "低拨高跳", "低处轻拨，高处前扑。落稳接着逗！"),
+        ("hand.raised", "一起击掌", "停留约 1.2 秒，等我举爪再单击。"),
+        ("cursorarrow", "来回逗我", "我坐着或趴着时，在身旁轻晃鼠标。"),
+        ("pawprint", "低处追跑", "近了伸爪拨一拨，拉远些我就追着跑。"),
+        ("arrow.up.forward", "挑高远扑", "往斜上方挑，我会伏低甩尾，扑过去！"),
+        ("arrow.turn.down.left", "转身再追", "我落稳后，换到另一边接着逗。"),
         ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
-        ("macwindow", "窗口上沿", "从上方松手，我会落在露出的窗沿上。")
+        ("macwindow", "窗沿踏空", "朝窗外逗，我会滑到下层窗沿或底边。")
     ]
     let mode: Mode
     let nameField = NSTextField()
@@ -40,8 +42,8 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         let width: CGFloat = 408
         let hero: CGFloat = mode == .adopt ? (compact ? 158 : 230) : 118
         heroBottom = hero
-        helpSpacing = compact ? 25 : 30
-        let height: CGFloat = mode == .help ? 244 + CGFloat(Self.helpRows.count) * helpSpacing :
+        helpSpacing = compact ? 23 : 28
+        let height: CGFloat = mode == .help ? 210 + CGFloat(Self.helpRows.count) * helpSpacing :
             hero + (mode == .adopt ? 294 : 218)
         fieldFrame = CGRect(x: 32, y: hero + 88, width: width - 64, height: 44)
         let action: String
@@ -59,17 +61,17 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
                          size: 15, weight: .bold, color: Ink.accent, alignment: .left)
         brand.font = Ink.roundedFont(16, .bold)
         if mode == .help {
-            text("和我一起玩", frame: CGRect(x: 32, y: 69, width: 230, height: 36),
+            text("和我一起玩", frame: CGRect(x: 32, y: 54, width: 230, height: 36),
                  size: 24, weight: .bold, alignment: .left)
             for (index, info) in Self.helpRows.enumerated() {
-                let y = 121 + CGFloat(index) * helpSpacing
-                text(info.1, frame: CGRect(x: 65, y: y, width: 84, height: 22),
+                let y = 103 + CGFloat(index) * helpSpacing
+                text(info.1, frame: CGRect(x: 65, y: y, width: 70, height: 22),
                      size: 14, weight: .semibold, alignment: .left)
-                text(info.2, frame: CGRect(x: 143, y: y, width: 248, height: 22),
+                text(info.2, frame: CGRect(x: 136, y: y, width: 256, height: 22),
                      size: 13, color: Ink.secondary, alignment: .left)
             }
             text("找不到我时，点菜单栏的月亮，选择「找回龙猫」。",
-                 frame: CGRect(x: 20, y: height - 115, width: width - 40, height: 22),
+                 frame: CGRect(x: 20, y: height - 103, width: width - 40, height: 22),
                  size: 13, weight: .medium, color: Ink.accent)
         } else {
             let adopting = mode == .adopt
@@ -164,9 +166,9 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         NSGradient(starting: Ink.mist, ending: Ink.cream)?
             .draw(in: CGRect(x: 0, y: 0, width: bounds.width, height: heroBottom + 12), angle: 90)
         if mode == .help {
-            Ink.photo(portrait, in: CGRect(x: 264, y: 33, width: 83, height: 83))
+            Ink.photo(portrait, in: CGRect(x: 264, y: 23, width: 74, height: 74))
             for (index, info) in Self.helpRows.enumerated() {
-                let rect = CGRect(x: 30, y: 119 + CGFloat(index) * helpSpacing, width: 22, height: 22)
+                let rect = CGRect(x: 30, y: 101 + CGFloat(index) * helpSpacing, width: 22, height: 22)
                 Ink.symbol(info.0, size: 16, weight: .medium, in: rect, color: Ink.accent)
             }
         } else {

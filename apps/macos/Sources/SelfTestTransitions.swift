@@ -1,7 +1,7 @@
 import AppKit
 
 extension SelfTest {
-    private struct Pose {
+    struct Pose {
         let ms: Int
         let frame: PvFrame
         let image: CGImage
@@ -15,7 +15,7 @@ extension SelfTest {
         }
     }
 
-    private typealias Strip = (title: String, poses: [Pose])
+    typealias Strip = (title: String, poses: [Pose])
 
     /// 每个样本都来自正常调度后 PetView 的离屏重绘。图板和时序不再按格号去图集取图。
     func testTransitions() throws {
@@ -34,6 +34,8 @@ extension SelfTest {
         try drawTransitions(board)
         let json = try JSONSerialization.data(withJSONObject: traces, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent("transitions.json"), options: .atomic)
+        seen.formUnion(try testTease())
+        try expect(seen == Set(Artwork.transitionTiles), "未实际播完全部过渡格")
         facts["transition_seen"] = seen.sorted()
         facts["transition_sequences"] = traces.count
         facts["transition_presses"] = presses
@@ -314,7 +316,7 @@ extension SelfTest {
         return pressed.count
     }
 
-    private func drawTransitions(_ board: [Strip]) throws {
+    func drawTransitions(_ board: [Strip], name: String = "transitions", title: String = "星月的动作衔接") throws {
         let columns = board.map { $0.poses.count }.max() ?? 0
         let size = CGSize(width: 110 + columns * 108, height: board.count * 128 + 48)
         let sheet = try bitmap(size)
@@ -331,7 +333,7 @@ extension SelfTest {
         }
         cg.setFillColor(NSColor(hex: 0xF2EEF7).cgColor)
         cg.fill(CGRect(origin: .zero, size: size))
-        label("星月的动作衔接   ·   96 点", x: 18, y: Int(size.height) - 34, pt: 17, strong: true)
+        label(title + "   ·   96 点", x: 18, y: Int(size.height) - 34, pt: 17, strong: true)
         label("逻辑格  /  相对本行首格的毫秒数", x: Int(size.width) - 228, y: Int(size.height) - 30, pt: 12)
         for (index, strip) in board.enumerated() {
             let y = (board.count - index - 1) * 128
@@ -345,6 +347,6 @@ extension SelfTest {
                 label("\(pose.tile)  /  \(pose.ms - strip.poses[0].ms) ms", x: x + 10, y: y + 6, pt: 11)
             }
         }
-        try write(sheet, "transitions")
+        try write(sheet, name)
     }
 }

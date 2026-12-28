@@ -274,6 +274,19 @@ final class SelfTest {
         try menu("手势帮助", on: app)
         let help = try require(app.profile?.view, "手势帮助缺失")
         try export(help, "help")
+        let compact = ProfileCard(mode: .help, name: "", portrait: art.portrait, compact: true)
+        let host = ActionPanel(view: compact, title: "手势帮助", movable: false)
+        defer { host.close() }
+        try export(compact, "help-compact", dark: true)
+        for view in [help, compact] {
+            let labels = view.subviews.compactMap { $0 as? NSTextField }
+            for (i, label) in labels.enumerated() {
+                try expect(view.bounds.contains(label.frame) && label.intrinsicContentSize.width <= label.frame.width &&
+                           !labels.dropFirst(i + 1).contains { $0.frame.intersects(label.frame) } &&
+                           !view.confirm.frame.intersects(label.frame),
+                           "手势帮助文字重叠或截断「\(label.stringValue)」")
+            }
+        }
         help.confirm.performClick(nil)
         try menu("暂停自主活动", on: app)
         if engine.frame.idle && engine.frame.action != 1 { try menu("站起来", on: app) }
