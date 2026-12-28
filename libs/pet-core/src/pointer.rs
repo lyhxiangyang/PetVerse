@@ -38,11 +38,12 @@ impl Motion {
     ) -> bool {
         let dot = self.unit.0 * prior.unit.0 + self.unit.1 * prior.unit.1;
         let peak = self.speed.max(prior.speed);
-        let vertical = self.unit.1.abs() > 0.55 && prior.unit.1.abs() > 0.55;
+        let vertical = self.unit.1.abs().min(prior.unit.1.abs());
         // 允许快速画弧、折返和上挑。单向急扫不能只因经过几个采样点就起扑。
         if dot < 0.4
             || (dot < 0.87 && self.unit.1.abs().max(prior.unit.1.abs()) > 0.55)
-            || (vertical && (peak <= 8.5 || outside))
+            || (vertical > 0.55 && (peak <= 4.5 || outside))
+            || (vertical > 0.9 && peak <= 8.5)
         {
             return true;
         }
@@ -57,7 +58,7 @@ impl Motion {
         let slowing = self.speed + 0.3 < prior.speed;
         !self.retreat
             && ((outside && self.speed <= 4.)
-                || (dy <= -0.6 && self.speed <= 3.5)
+                || (dy <= -0.6 && dx.hypot(dy) <= 3. && self.speed <= 3.5)
                 || (close
                     && (self.speed < 4.25 || slowing || (self.segments == 2 && self.speed <= 4.5))))
     }
@@ -218,7 +219,11 @@ impl Pointer {
                     segments,
                 };
                 sample.motion = Some(motion);
-                if !self.playing && self.landed.is_none() && self.stalk(now).is_none() {
+                if !self.playing
+                    && self.landed.is_none()
+                    && self.stalk(now).is_none()
+                    && (speed <= 4.5 || unit.1.abs() > 0.9 || outward)
+                {
                     self.stalk = Some((now, dx < 0.));
                 }
                 if let Some(prior) = last.motion {

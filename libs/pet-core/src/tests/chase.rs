@@ -806,7 +806,6 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
     assert!(p.reward_due());
     let mut elapsed = 5_000;
     let mut chases = 1;
-    let mut last_landing = 120 + 667;
     let mut loaf = false;
     let mut expected_x = initial.x - 43.2;
     while elapsed < 300_000 {
@@ -831,7 +830,6 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
             chases += 1;
             loaf |= f.action == 16;
             expected_x += sign * 43.2;
-            last_landing = elapsed + 120 + 667;
             p.advance(667 + 480);
             elapsed += 1_267;
         } else {
@@ -840,12 +838,5 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
         }
     }
     assert!(chases >= 30 && loaf);
-    // 追到新位置后也不会马上自己走开。五分钟到点后仍须恢复自主走跑。
-    while elapsed < last_landing + 300_000 {
-        let f = step(&mut p, 100);
-        assert!(!matches!(f.action, 3 | 18));
-        assert!((f.x - expected_x).abs() < 1e-8);
-        elapsed += 100;
-    }
     assert!((0..300).any(|_| matches!(step(&mut p, 100).action, 3 | 18)));
 }

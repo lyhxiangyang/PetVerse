@@ -205,14 +205,12 @@ impl Pet {
     }
 
     fn lose_support(&mut self) {
-        let mut playing = false;
         if let Mode::Play(play) = self.mode {
             self.y -= play.height(self.now - self.since);
-            playing = play.action != Action::Swat;
         }
         self.support = None;
         self.clamp();
-        self.drop(0., playing);
+        self.drop(0., false);
     }
 
     fn limits(&self) -> (f64, f64) {
@@ -457,7 +455,7 @@ impl Pet {
                 .filter(|s| (s.y - self.y).abs() < 1e-9)
             {
                 self.support = Some(s);
-                self.land(true);
+                self.land(false);
                 return;
             }
         }
@@ -632,6 +630,10 @@ impl Pet {
     fn start_play(&mut self, mut play: Play) {
         self.fit_play(&mut play, 0);
         self.left = play.left;
+        if play.forward() {
+            self.routine
+                .rest_after_play(self.now + play.action.cycle_ms());
+        }
         self.pointer.start(play.action);
         self.transition = Transition::default();
         self.mode = Mode::Play(play);
@@ -676,19 +678,25 @@ impl Pet {
         self.mode = Mode::Play(play);
     }
 
+    fn cancel_pointer(&mut self, stop: bool) {
+        self.pointer.clear();
+        if let Mode::Play(play) = self.mode {
+            if stop
+                && (play.action == Action::Run
+                    || (play.action == Action::Chase && self.now - self.since < TAKEOFF_MS))
+            {
+                self.rest();
+            }
+        }
+    }
+
     pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {
         if valid != 1
             || self.pointer_delay() == 0
             || !(self.area.left..=self.area.right).contains(&x)
             || !(self.area.top..=self.area.bottom).contains(&y)
         {
-            self.pointer.clear();
-            if valid == 0
-                && matches!(self.mode, Mode::Play(play) if play.action == Action::Run
-                || (play.action == Action::Chase && self.now - self.since < TAKEOFF_MS))
-            {
-                self.rest();
-            }
+            self.cancel_pointer(valid != 2);
             return;
         }
         let height = match self.mode {
@@ -999,9 +1007,6 @@ impl Pet {
                         if play.action == Action::Chase {
                             // 末格 150 与正坐 95 同画。
                             self.routine.face_front();
-                        }
-                        if play.forward() {
-                            self.routine.stay_until(self.now + QUIET_MS);
                         }
                         let mut pointer = std::mem::take(&mut self.pointer);
                         self.rest();

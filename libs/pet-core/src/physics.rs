@@ -248,7 +248,7 @@ impl Flight {
         let end = leap.descent(floor - start.1).unwrap_or_default();
         Self {
             start,
-            manual: true,
+            manual: false,
             end,
             duration_ms: crossing_ms(end),
             wall: None,

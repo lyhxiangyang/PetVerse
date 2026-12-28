@@ -226,7 +226,11 @@ fn stationary_tremor_far_and_straight_passes_never_start_play() {
                                 )
                             }
                         });
-                        assert_eq!(r.first, 0, "{size} {d} {tick} {phase} {speed}: {r:?}");
+                        assert_eq!(
+                            (r.first, r.stalks),
+                            (0, 0),
+                            "{size} {d} {tick} {phase} {speed}: {r:?}"
+                        );
                         count += 1;
                     }
                 }
@@ -657,5 +661,97 @@ fn a_front_window_is_not_a_free_end_and_shrinking_away_cannot_pull_an_airborne_p
             (f.x, f.y, 6, 0)
         );
         assert_eq!(step(&mut p, 4_000).y, 624.);
+    }
+}
+
+#[test]
+fn play_and_free_fall_neither_restart_nor_shorten_the_placement_timer() {
+    for size in [96, 104] {
+        for wait in [150_000, 299_000] {
+            for scenario in 0..7 {
+                let w = [edge(size, 1., 0.5)];
+                let mut p = placed(size, if scenario >= 2 { &w } else { &[] });
+                p.advance(wait);
+                p.gesture(crate::action::Action::Front);
+                let profile = p.profile.clone();
+                let a = p.frame();
+                if scenario == 0 {
+                    for (dt, x) in [(0, 1.9), (60, 2.1), (60, 1.9)] {
+                        feed(&mut p, a, dt, x, 0.1);
+                    }
+                    assert_eq!(p.frame().action, 18);
+                } else {
+                    assert_eq!(wave(&mut p, 3.2, false, 60).action, 20);
+                }
+                p.advance(250);
+                match scenario {
+                    3 => {
+                        p.chat(true);
+                        p.chat(false);
+                    }
+                    4 | 5 => {
+                        let before = p.profile.prefs;
+                        p.preferences(Preferences {
+                            paused: scenario == 4,
+                            reduced: scenario == 5,
+                            ..before
+                        });
+                        p.preferences(before);
+                    }
+                    6 => {
+                        p.windows(&[]);
+                        p.bounds(crate::physics::Bounds { left: -15., ..AREA });
+                    }
+                    _ => (),
+                }
+                p.advance(3_750);
+                assert_eq!(p.profile, profile);
+                let mut t = wait + 120 + 4_000;
+                while t <= 328_000 && !matches!(p.frame().action, 3 | 18) {
+                    p.advance(100);
+                    t += 100;
+                }
+                assert!(
+                    (312_000..=328_000).contains(&t),
+                    "{size} {scenario} {wait} {t}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_landing_without_a_manual_placement_has_a_short_rest_then_walks() {
+    for size in [96, 104] {
+        for run in [false, true] {
+            let mut p = pet(471);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            p.recover();
+            p.advance(9_000);
+            p.gesture(crate::action::Action::Front);
+            let a = p.frame();
+            if run {
+                for x in [1.9, 2.1, 1.9] {
+                    feed(&mut p, a, 60, -x, 0.1);
+                }
+                assert_eq!(p.frame().action, 18);
+                p.advance(334);
+            } else {
+                assert_eq!(wave(&mut p, -3.2, false, 60).action, 20);
+                p.advance(667);
+            }
+            let f = p.frame();
+            assert!(a.x - f.x >= 48.);
+            let mut t = 0;
+            while t <= 28_000 && !matches!(p.frame().action, 3 | 18) {
+                assert_eq!(p.frame().x, f.x);
+                p.advance(50);
+                t += 50;
+            }
+            assert!((12_000..=28_000).contains(&t), "{size} {run} {t}");
+        }
     }
 }
