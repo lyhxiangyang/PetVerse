@@ -215,6 +215,7 @@ struct SelfTest {
     void falling();
     void play();
     void windows();
+    void ledgeHighFive();
     void chase();
     void performances();
     void perform(const test::Show& show);
@@ -621,6 +622,34 @@ void SelfTest::windows() {
     app.testWindows_ = nullptr;
 }
 
+void SelfTest::ledgeHighFive() {
+    // Wait for double-click disambiguation on a ledge. The paw must stay
+    // up until the click resolves, but the window beneath it can still move.
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    list.add(test::ledgeId, test::ledge, test::work, test::scale);
+    drop(test::dropX, -448);
+    perform(test::shows[0]);
+    tick(3000);
+    const auto raised = frame();
+    const auto point = grip();
+    pointer(WM_LBUTTONDOWN, point, 1);
+    pointer(WM_LBUTTONUP, point, 15);
+    require(raised.tile == 156 && app.pendingHighFive() && delay() && delay() <= 200,
+            "pending high-five disabled ledge checks");
+    list = {};
+    list.add(test::ledgeId, {-1170, -585, -135, -117}, test::work, test::scale);
+    tick(200);
+    tick(200);
+    require(support() == test::ledgeId && frame().x == raised.x + 80 &&
+                frame().y == raised.y - 30 && frame().tile == raised.tile, "pending hit lost its ledge");
+    app.testTime_ += 100;
+    send(WM_TIMER, clickTimer);
+    require(frame().tile == 157 && !app.feedback_, "ledge high-five did not complete");
+    command(Command::Find);
+    app.testWindows_ = nullptr;
+}
+
 void SelfTest::chase() {
     app.testForeground_ = 1;
     target({test::scale.pixels(-402), test::scale.pixels(-80)});
@@ -746,10 +775,18 @@ void SelfTest::performances() {
     require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting() &&
                 frame().mood == mood, "double-click also committed a high-five");
     click(Command::Dismiss);
+    tick(6500);
     command(Command::Sit);
     mouse({point.x + 1, point.y});
+    require(frame().action == 17, "normal hover blocked during invitation cooldown");
     tick(1300);
     require(frame().action != 21, "long hover invitation ignored its cooldown");
+    send(WM_MOUSELEAVE);
+    tick(39000);
+    command(Command::Sit);
+    mouse({point.x + 2, point.y});
+    tick(1200);
+    require(frame().action == 21, "invitation did not re-arm after a new visit");
     send(WM_MOUSELEAVE);
 
     evidence.performanceTiles = test::performances(*this);
@@ -833,6 +870,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.windows();
         test.chase();
         test.performances();
+        test.ledgeHighFive();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
