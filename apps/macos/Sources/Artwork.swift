@@ -44,13 +44,14 @@ final class Artwork {
             let loop: Bool
         }
         let id, version, facing, hit: String
-        let schema, cell, columns, rows: Int
+        let schema, cell, columns, rows, baseline: Int
         let actions: [Action]
 
         @MainActor func validate() throws {
             guard schema == 1, id == "H.starmoon", version == "0.3.0",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 17, actions.count == Artwork.clips.count else {
+                  cell == 256, columns == 8, rows == 17, baseline == 250,
+                  actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
             for (index, action) in actions.sorted(by: { $0.code < $1.code }).enumerated() {

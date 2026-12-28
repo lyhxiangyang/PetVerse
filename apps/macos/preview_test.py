@@ -28,7 +28,7 @@ def make_assets_dir(root: Path, atlas_bytes: bytes = b"ATLAS-PNG", portrait_byte
     manifest = {
         "schema": 1,
         "id": "H.starmoon",
-        "version": "0.1.0",
+        "version": "0.3.0",
         "actions": [{"id": "idle.stand", "code": 1, "start": 0, "count": 4, "fps": 4, "loop": True}],
         "sha256": {
             "atlas.png": _sha256(atlas_bytes),
@@ -47,8 +47,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.2.0",
-    bundle_version: str = "2",
+    short_version: str = "0.3.0",
+    bundle_version: str = "3",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -213,8 +213,8 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_upgrade_keeps_non_app_backup_refuses_downgrade_and_recovers_on_swap_error(self) -> None:
         v1 = make_app_bundle(self.root / "v1", self.assets_dir, short_version="0.2.0", bundle_version="2", binary_bytes=b"#!/bin/sh\necho v1\n")
-        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.2.1", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, short_version="0.2.2", bundle_version="4", binary_bytes=b"#!/bin/sh\necho v3\n")
+        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, short_version="0.3.1", bundle_version="4", binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
@@ -278,7 +278,7 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_running_protection_and_concurrency_lock(self) -> None:
         v1 = make_app_bundle(self.root / "v1", self.assets_dir, short_version="0.2.0", bundle_version="2", binary_bytes=b"#!/bin/sh\necho v1\n")
-        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.2.1", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
+        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
         v1_digest = preview.bundle_digest(v1)
         rec = MockVerifiers(running=False)
 

@@ -53,7 +53,6 @@ final class DesktopController: NSObject, PetInput {
         desktop = testDesktop ?? .current()
         super.init()
         pet.input = self
-        panel.acceptsMouseMovedEvents = true
         pet.setAccessibilityLabel(engine.name)
         if let smoke {
             pet.onDraw = { smoke.draws += 1 }

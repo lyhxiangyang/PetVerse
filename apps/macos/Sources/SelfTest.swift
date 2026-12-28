@@ -305,6 +305,12 @@ extension SelfTest {
         try expect(app.hoverPoint == nil, "移入透明区未解除悬停")
         try mouse(.mouseMoved, app, at: body)
         try expect(engine.frame.idle, "连续进出没有限流")
+        let exit = try require(NSEvent.enterExitEvent(with: .mouseExited,
+            location: CGPoint(x: -1, y: 48), modifierFlags: [], timestamp: timestamp,
+            windowNumber: app.panel.windowNumber, context: nil, eventNumber: 1,
+            trackingNumber: 1, userData: nil), "无法创建本地移出事件")
+        app.pet.mouseExited(with: exit)
+        try expect(app.hoverPoint == nil, "移出窗口没有解除悬停")
         for mode in [PetEvent.pause, .reduceMotion, .openChat] {
             if mode == .openChat { app.showInteraction() } else { app.trigger(mode) }
             try mouse(.mouseMoved, app, at: body)
@@ -320,6 +326,7 @@ extension SelfTest {
             trackingNumber: 1, userData: nil), "无法创建本地移入事件")
         app.pet.mouseEntered(with: entry)
         try expect(app.hoverPoint == nil && engine.frame.action == 18, "走过静止指针误触悬停")
+        try mouse(.mouseMoved, app, at: body)
         for _ in 0..<24 {
             try expect(engine.frame.action == 18, "手动小跑被打断")
             try sampleLiveTile(app)
@@ -327,6 +334,8 @@ extension SelfTest {
         }
         let speed = abs(engine.frame.x - x) / 0.384 / (engine.frame.size * 5 / 6)
         try expect(abs(speed - 2.5) < 0.05, "小跑速度错误")
+        app.render()
+        try expect(app.hoverPoint == nil, "宠物跑离指针后悬停状态残留")
         try settle(engine)
         app.render()
         facts["run_bodies_per_second"] = speed
@@ -540,6 +549,11 @@ extension SelfTest {
             }
             if frame.action == 16 || frame.action == 19 {
                 if firstActivity == nil { firstActivity = i * 125 }
+                if frame.action == 16 && !observedActions.contains(16) {
+                    let menu = NSMenu()
+                    app.populate(menu, inMenuBar: false)
+                    try expect(menu.item(withTitle: "站起来") != nil, "趴下时无法手动站起")
+                }
                 try sampleLiveTile(app)
             }
             if i >= 2392 && observedActions.isSuperset(of: [9, 10, 11]) && liveTiles.count == 40 { break }

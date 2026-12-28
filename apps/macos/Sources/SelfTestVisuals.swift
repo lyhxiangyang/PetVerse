@@ -221,10 +221,10 @@ extension SelfTest {
         }
         facts["windowserver_control_samples"] = points.count
         let scale = upper.backingScaleFactor
-        let sprite = try require(art.sprite(tile: 0, pixels: Int(96 * scale)), "命中检测图块缺失")
         var transparent = 0
         var opaque = 0
-        for left in [false, true] {
+        for (tile, left) in [(0, false), (0, true), (114, false), (114, true)] {
+            let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
             pet.display(sprite: sprite, left: left)
             upper.display()
             if !upper.isVisible { upper.orderFrontRegardless() }
@@ -238,7 +238,7 @@ extension SelfTest {
                     let owner = actual == upper.windowNumber ? "桌宠" : (actual == lower.windowNumber ?
                         "下层自有窗口" : (actual == 0 ? "未命中任何窗口" : "未命中自有窗口"))
                     try expect(actual == (body ? upper : lower).windowNumber,
-                               "\(body ? "身体" : "透明区")意外命中结果为\(owner)，样本 \(i)，镜像 \(left)")
+                               "\(body ? "身体" : "透明区")意外命中结果为\(owner)，帧 \(tile)，样本 \(i)，镜像 \(left)")
                     if body { opaque += 1 } else { transparent += 1 }
                 }
             }
@@ -248,7 +248,7 @@ extension SelfTest {
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
         var compared = 0
-        for tile in [0] + Array(71..<Artwork.tileCount) {
+        for tile in 0..<Artwork.tileCount {
             let retina = try require(art.sprite(tile: tile, pixels: 192), "2x 图块缺失")
             for left in [false, true] {
                 pet.display(sprite: retina, left: left)

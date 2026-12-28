@@ -28,6 +28,7 @@ final class PetPanel: NSPanel {
         isFloatingPanel = true
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
+        if view is PetView { acceptsMouseMovedEvents = true }
         // Setting this property even to false overrides automatic per-pixel
         // WindowServer hit testing on some systems. Leave the pet at default.
         if passive { ignoresMouseEvents = true }

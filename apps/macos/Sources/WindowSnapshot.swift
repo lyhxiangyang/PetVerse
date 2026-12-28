@@ -22,17 +22,19 @@ enum WindowSnapshot {
         var owners: [pid_t: Bool] = [:]
         let ownPID = getpid()
         for row in rows {
-            guard let pid = (row[kCGWindowOwnerPID] as? NSNumber)?.int32Value, pid > 0,
-                  (pid == ownPID) == (fixtures != nil),
-                  let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, id != 0,
+            guard let pid = (row[kCGWindowOwnerPID] as? NSNumber)?.int32Value, pid > 0 else { continue }
+            // The probe only admits its own two fixtures. Normal use always
+            // excludes this process, including its menus and chat windows.
+            guard fixtures == nil ? pid != ownPID : pid == ownPID else { continue }
+            guard let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, id != 0,
                   fixtures?.contains(id) ?? true,
                   row[kCGWindowLayer] as? Int == Int(CGWindowLevelForKey(.normalWindow)),
                   row[kCGWindowIsOnscreen] as? Bool == true,
                   let alpha = row[kCGWindowAlpha] as? Double, alpha > 0,
                   let bounds = row[kCGWindowBounds] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.width > 0, rect.height > 0, rect.minX.isFinite, rect.minY.isFinite,
-                  rect.maxX.isFinite, rect.maxY.isFinite, rect.intersects(area) else { continue }
+                  rect.size.width > 0, rect.size.height > 0, rect.minX.isFinite, rect.minY.isFinite,
+                  rect.maxX.isFinite, rect.maxY.isFinite, !rect.intersection(area).isEmpty else { continue }
             if fixtures == nil {
                 let regular = owners[pid] ?? isRegular(pid)
                 owners[pid] = regular
