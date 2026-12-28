@@ -43,6 +43,12 @@ export function place(src, x, y, tx, ty, angle = 0, size = 256, map) {
 export function joint(src, x, y, angle, mask, dy = 0) {
   if (!angle && !dy) return src
   const out = place(src, x, y, x, y + dy, angle)
+  return stitch(src, out, mask)
+}
+
+// Replace a region of the base with a new drawing. The output owns its
+// pixels, so it can be a posed layer from place() or an independent cut.
+export function stitch(src, out, mask) {
   const a = src.data, b = out.data
   for (let p = 0; p < b.length; p += 4) {
     const m = clamp(mask((p / 4) % 256, Math.floor(p / 1024)))

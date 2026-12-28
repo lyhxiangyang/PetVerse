@@ -194,7 +194,7 @@ All legs are short fat plush covered in purple fur with lilac toe ends. Keep bod
 
 ## 18 原地扑星
 
-依次输入头像和 01–12 的分层图，采用蓄力、上扑、收腿与笑着着地。扑到的星取自原分层图左上格的金色尾尖，作为独立图层套准爪垫。保留透明源图 [pounce.png](pounce.png)（SHA-256 `c79222336532699d5a50537f649afe3352f711464a9d97beef14793d4415979a`）。
+依次输入头像和 01–12 的分层图，采用蓄力、上扑、收腿与笑着着地。扑到的星取自本图左上格的金色尾尖，作为独立图层套准爪垫。保留透明源图 [pounce.png](pounce.png)（SHA-256 `c79222336532699d5a50537f649afe3352f711464a9d97beef14793d4415979a`）。
 
 ```text
 Use case: identity-preserve. A playful POUNCE, four different 3D animation key poses on one truly transparent 2 by 2 sheet. Image 1 is our approved character and exact fur materials and lighting, Image 2 contains our baby on all fours at top left and its expressive cute smiles. Use the same original fluffy baby moon dragon kitten. In ALL four cells baby faces to the RIGHT in a three-quarter view with both eyes visible. Keep head the same generous size, same camera angle, rich dark indigo violet silky fur with lit fine hairs, huge glossy amber eyes with whites and highlights, fluffy lavender cheeks with blush and lavender toes, two short curved golden horns, gold crescent opening RIGHT on forehead with three gold dots each side, tiny lavender bat wings, purple tail curling UP behind on the LEFT with ONE five-point plump gold plush star attached to the tip.
@@ -204,4 +204,15 @@ TOP RIGHT: JUMP straight UP for the toy. Rising into the air, delighted open smi
 BOTTOM LEFT: catches it in MID-AIR. Both forelegs now reaching out to the RIGHT and DOWN just below chin, both hind paws curled under body, eyes follow paws DOWN, tiny o mouth.
 BOTTOM RIGHT: PLOP! lands on belly, front paws stretched out low to the RIGHT as if pinning a toy against the floor, cheeks low, eyes squeezed SHUT in happy laughter, little pink tongue peeking out. Big smile. Tail still curled UP at left.
 No extra gold stars anywhere except attached to each tail, NO toys, no accessories, no glows, no effects, no background, no floor, no cast shadow, no grid, no text or numbers. Each complete fluffy figure has its own quadrant surrounded by generous EMPTY alpha padding on ALL sides. Four clean separate cutouts. No cropping or overlaps.
+```
+
+## 19 眨眼与竖耳抬眼
+
+依次输入 16 和头像。提取左侧的眨眼、右侧的抬头和收爪，脚掌和尾巴沿用 16 的正坐。保留透明源图 [expressions.png](expressions.png)（SHA-256 `f1088ab22ed2d5ae623af8a5b9346cdf8ed61a64b30a94c002b457753ca090d8`）。
+
+```text
+Use case: identity-preserve. Make two matching animation in-betweens side by side of the TOP LEFT SEATED baby in reference 1. Image 2 is for the accurate luxurious violet plush look only. Reproduce the exact same centered level front pose from the top left of Image 1 in BOTH images. Only change the facial expression, ears and little forepaws. A wide horizontal two-column single-row animation cel sheet on a clear transparent background. Two separate full-body cutouts. Same precise size, same feet with pink pads, same lilac wings, curled purple tail at the bottom with a single five-pointed gold star at right. Deep dark indigo violet fluffy fur with individually lit silky hairs, pink blush, fluffy lilac cheek and belly fur, two stubby curved gold horns, gold crescent opening to the right with three little gold freckles each side.
+LEFT BABY: a soft blink. Both eyes are CLOSED in placid gently curved relaxed arcs, little contented W smile. Forepaws tucked together exactly like top left of reference 1.
+RIGHT BABY: at attention, suddenly notices us above. Open both large amber eyes WIDE with whites, glossy irises looking UP and a tiny little o mouth. Both ears perked straight UP and taller than before. Both front paws raised up halfway from belly to under chin but still tucked together. Head upright and level.
+Both babies seated frontally with head perfectly straight, both facing directly at the viewer, nose on body centerline. Soft top left light. Give each cutout a very generous border of empty alpha all around, do not crop. No lying down views. No letters, outlines, floor, drop shadows, glows, background or grid. Actual transparent cutouts.
 ```
