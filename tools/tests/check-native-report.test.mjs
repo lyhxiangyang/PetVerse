@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
-import { checkDefault, checkGrid, proactiveLines } from '../check-native-report.mjs';
+import { checkDefault, checkGrid, checkProactiveImages, proactiveLines } from '../check-native-report.mjs';
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 const commonLife = {
@@ -204,14 +204,15 @@ test('正式包的编号与数组顺序无关，不能借错号、改授权或�
   }
 });
 
-for (const stage of ['a', 'b']) {
-  test(`旧网格 ${stage} 的欢迎语和首句问候都应回退到奶油云`, t => {
+for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]]) {
+  test(`${mac ? 'macOS' : 'Windows'} 旧网格 ${stage} 不依赖主动证据，欢迎语和首句问候均回退到奶油云`, t => {
     const dir = mkdtempSync(join(tmpdir(), 'petverse-grid-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const expanded = stage === 'b';
     const clip = expanded ? 'flash' : 'blink';
     const tiles = expanded ? [6, 6, 6, 6, 1, 1, 1, 1, 8, 8, 6, 6, 6, 6, 0] :
       [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
+    const tap = [3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 0, 0];
     const report = {
       passed: true, id: 'test.grid', default_name: '校验', cell: 128, columns: 3, rows: expanded ? 3 : 2,
       baseline: 112, menu: expanded ? ['闪烁', '变色'] : ['闪烁'], welcome_bubble: 1, greet_bubble: 1,
@@ -219,8 +220,26 @@ for (const stage of ['a', 'b']) {
       menu_clip: clip, face_clip: clip, zone_clip: expanded ? clip : 'tap', end_clip: 'sit',
       hold_tile: expanded ? 7 : 0, alpha_hit: true, corner_passthrough: true, ledge_error_pt: 0,
       menu_tiles: tiles, face_tiles: tiles, reduced_tiles: [...Array(14).fill(expanded ? 8 : 5), 0],
-      zone_tiles: expanded ? tiles : [3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 0, 0],
+      zone_tiles: expanded ? tiles : tap,
     };
+    if (mac) {
+      const next = expanded ? [70, 11, 10, 1, 130, 21, 20, 1, 90, 1, 110, 81, 80, 1, 250] :
+        [60, 1, 120, 111, 110, 1, 140, 121, 120, 31, 30, 1, 80, 1, 250];
+      const tapNext = [125, 66, 65, 56, 55, 71, 70, 51, 50, 86, 85, 56, 55, 101, 100];
+      const clips = [...Array(14).fill(clip), 'sit'], taps = Array(15).fill('tap');
+      Object.assign(report, {
+        version: expanded ? '1.1.0' : '1.0.0', menu_first_clips: expanded ? ['blink', 'flash'] : ['blink'],
+        reduced_clip: clip, ledge_error_104_pt: 0, greet_reply: expanded ? '校验扩展' : '校验基础',
+        greet_clip: clip, can_walk: false, can_run: false, autonomous_moved: false,
+        autonomous_starts: ['tap', expanded ? 'flash' : 'tap'], zone_flipped: false, turned_zone_flipped: true,
+        menu_clips: clips, face_clips: clips, menu_next_ms: next, face_next_ms: next, reduced_clips: clips,
+        reduced_next_ms: [250, 250, 250, 250, 250, 221, 220, 201, 200, 111, 110, 81, 80, 1, 0],
+        zone_clips: expanded ? clips : taps, zone_next_ms: expanded ? next : tapNext,
+        turned_zone_clip: report.zone_clip, turned_zone_tiles: report.zone_tiles,
+        turned_zone_clips: expanded ? clips : taps, turned_zone_next_ms: expanded ? next : tapNext,
+        opposite_clip: 'tap', opposite_tiles: tap, opposite_clips: taps, opposite_next_ms: tapNext,
+      });
+    }
     const image = surface(96, 96);
     for (let y = 12; y < 84; y++) {
       for (let x = 18; x < 78; x++) image.data.writeUInt32BE(expanded ? 0x638feeff : 0xff7751ff, 4 * (96 * y + x));
@@ -228,7 +247,7 @@ for (const stage of ['a', 'b']) {
     for (const file of ['menu.png', 'face.png']) writeFileSync(join(dir, file), encode(image));
     const check = changes => {
       writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...report, ...changes }));
-      checkGrid(stage, false, dir);
+      checkGrid(stage, mac, dir);
     };
     check();
     for (const key of ['welcome_bubble', 'greet_bubble']) {
@@ -325,6 +344,34 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     writeFileSync(proactiveFile('accept'), proactivePngs.get('lines/B35-yes'));
     writeFileSync(proactiveFile('cloud'), proactivePngs.get('lines/B01'));
     check();
+  });
+
+  test(name + ' 附带的控件测量必须与实图一致，邀请恰有两个可见选项，短答只保留关闭键', t => {
+    const { check, dir } = fixture(t, mac);
+    const file = join(dir, 'proactive', mac ? 'geometry.json' : 'layout.json');
+    const single = { width: 64, height: 48, close: [30, 17, 5, 8] };
+    const ask = { ...single, accept: [12, 17, 13, 8], later: [37, 17, 13, 8] };
+    const lines = {};
+    for (const key of proactivePngs.keys()) {
+      if (!key.startsWith('lines/')) continue;
+      const id = key.slice(6);
+      lines[id] = proactivePngs.has(key + '-yes') ? ask : single;
+    }
+    const verify = (changes, scale = 2) => {
+      writeFileSync(file, JSON.stringify({ scale, lines: { ...lines, ...changes } }));
+      check();
+    };
+    verify();
+    checkProactiveImages(join(dir, 'proactive'), mac);
+    assert.throws(() => verify({}, '2'), /scale/);
+    assert.throws(() => verify({ B36: undefined }), /json lines/);
+    assert.throws(() => verify({ B01: { ...single, width: '64' } }), /B01\.png layout width/);
+    assert.throws(() => verify({ B07: single }), /B07\.png layout accept/);
+    assert.throws(() => verify({ 'B07-yes': ask }), /B07-yes\.png layout accept/);
+    for (const close of [null, [1, 2], [-1, 20, 4, 4], [0, 0, 2, 2], [25, 11, 3, 2], ask.later]) {
+      assert.throws(() => verify({ B07: { ...ask, close } }), /B07\.png layout/);
+    }
+    assert.throws(() => verify({ B07: { ...ask, accept: ask.later, later: ask.accept } }), /accept left of later/);
   });
 
   test(name + ' 气泡实报须按顺序匹配欢迎语和十二句回复，布局结果须为布尔真值', t => {

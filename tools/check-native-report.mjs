@@ -295,7 +295,7 @@ function sampleBubble(file, { lines = false, proactive = false }) {
   assert.ok(coverage >= 0.25 && ((lines && !proactive) || coverage <= 0.995), `${file}: missing bubble silhouette`);
   // Look for contrast inside the artwork, independently of the transparent margin.
   assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat bubble interior`);
-  return { pixels, width, height };
+  return { pixels, width, height, data };
 }
 
 // Lines can share a theme, in which case only the text may differ. A recolor
@@ -347,24 +347,67 @@ function pngNames(directory) {
     .filter(entry => entry.isFile() && /\.png$/i.test(entry.name)).map(entry => entry.name));
 }
 
-function checkProactiveImages(directory, lines, manual) {
+// Both native catalogues can include the measured controls in logical units.
+// When supplied, check the bounds against the decoded bitmap, including ink
+// inside each control. The outer outline alone is insufficient for a label.
+function checkControls(file, { width, height, data }, layout, scale, asking) {
+  assert.equal(layout?.width, width / scale, file + ' layout width');
+  assert.equal(layout?.height, height / scale, file + ' layout height');
+  for (const key of ['accept', 'later']) assert.equal(key in layout, asking, file + ' layout ' + key);
+  const boxes = [];
+  for (const key of asking ? ['close', 'accept', 'later'] : ['close']) {
+    const rect = layout[key], label = file + ' layout ' + key;
+    assert.ok(Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite), label);
+    const [x, y, w, h] = rect.map(n => n * scale);
+    assert.ok(w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= width && y + h <= height, label);
+    for (const box of boxes) {
+      assert.ok(x + w <= box.x || x >= box.right || y + h <= box.y || y >= box.bottom, label + ' overlaps');
+    }
+    boxes.push({ x, y, right: x + w, bottom: y + h });
+    let low = 255, high = 0;
+    for (let row = Math.ceil(y + 0.2 * h); row < y + 0.8 * h; row++) {
+      for (let col = Math.ceil(x + 0.2 * w); col < x + 0.8 * w; col++) {
+        const offset = (row * width + col) * 4;
+        if (data[offset + 3] < 128) assert.fail(label + ' outside silhouette');
+        const light = (data[offset] + 2 * data[offset + 1] + data[offset + 2]) / 4;
+        low = Math.min(low, light);
+        high = Math.max(high, light);
+      }
+    }
+    assert.ok(high - low >= 24, label + ' missing visible content');
+  }
+  if (asking) assert.ok(boxes[1].right <= boxes[2].x, file + ' expected accept left of later');
+}
+
+// Also usable for reviewing an isolated artwork export before the full replay.
+// checkDefault additionally compares against every original conversation image.
+export function checkProactiveImages(directory, mac, lines = starmoon().proactive, manual = []) {
   const folder = join(directory, 'lines');
   const files = pngNames(folder);
   const targets = new Map();
   for (const { id, bubble, invite } of lines) {
     const needsButtons = ['ears', 'note', 'burst'].includes(bubble);
-    targets.set(id, needsButtons && !invite ? null : bubble);
-    if (invite) targets.set(id + '-yes', 'accept');
+    targets.set(id, { allowed: needsButtons && !invite ? null : bubble, asking: !!invite });
+    if (invite) targets.set(id + '-yes', { allowed: 'accept', asking: false });
   }
   for (const name of targets.keys()) {
     assert.ok(files.delete(name + '.png'), `${join(folder, name)}.png: missing line image`);
   }
   assert.equal(files.size, 0, `${folder}: unexpected line images ${[...files].join(', ')}`);
 
-  const readImage = file => {
-    const { pixels } = sampleBubble(file, { proactive: true });
-    for (const [name, previous] of manual) distinct(file, pixels, 'bubbles/' + name, previous);
-    return pixels;
+  const positions = join(directory, mac ? 'geometry.json' : 'layout.json');
+  const geometry = existsSync(positions) ? read(positions) : undefined;
+  if (geometry !== undefined) {
+    assert.ok(Number.isFinite(geometry?.scale) && geometry.scale > 0, positions + ' scale');
+    assert.deepEqual(Object.keys(geometry.lines ?? {}).sort(), [...targets.keys()].sort(), positions + ' lines');
+  }
+  const readImage = (file, name) => {
+    const image = sampleBubble(file, { proactive: true });
+    if (name && geometry) {
+      checkControls(file, image, geometry.lines[name], geometry.scale, targets.get(name).asking);
+    }
+    for (const [key, previous] of manual) distinct(file, image.pixels, 'bubbles/' + key, previous);
+    return image.pixels;
   };
   const examples = new Map(), available = pngNames(directory);
   for (const name of [...bubbleNames, 'accept', 'preview']) {
@@ -378,9 +421,9 @@ function checkProactiveImages(directory, lines, manual) {
   // A representative may also be its own full-size line. A preview, a
   // different theme, or a response in place of the prompt may never be.
   const seen = new Map();
-  for (const [name, allowed] of targets) {
+  for (const [name, { allowed }] of targets) {
     const file = join(folder, name + '.png');
-    const pixels = readImage(file);
+    const pixels = readImage(file, name);
     for (const [other, previous] of seen) distinct(file, pixels, other, previous);
     for (const [other, previous] of examples) {
       if (other !== allowed) distinct(file, pixels, other, previous);
@@ -435,7 +478,7 @@ export function checkDefault(file, mac) {
   }
   checkPreviews(directory, mac ? macPreviews : winPreviews);
   if (!mac) assert.equal(pngNames(directory).size, r.pngs, 'Windows root PNG count');
-  checkProactiveImages(join(directory, 'proactive'), s.proactive, manual);
+  checkProactiveImages(join(directory, 'proactive'), mac, s.proactive, manual);
 }
 
 const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
