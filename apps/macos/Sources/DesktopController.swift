@@ -204,9 +204,8 @@ final class DesktopController: NSObject, PetInput {
     // of the invitation. Ledge samples can still interrupt a pending tap.
     private var resolvingHighFive: Bool { gesture.pendingTouch == .pat && engine.frame.awaitingHighFive }
 
-    // A leap can leave a support before switching to fall/glide. Keep the
-    // same snapshot clock from the wind-up through the first unsupported frame.
-    private var checkBeforeStep: Bool { engine.frame.flying || engine.frame.action == 20 }
+    // Only a leap from a ledge needs flight snapshots before fall/glide.
+    private var checkBeforeStep: Bool { engine.frame.flying || engine.chasingFromWindow }
 
     private var windowInterval: TimeInterval? {
         if checkBeforeStep { return 0.1 }

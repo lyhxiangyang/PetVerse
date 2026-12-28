@@ -79,6 +79,8 @@ extension SelfTest {
         }
         var time: TimeInterval = 100
         var reads = 0, snapshots = 0
+        var lastCheck = time
+        var detachedChecks = Set<UInt32>()
         var location: CGPoint?
         let input = DesktopController.PointerInput(buttonDown: { false }, location: { reads += 1; return location })
         let engine = try Engine(storage: .memory, uptime: { time })
@@ -91,6 +93,8 @@ extension SelfTest {
         engine.step(350)
         let app = DesktopController(engine: engine, art: art, testDesktop: desktop, testPointer: input) { _ in
             snapshots += 1
+            lastCheck = time
+            if engine.support == 0 { detachedChecks.insert(engine.frame.action) }
             return windows
         }
         app.start()
@@ -103,6 +107,9 @@ extension SelfTest {
             time += try require(app.nextWake, "\(label) 意外停表")
             let before = reads
             app.advanceFrame()
+            if trial.onWindow && (engine.frame.action == 20 || engine.frame.flying) {
+                try expect(time - lastCheck <= 0.1001, "\(label) 离窗前后窗沿采样间隔超过 100 毫秒")
+            }
             try expect(reads - before <= 1 && area.contains(engine.frame.rect) && area.contains(app.panel.frame) &&
                        engine.frame.mood == mood && app.interaction == nil, "\(label) 回放输入、越界或额外奖励")
         }
@@ -158,7 +165,9 @@ extension SelfTest {
             }
             try tick()
         }
-        traces.append(["name": trial.rawValue, "size_pt": size, "initial_left": left, "frames": records])
+        traces.append(["name": trial.rawValue, "size_pt": size, "initial_left": left,
+                       "window_reads_total": snapshots, "frames": records])
+        if !trial.onWindow { try expect(snapshots == 0, "\(label) 平地追玩不应枚举窗口") }
         let tiles = poses.map(\.tile)
         try expect(engine.frame.idle && ms < 4000 && reads > startReads, "\(label) 未落稳或播放期间停采")
         switch trial {
@@ -187,6 +196,7 @@ extension SelfTest {
             try expect(landed && engine.support == 84 && abs(engine.frame.y + s * 250 / 256 - 240) < 0.01 &&
                        poses.allSatisfy { !$0.frame.flying }, "\(label) 追扑途中穿过新窗口")
         case .floor, .ledge:
+            try expect(detachedChecks.isSuperset(of: [20, 6, 7]), "\(label) 离窗后追扑、踏空或滑翔漏采窗口")
             let miss = poses.filter { (235...238).contains($0.tile) }
             let reach = poses.filter { (143...145).contains($0.tile) }
             let support = trial == .ledge ? lower.id : 0
@@ -210,6 +220,7 @@ extension SelfTest {
                                                    .init(id: 2, frame: other, usable: other)])
         var time: TimeInterval = 100, minimum: TimeInterval = 0
         var reads = 0, snapshots = 0
+        var windows = [PvWindow]()
         var location: CGPoint?
         var button = false
         let input = DesktopController.PointerInput(buttonDown: { button }, location: { reads += 1; return location })
@@ -219,14 +230,17 @@ extension SelfTest {
         engine.send(size == 96 ? .size96 : .size104)
         let app = DesktopController(engine: engine, art: art, testDesktop: desktop, testPointer: input) { _ in
             snapshots += 1
-            return []
+            return windows
         }
         app.start()
         defer { app.stop() }
         let initial = CGRect(x: 400, y: area.maxY - s, width: s, height: s)
-        func place() {
+        func place(on support: PvWindow? = nil) {
             app.cancelGesture()
-            engine.drag(to: initial.origin)
+            let y = support.map { $0.top - s * 250 / 256 + 2 } ?? initial.minY
+            engine.drag(to: CGPoint(x: initial.minX, y: y))
+            windows = support.map { [$0] } ?? []
+            engine.windows(windows)
             engine.release(velocity: .zero)
             engine.step(350)
             app.render()
@@ -246,10 +260,16 @@ extension SelfTest {
             for _ in 0..<24 where reads == before { try tick() }
             try expect(reads == before + 1, "追玩时钟被动画占用")
         }
+        func lure(_ direction: Double) throws {
+            let box = engine.frame.rect
+            for dy in [-12.0, -36, -60] {
+                try observe(desktop.flip(CGPoint(x: box.midX + direction * 256 * k, y: box.midY + dy * k)))
+            }
+            try expect(engine.frame.action == 20 && engine.frame.tile == 135, "未开始远扑蓄力")
+        }
         func windUp() throws {
             place()
-            for dy in [-12.0, -36, -60] { try observe(target(256, dy)) }
-            try expect(engine.frame.action == 20 && engine.frame.tile == 135, "未开始远扑蓄力")
+            try lure(d)
         }
         place()
         let restingReads = snapshots
@@ -322,5 +342,55 @@ extension SelfTest {
             try expect(engine.frame.rect == landing && engine.frame.idle, "停止引导后自行再次追逐")
         }
         try expect(engine.pointerDelay == 180, "停止引导后未恢复低频")
+        try expect(snapshots == restingReads, "平地按键打断、转身再扑或落稳时枚举了窗口")
+
+        // Before takeoff a button cancels the leap. Once detached, it stops
+        // pointer reads but must not suppress pre-step collision checks.
+        minimum = 0
+        let cx = initial.midX
+        let upper = PvWindow(id: 81, left: left ? cx - 40 * k : 120, top: 300,
+                             right: left ? 840 : cx + 40 * k, bottom: 480)
+        place(on: upper)
+        try lure(d)
+        button = true
+        let before = reads
+        try tick()
+        try expect(engine.frame.idle && engine.support == upper.id && reads == before &&
+                   !engine.chasingFromWindow, "窗沿按键未及时取消蓄力")
+        button = false
+        app.render()
+        try lure(d)
+        let takeoff = time
+        for _ in 0..<16 where engine.support != 0 { try tick() }
+        try expect(engine.support == 0 && engine.frame.action == 20, "未从窗角起跳")
+        button = true
+        let airReads = reads
+        try tick()
+        let detached = snapshots
+        app.updateDisplays(desktop)
+        try expect(snapshots == detached + 1 && engine.support == 0 && engine.frame.action == 20,
+                   "刷新显示器后漏查离窗的追扑")
+        time = takeoff + 0.375
+        app.advanceFrame()
+        let atApex = snapshots
+        windows.insert(PvWindow(id: 84, left: left ? 36 : cx + 52 * k, top: 240,
+                                right: left ? cx - 52 * k : 964, bottom: 510), at: 0)
+        time += 0.260
+        app.advanceFrame()
+        try expect(snapshots == atApex + 1 && reads == airReads && engine.support == 84 &&
+                   engine.frame.action == 8 && !engine.chasingFromWindow, "按键或长帧导致追扑穿过新窗沿")
+
+        // Remove the new support, land, and immediately lure back on the floor.
+        windows.removeAll()
+        for _ in 0..<360 where engine.support != 0 || !engine.frame.idle { try tick() }
+        try expect(engine.support == 0 && engine.frame.y == initial.minY && engine.frame.idle,
+                   "移除承托后没有落稳")
+        button = false
+        app.render()
+        let floorReads = snapshots, floorX = engine.frame.x
+        try lure(-d)
+        for _ in 0..<80 where engine.frame.action == 20 { try tick() }
+        try expect(engine.frame.idle && abs(engine.frame.x - floorX) >= 128 * k && snapshots == floorReads,
+                   "重新落地后的追扑沿用了窗沿采样")
     }
 }

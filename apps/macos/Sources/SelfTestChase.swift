@@ -229,7 +229,7 @@ extension SelfTest {
                        engine.frame.facing_left == (left ? 1 : 0) && reads == before + 5, "靠近没有触发正确方向的蓄力首帧")
             facts["chase_input_reads"] = reads - before
             try finishPlay(20, dx: direction * 61.6)
-            try expect(windowReads - windowsBefore == (left ? 7 : 8),
+            try expect(windowReads - windowsBefore == (left ? 0 : 8),
                        "追逐期间漏查承托或额外枚举窗口")
 
             // 不移远、不重置宠物，落稳后直接低拨、反向前扑。移动中的窗沿不能将落点重置。

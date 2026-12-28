@@ -54,6 +54,7 @@ final class Engine {
     let uptime: () -> TimeInterval
     private var stationarySince: TimeInterval?
     private(set) var frame = PvFrame()
+    private(set) var chasingFromWindow = false
 
     enum Storage {
         case memory
@@ -92,6 +93,12 @@ final class Engine {
                                    Artwork.tile(for: newFrame) != nil) else {
             frame.next_ms = 0
             return false
+        }
+        // The zero-step read after pv_pointer sees the wind-up, while the
+        // takeoff support is still known. Keep it across all later action 20
+        // frames, including detached flight and display/snapshot invalidation.
+        if newFrame.action != frame.action {
+            chasingFromWindow = newFrame.action == 20 && support != 0
         }
         frame = newFrame
         if frame.hasPet && frame.idle && frame.next_ms == 0 {
