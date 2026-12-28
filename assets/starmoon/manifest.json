@@ -1,12 +1,12 @@
 {
   "schema": 3,
   "id": "H.starmoon",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "welcome": "你来啦！我刚好攒了一尾巴的故事。",
   "welcomeBubble": "cloud",
-  "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。",
+  "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。「设置」里的「主动交流」默认关闭，可先看看示例。开启后只在互动后接话。若允许参考本机空闲时长，输入短暂停顿时也可能开口。只看距上次输入的时长，不记录、不上传。系统专注可能不同步，需要安静请选「保持静音」。",
   "patLabel": "摸摸头",
   "acceptLabel": "回应击掌",
   "offerHint": "举爪等你击掌",
@@ -543,6 +543,419 @@
         "text": "我数羊数到一半，羊说，轮到我数龙猫了。",
         "bubble": "night",
         "gesture": "pose.sit"
+      }
+    ]
+  },
+  "proactive": {
+    "version": 1,
+    "lines": [
+      {
+        "id": "B01",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "evening",
+        "minDay": 1,
+        "text": "我就在这儿，陪你晒一会儿月亮。"
+      },
+      {
+        "id": "B02",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "morning",
+        "minDay": 1,
+        "text": "早呀，我把耳朵也叫醒啦。"
+      },
+      {
+        "id": "B03",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "settled",
+        "minDay": 1,
+        "text": "散步时，尾巴总爱画问号。",
+        "example": true
+      },
+      {
+        "id": "B04",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "坐稳啦！尾巴也没打结。"
+      },
+      {
+        "id": "B05",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "settled",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "这一小块地方，刚好放得下一只我。"
+      },
+      {
+        "id": "B06",
+        "topic": "daily",
+        "bubble": "cloud",
+        "when": "settled",
+        "mind": "calm",
+        "minDay": 1,
+        "text": "梦里有朵云，摸起来跟我好像。"
+      },
+      {
+        "id": "B07",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "耳朵想讨个摸摸，好不好？",
+        "example": true,
+        "invite": {
+          "accept": "摸一摸",
+          "later": "待会儿",
+          "reply": "呼噜……就是这里。",
+          "clip": "touch.pat"
+        }
+      },
+      {
+        "id": "B08",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "猜猜两只爪子能变成什么？",
+        "invite": {
+          "accept": "我看看",
+          "later": "等会儿",
+          "reply": "眼罩！一边一只，正好。",
+          "clip": "idle.wash"
+        }
+      },
+      {
+        "id": "B09",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "mind": "play",
+        "minDay": 1,
+        "text": "小翅膀会帮我踮脚，你信吗？",
+        "invite": {
+          "accept": "看看",
+          "later": "下次吧",
+          "reply": "扑棱！高了半根绒毛。",
+          "clip": "h.flutter"
+        }
+      },
+      {
+        "id": "B10",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "我把下巴交给两只小爪子保管一会儿。"
+      },
+      {
+        "id": "B11",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "我的角很硬，耳朵倒是软乎乎的。",
+        "invite": {
+          "accept": "摸摸头",
+          "later": "先不了",
+          "reply": "耳尖都跟着暖了。",
+          "clip": "touch.pat"
+        }
+      },
+      {
+        "id": "B12",
+        "topic": "affection",
+        "bubble": "ears",
+        "when": "settled",
+        "pose": "loaf",
+        "mind": "calm",
+        "minDay": 1,
+        "text": "今天这团毛，自己就能团得很圆。"
+      },
+      {
+        "id": "B13",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "minDay": 1,
+        "text": "月亮我替你挂好了。晚安，做个好梦。",
+        "example": true
+      },
+      {
+        "id": "B14",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "minDay": 1,
+        "text": "我把最后一颗星星留给今晚的梦。"
+      },
+      {
+        "id": "B15",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "月牙只弯了一小点，我也弯成一小团。"
+      },
+      {
+        "id": "B16",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "minDay": 1,
+        "text": "梦里那盏小星灯，只照到鼻尖。"
+      },
+      {
+        "id": "B17",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "minDay": 1,
+        "text": "梦里有条小船，给你留了个位置。"
+      },
+      {
+        "id": "B18",
+        "topic": "night",
+        "bubble": "night",
+        "when": "night",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "两只小翅膀合起来，刚好是一床被子。"
+      },
+      {
+        "id": "B19",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "minDay": 1,
+        "text": "我把一个小秘密藏在尾巴尖上了。",
+        "example": true,
+        "invite": {
+          "accept": "告诉我",
+          "later": "先保密",
+          "reply": "那颗星星呀，五个角都怕痒。",
+          "clip": "h.starplay"
+        }
+      },
+      {
+        "id": "B20",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "minDay": 1,
+        "text": "猜猜我走路时，谁总在最后面？",
+        "invite": {
+          "accept": "谁呀",
+          "later": "先保密",
+          "reply": "是尾巴。它说它在收队。",
+          "clip": "idle.look"
+        }
+      },
+      {
+        "id": "B21",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "minDay": 1,
+        "text": "我给自己的影子取了个名字。",
+        "invite": {
+          "accept": "叫什么",
+          "later": "先保密",
+          "reply": "小跟班。它还没答应。",
+          "clip": "touch.swat"
+        }
+      },
+      {
+        "id": "B22",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "有两颗星星，总是一起眨眼。",
+        "invite": {
+          "accept": "在哪儿",
+          "later": "下次吧",
+          "reply": "就在我脸上呀。",
+          "clip": "touch.hover"
+        }
+      },
+      {
+        "id": "B23",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "mind": "calm",
+        "minDay": 1,
+        "text": "我练会了一件很难的事。",
+        "invite": {
+          "accept": "说说看",
+          "later": "下次吧",
+          "reply": "让两只爪子同时放假。",
+          "clip": "idle.rest"
+        }
+      },
+      {
+        "id": "B24",
+        "topic": "secret",
+        "bubble": "note",
+        "when": "settled",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "刚刚有个梦打了个滚，又睡回去了。"
+      },
+      {
+        "id": "B25",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 91,
+        "text": "鼻尖攒了一小撮星光，想看吗？",
+        "invite": {
+          "accept": "想看",
+          "later": "下次吧",
+          "reply": "阿嚏！送你一颗喷嚏星。",
+          "clip": "h.sneeze"
+        }
+      },
+      {
+        "id": "B26",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 1,
+        "text": "我会用爪尖拨星星啦。",
+        "example": true,
+        "invite": {
+          "accept": "拨一拨",
+          "later": "待会儿",
+          "reply": "叮！尾巴就是它的秋千。",
+          "clip": "h.starplay"
+        }
+      },
+      {
+        "id": "B27",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 366,
+        "text": "猜猜小翅膀能扇出多大的风？",
+        "invite": {
+          "accept": "扇扇看",
+          "later": "下次吧",
+          "reply": "刚好吹歪一根毛！",
+          "clip": "h.flutter"
+        }
+      },
+      {
+        "id": "B28",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 1,
+        "text": "我和小星星，谁跳得高？",
+        "invite": {
+          "accept": "试试看",
+          "later": "下次吧",
+          "reply": "唔，得把耳朵也算上！",
+          "clip": "h.pounce"
+        }
+      },
+      {
+        "id": "B29",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 91,
+        "text": "我跟尾巴比赛打滚，猜谁赢？",
+        "invite": {
+          "accept": "开赛",
+          "later": "等一等",
+          "reply": "平手！我俩长在一块儿呀。",
+          "clip": "play.roll"
+        }
+      },
+      {
+        "id": "B30",
+        "topic": "surprise",
+        "bubble": "burst",
+        "when": "settled",
+        "minDay": 366,
+        "text": "猜猜我洗脸最怕洗掉什么？",
+        "invite": {
+          "accept": "什么呀",
+          "later": "下次吧",
+          "reply": "呼，额头的小月牙还在！",
+          "clip": "idle.wash"
+        }
+      },
+      {
+        "id": "B31",
+        "topic": "quiet",
+        "bubble": "mist",
+        "when": "settled",
+        "pose": "loaf",
+        "minDay": 1,
+        "text": "我把脚步声也哄睡了。"
+      },
+      {
+        "id": "B32",
+        "topic": "quiet",
+        "bubble": "mist",
+        "when": "settled",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "两只耳朵，一边装一点安静。"
+      },
+      {
+        "id": "B33",
+        "topic": "quiet",
+        "bubble": "mist",
+        "when": "settled",
+        "minDay": 1,
+        "text": "小翅膀只占半朵云，另半朵给你。",
+        "example": true
+      },
+      {
+        "id": "B34",
+        "topic": "quiet",
+        "bubble": "mist",
+        "when": "evening",
+        "pose": "sit",
+        "minDay": 1,
+        "text": "今晚的小星星也想静静坐一会儿。"
+      },
+      {
+        "id": "B35",
+        "topic": "break",
+        "bubble": "mist",
+        "when": "break",
+        "minDay": 1,
+        "text": "我想伸个懒腰。要一起吗？",
+        "invite": {
+          "accept": "一起",
+          "later": "待会儿",
+          "reply": "哈——爪尖都舒坦啦。",
+          "clip": "idle.yawn"
+        }
+      },
+      {
+        "id": "B36",
+        "topic": "break",
+        "bubble": "mist",
+        "when": "break",
+        "minDay": 1,
+        "text": "让眼睛也去远处散个步吧。"
       }
     ]
   },
