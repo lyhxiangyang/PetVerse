@@ -601,31 +601,39 @@ extension SelfTest {
         // Hover, chasing and an invitation must never start on their own.
         var firstActivity: Int?
         var autonomous = Set<UInt32>()
-        let washAt = 101
-        for i in 1...14400 {
-            if i == washAt {
+        var idlePoses = Set<UInt32>()
+        let washAt = 12_500
+        var elapsed = 0
+        while elapsed < 1_800_000 {
+            if elapsed == washAt {
                 app.trigger(.wash)
                 try expect(engine.frame.action == 22, "手动放稳后的安静期不能表演")
             }
-            try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
+            // 保留原有的 125 毫秒检查点，中间遇到更早的换帧也要采样。
+            // 起身或俯身可能占用第一拍的大半，固定步长会漏掉扑星等动作的首格。
+            let delta = min(125 - elapsed % 125, Int(engine.frame.next_ms))
+            try expect(delta > 0 && engine.step(UInt32(delta)), "自主活动意外停表")
+            elapsed += delta
             let frame = engine.frame
             try expect(![2, 17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
-            if i <= 2392 {
+            if elapsed <= 299_000 {
                 try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - landedX) < 1 &&
                            frame.y == floor, "落稳后自行移动")
             }
-            if (22...26).contains(frame.action) && !(washAt..<washAt + 12).contains(i) {
-                if firstActivity == nil { firstActivity = i * 125 }
+            if (22...26).contains(frame.action) && !(washAt..<washAt + 1500).contains(elapsed) {
+                if firstActivity == nil { firstActivity = elapsed }
                 autonomous.insert(frame.action)
                 try observe(frame)
-            } else if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
-                if firstActivity == nil { firstActivity = i * 125 }
-                try observe(frame)
-                app.render()
-                try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
+            } else if (9...11).contains(frame.action) {
+                if firstActivity == nil { firstActivity = elapsed }
+                if frame.tile < 223 && idlePoses.insert(frame.action).inserted {
+                    try observe(frame)
+                    app.render()
+                    try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
+                }
             }
             if frame.action == 16 || frame.action == 19 {
-                if firstActivity == nil { firstActivity = i * 125 }
+                if firstActivity == nil { firstActivity = elapsed }
                 if frame.action == 16 && !observedActions.contains(16) {
                     let menu = NSMenu()
                     app.populate(menu, inMenuBar: false)
@@ -633,12 +641,11 @@ extension SelfTest {
                 }
                 try sampleLiveTile(app)
             }
-            if i >= 2392 && autonomous.count == 5 && observedActions.isSuperset(of: [9, 10, 11]) &&
-                liveTiles.count == 40 { break }
+            if elapsed >= 299_000 && autonomous.count == 5 && idlePoses.count == 3 && liveTiles.count == 40 { break }
         }
         try expect(autonomous == Set(22...26), "未在静置时实际观察到五种自主表演")
         facts["autonomous_performances"] = autonomous.sorted()
-        try expect(observedActions.isSuperset(of: [9, 10, 11, 16, 19]), "未观察到全部地面自主动作")
+        try expect(idlePoses == Set(9...11) && observedActions.isSuperset(of: [16, 19]), "未观察到全部地面自主动作")
         facts["first_floor_activity_ms"] = firstActivity
 
         let high = try grab(450, 90)
