@@ -243,7 +243,7 @@ void Panel::background() {
                                  L"斜上甩会展翅滑翔，碰墙再爬下。", L"「表演」里有击掌、打滚等六招。",
                                  L"点鼻脸打星星喷嚏，摸肚子打滚。", L"点翅膀我会扑扇，碰爪子我会轻拨。",
                                  L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。",
-                                 L"坐趴时晃晃指针，低处拨，高处跳。", L"指针停在我身上，等我抬爪再单击。"};
+                                 L"坐趴时晃指针，低处拨，高处向前扑。", L"指针停在我身上，等我抬爪再单击。"};
         static_assert(std::size(details) == gestures.size());
         for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
             label(dc, gestures[i], 67, 89 + 32 * i, 79, 32, 15, ink, FW_BOLD, DT_LEFT);

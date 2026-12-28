@@ -74,6 +74,23 @@ public:
         pv_release_2d(core_.get(), 0, 0);
         tick(0);
     }
+    void toss(int x, int y, int dx, int dy) {
+        pointer_.clear(*this, frame_);
+        Velocity speed;
+        const Vector from{x - scale.points(dx), y - scale.points(dy)};
+        speed.reset(now_, from);
+        pv_drag(core_.get(), from.x, from.y);
+        frame_ = step(0);
+        now_ += 75;
+        speed.add(now_, {double(x), double(y)});
+        pv_drag(core_.get(), x, y);
+        refresh();
+        watch_.sampled(now_);
+        const auto velocity = speed.release();
+        pv_release_2d(core_.get(), velocity.x, velocity.y);
+        tick(0);
+    }
+    void image(const wchar_t*) const { std::cout << "Sprite tile " << frame_.tile << '\n'; }
     std::uint64_t support() const { return pv_support(core_.get()); }
     unsigned reads() const { return reads_; }
     void pointer(PointerSample p) {
@@ -83,7 +100,6 @@ public:
     Time pointerWake() const { return pointer_.remaining(now_); }
     void target(Point p) { target_ = p; }
     unsigned samples() const { return samples_; }
-    void chaseImage() const { std::cout << "Chase tile " << frame_.tile << '\n'; }
     void perform(const Show& show) { command(show.command); }
     void highFive() { command(Command::Pat); }
     void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
@@ -132,10 +148,16 @@ int main() {
     try {
         pv::WindowSnapshot list;
         pv::test::Driver driver(list);
+        const auto arc = pv::test::flights(driver, list);
+        std::cout << "apex " << arc.apex.x << ',' << arc.apex.y << " at " << arc.spread
+                  << " ms, glide speed=" << arc.descent << ", landing " << arc.landing.x << ','
+                  << arc.landing.y << " at " << arc.duration << " ms" << std::endl;
         const auto result = pv::test::windows(driver, list);
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
-        pv::test::chase(driver);
+        const auto play = pv::test::chase(driver, list);
+        std::cout << play.rounds << " rounds, swat tiles=" << play.swats.count()
+                  << ", chase tiles=" << play.leaps.count() << std::endl;
         driver.tick(667);
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);

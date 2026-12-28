@@ -44,73 +44,147 @@ constexpr Area occluder{-1461, -1020, -114, -45};
 constexpr int dropX = -620;
 constexpr int dropY = -650;
 
-// Move only a deterministic test pointer. Drive actual frame/poll deadlines,
-// including idle tile changes in between samples, instead of calling pv_pointer
-// directly or jumping to the desired animation.
+// 只移动合成指针，按真正的动画、窗口和观察时限依次唤醒。每轮以当前落脚点
+// 为中心，经过中间动画帧时也只能采一次，不能回放错过的轨迹。
 template<class Driver>
-unsigned chase(Driver& driver) {
-    driver.command(Command::Sit);
-    const auto home = driver.frame();
-    check(home.action == 15 && driver.pointerWake() == 180, "idle pointer schedule");
-    const auto sample = [&](int dx) {
-        driver.target({scale.pixels(home.x + home.size / 2 + dx),
-                       scale.pixels(home.y + home.size / 2 - 32)});
-        const auto before = driver.samples();
-        Time left = driver.pointerWake();
-        check(left > 0 && left <= 180, "pointer deadline not armed");
-        while (left) {
-            const Time wake = driver.delay();
-            check(wake && wake <= left, "frame or pointer starved");
-            driver.tick(wake);
-            left -= wake;
-        }
-        check(driver.samples() == before + 1, "missed or replayed pointer sample");
-    };
-    for (int i = 0; i < 5; ++i) sample(-124);
-    check(driver.frame().action == 15, "still pointer launched a chase");
-    sample(-264);
-    check(driver.pointerWake() == 180, "far pointer schedule");
-    sample(-192);
-    check(driver.pointerWake() == 60, "near pointer schedule");
-    sample(-166);
-    sample(-144);
-    check(driver.frame().action == 15, "premature chase");
-    sample(-124);
-    check(driver.frame().action == 20 && driver.frame().tile == 135 && driver.frame().facing_left,
-          "left chase must start with the crouch");
+void sample(Driver& driver, double dx, double dy) {
+    const auto f = driver.frame();
+    driver.target({scale.pixels(f.x + f.size / 2 + dx * f.size / 96),
+                   scale.pixels(f.y + f.size / 2 + dy * f.size / 96)});
+    const auto before = driver.samples();
+    Time remaining = driver.pointerWake();
+    check(remaining > 0 && remaining <= 180, "pointer deadline not armed");
+    while (remaining) {
+        const auto wake = driver.delay();
+        check(wake && wake <= remaining, "frame or pointer starved");
+        driver.tick(wake);
+        remaining -= wake;
+    }
+    check(driver.samples() == before + 1, "missed or replayed pointer sample");
+}
 
-    const auto count = driver.samples();
-    std::bitset<16> tiles;
+struct Play {
+    std::bitset<16> leaps;
+    std::bitset<4> swats;
+    unsigned rounds = 0;
+};
+
+template<class Driver>
+void leap(Driver& driver, Play& result, double distance, bool save) {
+    const auto start = driver.frame();
+    check(start.tile == 135 && start.facing_left == unsigned(distance < 0), "no directed crouch");
+    const auto samples = driver.samples();
     Time duration = 0;
+    double x = start.x;
+    std::bitset<16> tiles;
     while (driver.frame().action == 20 && duration < 1000) {
         const auto f = driver.frame();
         checkFrame(f);
         check(!driver.pointerWake() && f.next_ms && driver.delay() == f.next_ms, "busy chase schedule");
+        check((f.x - x) * distance >= 0 && f.y <= start.y &&
+                  f.facing_left == start.facing_left, "backtracking chase");
+        if (duration <= 125) check(f.x == start.x && f.y == start.y, "crouch moved");
         if (f.tile == 144 && !tiles.test(9)) {
-            check(f.x < home.x - 20 && f.y < home.y - 20, "chase did not jump towards the pointer");
-            driver.chaseImage();
+            check(std::abs(f.x - start.x) > 20 && f.y < start.y - 40, "missing airborne reach");
+            if (save) driver.image(L"chase.png");
+        }
+        if (f.tile == 150) {
+            check(f.y == start.y && pv_physical_tile(f.tile) == pv_physical_tile(95), "chase landing pose");
+            if (save) driver.image(L"chase-landing.png");
         }
         tiles.set(f.tile - 135);
+        x = f.x;
         duration += driver.delay();
         driver.tick(driver.delay());
     }
-    check(tiles.all() && duration == 667 && driver.frame().x == home.x && driver.frame().y == home.y &&
-              driver.frame().mood == home.mood, "chase did not finish at its starting position");
+    const auto end = driver.frame();
+    check(tiles.all() && duration == 667 && end.x == x && end.y == start.y && end.action == 15 &&
+              end.facing_left == start.facing_left && end.mood == start.mood &&
+              std::abs(end.x - start.x - distance * start.size / 96) < .7, "chase lost forward landing");
+    check(driver.samples() == samples && driver.pointerWake() == 60, "post-chase pointer schedule");
+    result.leaps |= tiles;
+    ++result.rounds;
+}
 
+template<class Driver>
+void swat(Driver& driver, Play& result, bool save) {
+    const auto start = driver.frame();
+    const auto samples = driver.samples();
+    for (unsigned tile = 4; tile <= 7; ++tile) {
+        const auto f = driver.frame();
+        check(f.action == 2 && f.tile == tile && driver.delay() == 100 && !driver.pointerWake() &&
+                  f.y == start.y && std::abs(f.x - start.x) < .25 * f.size, "low swat timing or movement");
+        if (save && tile == 6) driver.image(L"swat.png");
+        result.swats.set(tile - 4);
+        driver.tick(driver.delay());
+    }
+    check(driver.samples() == samples && driver.frame().action == 15 && driver.frame().mood == start.mood &&
+              driver.pointerWake() == 60, "swat looped or blocked the next wave");
+    ++result.rounds;
+}
+
+template<class Driver>
+Play chase(Driver& driver, WindowSnapshot& list) {
+    Play result;
+    for (const int size : {96, 104}) {
+        driver.command(size == 96 ? Command::Small : Command::Large);
+        driver.command(Command::Find);
+        driver.drop(-600, -size);
+        driver.tick(350);
+        check(driver.frame().action == 15 && driver.pointerWake(), "placement disabled pointer");
+        for (int i = 0; i < 8; ++i) sample(driver, 120, 8);
+        check(driver.frame().action == 15 && driver.pointerWake() == 180, "stationary pointer");
+        sample(driver, 800, -32);
+        check(driver.pointerWake() == 180, "cross-screen sample");
+        for (int dx : {-136, 128, -138}) sample(driver, dx, -40);
+        check(driver.frame().action == 15, "fast pass triggered a chase");
+        sample(driver, 264, -32);
+        check(driver.pointerWake() == 180, "far pointer schedule");
+        sample(driver, 192, -32);
+        check(driver.pointerWake() == 60, "near pointer schedule");
+        for (int dx : {166, 144}) sample(driver, dx, -32);
+        check(driver.frame().action == 15, "premature chase");
+        sample(driver, 124, -32);
+        leap(driver, result, 47.2, size == 96);
+
+        // 不离开、不重置动作、不等待冷却。新中心右下轻拨，再向左上方扑出。
+        for (int dx : {120, 108, 96}) sample(driver, dx, 8);
+        swat(driver, result, size == 96);
+        for (int dy : {-12, -36, -58}) sample(driver, -120, dy);
+        leap(driver, result, -43.2, false);
+        for (int dx : {-120, -130, -120}) sample(driver, dx, 8);
+        check(driver.frame().facing_left != 0, "low wave did not face the pointer");
+        swat(driver, result, false);
+    }
+
+    driver.command(Command::Small);
+    list.add(ledgeId, ledge, work, scale);
+    driver.drop(dropX, -448);
+    driver.tick(350);
+    check(driver.support() == ledgeId, "chase ledge placement");
+    const auto start = driver.frame();
+    for (int dy : {-12, -36, -58}) sample(driver, 120, dy);
+    check(driver.frame().action == 20, "ledge prevented high chase");
+    driver.tick(200);
+    list = {};
+    list.add(ledgeId, {-1170, -585, -135, -117}, work, scale);
+    driver.tick(200);
+    check(driver.support() == ledgeId && driver.frame().x > start.x + 90 &&
+              driver.frame().y < start.y - 50, "moving ledge reset the jump");
+    driver.tick(267);
+    check(driver.support() == ledgeId && std::abs(driver.frame().x - start.x - 80 - 43.2) < .7 &&
+              driver.frame().y == start.y - 30, "landing lost ledge displacement");
+    for (int dy : {-12, -36, -58}) sample(driver, -120, dy);
+    check(driver.frame().action == 20, "new landing did not accept another chase");
+    list = {};
+    driver.tick(200);
+    check(!driver.support() && flying(driver.frame().action), "vanished ledge retained jump");
+
+    driver.command(Command::Find);
     driver.command(Command::Sit);
-    driver.tick(2500);
-    driver.tick(2800);
-    check(!driver.pointerWake() && driver.samples() == count, "pointer queried during cooldown");
-    driver.tick(33);
-    driver.command(Command::Sit);
-    sample(600); // Off this monitor. Unavailable input cannot re-arm a chase.
-    for (int dx : {144, 122, 100}) sample(dx);
-    check(driver.frame().action != 20, "unavailable sample counted as an exit");
-    sample(600); // Clear the candidate. A far sample still has to reach the core.
-    sample(-420); // Same monitor, beyond 4 body lengths. Send only valid=2.
-    for (int dx : {144, 122, 100}) sample(dx);
-    check(driver.frame().action == 20 && !driver.frame().facing_left, "return visit did not launch right");
-    return static_cast<unsigned>(tiles.count());
+    for (int dx : {-144, -122, -100}) sample(driver, dx, -32);
+    check(driver.frame().action == 20 && driver.frame().facing_left, "return after ledge loss");
+    return result; // 保留腾跃首帧，接下来用实际按下和拖放接管。
 }
 
 struct Show {
@@ -193,6 +267,109 @@ unsigned performances(Driver& driver) {
     return seen;
 }
 
+struct Arc {
+    Vector apex{}, landing{};
+    Time spread = 0, duration = 0;
+    double descent = 0;
+};
+
+// 以松手帧为起点找展翼和落地事件。以相邻帧位移实测末段速度。
+template<class Driver>
+Arc arc(Driver& driver) {
+    const auto start = driver.frame();
+    const double body = start.size * 5 / 6;
+    check(start.action == 6 && start.x == -600 && start.y == -start.size, "release position or DPI");
+    Arc result;
+    while (flying(driver.frame().action) && result.duration < 3000) {
+        const auto before = driver.frame();
+        driver.tick(4);
+        result.duration += 4;
+        const auto f = driver.frame();
+        check(f.x >= before.x && f.x - start.x <= 5 * body + .01, "toss reversed or exceeded five bodies");
+        if (f.action == 7 && !result.spread) {
+            result.spread = result.duration;
+            result.apex = {f.x + 1000, f.y + 720};
+            check(start.y - f.y > 1.3 * body && f.x - start.x > 2 * body, "upward velocity lost");
+        } else if (f.action == 7) {
+            check(f.y >= before.y, "wings opened before the apex");
+            result.descent = (f.y - before.y) * 250;
+        }
+    }
+    const auto end = driver.frame();
+    result.landing = {end.x + 1000, end.y + 720};
+    check(result.spread && result.duration - result.spread > 600 && std::abs(result.descent / body - 2.2) < .01,
+          "missing slow glide after apex");
+    check(end.action == 8 && end.y == start.y && end.x - start.x > 4.7 * body, "short toss or missed landing");
+    if (start.size == 96)
+        check(std::abs(result.apex.y - 496) < 1 && std::abs(result.landing.x - 800) < 1,
+              "incorrect upward speed or landing distance");
+    return result;
+}
+
+template<class Driver>
+Arc flights(Driver& driver, WindowSnapshot& list) {
+    Arc standard;
+    for (const int size : {96, 104}) {
+        driver.command(size == 96 ? Command::Small : Command::Large);
+        const auto launch = [&](int x, int y, int sign, int vertical = -1) {
+            driver.command(Command::Find);
+            driver.command(Command::Sit);
+            driver.toss(x, y, 72 * sign, 72 * vertical);
+            check(driver.frame().action == 6, "no launch after flick");
+        };
+        const auto contact = [&] {
+            bool glided = false;
+            for (int i = 0; flying(driver.frame().action) && i < 300; ++i) {
+                driver.tick(8);
+                glided |= driver.frame().action == 7;
+            }
+            return glided;
+        };
+        launch(-600, -size, 1);
+        const auto path = arc(driver);
+        if (size == 96) standard = path;
+        for (const auto sign : {-1, 1}) {
+            const int edge = sign > 0 ? -size : -1000;
+            launch(edge - sign * 100, -320, sign);
+            check(!contact() && driver.frame().action == 13 && driver.frame().x == edge &&
+                      driver.frame().facing_left == unsigned(sign > 0), "airborne wall catch");
+            const auto y = driver.frame().y;
+            driver.tick(50);
+            check(driver.frame().y == y, "missing initial wall grip");
+            driver.tick(280);
+            const auto first = driver.frame().y;
+            driver.tick(333);
+            check(y < first && first < driver.frame().y && driver.frame().x == edge,
+                  "wall descent did not step down");
+            for (int i = 0; driver.frame().action == 13 && i < 300; ++i) driver.tick(16);
+            check(driver.frame().action == 8 && driver.frame().y == -size, "climb did not land");
+        }
+        launch(-400, -400, 1);
+        check(contact() && driver.frame().action == 13 && driver.frame().x == -size &&
+                  driver.frame().facing_left, "gliding pet missed wall");
+        if (size == 96) driver.image(L"wall-catch.png");
+
+        launch(-size - 44, -size - 8, 1, 0);
+        check(!contact() && driver.frame().action == 8 && driver.frame().y == -size,
+              "insufficient clearance for wall climb");
+
+        // 与右墙相交的抛物线先穿过窗沿。支撑位置须保持到窗口消失。
+        list.add(ledgeId, {-975, -462, 0, -60}, work, scale);
+        launch(-470, -320, 1);
+        check(contact() && driver.frame().action == 8 && driver.frame().x < -size &&
+                  driver.support() == ledgeId &&
+                  std::abs(driver.frame().y + size * 250. / 256 + 308) < .01, "wall stole ledge landing");
+        driver.tick(350);
+        check(driver.support() == ledgeId && driver.frame().action == 15, "lost landing");
+        list = {};
+        driver.tick(200);
+        check(!driver.support() && flying(driver.frame().action), "lost ledge did not drop");
+    }
+    driver.command(Command::Small);
+    driver.command(Command::Find);
+    return standard;
+}
+
 struct WindowResults {
     unsigned flightTicks = 0;
     unsigned flightSamples = 0;
@@ -242,8 +419,9 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
         ++result.losses;
     };
     const auto floor = [&] {
-        driver.tick(2500);
-        check(!driver.support() && driver.frame().y == -96, "floor after ledge loss");
+        for (int i = 0; flying(driver.frame().action) && i < 300; ++i) driver.tick(16);
+        check(!driver.support() && driver.frame().action == 8 && driver.frame().y == -96,
+              "floor after ledge loss");
         const auto before = driver.reads();
         for (int i = 0; i < 12; ++i) driver.tick(250);
         result.floorSamples += driver.reads() - before;

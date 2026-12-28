@@ -136,9 +136,10 @@ struct Evidence {
     std::bitset<actionCount> actions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
-    unsigned chaseTiles = 0, performanceTiles = 0, touches = 0;
+    test::Play play;
+    unsigned performanceTiles = 0, touches = 0;
     Time idle = 0, activity = 0;
-    Vector apex{}, landing{};
+    test::Arc arc;
     bool hidden = true;
 };
 
@@ -239,6 +240,8 @@ struct SelfTest {
     void perform(const test::Show& show);
     void highFive();
     void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
+    void image(const wchar_t* file) { capture(file, app.sprite_); }
+    void toss(int x, int y, int dx, int dy);
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
@@ -248,7 +251,6 @@ struct SelfTest {
     Time pointerWake() const { return app.pointer_.remaining(app.now()); }
     unsigned samples() const { return app.testSamples_; }
     void target(Point point) { app.testPointer_ = point; }
-    void chaseImage() { capture(L"chase.png", app.sprite_); }
     void settings();
 };
 
@@ -628,21 +630,6 @@ void SelfTest::play() {
         pointer(WM_LBUTTONUP, point, 80);
     };
 
-    // The final displacement is present only in WM_LBUTTONUP. The pointer
-    // moves 72 physical pixels each way in 75 ms, or (+640,-640) points/s.
-    const auto start = grab(352, 672);
-    pointer(WM_LBUTTONUP, {start.x + 72, start.y - 72}, 75);
-    require(app.frame_.action == 6 && app.origin_.x == 600 && app.origin_.y == 936, "release position");
-    tick(400);
-    evidence.apex = {app.frame_.x, app.frame_.y};
-    require(std::abs(evidence.apex.x - 600) < 1 && std::abs(evidence.apex.y - 496) < 1,
-            "upward throw or DPI conversion");
-    tick(401);
-    evidence.landing = {app.frame_.x, app.frame_.y};
-    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 800) < 1 &&
-                evidence.landing.y == 624, "arc landing");
-    waitFor(15);
-
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
@@ -688,6 +675,20 @@ void SelfTest::play() {
     require(GetWindowRect(app.panel_.window(), &bubble) && bubble.bottom == app.origin_.y &&
                 !app.frame_.next_ms, "chat should follow the fall and then stop its timer");
     click(Command::Dismiss);
+}
+
+void SelfTest::toss(int x, int y, int dx, int dy) {
+    // 只在松手消息中带入最后一段位移。150% 缩放时 72 像素 / 75 ms 为 640 点/秒。
+    const Point start{center().x, app.origin_.y + app.sprite_.height() / 4};
+    const Point end{app.screen_.scale.pixels(x) + start.x - app.origin_.x,
+                    app.screen_.scale.pixels(y) + start.y - app.origin_.y};
+    cursor(start, HTCLIENT, true);
+    pointer(WM_LBUTTONDOWN, start, 1);
+    pointer(WM_MOUSEMOVE, {end.x - dx, end.y - dy}, 200);
+    require(app.gesture_.dragging() && !app.handActive_, "flick retained hand cursor");
+    pointer(WM_LBUTTONUP, end, 75);
+    require(!app.gesture_.held() && !app.gesture_.waiting() && !app.handActive_, "flick became click");
+    app.testPointer_.reset();
 }
 
 void SelfTest::drop(int x, int y) {
@@ -750,6 +751,7 @@ void SelfTest::windows() {
     command(Command::Find);
     WindowSnapshot list;
     app.testWindows_ = &list;
+    evidence.arc = test::flights(*this, list);
     evidence.windows = test::windows(*this, list);
     app.testWindows_ = nullptr;
 }
@@ -829,7 +831,10 @@ void SelfTest::chase() {
     require(!delay() && samples() == initial + 1, "pointer during suspend");
     send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
 
-    evidence.chaseTiles = test::chase(*this);
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    evidence.play = test::chase(*this, list);
+    app.testWindows_ = nullptr;
     const auto before = samples();
     tick(250);
     const auto point = grip();
@@ -1046,11 +1051,15 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"flightTicks":)" << evidence.windows.flightTicks
            << R"(,"flightSamples":)" << evidence.windows.flightSamples
            << R"(,"floorSamples":)" << evidence.windows.floorSamples
-           << R"(,"chaseTiles":)" << evidence.chaseTiles
+           << R"(,"chaseTiles":)" << evidence.play.leaps.count()
+           << R"(,"swatTiles":)" << evidence.play.swats.count()
+           << R"(,"playRounds":)" << evidence.play.rounds
            << R"(,"zoneTouches":)" << evidence.touches
            << R"(,"performanceTiles":)" << evidence.performanceTiles
-           << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
-           << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
+           << R"(,"spreadMs":)" << evidence.arc.spread << R"(,"tossMs":)" << evidence.arc.duration
+           << R"(,"glideSpeed":)" << evidence.arc.descent
+           << R"(,"arcApex":[)" << evidence.arc.apex.x << ',' << evidence.arc.apex.y
+           << R"(],"arcLanding":[)" << evidence.arc.landing.x << ',' << evidence.arc.landing.y << "]}" << std::endl;
     require(report.good(), "test report");
 }
 
