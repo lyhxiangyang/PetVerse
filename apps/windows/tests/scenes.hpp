@@ -130,6 +130,16 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     floor();
     check(!driver.delay() && driver.frame().paused, "quiet ground must not schedule a wakeup");
     driver.command(Command::Resume);
+
+    // The previous snapshot is empty. With the feet 5.75 points below a
+    // newly exposed ledge, only a pre-release refresh can catch it in time.
+    normal();
+    const auto before = driver.reads();
+    driver.drop(dropX, -448);
+    check(driver.reads() == before + 1 && perched(dropX, -360), "gentle placement on a new ledge");
+    list = {};
+    driver.command(Command::Find);
+    check(!driver.support() && driver.frame().y == -96, "recovery retained window support");
     check(result.flightSamples && result.flightSamples * 3 < result.flightTicks,
           "flight enumeration was missing or too frequent");
     check(!result.floorSamples, "floor animation performed a desktop scan");

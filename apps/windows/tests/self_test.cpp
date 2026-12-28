@@ -205,7 +205,7 @@ struct SelfTest {
     void falling();
     void play();
     void windows();
-    void drop();
+    void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
     std::uint64_t support() const { return app.core_.support(); }
@@ -411,6 +411,10 @@ void SelfTest::falling() {
                 observe();
                 capture(file, app.sprite_);
                 captured.set(f.action - 1);
+                if (f.action == 16) {
+                    command(Command::Stand);
+                    require(app.frame_.action == 1, "stand from loaf");
+                }
             }
         }
         if (elapsed >= 299000 && captured.count() == 5) break;
@@ -519,10 +523,10 @@ void SelfTest::play() {
     click(Command::Dismiss);
 }
 
-void SelfTest::drop() {
+void SelfTest::drop(int x, int y) {
     const auto body = grip();
-    const Point release{test::scale.pixels(test::dropX) + body.x - app.origin_.x,
-                        test::scale.pixels(test::dropY) + body.y - app.origin_.y};
+    const Point release{test::scale.pixels(x) + body.x - app.origin_.x,
+                        test::scale.pixels(y) + body.y - app.origin_.y};
     pointer(WM_LBUTTONDOWN, body, 1);
     pointer(WM_MOUSEMOVE, release, 200);
     require(app.gesture_.dragging(), "window test must drag from real ink");
