@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 extension SelfTest {
-    private func bitmap(_ size: CGSize, scale: Int = 2) throws -> NSBitmapImageRep {
+    func bitmap(_ size: CGSize, scale: Int = 2) throws -> NSBitmapImageRep {
         let rep = try require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -25,7 +25,7 @@ extension SelfTest {
         return rep
     }
 
-    private func write(_ rep: NSBitmapImageRep, _ name: String) throws {
+    func write(_ rep: NSBitmapImageRep, _ name: String) throws {
         let data = try require(rep.representation(using: .png, properties: [:]), "PNG 编码失败")
         try data.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
     }
