@@ -1409,10 +1409,17 @@ void SelfTest::bubbles() {
                 pointer(WM_LBUTTONDOWN, point, 40);
                 pointer(WM_LBUTTONUP, point, 10);
             }
-            require(panel.view() == View::Chat && panel.scale_.dpi == dpi &&
-                    panel.status_ == statusLine(life()) && panel.statusFits_ &&
-                    panel.name_ == app.core_.name() && panel.nameFits_ != longName,
-                    "chat status or nickname bounds");
+            require(panel.view() == View::Chat, "missing double-click chat");
+            require(panel.scale_.dpi == dpi, "unexpected chat scale");
+            require(panel.status_ == statusLine(life()), "stale chat status");
+            require(panel.name_ == app.core_.name(), "stale chat nickname");
+            if (!panel.statusFits_ || panel.nameFits_ == longName || !panel.textFits_) {
+                savePanel(panel, variants / L"layout-failure.png");
+                const auto reason = !panel.statusFits_ ? "status overflow" :
+                    !panel.textFits_ ? "welcome overflow" :
+                    longName ? "missing long nickname ellipsis" : "short nickname overflow";
+                throw std::runtime_error(std::string(reason) + " at " + std::to_string(dpi) + " dpi");
+            }
             RECT card{}, button{};
             require(GetWindowRect(panel.window(), &card) && card.left >= 0 && card.right <= 1200 &&
                     card.top >= 0 && card.bottom == app.origin_.y &&

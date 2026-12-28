@@ -148,10 +148,10 @@ void Panel::background() {
         }
     } else if (view_ == View::Chat) {
         const auto palette = art::palette(bubble_);
-        nameFits_ = label(dc, name_, 89, top + 30, 147, 22, 16, art::rgb(palette.ink), FW_BOLD, DT_LEFT);
-        label(dc, L"本地互动", 89, top + 50, 142, 18, 12, art::rgb(palette.detail), FW_NORMAL, DT_LEFT);
+        nameFits_ = label(dc, name_, 89, top + 27, 147, 27, 16, art::rgb(palette.ink), FW_BOLD, DT_LEFT);
+        label(dc, L"本地互动", 89, top + 49, 142, 21, 12, art::rgb(palette.detail), FW_NORMAL, DT_LEFT);
         statusFits_ = !status_.empty() &&
-            label(dc, status_, 37, top + 69, 298, 23, 13, art::rgb(palette.detail), FW_SEMIBOLD, DT_CENTER, 11);
+            label(dc, status_, 37, top + 68, 298, 25, 13, art::rgb(palette.detail), FW_SEMIBOLD, DT_CENTER, 11);
         paragraph(dc, text_, 39, top + 92, 294, 73, 18);
     } else {
         label(dc, assets_.displayName, 109, 20, 244, 35, 22, ink, FW_BOLD, DT_LEFT);

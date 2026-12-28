@@ -115,9 +115,9 @@ void cloud(g::Graphics& c) {
     trail(c, 15, 100, 16, 83, 21, 74, 34, 70, 0xffffff, 5);
     trail(c, 317, 34, 332, 32, 344, 46, 342, 58, 0xffffff, 4);
     trail(c, 268, 16, 278, 14, 292, 17, 297, 24, 0xffffff, 3);
-    moon(c, 134, 22, 15);
-    star(c, 146, 15, 6, 0xea9b19, 0xffef8e);
-    glint(c, 111, 22, 6, 0xf3b441);
+    moon(c, 159, 18, 13);
+    star(c, 169, 13, 5, 0xea9b19, 0xffef8e);
+    glint(c, 139, 23, 6, 0xf3b441);
     glint(c, 25, 117, 8, 0xf4b032);
     glint(c, 340, 80, 6, 0xf1a535);
     trail(c, 342, 121, 353, 118, 345, 150, 326, 156, 0xebae43, 1.25f);

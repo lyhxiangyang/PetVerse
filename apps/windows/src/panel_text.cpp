@@ -154,8 +154,8 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
                        theme == PV_BUBBLE_CLOUD || theme == PV_BUBBLE_EARS ? FW_BOLD : FW_NORMAL;
     const bool shortLine = chat && text.size() <= 28;
     const auto* family = shortLine ? familyFor(dc, theme, text) : nullptr;
-    const int first = shortLine ? (theme == PV_BUBBLE_MIST ? 18 :
-                      theme == PV_BUBBLE_CLOUD ? 19 : 20) : chat ? 16 : pt;
+    const int first = shortLine ? (theme == PV_BUBBLE_MIST || theme == PV_BUBBLE_CLOUD ? 18 : 20) :
+                      chat ? 16 : pt;
     textFits_ = false;
     typeface_.clear();
     for (int points = first; points >= 12; --points) {
