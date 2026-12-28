@@ -122,6 +122,19 @@ final class Engine {
 
     var support: UInt64 { pv_support(handle) }
 
+    var pointerDelay: UInt32 { pv_pointer_delay(handle) }
+
+    /// The controller advances time before supplying a sample. A zero-time
+    /// read picks up the very first chase tile and its new frame deadline.
+    func pointer(_ point: CGPoint?) {
+        if let point {
+            pv_pointer(handle, point.x, point.y, 1)
+        } else {
+            pv_pointer(handle, 0, 0, 0)
+        }
+        step(0)
+    }
+
     func windows(_ snapshot: [PvWindow]) {
         // A quiet pet can become airborne here. Settle passive time before
         // changing its support so none of it gets charged to the new fall.

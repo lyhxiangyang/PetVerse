@@ -22,11 +22,16 @@ extension DesktopController: NSMenuDelegate {
         populate(menu, inMenuBar: true)
     }
 
+    func menuWillOpen(_ menu: NSMenu) { trackMenu(true) }
+    func menuDidClose(_ menu: NSMenu) { trackMenu(false) }
+
     func showContextMenu(_ event: NSEvent) {
         cancelGesture()
         guard !offscreen else { return }
         let menu = NSMenu()
         populate(menu, inMenuBar: false)
+        trackMenu(true)
+        defer { trackMenu(false) }
         NSMenu.popUpContextMenu(menu, with: event, for: pet)
     }
 
