@@ -29,7 +29,10 @@ extension SelfTest {
         try selectTalk(keys[1], on:app)
         try selectTalk(keys[2], on:app)
         let options = engine.proactive.options
-        f.advance(app,180_000)
+        try expect(app.nextWake == 14 * 60, "一小时冷却起点不应立刻为休息话题采样")
+        f.advance(app,14*60_000-1)
+        try expect(f.idleReads == 0, "休息话题所需的观察窗口前提前读取空闲")
+        f.advance(app,1)
         let allowed = f.idleReads
         try expect(allowed > 0 && options == PV_PRO_ON | PV_PRO_IDLE | PV_PRO_NIGHT, "授权后无真实正向样本")
         try selectTalk(keys[3],on:app)

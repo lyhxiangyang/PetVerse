@@ -33,8 +33,12 @@ extension SelfTest {
         try selectTalk("参考本机空闲时长",on:host)
         try expect(e.proactive.options == PV_PRO_ON && e.proactive.flags & PV_PRO_DIRTY != 0 &&
                    talkMenu(host)?.item(withTitle:"本次已停，设置待保存") != nil, "写忙撤权未立即生效或未提示")
-        f.advance(host,240_000)
-        try expect(f.idleReads == 0 && host.nextWake == nil, "写忙期间轮询")
+        try expect(host.nextWake == 60 && !e.proactive.maySample, "写忙没有使用核心的低频截止")
+        f.advance(host,59_999)
+        try expect(f.idleReads == 0 && e.proactive.flags & PV_PRO_DIRTY != 0, "补存截止前违规采样")
+        f.advance(host,1)
+        try expect(host.nextWake == 120 && !e.proactive.maySample && f.idleReads == 0,
+                   "持续写忙未退避或产生额外读取")
         try unlock()
         host.trigger(.pat)
         try expect(e.proactive.saved_options == PV_PRO_ON && e.proactive.flags & PV_PRO_DIRTY == 0 &&
@@ -59,12 +63,18 @@ extension SelfTest {
         try expect(busy && f.draws == 1 && uncommitted == 0 && host.proactive.panel == nil &&
                    e.proactive.flags & PV_PRO_DIRTY != 0 && e.proactive.missed == 0, "确认上屏写忙未撤回或误判未答")
         try unlock()
-        f.advance(host,60_000)
-        host.trigger(.pat)
+        let observations = f.idleReads, gates = f.gateReads
+        try expect(host.nextWake == 60 && !e.proactive.maySample, "显示回执缺失补存截止")
+        f.advance(host,59_999)
+        let stillPending = try saved()
+        try expect(stillPending == 0 && f.idleReads == observations, "提前重试显示回执或读取空闲")
+        f.advance(host,1)
         let repaired = try saved()
-        try expect(f.draws == 1 && repaired == shown && e.proactive.flags & PV_PRO_DIRTY == 0,
-                   "补存回执时重播、重记或丢失原时刻")
+        try expect(f.draws == 1 && repaired == shown && e.proactive.flags & PV_PRO_DIRTY == 0 &&
+                   f.idleReads == observations && f.gateReads == gates,
+                   "低频补存回执时重播、取样或丢失原时刻")
 
+        host.trigger(.pat)
         let pat = e.frame.next_ms, reads = f.idleReads
         try expect(lock(), "无法占用关闭写锁")
         try selectTalk("允许主动说话", on:host)
