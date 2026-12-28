@@ -101,15 +101,22 @@ impl Round {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Retry {
+    at: u64,
+    delay: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Proactive {
     record: ProactiveRecord,
     saved_options: u32,
     available: bool,
     legacy: bool,
-    dirty: bool,
+    deferred: Option<Retry>,
     blocked: bool,
     no_source: bool,
+    has_break: bool,
     grace_until: u64,
     poll_at: u64,
     recent: Option<u64>,
@@ -131,6 +138,7 @@ impl Proactive {
         Self {
             available: !p.pack.proactive.is_empty(),
             legacy: p.pack.proactive.is_empty(),
+            has_break: p.pack.proactive.iter().any(|l| l.when == When::Break),
             saved_options: record.options,
             high_water: record.last_shown_ms.max(p.record().last_seen_ms),
             grace_until: p.now + GRACE,
@@ -166,36 +174,56 @@ impl Proactive {
             self.available = false;
             self.legacy = false;
             self.record.options = 0;
-            self.dirty = false;
+            self.deferred = None;
         }
         STORAGE
     }
 
-    fn save(&mut self, store: &mut Store) -> Result<(), i32> {
+    fn save(&mut self, store: &mut Store, now: u64) -> Result<(), i32> {
         match store.save_proactive(&self.record) {
             Ok(revision) => {
                 self.record.revision = revision;
                 self.saved_options = self.record.options;
-                self.dirty = false;
+                self.deferred = None;
                 Ok(())
             }
-            Err(e) => Err(self.failure(e)),
+            Err(e) => {
+                let code = self.failure(e);
+                if self.available || self.legacy {
+                    let delay = self
+                        .deferred
+                        .map_or(MINUTE, |r| (2 * r.delay).min(5 * MINUTE));
+                    self.deferred = Some(Retry {
+                        at: now + delay,
+                        delay,
+                    });
+                }
+                Err(code)
+            }
         }
     }
 
-    fn retry(&mut self, store: &mut Store) {
-        if self.dirty {
-            let _ = self.save(store);
+    fn retry(&mut self, store: &mut Store, now: u64, explicit: bool) {
+        let ready = self.deferred.is_some_and(|r| {
+            // A revocation gets one chance on the very next host event
+            // even when the new settings suppress timer wakes entirely.
+            explicit
+                || now >= r.at
+                || (self.record.options != self.saved_options && r.delay == MINUTE)
+        });
+        if ready && self.save(store, now).is_ok() {
+            // No idle request or new delivery on a persistence wake, even
+            // if the host calls POLL immediately after the successful sync.
+            self.poll_at = self.poll_at.max(now + MINUTE);
         }
     }
 
-    fn missed(&mut self, store: &mut Store, n: u32) -> Result<(), i32> {
+    fn missed(&mut self, store: &mut Store, now: u64, n: u32) -> Result<(), i32> {
         if self.record.missed == n {
             return Ok(());
         }
         self.record.missed = n;
-        self.dirty = true;
-        self.save(store)
+        self.save(store, now)
     }
 
     fn interact(&mut self, p: &Pet) {
@@ -225,12 +253,13 @@ impl Session {
         let Some(p) = &mut self.pet else { return };
         let talk = &mut self.proactive;
         talk.cancel(p);
-        talk.retry(&mut self.store);
+        if talk.enabled() && responded && talk.record.missed != 0 {
+            let _ = talk.missed(&mut self.store, p.now, 0);
+        } else {
+            talk.retry(&mut self.store, p.now, true);
+        }
         if talk.enabled() {
             talk.interact(p);
-            if responded {
-                let _ = talk.missed(&mut self.store, 0);
-            }
         }
     }
 
@@ -239,7 +268,8 @@ impl Session {
             return;
         };
         let talk = &mut self.proactive;
-        talk.retry(&mut self.store);
+        let boundary = p.silent != was_silent || self.host.exited();
+        talk.retry(&mut self.store, p.now, boundary);
         if !talk.available {
             return;
         }
@@ -283,7 +313,8 @@ impl Session {
             return Err(REJECTED);
         }
         let old = talk.record.options;
-        if options == old && !talk.dirty {
+        let pending = talk.deferred.is_some();
+        if options == old && !pending {
             return Ok(());
         }
         if !talk.enabled() || options & (ON | MUTED) != ON {
@@ -296,7 +327,7 @@ impl Session {
             }
         }
         talk.record.options = options;
-        if let Err(code) = talk.save(&mut self.store) {
+        if let Err(code) = talk.save(&mut self.store, p.now) {
             if talk.available || talk.legacy {
                 // Keep only pre-existing grants, apply every revocation now.
                 talk.record.options = if old == 0 || options == 0 {
@@ -304,7 +335,10 @@ impl Session {
                 } else {
                     (options & old) | ((old | options) & MUTED)
                 };
-                talk.dirty |= talk.record.options != talk.saved_options;
+                if !pending && talk.record.options == talk.saved_options {
+                    // A failed grant is never queued for retry.
+                    talk.deferred = None;
+                }
             }
             return Err(code);
         }
@@ -330,13 +364,15 @@ impl Session {
         if talk.available {
             out.flags |= AVAILABLE
         }
-        if talk.dirty {
+        if talk.deferred.is_some() {
             out.flags |= DIRTY
         }
         let Some(round) = talk.round else {
-            if let Some(delay) = talk.delay(p, self.host.save_pending || self.pending_touch()) {
+            let pending =
+                self.pending_touch() || (self.host.save_pending && talk.deferred.is_none());
+            if let Some(delay) = talk.delay(p, pending) {
                 out.next_ms = delay.clamp(1, u64::from(u32::MAX)) as u32;
-                if delay == 0 && talk.record.options & IDLE != 0 {
+                if delay == 0 && talk.deferred.is_none() && talk.record.options & IDLE != 0 {
                     out.flags |= SAMPLE;
                 }
             }

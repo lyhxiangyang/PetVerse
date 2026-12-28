@@ -9,7 +9,10 @@ impl Session {
             return Err(REJECTED);
         }
         if i.op == ENV {
-            talk.retry(&mut self.store);
+            // A change of environment can flush outstanding revocations.
+            // Duplicate ENV immediately after sync cannot spin on a lock.
+            let changed = talk.blocked == i.ready();
+            talk.retry(&mut self.store, p.now, changed);
             talk.blocked = !i.ready();
             if talk.blocked {
                 talk.cancel(p);
@@ -21,7 +24,9 @@ impl Session {
             if talk.round.is_some() {
                 return Err(REJECTED);
             }
-            if talk.delay(p, self.host.save_pending || pressed) != Some(0) {
+            if talk.deferred.is_some()
+                || talk.delay(p, self.host.save_pending || pressed) != Some(0)
+            {
                 return Ok(());
             }
             talk.poll_at = p.now + MINUTE;
@@ -79,7 +84,7 @@ impl Session {
             || !r.valid(p)
             || !talk.enabled()
             || talk.blocked
-            || talk.dirty
+            || talk.deferred.is_some()
             || self.host.save_pending
             || !c.matches(line.when)
             || (i.op != VERIFY && i.flags & VISIBLE == 0)
@@ -125,8 +130,7 @@ impl Session {
                 }
                 talk.live_shown = Some(p.now);
                 talk.active = None;
-                talk.dirty = true;
-                if let Err(code) = talk.save(&mut self.store) {
+                if let Err(code) = talk.save(&mut self.store, p.now) {
                     talk.reset(p);
                     return Err(code);
                 }
@@ -155,7 +159,7 @@ impl Session {
             YES | LATER => {
                 let invite = line.invite.as_ref().ok_or(REJECTED)?;
                 // Clear backoff exactly once, independent of the pat reward.
-                if let Err(e) = talk.missed(&mut self.store, 0) {
+                if let Err(e) = talk.missed(&mut self.store, p.now, 0) {
                     talk.cancel(p);
                     return Err(e);
                 }
@@ -174,7 +178,7 @@ impl Session {
             EXPIRE if left == 0 && r.hold == 0 && i.hold == 0 => {
                 talk.cancel(p);
                 if r.phase == SHOWING && line.invite.is_some() {
-                    talk.missed(&mut self.store, (talk.record.missed + 1).min(2))?;
+                    talk.missed(&mut self.store, p.now, (talk.record.missed + 1).min(2))?;
                 }
                 return Ok(());
             }

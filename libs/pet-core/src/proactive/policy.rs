@@ -83,10 +83,13 @@ impl Proactive {
     // Returned delays are projections from absolute deadlines. Re-reading
     // state must never postpone a wake. No wake for an unarmed fallback.
     pub(super) fn delay(&self, p: &Pet, pending: bool) -> Option<u64> {
-        if !self.enabled() || self.dirty || pending || self.blocked || p.speech_blocked() {
+        if !self.enabled() || pending || self.blocked || p.speech_blocked() {
             return None;
         }
         let c = self.clock?;
+        if let Some(retry) = self.deferred {
+            return Some(retry.at.saturating_sub(p.now));
+        }
         let quiet_until = p.now + u64::from(p.record().quiet_left_ms);
         let mut target = self.grace_until.max(self.poll_at).max(quiet_until);
         if !c.allowed(&self.record) {
@@ -98,11 +101,24 @@ impl Proactive {
         if let Some(recent) = self.recent {
             target = target.max(recent + 30_000);
         }
+        let due = self.due_at(c);
         if self.record.options & IDLE == 0 || self.no_source {
             let end = self.recent? + RECENT;
-            target = target.max(self.due_at(c));
+            target = target.max(due);
             if p.now.max(target) > end {
                 return None;
+            }
+        } else {
+            // During cooldown, only the break lines need any advance
+            // observations: 45 minutes of activity and a pause one tick later.
+            let lead = if self.has_break {
+                ACTIVE_SEGMENT + MINUTE
+            } else {
+                0
+            };
+            target = target.max(due.saturating_sub(lead));
+            if self.active.is_none() && due.saturating_sub(p.now.max(target)) < MINUTE {
+                target = target.max(due);
             }
         }
         Some(target.saturating_sub(p.now))

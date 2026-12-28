@@ -1,6 +1,7 @@
 //! Public C calls with synthetic clocks and isolated SQLite databases.
 //! A v1 seed fixes the choice order. No scheduler counters are injected.
 mod boundaries;
+mod content;
 mod interruptions;
 mod persistence;
 use super::{FileDb, version_one};
@@ -249,7 +250,7 @@ fn verify_checks_without_committing_and_busy_shown_retries_original_paint() {
                 failure.missed,
                 failure.token
             ),
-            (DIRTY, 0, 0, 0)
+            (DIRTY, 60_000, 0, 0)
         );
         assert_eq!(saved(), (0, 0, None));
         lock.execute_batch("ROLLBACK").unwrap();
