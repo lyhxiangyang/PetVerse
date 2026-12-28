@@ -235,6 +235,7 @@ impl<'a> Bindings<'a> {
                     "energyDiv",
                     "fatigueDiv",
                     "energyDelta",
+                    "category",
                     "returnPose",
                 ],
             )?;
@@ -250,6 +251,15 @@ impl<'a> Bindings<'a> {
             let delta = a.get("energyDelta").map_or(Ok(0), |v| {
                 v.as_i64().filter(|d| (-100..=100).contains(d)).ok_or(BAD)
             })? as i32;
+            let category = match a.get("category").map(string).transpose()? {
+                Some("play") => Category::Play,
+                Some("rest") => Category::Rest,
+                Some("idle") => Category::Idle,
+                Some(_) => return Err(BAD),
+                None if delta < 0 => Category::Play,
+                None if delta > 0 => Category::Rest,
+                None => Category::Idle,
+            };
             let previous = match choice(a, "returnPose", "sit")? {
                 "sit" => false,
                 "previous" => true,
@@ -257,6 +267,7 @@ impl<'a> Bindings<'a> {
             };
             items.push(Activity {
                 clip,
+                category,
                 base,
                 divisors,
                 delta,
@@ -264,6 +275,27 @@ impl<'a> Bindings<'a> {
             });
         }
         Ok(items)
+    }
+
+    fn reunion(&self, m: &Object) -> Result<Option<[Key; 2]>> {
+        let eligible = |&k: &Key| {
+            !self.clips[k].looping
+                && self.clips[k].duration <= 2000
+                && self.events[Offer as usize] != Some(k)
+                && self.events[Hit as usize] != Some(k)
+        };
+        let Some(value) = m.get("reunion") else {
+            // In older packs a greeting may be looping, long, or absent.
+            return Ok(self.events[Hover as usize].filter(eligible).map(|k| [k; 2]));
+        };
+        let clips = obj(value, &["calm", "play"])?;
+        let resolve = |field| -> Result<Key> {
+            let id = string(required(clips, field)?)?;
+            let k = *self.ids.get(id).ok_or(REFERENCE)?;
+            check(eligible(&k), BAD)?;
+            Ok(k)
+        };
+        Ok(Some([resolve("calm")?, resolve("play")?]))
     }
 
     fn replies(&self, m: &Object) -> Result<[Vec<Reply>; 3]> {
@@ -371,6 +403,7 @@ impl Pack {
                 "transitions",
                 "manual",
                 "autonomy",
+                "reunion",
                 "replies",
                 "welcome",
                 "help",
@@ -403,6 +436,7 @@ impl Pack {
         let b = Bindings::new(m, &clips)?;
         let menu = b.menu(m)?;
         let activities = b.activities(m)?;
+        let reunion = b.reunion(m)?;
         let replies = b.replies(m)?;
         let zones = b.zones(groups)?;
         let events = b.events;
@@ -428,6 +462,7 @@ impl Pack {
             path,
             menu,
             activities,
+            reunion,
             replies,
             zones,
         })

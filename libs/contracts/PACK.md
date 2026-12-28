@@ -1,4 +1,4 @@
-# PetVerse 0.6 角色包
+# PetVerse 0.7 角色包
 
 本契约对应 schema 3、[C 头文件](pet_core.h) 的 Pack API v1 和[宿主输入与物理契约](POINTER.md)。角色包可独立修订事件映射、动作、原画、菜单、区域、自主池和对话。输入来源、物理轨迹、优先级、时钟和写档权限由核心控制。格号、动作下标和菜单下标均从 0 起，只在当前包内有效。
 
@@ -26,6 +26,7 @@
 | `actions`、`events` | 必填。1…1024 项有序动作数组，ID 唯一。事件对象，值为动作 ID 字符串，至少含 `pose.sit`。额外 `custom.*` 键最多 1024 个 |
 | `zones`、`transitions` | 可省。分区表默认 `{}`，过渡未提供则直接切换。详见下文分区与过渡规则 |
 | `manual`、`autonomy` | 可省，默认 `[]`。分别最多 128、1024 项，菜单和自主池分别按数组顺序处理 |
+| `reunion` | 0.7 可选。原地重逢动作对，见下文。未声明可使用短问候 |
 | `replies` | 可省，默认 `{}`。只允许 `greet`、`affection`、`joke`。各有内容的类别提供 1…64 条，缺类有中性回退 |
 | `welcome`、`help`、`patLabel`、`acceptLabel`、`offerHint` | 可省，非空。help 最多 2047 UTF-8 字节，其余最多 511。缺省依次为“你好呀！”、“单击摸摸，双击互动，按住拖动。”、“摸摸头”、“回应击掌”、“举爪等你击掌”。无邀约时不使用最后两项 |
 
@@ -88,7 +89,15 @@
 
 - `manual[]` 单项必有 `label`（1…32 Unicode 标量），目标三选一为 `"clip":"动作ID"`、`"event":"custom.flash"`、`"invite":true`。菜单标题不重复，顺序即显示次序，空菜单不显示。invite 需完整邀约。可选 `legacyEvent` 21…26 供 v1 映射，不重复，21 仅绑定 invite，22…26 仅绑定普通节目。宿主分派仅用菜单下标，严禁 `index+21`。
 - `zones.<id>[]` 的 `event` 只能引用 `touch.pat/face/belly/wing/paw` 或已声明的 `custom.*`，详细定义见下文分区格式。
-- `autonomy[]` 每项以 `clip` 或 `event`（仅 custom）二选一，必填 `base` 整数 1…10000，可选 `moodDiv`、`energyDiv`、`fatigueDiv` 各 1…100，`energyDelta` 整数 −100…100 默认 0，`returnPose` 枚举 `"sit"`（默认）或 `"previous"`。同一动作在池中不重复。以 `base + mood/moodDiv + energy/energyDiv + (100-energy)/fatigueDiv` 整除相加，未填除数字段则该项为零。选中后精力加 delta 限在 [0,100]。空池撤去该项决策时钟。保留单一 seed 顺序与首轮优先未见，排除最近 `min(2,n−1)`，缺席保护至少 `max(12,n−1)`，无除零和小池饥饿。显示、触摸探测和零步不抽签。坐趴、走跑、节目各自计时，实际姿态和下次计划仍分离。
+- `autonomy[]` 每项以 `clip` 或 `event`（仅 custom）二选一，必填 `base` 整数 1…10000，可选 `moodDiv`、`energyDiv`、`fatigueDiv` 各 1…100，`energyDelta` 整数 −100…100 默认 0，`returnPose` 枚举 `"sit"`（默认）或 `"previous"`。同一动作在池中不重复。以 `base + mood/moodDiv + energy/energyDiv + (100-energy)/fatigueDiv` 整除相加，未填除数字段则该项为零。选中后精力加 delta 限在 [0,100]。空池撤去该项决策时钟。显示、触摸探测和零步不抽签。坐趴、走跑、节目各自计时，实际姿态和下次计划仍分离。
+
+### 0.7 的可选行为配置
+
+`autonomy[]` 可加 `category`，只接受 `"play"`、`"rest"` 或 `"idle"`。缺省按 energyDelta 负、正、零依次归入玩耍、休息、日常。类别影响效用，不能修改消耗、资格、冷却、互动权限或存档。核心在许可的候选中权衡个性和当前状态，排除最近 min(2,n−1) 项并防止长期缺席，不再要求首轮全部出现。
+
+顶层可选 `"reunion":{"calm":"idle.yawn","play":"h.flutter"}`。两键均必填，值为当前 actions 内的动作 ID，可相同。必须非循环、自然时长不超过 2000 ms，不能引用 invite.offer 或 invite.hit 的绑定。若省略整个对象，尝试将合规的 hover.greet 同时用作两种重逢，缺失或不合规则静默跳过。重逢原地播放一次，可随时打断，不会开始悬停、邀约、位移或发放奖励。
+
+上述选项是 0.7 对 schema 3 的扩展。0.7 仍能加载没有新字段的旧包。0.6 的解析器会拒绝新字段，回退时请使用与旧程序配套的原包。这与数据库的双向兼容独立。
 - `replies.<类别>[]` 每项必有 `text`，允许至多一个 `{name}` 字面占位，替换最长昵称后 ≤511 UTF-8 字节。手势可选其一 `"gesture":"pose.sit"`（默认）、`"gesture":"touch.pat"`、`"clip":"动作ID"`、`"event":"custom.flash"`。类别依次为 `greet=0`、`affection=1`、`joke=2`。缺类分别用“你好呀！”、“陪你坐一会儿。”、“今天也要开心呀！”和 sit。按每类实际长度轮换，输出缓冲写成功后才换句与做动作。允许回复自己的有限表演，聊天期间不会被普通菜单限制误拦，退出聊天可中断。回复不接掌、不奖励。
 - 以上直指 clip 的表演、分区与 custom 目标都必须非循环，播完回到默认坐姿，只有自主池可声明恢复前姿。用邀请片段当普通节目不能开启邀请资格。来源固定于内部枚举 `Manual/Touch/Auto/Reply`，同一动作不同来源不可混用权限。奖励仅经 Session 对实际接受的直接触摸或接掌按原 5 s 冷却提交。兼容 `pv_event` 的 1 和 28…31 仍可作为直接输入。菜单点播、自主、问候和回复不提交奖励。
 

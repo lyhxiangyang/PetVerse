@@ -41,9 +41,17 @@ pub(crate) struct PvPackInfo {
     pub portrait_sha256: [u8; 32],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Category {
+    Play,
+    Rest,
+    Idle,
+}
+
 #[derive(Debug)]
 pub(crate) struct Activity {
     pub clip: Key,
+    pub category: Category,
     pub base: u32,
     pub divisors: [u32; 3],
     pub delta: i32,
@@ -125,6 +133,7 @@ pub(crate) struct Pack {
     pub path: Path,
     pub menu: Vec<MenuItem>,
     pub activities: Vec<Activity>,
+    pub reunion: Option<[Key; 2]>,
     pub replies: [Vec<Reply>; 3],
     zones: Vec<Vec<Zone>>,
 }

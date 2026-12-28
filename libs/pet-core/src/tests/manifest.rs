@@ -62,6 +62,53 @@ fn rejects(v: &Value) {
 }
 
 #[test]
+fn category_and_reunion_are_optional_bounded_and_resolved_when_compiled() {
+    use crate::pack::Category::*;
+    let mut v = grid_a();
+    let original = parse(&v).unwrap();
+    assert_eq!(original.activities[0].category, Play);
+    assert_eq!(original.reunion, Some([2, 2]));
+    v["events"]["hover.greet"] = json!("sit");
+    assert_eq!(parse(&v).unwrap().reunion, None);
+    for (delta, category) in [(-1, Play), (0, Idle), (1, Rest)] {
+        v["autonomy"][0]["energyDelta"] = json!(delta);
+        assert_eq!(parse(&v).unwrap().activities[0].category, category);
+    }
+    v["autonomy"][0]["category"] = json!("play");
+    v["reunion"] = json!({"calm":"blink","play":"tap"});
+    let changed = parse(&v).unwrap();
+    assert_eq!(changed.reunion, Some([1, 2]));
+    assert_eq!(changed.activities[0].category, Play);
+    assert_eq!(changed.activities[0].delta, 1);
+    for bad in [json!("Play"), json!(0), json!(""), json!(null)] {
+        v["autonomy"][0]["category"] = bad;
+        rejects(&v);
+    }
+    v["autonomy"][0]["category"] = json!("idle");
+    for bad in [
+        json!("tap"),
+        json!({"calm":"blink"}),
+        json!({"calm":"blink","play":"missing"}),
+        json!({"calm":"blink","play":"sit"}),
+        json!({"calm":"blink","play":"tap","event":"touch.pat"}),
+    ] {
+        v["reunion"] = bad;
+        rejects(&v);
+    }
+    v["reunion"] = json!({"calm":"blink","play":"blink"});
+    v["actions"][1]["ms"] = json!([500, 500, 500, 500]);
+    assert!(parse(&v).is_ok());
+    v["actions"][1]["ms"][3] = json!(501);
+    rejects(&v);
+    v["actions"][1]["ms"][3] = json!(499);
+    v["events"]["invite.offer"] = json!("blink");
+    v["events"]["invite.hit"] = json!("tap");
+    rejects(&v);
+    v["reunion"] = json!({"calm":"tap","play":"tap"});
+    rejects(&v);
+}
+
+#[test]
 fn strict_utf8_duplicates_even_after_unescaping_and_exact_document_end() {
     let bytes = serde_json::to_string(&grid_a()).unwrap();
     for (old, new) in [
