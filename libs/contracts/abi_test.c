@@ -19,6 +19,43 @@ CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
 static unsigned char seen[223];
 
+static void test_atlas_helpers(void) {
+    uint32_t next = 0;
+    for (uint32_t tile = 0; tile < 223; ++tile) {
+        switch (tile) {
+            case 46: assert(pv_physical_tile(tile) == 0); break;
+            case 150: case 162: case 174: case 186: case 198: case 210:
+                assert(pv_physical_tile(tile) == 94);
+                break;
+            default: assert(pv_physical_tile(tile) == next); ++next;
+        }
+        if (tile < 95 || tile > 118)
+            assert(pv_touch_event(tile, 0, .5, .44) == 1);
+    }
+    assert(next == 216);
+    assert(pv_physical_tile(223) == UINT32_MAX);
+    assert(pv_physical_tile(UINT32_MAX) == UINT32_MAX);
+
+    for (uint32_t tile = 95; tile <= 118; ++tile) {
+        const int loaf = tile >= 103 && tile <= 110;
+        const double spots[][3] = {
+            {.50, loaf ? .54 : .22, 1}, {.50, loaf ? .73 : .44, 28},
+            {.50, loaf ? .89 : .74, 29}, {.18, loaf ? .81 : .59, 30},
+            {.78, loaf ? .72 : .58, 30}, {.36, loaf ? .92 : .89, 31},
+            {.64, loaf ? .92 : .89, 31}, {loaf ? .81 : .19, .90, 1}
+        };
+        for (size_t i = 0; i < sizeof spots / sizeof spots[0]; ++i) {
+            double u = spots[i][0], v = spots[i][1];
+            assert(pv_touch_event(tile, 0, u, v) == (uint32_t)spots[i][2]);
+            assert(pv_touch_event(tile, 1, 1 - u, v) == (uint32_t)spots[i][2]);
+        }
+    }
+    assert(pv_touch_event(95, 1, NAN, .55) == 1);
+    assert(pv_touch_event(103, 0, .50, INFINITY) == 1);
+    assert(pv_touch_event(111, 0, 1., .60) == 1);
+    assert(pv_touch_event(156, 1, .36, .90) == 1);
+}
+
 static PvFrame read_frame(void *s, uint32_t ms) {
     PvFrame f;
     static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87,
@@ -342,6 +379,7 @@ int main(void) {
     void *s;
     PvFrame f;
     assert(pv_version() == 1);
+    test_atlas_helpers();
     assert(!pv_open(NULL) && !pv_open("") && !pv_open("\xff"));
     assert(pv_step(NULL, 0, &f) != 0);
     pv_release_2d(NULL, 100, -100);

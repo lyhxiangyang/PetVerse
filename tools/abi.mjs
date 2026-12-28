@@ -22,11 +22,17 @@ if (windows) {
   run('cl.exe', ['/nologo', '/W4', '/WX', '/std:c11', '/utf-8', '/TC', source,
     `/Fe${exe}`, `/Fo${dir}\\abi-test.obj`, '/link', lib]);
   run(exe, [], { ...process.env, PATH: `${release};${process.env.PATH}` });
+  run('cl.exe', ['/nologo', '/W4', '/WX', '/std:c++17', '/utf-8', '/TP', source,
+    `/Fe${exe}`, `/Fo${dir}\\abi-test.obj`, '/link', lib]);
+  run(exe, [], { ...process.env, PATH: `${release};${process.env.PATH}` });
 } else {
   const flags = process.platform === 'darwin'
     ? ['-mmacosx-version-min=14.0', '-Wl,-fatal_warnings', '-liconv']
     : ['-lpthread', '-ldl', '-lm'];
   run('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', source,
     join(release, 'libpet_core.a'), ...flags, '-o', exe]);
+  run(exe, []);
+  run('c++', ['-std=c++17', '-x', 'c++', '-Wall', '-Wextra', '-Werror', source,
+    '-x', 'none', join(release, 'libpet_core.a'), ...flags, '-o', exe]);
   run(exe, []);
 }
