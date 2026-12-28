@@ -1,7 +1,7 @@
 use crate::PvFrame;
 use crate::action::{Action, HighFive};
 use crate::physics::{Bounds, Climb, Flight, LEDGE_MS, MISS_MS, Trip, body};
-use crate::pointer::{Play, Pointer, TAKEOFF_MS};
+use crate::pointer::{Play, Pointer, SAFETY, TAKEOFF_MS};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
 use crate::transition::{Gait, Pose, Transition};
@@ -149,6 +149,20 @@ impl Pet {
     fn refresh(&mut self) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
+                // 窗口缩到空中脚掌以内时，不把整只猫横向拖回新端点。纯平移和
+                // 前景遮挡仍走原先的跟随、限制逻辑。
+                if matches!(self.mode, Mode::Play(play) if play.action == Action::Chase
+                    && (TAKEOFF_MS..625).contains(&(self.now - self.since)))
+                    && support.window.right - support.window.left
+                        < old.window.right - old.window.left - 1e-8
+                    && ((self.x < support.left - 1e-8
+                        && support.free_end(true, self.area, self.size()))
+                        || (self.x > support.right + 1e-8
+                            && support.free_end(false, self.area, self.size())))
+                {
+                    self.lose_support();
+                    return;
+                }
                 if (x, support.y) != (self.x, self.y)
                     || (support.left, support.right) != (old.left, old.right)
                 {
@@ -181,18 +195,24 @@ impl Pet {
                     }
                 }
             } else {
-                if let Mode::Play(play) = self.mode {
-                    self.y -= play.height(self.now - self.since);
-                }
-                self.support = None;
-                self.clamp();
-                self.drop(0., false);
+                self.lose_support();
             }
         } else if let Mode::Air(flight, _) = self.mode {
             let age = self.now - self.since;
             let hit = self.windows.catch(flight, age, self.area, self.size());
             self.mode = Mode::Air(flight, hit);
         }
+    }
+
+    fn lose_support(&mut self) {
+        let mut playing = false;
+        if let Mode::Play(play) = self.mode {
+            self.y -= play.height(self.now - self.since);
+            playing = play.action != Action::Swat;
+        }
+        self.support = None;
+        self.clamp();
+        self.drop(0., playing);
     }
 
     fn limits(&self) -> (f64, f64) {
@@ -305,7 +325,7 @@ impl Pet {
         self.clamp();
         match self.mode {
             Mode::Held => (),
-            Mode::Air(f, _) => self.drop(0., f.manual),
+            Mode::Air(f, _) => self.interrupt_flight(f),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
             _ => {
                 self.y = self.floor();
@@ -427,6 +447,23 @@ impl Pet {
         self.launch(flight);
     }
 
+    fn interrupt_flight(&mut self, flight: Flight) {
+        // 在离地的精确时刻打断时脚底可能仍接触窗沿。只接触同高处，
+        // 不能用拖放的 8 点宽限把已经下落的身体吸上去。
+        if flight.is_leap() {
+            if let Some(s) = self
+                .windows
+                .placement(self.x, self.y, self.area, self.size())
+                .filter(|s| (s.y - self.y).abs() < 1e-9)
+            {
+                self.support = Some(s);
+                self.land(true);
+                return;
+            }
+        }
+        self.drop(0., flight.manual);
+    }
+
     fn launch(&mut self, flight: Flight) {
         if flight.horizontal() != 0. {
             self.left = flight.horizontal() < 0.;
@@ -484,7 +521,7 @@ impl Pet {
         } else {
             match self.mode {
                 Mode::Still(_) => self.transition = Transition::default(),
-                Mode::Air(f, _) if f.is_leap() => self.drop(0., true),
+                Mode::Air(f, _) if f.is_leap() => self.interrupt_flight(f),
                 Mode::Travel { manual: false, .. }
                 | Mode::Idle(_)
                 | Mode::Play(_)
@@ -525,7 +562,7 @@ impl Pet {
             self.reflow();
         } else if prefs.reduced {
             if let Mode::Air(f, _) = self.mode {
-                self.drop(0., f.manual);
+                self.interrupt_flight(f);
             }
         }
         if active != self.autonomous() {
@@ -592,6 +629,53 @@ impl Pet {
         }
     }
 
+    fn start_play(&mut self, mut play: Play) {
+        self.fit_play(&mut play, 0);
+        self.left = play.left;
+        self.pointer.start(play.action);
+        self.transition = Transition::default();
+        self.mode = Mode::Play(play);
+        self.since = self.now;
+    }
+
+    fn track_play(&mut self, mut play: Play, next: Option<Play>, target: (f64, f64)) {
+        let age = self.now - self.since;
+        if let Some(mut aim) = next {
+            // 跑动中可以直接折返、起跳。蓄力中继续向外引可延长扑距，
+            // 不重播前三拍，也不在腾空后反向瞬移。
+            if play.action == Action::Run
+                && age >= 120
+                && (aim.left != play.left || aim.exit || aim.action == Action::Chase)
+            {
+                self.start_play(aim);
+                return;
+            }
+            if play.action == Action::Chase
+                && age < TAKEOFF_MS
+                && aim.action == Action::Chase
+                && aim.left == play.left
+                && aim.distance().abs() > play.distance().abs()
+                && target.0.abs() >= 1.65 * self.body()
+            {
+                self.fit_play(&mut aim, 0);
+                if aim.action == Action::Chase {
+                    play = aim;
+                }
+            }
+        }
+        let clearance = SAFETY * self.body();
+        if play.forward() && (target.0 < 0.) == play.left && target.1 > -play.rise - clearance {
+            let room = (target.0.abs() - clearance).max(0.);
+            if (play.x(play.action.cycle_ms()) - self.x).abs() > room + 1e-8 {
+                play.constrain(self.x, (self.x - room, self.x + room), age);
+                if play.exit {
+                    self.fit_play(&mut play, age);
+                }
+            }
+        }
+        self.mode = Mode::Play(play);
+    }
+
     pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {
         if valid != 1
             || self.pointer_delay() == 0
@@ -599,16 +683,20 @@ impl Pet {
             || !(self.area.top..=self.area.bottom).contains(&y)
         {
             self.pointer.clear();
+            if valid == 0
+                && matches!(self.mode, Mode::Play(play) if play.action == Action::Run
+                || (play.action == Action::Chase && self.now - self.since < TAKEOFF_MS))
+            {
+                self.rest();
+            }
             return;
         }
         let height = match self.mode {
             Mode::Play(play) => play.height(self.now - self.since),
             _ => 0.,
         };
-        let center = (
-            self.x + self.size() / 2.,
-            self.y + self.size() / 2. - height,
-        );
+        let base_y = self.y + self.size() / 2.;
+        let center = (self.x + self.size() / 2., base_y - height);
         let left = x < center.0;
         let outside = self.support.is_some_and(|s| {
             s.free_end(left, self.area, self.size())
@@ -621,16 +709,20 @@ impl Pet {
         let next = self
             .pointer
             .observe(self.now, (x, y), center, self.body(), outside);
-        if matches!(self.mode, Mode::Play(_) | Mode::Air(..)) {
-            return;
-        }
-        if let Some(mut play) = next {
-            self.fit_play(&mut play, 0);
-            self.left = play.left;
-            self.pointer.start(play.action);
-            self.transition = Transition::default();
-            self.mode = Mode::Play(play);
-            self.since = self.now;
+        match self.mode {
+            Mode::Play(play) => self.track_play(play, next, (x - center.0, y - base_y)),
+            Mode::Air(mut flight, _) => {
+                let room = ((x - center.0).abs() - SAFETY * self.body()).max(0.);
+                if left == self.left && flight.brake_leap(self.now - self.since, self.x, room) {
+                    self.mode = Mode::Air(flight, None);
+                    self.refresh();
+                }
+            }
+            _ => {
+                if let Some(play) = next {
+                    self.start_play(play)
+                }
+            }
         }
     }
 
@@ -893,6 +985,7 @@ impl Pet {
                     let (left, right) = self.limits();
                     self.x = play.x(age).clamp(left, right);
                     if next == boundary && play.exit {
+                        let pointer = std::mem::take(&mut self.pointer);
                         self.support = None;
                         self.launch(Flight::leap(
                             (self.x, self.y),
@@ -901,10 +994,14 @@ impl Pet {
                             play.distance(),
                             play.rise,
                         ));
+                        self.pointer = pointer;
                     } else if next == boundary {
                         if play.action == Action::Chase {
-                            // 末格 150 与正坐 95 同画。只改姿势，保留安静期和原有决策时钟。
+                            // 末格 150 与正坐 95 同画。
                             self.routine.face_front();
+                        }
+                        if play.forward() {
+                            self.routine.stay_until(self.now + QUIET_MS);
                         }
                         let mut pointer = std::mem::take(&mut self.pointer);
                         self.rest();

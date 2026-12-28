@@ -1,5 +1,5 @@
 //! 只保存一个短时绝对坐标。方向和节拍用来区分逗引、路过和连续接招。
-use crate::action::Action;
+use crate::{action::Action, physics::ease};
 
 const NEAR_MS: u32 = 60;
 const FAR_MS: u32 = 180;
@@ -101,7 +101,6 @@ impl Pointer {
         self.playing = true;
         self.landed = None;
         self.stalk = None;
-        self.last = None;
         self.rhythm.running = action == Action::Run;
         self.rhythm.swats = if action == Action::Swat {
             self.rhythm.swats.saturating_add(1)
@@ -366,15 +365,5 @@ impl Play {
         let t = (age.saturating_sub(TAKEOFF_MS) as f64 / 500.).min(1.);
         let arc = 4. * t * (1. - t);
         self.rise * arc * arc * (2. - arc)
-    }
-}
-
-pub(crate) fn ease(t: f64) -> f64 {
-    if t < 0.2 {
-        t * t / 0.32
-    } else if t < 0.8 {
-        (t - 0.1) / 0.8
-    } else {
-        1. - (1. - t).powi(2) / 0.32
     }
 }

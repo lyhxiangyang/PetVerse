@@ -46,6 +46,12 @@ impl Routine {
         self.move_at = deadline + 12_000 + u64::from(self.random(12_001));
     }
 
+    // 鼠标引到的新落点也安静五分钟。保留原地动作和随机序列。
+    pub fn stay_until(&mut self, deadline: u64) {
+        self.quiet_until = self.quiet_until.max(deadline);
+        self.move_at = self.move_at.max(deadline + 12_000);
+    }
+
     pub fn settle(&mut self, now: u64, habit: u32) {
         self.set_pose(Action::Front, now, habit);
         self.play_at = now + 3_000;

@@ -484,3 +484,178 @@ fn an_outward_draw_detaches_and_uses_only_future_downward_crossings() {
         }
     }
 }
+
+#[test]
+fn new_targets_shorten_only_future_motion_without_retriggering_on_a_fixed_cursor() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            for from_window in [false, true] {
+                let windows = [edge(size, d, 0.5)];
+                let mut p = placed(size, if from_window { &windows } else { &[] });
+                let a = p.frame();
+                let b = body(a.size);
+                wave(&mut p, d * 3.2, false, 60);
+                let mid = step(&mut p, 260);
+                assert_eq!((mid.action, p.pointer_delay()), (20, 60));
+                let after = feed(&mut p, a, 0, d * 1.92, -0.2);
+                assert_eq!((mid.x, mid.y), (after.x, after.y));
+                let mut last = after;
+                for _ in 0..48 {
+                    let f = feed(&mut p, a, 60, d * 1.92, -0.2);
+                    assert!(d * (f.x - last.x) >= -1e-8);
+                    assert!(1.92 * b - d * (f.x - a.x) >= 0.66 * b - 1e-8);
+                    assert!(!matches!(f.action, 2 | 18));
+                    if last.action != 20 {
+                        assert_ne!(f.action, 20);
+                    }
+                    last = f;
+                }
+                assert!((d * (last.x - a.x) - 1.26 * b).abs() < 1e-8);
+                assert_eq!(last.y, AREA.floor(a.size));
+            }
+        }
+    }
+}
+
+#[test]
+fn clearing_or_reversing_during_a_run_and_leading_through_the_crouch() {
+    for d in [-1., 1.] {
+        for reverse in [false, true] {
+            let mut p = placed(96, &[]);
+            let a = p.frame();
+            for x in [1.9, 2.1, 1.9] {
+                feed(&mut p, a, 60, d * x, 0.1);
+            }
+            assert_eq!(p.frame().action, 18);
+            if reverse {
+                for x in [1.5, 1.7, 1.5] {
+                    feed(&mut p, a, 60, -d * x, 0.1);
+                }
+                assert_eq!(p.frame().facing_left, u32::from(d > 0.));
+                assert_eq!(p.frame().action, 18);
+                let turn = p.frame().x;
+                assert!((step(&mut p, 300).x - turn) * d < -48.);
+            } else {
+                let mid = step(&mut p, 140);
+                p.pointer(0., 0., 0);
+                assert_eq!((p.frame().action, p.pointer_delay()), (15, 180));
+                assert_eq!(step(&mut p, 500).x, mid.x);
+            }
+        }
+        let mut p = placed(96, &[]);
+        let a = p.frame();
+        for x in [1.45, 1.68, 1.91, 2.14, 2.37] {
+            feed(&mut p, a, 60, d * x, -0.53);
+        }
+        assert_eq!((p.frame().action, p.frame().tile), (20, 137));
+        assert!((step(&mut p, 547).x - a.x) * d > 126.);
+    }
+}
+
+#[test]
+fn air_interruptions_never_attach_in_space_or_recover_the_old_destination() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            for at in [125, 220, 375, 542, 626, 709, 1_100] {
+                for mode in 0..6 {
+                    let w = edge(size, d, 0.5);
+                    let mut p = placed(size, &[w]);
+                    wave(&mut p, d * 3.2, false, 60);
+                    let before = step(&mut p, at);
+                    assert_eq!(p.support(), 0);
+                    match mode {
+                        0 => p.chat(true),
+                        1 => p.preferences(Preferences {
+                            paused: true,
+                            ..p.profile.prefs
+                        }),
+                        2 => p.preferences(Preferences {
+                            reduced: true,
+                            ..p.profile.prefs
+                        }),
+                        3 => p.preferences(Preferences {
+                            size: 200 - size,
+                            ..p.profile.prefs
+                        }),
+                        4 => p.bounds(crate::physics::Bounds {
+                            left: -80.,
+                            bottom: 680.,
+                            ..AREA
+                        }),
+                        _ => p.drag(220., 180.),
+                    }
+                    let f = step(&mut p, 0);
+                    assert_eq!(p.pointer_delay(), 0);
+                    if mode == 5 {
+                        assert_eq!((f.action, f.x, f.y), (5, 220., 180.));
+                        continue;
+                    }
+                    assert!((f.x + f.size / 2. - before.x - before.size / 2.).abs() < 1e-8);
+                    if mode != 3 {
+                        assert_eq!(f.y, before.y);
+                    }
+                    if mode == 2 {
+                        assert!(f.tile < 223);
+                    }
+                    assert!(matches!(f.action, 6..=8));
+                    let landed = step(&mut p, 4_000);
+                    assert_eq!(landed.x, f.x);
+                    if p.support() == 81 {
+                        assert_eq!(landed.y, 300. - foot(f.size));
+                    } else {
+                        assert_eq!(
+                            landed.y,
+                            if mode == 4 {
+                                680. - f.size
+                            } else {
+                                AREA.floor(f.size)
+                            }
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_front_window_is_not_a_free_end_and_shrinking_away_cannot_pull_an_airborne_pet_back() {
+    for d in [-1., 1.] {
+        let w = PvWindow {
+            left: 50.,
+            right: 950.,
+            ..edge(96, d, 0.5)
+        };
+        let mut p = placed(96, &[w]);
+        let blocker = PvWindow {
+            id: 94,
+            left: if d < 0. { 40. } else { 498. },
+            right: if d < 0. { 398. } else { 960. },
+            top: 200.,
+            bottom: 500.,
+        };
+        p.windows(&[blocker, w]);
+        let a = p.frame();
+        wave(&mut p, d * 3.2, false, 60);
+        for _ in 0..80 {
+            let f = step(&mut p, 10);
+            assert_eq!(p.support(), 81);
+            assert!(d * (f.x - a.x) <= 10. + 1e-9);
+            assert!(f.tile < 235);
+        }
+        let mut p = placed(96, &[w]);
+        wave(&mut p, d * 3.2, false, 60);
+        let f = step(&mut p, 375);
+        let shrink = PvWindow {
+            left: if d < 0. { f.x + 18. } else { 50. },
+            right: if d < 0. { 950. } else { f.x + 78. },
+            ..w
+        };
+        p.windows(&[shrink]);
+        assert_eq!(
+            (p.frame().x, p.frame().y, p.frame().action, p.support()),
+            (f.x, f.y, 6, 0)
+        );
+        assert_eq!(step(&mut p, 4_000).y, 624.);
+    }
+}

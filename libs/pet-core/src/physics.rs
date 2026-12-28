@@ -52,6 +52,17 @@ pub(crate) fn body(size: f64) -> f64 {
     size * 5. / 6.
 }
 
+// 在前后各五分之一的时间加速、减速，追跑、前扑与越窗共用。
+pub(crate) fn ease(t: f64) -> f64 {
+    if t < 0.2 {
+        t * t / 0.32
+    } else if t < 0.8 {
+        (t - 0.1) / 0.8
+    } else {
+        1. - (1. - t).powi(2) / 0.32
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Path {
     Drop { body: f64, vx: f64, glide: bool },
@@ -214,6 +225,20 @@ pub(crate) struct Flight {
 }
 
 impl Flight {
+    /// 只缩短尚未飞完的部分，保持当前点、垂直速度和下落时间。
+    pub fn brake_leap(&mut self, age: u64, x: f64, room: f64) -> bool {
+        let Path::Leap(leap) = &mut self.path else {
+            return false;
+        };
+        let progress = ease((age as f64 / LEDGE_MS as f64).min(1.));
+        if leap.dx.abs() * (1. - progress) <= room + 1e-8 {
+            return false;
+        }
+        leap.dx = leap.dx.signum() * room / (1. - progress);
+        self.start.0 = x - leap.dx * progress;
+        true
+    }
+
     pub fn leap(start: (f64, f64), body: f64, floor: f64, dx: f64, rise: f64) -> Self {
         let leap = Leap {
             dx,
@@ -332,10 +357,7 @@ impl Flight {
 
     pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
-            Path::Leap(leap) => (
-                leap.dx * crate::pointer::ease((seconds * 2.).min(1.)),
-                leap.dy(seconds),
-            ),
+            Path::Leap(leap) => (leap.dx * ease((seconds * 2.).min(1.)), leap.dy(seconds)),
             Path::Drop { body, vx, glide } => {
                 let drift = seconds.min(0.25);
                 let t = if glide {
