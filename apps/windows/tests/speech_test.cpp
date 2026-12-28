@@ -300,6 +300,37 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
                     !(saved.flags & PV_PRO_DIRTY) && !app.testSignals_.reads,
                     "retry restored failed idle grant");
         });
+        scenario(L"静音写锁", [&](PromptTest& test) {
+            auto& app = test.app;
+            const auto notices = [&](bool unmute, bool grant) {
+                const auto menu = app.menu();
+                const bool matches = hasNotice(menu, L"未保存，仍保持静音") == unmute &&
+                                     hasNotice(menu, L"未保存，未开启") == grant;
+                DestroyMenu(menu);
+                require(matches, "wrong or stale muted setting notice");
+            };
+            test.menu(Command::Speak);
+            test.menu(Command::Mute);
+            writer.open(root / L"静音写锁.sqlite3");
+            writer.run("BEGIN IMMEDIATE;");
+            test.menu(Command::Mute);
+            notices(true, false);
+            test.menu(Command::IdleTime);
+            notices(false, true);
+            test.menu(Command::Mute);
+            notices(true, false);
+            writer.run("ROLLBACK;");
+            writer.close();
+            test.advance(180000);
+            const auto muted = app.core_.proactive();
+            require(muted.options == (PV_PRO_ON | PV_PRO_MUTED) && muted.options == muted.saved_options &&
+                    !muted.next_ms && !app.testSignals_.reads, "unlock restored a failed permission");
+            test.menu(Command::Mute);
+            notices(false, false);
+            const auto saved = app.core_.proactive();
+            require(saved.options == PV_PRO_ON && saved.saved_options == PV_PRO_ON &&
+                    !(saved.flags & PV_PRO_DIRTY), "explicit unmute did not persist");
+        });
     }
     scenario(L"悬停离开", [](PromptTest& test) {
         auto& app = test.app;

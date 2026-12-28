@@ -88,6 +88,31 @@ inline void retrySpeech(const Pack& pack, const std::filesystem::path& input) {
             "WHERE p.revision=o.revision+1 AND p.last_shown_ms=1704067380000;");
         sql(expiry ? "INSERT INTO verified SELECT count(*) FROM pet_proactive WHERE missed=1;"
                    : "INSERT INTO verified SELECT count(*) FROM pet_proactive WHERE missed=0;");
+        if (!expiry) {
+            const auto change = [&](Command command, unsigned requested, int expected) {
+                const int result = pv_proactive_set(ctx.get(), requested);
+                check(result == expected, "muted permission write");
+                refresh();
+                const auto notice = speechSaveFailure(command, result == PV_PACK_OK, requested, state.options);
+                return std::wstring(notice ? notice : L"");
+            };
+            constexpr auto muted = PV_PRO_ON | PV_PRO_MUTED;
+            check(change(Command::Mute, muted | PV_PRO_IDLE, PV_PACK_OK).empty(), "initial mute");
+            sql("BEGIN IMMEDIATE;");
+            check(change(Command::IdleTime, muted, PV_LIFE_STORAGE).empty() && speechPending(state),
+                  "pending idle revocation");
+            check(change(Command::Goodnight, muted | PV_PRO_NIGHT, PV_LIFE_STORAGE) == L"未保存，未开启" &&
+                  change(Command::Mute, PV_PRO_ON, PV_LIFE_STORAGE) == L"未保存，仍保持静音" &&
+                  state.options == muted && !state.next_ms && speechPending(state),
+                  "failed grant or unmute lost pending notice");
+            sql("ROLLBACK;");
+            syncLife(ctx.get(), 0, clock);
+            refresh();
+            check(state.options == muted && !state.next_ms, "silent grant after unlock");
+            check(change(Command::Mute, PV_PRO_ON, PV_PACK_OK).empty() && !speechPending(state) &&
+                  state.options == PV_PRO_ON && state.saved_options == PV_PRO_ON, "stale unmute notice");
+            std::cout << "PASS muted write lock, distinct notices, pending revocation and explicit retry\n";
+        }
         syncLife(ctx.get(), PV_HOST_EXIT, clock);
         std::cout << "PASS " << (expiry ? "EXPIRE" : "SHOWN")
                   << " write lock, 60/120 s deadlines, one persisted revision, "

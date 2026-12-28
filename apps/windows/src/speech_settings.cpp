@@ -31,7 +31,7 @@ void App::speechMenu(HMENU settings) const {
     };
     const bool available = !preview_ && !core_.transient();
     const bool enabled = available && (state.options & PV_PRO_ON);
-    if (speechSaveFailed_) info(L"未保存，未开启");
+    if (speechSaveFailure_) info(speechSaveFailure_);
     if (const auto pending = speechPending(state)) info(pending);
     if (!available) info(L"临时预览只可查看示例");
     else info(L"仅在本机判断，系统专注可能不同步");
@@ -66,11 +66,11 @@ void App::changeSpeech(Command command) {
     const auto next = flag == PV_PRO_ON && (state.options & flag) ? 0u : (state.options ^ flag);
     const bool saved = core_.configureSpeech(next) == PV_PACK_OK;
     const auto after = core_.proactive();
-    speechSaveFailed_ = !saved && after.options != next;
+    speechSaveFailure_ = speechSaveFailure(command, saved, next, after.options);
     speechEnabled_ = canSpeak(after);
     if (!saved && !testing_) {
         std::wstring warning;
-        if (speechSaveFailed_) warning = L"未保存，未开启。请稍后再试。";
+        if (speechSaveFailure_) warning = std::wstring(speechSaveFailure_) + L"。请稍后再试。";
         if (const auto pending = speechPending(after)) {
             if (!warning.empty()) warning += L"\n";
             warning += pending;

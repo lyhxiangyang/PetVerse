@@ -35,7 +35,7 @@ class App {
     bool speechEnabled_ = false;
     bool speechBusy_ = false;
     bool speechBlocked_ = false;
-    bool speechSaveFailed_ = false;
+    const wchar_t* speechSaveFailure_ = nullptr;
     Ticket scheduledTicket_ = 0;
     bool scheduledHold_ = false;
     Point speechAnchor_{};

@@ -35,6 +35,14 @@ constexpr unsigned exampleOrder[]{
     PV_BUBBLE_BURST, PV_BUBBLE_NIGHT, PV_BUBBLE_MIST
 };
 
+// A different permission can also fail while muted. Only an attempted
+// unmute should describe silence as the result of the failed save.
+inline const wchar_t* speechSaveFailure(Command command, bool saved, unsigned requested, unsigned applied) {
+    if (saved || requested == applied) return nullptr;
+    return command == Command::Mute && (applied & PV_PRO_MUTED)
+        ? L"未保存，仍保持静音" : L"未保存，未开启";
+}
+
 inline const wchar_t* speechPending(const PvProactiveState& state) {
     if (!(state.flags & PV_PRO_DIRTY)) return nullptr;
     return state.options != state.saved_options ? L"本次已停，设置待保存" : L"记录待保存，暂不主动说话";
