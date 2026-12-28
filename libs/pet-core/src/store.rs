@@ -1,4 +1,5 @@
 mod life;
+mod proactive;
 #[cfg(test)]
 mod tests;
 
@@ -11,6 +12,7 @@ use rusqlite::{
 use uuid::Uuid;
 
 pub(crate) use life::LifeRecord;
+pub(crate) use proactive::ProactiveRecord;
 
 const SCHEMA: i64 = 2;
 
@@ -191,6 +193,47 @@ impl Store {
         tx.commit()?;
         self.expected.replace(stored.clone());
         Ok(stored.map(|pet| (pet.profile, pet.life)))
+    }
+
+    pub fn load_proactive(&self) -> Result<ProactiveRecord> {
+        let tx = self.db.unchecked_transaction()?;
+        let expected = self.expected.borrow();
+        let pet = expected.as_ref().ok_or(Error::InvalidQuery)?;
+        let record = ProactiveRecord::read(&tx, pet, false)?;
+        tx.commit()?;
+        Ok(record)
+    }
+
+    // VERIFY takes no reservation across a host callback. SHOWN must still
+    // compare the same revision in its own write transaction.
+    pub fn check_proactive(&mut self, expected_revision: i64) -> Result<()> {
+        let pet = self
+            .expected
+            .get_mut()
+            .as_ref()
+            .ok_or(Error::InvalidQuery)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if ProactiveRecord::read(&tx, pet, false)?.revision != expected_revision {
+            return Err(Error::InvalidQuery);
+        }
+        tx.commit()
+    }
+
+    pub fn save_proactive(&mut self, next: &ProactiveRecord) -> Result<i64> {
+        let pet = self
+            .expected
+            .get_mut()
+            .as_ref()
+            .ok_or(Error::InvalidQuery)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = ProactiveRecord::read(&tx, pet, true)?;
+        let revision = next.write(&tx, &pet.id, &current)?;
+        tx.commit()?;
+        Ok(revision)
     }
 
     #[cfg(test)]
