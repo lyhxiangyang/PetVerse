@@ -50,7 +50,7 @@ final class Artwork {
         @MainActor func validate() throws {
             guard schema == 1, id == "H.starmoon", version == "0.3.0",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 19, baseline == 250,
+                  cell == 256, columns == 8, rows == 28, baseline == 250,
                   actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
@@ -73,7 +73,10 @@ final class Artwork {
         ("edge.climb", 79..<87, 12, true), ("edge.hang", 87..<95, 6, true),
         ("idle.front", 95..<103, 4, true), ("idle.loaf", 103..<111, 4, true),
         ("touch.hover", 111..<119, 8, false), ("run.edge", 119..<127, 24, true),
-        ("h.pounce", 127..<135, 8, false), ("touch.chase", 135..<151, 24, false)
+        ("h.pounce", 127..<135, 8, false), ("touch.chase", 135..<151, 24, false),
+        ("touch.highfive", 151..<163, 12, false), ("idle.wash", 163..<175, 8, false),
+        ("idle.yawn", 175..<187, 8, false), ("play.roll", 187..<199, 8, false),
+        ("h.flutter", 199..<211, 12, false), ("h.sneeze", 211..<223, 12, false)
     ]
     static let tileCount = clips.last!.tiles.upperBound
     let portrait: NSImage

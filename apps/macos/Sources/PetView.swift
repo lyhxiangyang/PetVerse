@@ -44,7 +44,7 @@ protocol PetInput: AnyObject {
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint)
     func cancelGesture()
     func showContextMenu(_ event: NSEvent)
-    func showInteraction()
+    func activatePet()
 }
 
 final class PetView: NSView {
@@ -52,6 +52,12 @@ final class PetView: NSView {
     var onDraw: (() -> Void)?
     private(set) var sprite: Sprite?
     private(set) var facingLeft = false
+    var awaitingHighFive = false {
+        didSet {
+            guard oldValue != awaitingHighFive else { return }
+            setAccessibilityValue(awaitingHighFive ? "举爪等你击掌" : nil)
+        }
+    }
     var pressed = false {
         didSet { if pressed != oldValue { needsDisplay = true } }
     }
@@ -61,7 +67,7 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("坐着或趴下时，在身旁晃动鼠标会伸爪轻跃。移过身体会抬头，单击摸摸头，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
+        setAccessibilityHelp("坐着或趴下时，在身旁晃动鼠标会伸爪轻跃。移过身体会抬头，停留片刻可能举爪。举爪时单击或按下按钮回应击掌。平时单击抚摸，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以击掌、洗脸、伸懒腰、打滚、扇翅膀或打星星喷嚏。")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
                                                             .mouseMoved, .mouseEnteredAndExited],
                                        owner: self, userInfo: nil))
@@ -72,7 +78,7 @@ final class PetView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { true }
     override func accessibilityPerformPress() -> Bool {
-        input?.showInteraction()
+        input?.activatePet()
         return true
     }
 

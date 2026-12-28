@@ -148,6 +148,7 @@ final class DesktopController: NSObject, PetInput {
         }
         target.origin.x.round()
         target.origin.y.round()
+        let moved = target != panel.frame
         if target.size != panel.frame.size {
             panel.setFrame(target, display: false)
         } else if target.origin != panel.frame.origin {
@@ -159,12 +160,10 @@ final class DesktopController: NSObject, PetInput {
             if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
             pet.display(sprite: sprite, left: state.facing_left != 0)
         }
-        // A moving panel or a new silhouette can leave the pointer without
-        // receiving a mouseExited. Never initiate a hover from a render.
-        if let hoverPoint {
-            let point = panel.convertPoint(fromScreen: hoverPoint)
-            if !pet.containsBody(pet.convert(point, from: nil)) { endHover() }
-        }
+        // The ears move away from a stationary pointer while looking up.
+        // Only real pointer or panel movement can change that initial hit.
+        if moved { endHover() }
+        pet.awaitingHighFive = state.awaitingHighFive
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
@@ -181,6 +180,10 @@ final class DesktopController: NSObject, PetInput {
 
     private var canAnimate: Bool { smoke?.active == true || panel.occlusionState.contains(.visible) }
 
+    // Resolve a tap against the pose that was clicked, even at either end
+    // of the invitation. Ledge samples can still interrupt a pending tap.
+    private var resolvingHighFive: Bool { gesture.deadline != nil && engine.frame.action == 21 }
+
     // Share one wakeup with animation. Flat ground adds no timer. While riding
     // a window, briefly sample faster after it actually moved under the pet.
     private var windowInterval: TimeInterval? {
@@ -192,8 +195,10 @@ final class DesktopController: NSObject, PetInput {
     private func refreshWindows() {
         guard !dormant, let display else { return }
         let previous = engine.frame.rect
+        let pending = resolvingHighFive
         engine.windows(readWindows(desktop.flip(display.usable)))
         lastSnapshot = now
+        if pending && engine.frame.flying { cancelGesture() }
         if engine.support != 0 && previous != engine.frame.rect {
             trackingUntil = now + 0.5
             resetPointer()
@@ -215,7 +220,7 @@ final class DesktopController: NSObject, PetInput {
         stopClock()
         lastStep = advancedAt ?? now
         if advancedAt == nil { animationDeadline = nil }
-        if engine.frame.next_ms == 0 {
+        if engine.frame.next_ms == 0 || resolvingHighFive {
             animationDeadline = nil
         } else {
             let next = lastStep + Double(engine.frame.next_ms) / 1000
@@ -248,7 +253,7 @@ final class DesktopController: NSObject, PetInput {
         let pointerDue = time + 0.0005 >= (pointerDeadline ?? .infinity)
         let airborne = engine.frame.flying
         if due && airborne { refreshWindows() }
-        if engine.frame.next_ms > 0 || pointerDue {
+        if (engine.frame.next_ms > 0 && !resolvingHighFive) || pointerDue {
             guard engine.step(UInt32(dt.rounded())) else { stopClock(); return }
         }
         if due && !airborne { refreshWindows() }
@@ -325,6 +330,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func mouseMoved(to screenPoint: CGPoint) {
+        guard hoverPoint != screenPoint else { return }
         let local = pet.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
         guard !gesture.isDown, gesture.deadline == nil, interaction == nil, profile == nil,
               !trackingMenu, engine.frame.action != 20,
@@ -346,7 +352,8 @@ final class DesktopController: NSObject, PetInput {
         let point = desktop.flip(screenPoint)
         switch event.type {
         case .mouseMoved: mouseMoved(to: screenPoint)
-        case .mouseExited: endHover()
+        case .mouseExited:
+            if hoverPoint != screenPoint { endHover() }
         case .leftMouseDown:
             resetPointer()
             if gesture.isDown { cancelGesture() }
@@ -420,12 +427,12 @@ final class DesktopController: NSObject, PetInput {
         singleClick?.invalidate()
         singleClick = nil
         pet.pressed = false
-        let wasDown = gesture.isDown
+        let resumeClock = gesture.isDown || resolvingHighFive
         if gesture.cancel() {
             refreshWindows()
             engine.cancelDrag()
             render()
-        } else if wasDown {
+        } else if resumeClock {
             startClock()
         }
     }
@@ -477,9 +484,20 @@ final class DesktopController: NSObject, PetInput {
             updateDisplays(offscreen ? desktop : .current(), recover: true)
             return
         }
+        let highFive = engine.frame.awaitingHighFive
         engine.send(event)
         render()
-        if event == .pat { sparkle(heart: true) }
+        if event == .pat && !highFive { sparkle(heart: true) }
+    }
+
+    func activatePet() {
+        guard !dormant, !gesture.isDown else { return }
+        if engine.frame.awaitingHighFive {
+            cancelGesture()
+            trigger(.pat)
+        } else {
+            showInteraction()
+        }
     }
 
     private func sparkle(heart: Bool) {

@@ -8,11 +8,12 @@ final class SelfTest {
     let output: URL
     var facts: [String: Any] = [:]
     var liveTiles: [Int: CGImage] = [:]
+    var performanceTiles: [Int: CGImage] = [:]
     private var observedActions = Set<UInt32>()
     private var assertions = 0
     private var sequence = 0
     private var timestamp: TimeInterval = 100
-    private let base = Desktop(top: 800, displays: [
+    let base = Desktop(top: 800, displays: [
         .init(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
               usable: CGRect(x: 0, y: 60, width: 1200, height: 714)),
         .init(id: 2, frame: CGRect(x: -1280, y: -140, width: 1280, height: 900),
@@ -47,6 +48,7 @@ final class SelfTest {
         try test.testSprites()
         try test.testProfile(storage)
         try test.testChase()
+        try test.testPerformances()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -304,6 +306,8 @@ extension SelfTest {
         app.render()
         try mouse(.mouseMoved, app, at: clear)
         try expect(app.hoverPoint == nil, "移入透明区未解除悬停")
+        engine.step(250)
+        try expect(engine.frame.idle, "提前移出后仍然邀请击掌")
         try mouse(.mouseMoved, app, at: body)
         try expect(engine.frame.idle, "连续进出没有限流")
         let exit = try require(NSEvent.enterExitEvent(with: .mouseExited,
@@ -536,13 +540,20 @@ extension SelfTest {
         // of both new autonomous clips, independent of the adoption seed.
         var firstActivity: Int?
         for i in 1...14400 {
+            if i == 101 {
+                app.trigger(.wash)
+                try expect(engine.frame.action == 22, "手动放稳后的安静期不能表演")
+            }
             try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
             let frame = engine.frame
             if i <= 2392 {
                 try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - 800) < 1 &&
                            frame.y == floor, "落稳后自行移动")
             }
-            if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
+            if (22...26).contains(frame.action) {
+                if firstActivity == nil { firstActivity = i * 125 }
+                try observe(frame)
+            } else if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
                 if firstActivity == nil { firstActivity = i * 125 }
                 try observe(frame)
                 app.render()

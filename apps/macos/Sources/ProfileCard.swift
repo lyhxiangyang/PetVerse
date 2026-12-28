@@ -7,9 +7,11 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         ("heart", "单击抚摸", "移近时我会抬头，轻点就能摸摸我。"),
         ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
         ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "拖高松手会展翅，斜上甩能画弧线。"),
-        ("ellipsis.circle", "右键菜单", "让我走几步、小跑几步，或暂停活动。")
+        ("ellipsis.circle", "右键菜单", "选「表演」看我打滚，或让我小跑。")
     ]
     private static let helpRows = gestures + [
+        ("hand.raised", "一起击掌", "悬停片刻或选「表演」里的「击掌」。"),
+        ("hand.tap", "接住爪子", "等我举起爪子，单击身体就能击掌。"),
         ("cursorarrow", "逗我轻跃", "等我坐好或趴下，在身旁晃晃鼠标。"),
         ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
         ("macwindow", "窗口上沿", "从上方松手，我会落在露出的窗沿上。")
@@ -23,6 +25,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     private let portrait: NSImage
     private let fieldFrame: CGRect
     private let heroBottom: CGFloat
+    private let helpSpacing: CGFloat
     private var subtitle: NSTextField!
     private var introduction = ""
     private var saving = false
@@ -36,7 +39,9 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         let width: CGFloat = 408
         let hero: CGFloat = mode == .adopt ? (compact ? 158 : 230) : 118
         heroBottom = hero
-        let height: CGFloat = mode == .help ? 475 : hero + (mode == .adopt ? 294 : 218)
+        helpSpacing = compact ? 26 : 33
+        let height: CGFloat = mode == .help ? 244 + CGFloat(Self.helpRows.count) * helpSpacing :
+            hero + (mode == .adopt ? 294 : 218)
         fieldFrame = CGRect(x: 32, y: hero + 88, width: width - 64, height: 44)
         let action: String
         switch mode {
@@ -56,7 +61,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
             text("和我一起玩", frame: CGRect(x: 32, y: 69, width: 230, height: 36),
                  size: 24, weight: .bold, alignment: .left)
             for (index, info) in Self.helpRows.enumerated() {
-                let y = 121 + CGFloat(index) * 33
+                let y = 121 + CGFloat(index) * helpSpacing
                 text(info.1, frame: CGRect(x: 65, y: y, width: 84, height: 22),
                      size: 14, weight: .semibold, alignment: .left)
                 text(info.2, frame: CGRect(x: 143, y: y, width: 248, height: 22),
@@ -160,7 +165,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         if mode == .help {
             Ink.photo(portrait, in: CGRect(x: 264, y: 33, width: 83, height: 83))
             for (index, info) in Self.helpRows.enumerated() {
-                let rect = CGRect(x: 30, y: 119 + CGFloat(index) * 33, width: 22, height: 22)
+                let rect = CGRect(x: 30, y: 119 + CGFloat(index) * helpSpacing, width: 22, height: 22)
                 Ink.symbol(info.0, size: 16, weight: .medium, in: rect, color: Ink.accent)
             }
         } else {

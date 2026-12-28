@@ -17,6 +17,8 @@ enum PetEvent: UInt32 {
     case pat = 1, walk, sit, stand, pause, resume, size96, size104
     case reduceMotion, normalMotion, openChat, closeChat, recover
     case pointerEnter, pointerLeave, run
+    // Event codes 17...20 are reserved, independently of the sprite IDs.
+    case highFive = 21, wash, stretch, roll, flutter, sneeze
 }
 
 enum ReplyKind: UInt32, CaseIterable {
@@ -36,6 +38,7 @@ extension PvFrame {
     var hasPet: Bool { adopted != 0 }
     var idle: Bool { action == 1 || action == 2 || action == 15 || action == 16 }
     var flying: Bool { action == 6 || action == 7 }
+    var awaitingHighFive: Bool { action == 21 && tile == 156 }
 }
 
 /// The handle, input events and wakeups all belong to AppKit's main actor.

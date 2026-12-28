@@ -229,12 +229,17 @@ extension SelfTest {
             try testWindowClock(area: area, ledge: first, sample: sample, hide: { base.orderOut(nil) })
             arrange(original)
         }
+        app.trigger(.roll)
+        try tick()
+        try expect(engine.frame.action == 24 && engine.support == baseID && engine.frame.paused == 1,
+                   "窗沿暂停状态下未能原地表演")
         arrange(nil)
         try expect(sample(area).isEmpty, "关闭后仍有夹具")
         try expectFall()
         try expect(app.nextWake == nil && !app.ticking && !NSApp.isActive, "地面停表或焦点检查失败")
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
-        facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "shrink", "gentle", "close"]
+        facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "shrink", "gentle",
+                                 "performance", "close"]
             + (native ? ["orderOut", "runLoop"] : ["new-window-in-flight", "display-change"])
     }
 
