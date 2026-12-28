@@ -1000,8 +1000,9 @@ static void test_life(void) {
     assert(pv_life_sync(s, INT64_C(253402300800000), 0, 0) == PV_PACK_INVALID_ARG);
     assert(pv_life_sync(s, start, -721, 0) == PV_PACK_INVALID_ARG);
     assert(pv_life_sync(s, start, 841, 0) == PV_PACK_INVALID_ARG);
-    assert(pv_life_sync(s, start, 0, 16) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, 0, 32) == PV_PACK_INVALID_ARG);
     assert(pv_life_sync(s, start, 0, PV_HOST_EXIT | PV_HOST_ASLEEP) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, 0, PV_HOST_EXIT | PV_HOST_LOCKED) == PV_PACK_INVALID_ARG);
     assert(!pv_life_sync(s, start, 480, 0));
     assert(!pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 1400, 800);
@@ -1051,6 +1052,57 @@ static void test_life(void) {
     pv_close(s);
 }
 
+/* Reuse the same C ABI for both native notification orders. Holding the
+ * lock after system wake must not extend the measured sleep interval. */
+static void test_unlock(void) {
+    const int64_t start = INT64_C(1704067200000);
+    const int64_t wake = start + INT64_C(14400000);
+    for (int test = 0; test < 8; ++test) {
+        void *s = pv_open(":memory:");
+        assert(s && !pv_life_sync(s, start, 0, 0) && !pv_adopt(s, ""));
+        pv_bounds(s, 0, 0, 1400, 800);
+        pv_event(s, 13);
+        const uint32_t asleep = test == 4 ? 0u : PV_HOST_ASLEEP;
+        assert(!pv_life_sync(s, start, 0, asleep | PV_HOST_LOCKED));
+        if (test == 1) assert(!pv_life_sync(s, start + 1000, 0, PV_HOST_ASLEEP));
+        assert(!step_ex(s, UINT32_MAX).base.next_ms);
+        const uint32_t mask = test == 1 ? 0u : PV_HOST_LOCKED;
+        assert(!pv_life_sync(s, wake, 0, mask));
+        if (mask) {
+            assert(status_of(s).flags == PV_LIFE_SILENT);
+            assert(!step_ex(s, UINT32_MAX).base.next_ms);
+        }
+        if (test == 3) assert(!pv_life_sync(s, wake + 29000, 0, PV_HOST_LOCKED));
+        if (test == 5) assert(!pv_life_sync(s, wake, 0, PV_HOST_LOCKED | PV_HOST_FULLSCREEN));
+        if (test == 6) assert(!pv_life_sync(s, wake, 0, PV_HOST_LOCKED | PV_HOST_HIDDEN));
+        if (test == 7) assert(!pv_life_sync(s, wake + 5000, 0, PV_HOST_LOCKED));
+        const int64_t unlock = wake + (test == 3 ? 30001 : test == 2 ? 30000 : 3000);
+        assert(!pv_life_sync(s, unlock, 0, 0) && !pv_life_sync(s, unlock, 0, 0));
+        assert(status_of(s).energy == (test == 4 ? 75u : 100u));
+        if (test < 3) {
+            assert(status_of(s).flags == PV_LIFE_REUNION_PENDING);
+            assert(step_ex(s, 749).base.next_ms == 1);
+            step_ex(s, 1);
+            assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
+            const PvFrameEx playing = step_ex(s, 100);
+            pv_event(s, 14);
+            const PvFrameEx crossed = step_ex(s, 50);
+            assert(crossed.clip == playing.clip && (crossed.flags & PV_FLAG_HOVER_PENDING));
+            pv_event(s, 15);
+            assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
+            pv_event(s, 14);
+            step_ex(s, 199);
+            assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
+            assert(step_ex(s, 1).flags & PV_FLAG_HOVER_GREETING);
+        } else {
+            assert(!status_of(s).flags);
+            step_ex(s, 750);
+        }
+        assert(!status_of(s).flags && status_of(s).mood == 65);
+        pv_close(s);
+    }
+}
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -1059,6 +1111,7 @@ int main(void) {
     assert(pv_version() == 1);
     test_atlas_helpers();
     test_life();
+    test_unlock();
     test_pack_errors();
     test_grid("assets/tests/fixtures/grid-a.json", 0);
     test_grid("assets/tests/fixtures/grid-b.json", 1);

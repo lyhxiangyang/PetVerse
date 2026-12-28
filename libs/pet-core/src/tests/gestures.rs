@@ -736,7 +736,7 @@ fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
             previous = f.action;
             f = step(&mut p, 125);
         }
-        assert!(seen.count_ones() >= 3);
+        assert!(seen.count_ones() >= 6);
         all_seen |= seen;
         assert_eq!(p.profile, profile);
         assert_eq!(p.replies, [0; 3]);

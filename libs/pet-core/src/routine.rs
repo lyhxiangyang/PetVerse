@@ -117,7 +117,8 @@ impl Routine {
             // this interval with an extra sync must earn no extra time.
             let credit = u64::from(self.life.rest_ms);
             let bonus = if self.life.mind == RESTING {
-                let needed = u64::from(45 - self.life.energy) * 2000 - credit;
+                let needed = (u64::from(45u32.saturating_sub(self.life.energy)) * 2000)
+                    .saturating_sub(credit);
                 elapsed.min(needed.div_ceil(2))
             } else {
                 0
@@ -485,5 +486,30 @@ mod tests {
         r.spend(1, 65);
         assert_ne!(r.life.mind, RESTING);
         assert!(r.activity(65, 20).is_some());
+    }
+
+    #[test]
+    fn inconsistent_resting_values_cannot_underflow_recovery_credit() {
+        let mut profile = Profile {
+            name: String::new(),
+            seed: 1,
+            mood: 65,
+            habit: 0,
+            prefs: crate::store::Preferences {
+                paused: false,
+                reduced: false,
+                size: 96,
+            },
+        };
+        for (energy, credit) in [(45, 1), (100, 1999), (u32::MAX, u32::MAX), (44, u32::MAX)] {
+            let mut r = Routine::new(1, crate::pack::bundled().unwrap());
+            r.life.energy = energy;
+            r.life.rest_ms = credit;
+            r.life.mind = RESTING;
+            r.accrue(1, true, &mut profile);
+            assert!((45..=100).contains(&r.life.energy));
+            assert!(r.life.rest_ms < 2000);
+            assert_ne!(r.life.mind, RESTING);
+        }
     }
 }

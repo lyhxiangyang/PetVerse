@@ -6,6 +6,8 @@ const ASLEEP: u32 = 1;
 const FULLSCREEN: u32 = 2;
 const HIDDEN: u32 = 4;
 const EXIT: u32 = 8;
+const LOCKED: u32 = 16;
+const UNLOCK_GRACE_MS: i64 = 30_000;
 const MAX_GAP_MS: u32 = 8 * 60 * 60 * 1000;
 const REUNION_MS: u32 = 30 * 60 * 1000;
 const INVALID: i32 = -1;
@@ -30,10 +32,21 @@ pub(crate) struct PvLifeSnapshot {
     pub reward_left_ms: u32,
 }
 
+// This state never reaches SQLite or the public flags. In particular,
+// Waiting is not an absence. The full sleep has already been consumed.
+#[derive(Default)]
+enum Unlock {
+    #[default]
+    None,
+    ObservedSleep,
+    Waiting(i64),
+}
+
 #[derive(Default)]
 pub(super) struct Host {
     pub clock: Option<(i64, i32)>,
     mask: u32,
+    unlock: Unlock,
     last_attempt: u64,
     save_pending: bool,
 }
@@ -79,7 +92,7 @@ impl Session {
     pub(super) fn sync(&mut self, ms: i64, offset: i32, mask: u32) -> i32 {
         if !(1000..=253_402_300_799_999).contains(&ms)
             || !(-720..=840).contains(&offset)
-            || (mask != EXIT && mask & !(ASLEEP | FULLSCREEN | HIDDEN) != 0)
+            || (mask != EXIT && mask & !(ASLEEP | FULLSCREEN | HIDDEN | LOCKED) != 0)
         {
             return INVALID;
         }
@@ -96,6 +109,10 @@ impl Session {
             }
             return 0;
         }
+        // Take before attempting any writes. Failure, rollback, or a
+        // change to an unrelated mask automatically drops the exception.
+        let rollback = self.host.clock.is_some_and(|(last, _)| ms < last);
+        let unlock = std::mem::take(&mut self.host.unlock);
         self.host.mask = mask;
         self.host.clock = Some((ms, offset));
         let Some(pet) = &mut self.pet else { return 0 };
@@ -141,7 +158,31 @@ impl Session {
         if persist && !self.host.flush(pet, &mut self.store) {
             return STORAGE;
         }
-        if reunite && self.tickets.iter().all(Option::is_none) {
+        if !rollback {
+            match (unlock, mask) {
+                // An already persisted departure on a cold start does not
+                // demonstrate a sleep interval in this process.
+                (state, m) if m & ASLEEP != 0 => {
+                    if matches!(state, Unlock::ObservedSleep)
+                        || (!prior.away && prior.offset_min.is_some())
+                    {
+                        self.host.unlock = Unlock::ObservedSleep;
+                    }
+                }
+                (Unlock::ObservedSleep, LOCKED) if reunite => {
+                    self.host.unlock = Unlock::Waiting(ms);
+                }
+                (Unlock::Waiting(at), 0 | LOCKED) if (0..=UNLOCK_GRACE_MS).contains(&(ms - at)) => {
+                    if mask == LOCKED {
+                        self.host.unlock = Unlock::Waiting(at);
+                    } else {
+                        reunite = true;
+                    }
+                }
+                _ => (),
+            }
+        }
+        if mask == 0 && reunite && self.tickets.iter().all(Option::is_none) {
             pet.queue_reunion();
         }
         0

@@ -109,11 +109,11 @@ fn five_minute_activity_distribution_across_adoptions() {
             }
             let pct = 100. * f64::from(front) / f64::from(stationary);
             assert!(
-                pct >= 85. && switches >= 7,
+                pct >= 85. && switches >= 10,
                 "{seed} {pct:.2}% {switches} switches"
             );
             assert!(
-                trips >= 5 && turns <= trips,
+                trips >= 6 && turns <= trips,
                 "{seed} {trips} trips {turns} turns"
             );
             assert!((12_000..=30_000).contains(&first_move.unwrap()));

@@ -30,9 +30,8 @@ impl Pet {
         if inside == self.hovering {
             return;
         }
-        if inside {
-            self.cancel_reunion();
-        }
+        // Crossing a visible body is only a candidate. A confirmed
+        // dwell in greet(), or an actual press, can interrupt a reunion.
         self.hovering = inside;
         if !inside {
             self.pending = None;
@@ -57,6 +56,7 @@ impl Pet {
     pub(super) fn greet(&mut self) {
         let Some(p) = self.pending.take() else { return };
         if self.hover_eligible() && self.hovering {
+            self.reunion_at = None;
             self.hover_after = p.entered + HOVER_COOLDOWN_MS;
             self.set_mode(Mode::Hover { invite: p.invite });
         }

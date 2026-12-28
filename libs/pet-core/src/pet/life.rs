@@ -108,7 +108,7 @@ impl Pet {
         self.autonomous()
             && self.pack.reunion.is_some()
             && self.now >= self.routine.quiet_until
-            && !self.hovering
+            && (!self.hovering || (self.pending.is_some() && self.hover_deadline() > self.now))
             && matches!(self.mode, Mode::Still(_))
     }
 

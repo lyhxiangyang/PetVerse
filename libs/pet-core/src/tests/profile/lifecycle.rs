@@ -15,6 +15,7 @@ const ASLEEP: u32 = 1;
 const FULLSCREEN: u32 = 2;
 const HIDDEN: u32 = 4;
 const EXIT: u32 = 8;
+const LOCKED: u32 = 16;
 
 fn snapshot(ctx: Handle) -> PvLifeSnapshot {
     let mut life = PvLifeSnapshot::default();
@@ -257,7 +258,7 @@ fn identical_temperament_learns_and_relearns_from_real_confirmed_contacts() {
 
 #[test]
 fn first_valid_desktop_anchors_reunion_and_direct_input_cancels_it() {
-    for event in [1, 5, 8, 9, 11, 13, 14, 21] {
+    for event in [1, 5, 8, 9, 11, 13, 21] {
         for delay in [749, 750] {
             let file = FileDb::new();
             let ctx = open(&file, T);
@@ -418,4 +419,45 @@ fn seeded_script_is_identical_across_sleep_restart_and_render_rates() {
         trace
     }
     assert_eq!(script(true), script(false));
+}
+
+#[test]
+fn only_real_sleep_is_credited_and_only_the_same_short_lock_can_keep_a_reunion() {
+    for (gap, unlock_delay, expect) in [
+        (1_799_999, 3_000, false),
+        (1_800_000, 0, true),
+        (1_979_999, 3_000, true),
+        (1_979_999, 30_000, true),
+        (1_979_999, 30_001, false),
+        (1_979_999, -1, false),
+    ] {
+        let file = FileDb::new();
+        let ctx = open(&file, T);
+        let wake = T + gap;
+        unsafe {
+            pv_event(ctx, 13);
+            assert_eq!(pv_life_sync(ctx, T, 0, ASLEEP | LOCKED), 0);
+            assert_eq!(pv_life_sync(ctx, wake, 0, LOCKED), 0);
+            let locked = snapshot(ctx);
+            assert_eq!(locked.energy, 75 + (gap / 180_000) as u32);
+            assert_eq!(locked.flags, 4);
+            assert_eq!(step(ctx, u32::MAX).base.next_ms, 0);
+            if unlock_delay > 0 {
+                assert_eq!(pv_life_sync(ctx, wake + unlock_delay - 1, 0, LOCKED), 0);
+            }
+            for _ in 0..2 {
+                assert_eq!(pv_life_sync(ctx, wake + unlock_delay, 0, 0), 0);
+                assert_eq!(snapshot(ctx).flags, u32::from(expect));
+                assert_eq!(snapshot(ctx).energy, locked.energy);
+            }
+            step(ctx, 749);
+            assert_eq!(snapshot(ctx).flags, u32::from(expect));
+            step(ctx, 1);
+            assert_eq!(snapshot(ctx).flags, 2 * u32::from(expect));
+            step(ctx, 2000);
+            assert_eq!(pv_life_sync(ctx, wake + 40_000, 0, 0), 0);
+            assert_eq!(snapshot(ctx).flags, 0);
+            pv_close(ctx);
+        }
+    }
 }
