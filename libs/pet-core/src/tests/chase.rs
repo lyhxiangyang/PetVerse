@@ -313,6 +313,74 @@ fn radial_reversals_and_alternating_sides_do_not_need_a_far_sample() {
 }
 
 #[test]
+fn eight_second_waves_on_the_same_patch_change_tempo_and_keep_the_next_safe_jump() {
+    for size in [96, 104] {
+        for sign in [-1., 1.] {
+            for motion in 0..6 {
+                let mut p = settled(size, 400.);
+                let base = step(&mut p, 230);
+                let mut last = 0;
+                let mut hits = [0, 0];
+                let mut end = 0;
+                let mut rests = Vec::new();
+                for t in (0..=8_000).step_by(10) {
+                    p.advance(10);
+                    let delay = p.pointer_delay();
+                    if delay == 0 || t - last < delay {
+                        continue;
+                    }
+                    let phase = std::f64::consts::TAU * 1.04 * f64::from(t) / 1_000.;
+                    let (x, y) = match motion {
+                        0 => (1.22, -0.54 + 0.35 * phase.cos()),
+                        1 => (1.22 + 0.36 * phase.sin(), -0.08),
+                        2 => (1.22 + 0.25 * phase.cos(), -0.7 + 0.34 * phase.sin()),
+                        3 => (1.38 * (0.45 * phase).cos(), -1.13),
+                        4 => (1.22, -0.54),
+                        _ => (1.22, -0.54 + 0.003 * phase.cos()),
+                    };
+                    let f = point(&mut p, base, 0, sign * x * 80., y * 80.);
+                    last = t;
+                    if matches!(f.action, 2 | 20) {
+                        if end > 0 {
+                            rests.push(t - end);
+                        }
+                        hits[usize::from(f.action == 20)] += 1;
+                        end = t + if f.action == 20 { 667 } else { 400 };
+                    }
+                }
+                if motion >= 4 {
+                    assert_eq!(hits, [0, 0]);
+                } else {
+                    let count = hits[0] + hits[1];
+                    assert!((6..=11).contains(&count), "模式 {motion}，{hits:?}");
+                    assert!(hits[1] >= 2 && rests.iter().all(|&rest| rest >= 180));
+                    if motion < 2 {
+                        assert!(hits[0] >= 2);
+                        assert!(rests.iter().any(|&rest| (400..=700).contains(&rest)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_close_target_does_not_produce_a_token_jump_or_consume_the_next_one() {
+    let mut p = settled(96, 400.);
+    for wait in [180, 180, 480] {
+        p.advance(wait);
+        let close = [(0, 110., -32.), (60, 94., -32.), (60, 73., -32.)];
+        let play = sequence(&mut p, if wait == 480 { &close } else { LOW });
+        assert_eq!(play.action, 2);
+        assert_eq!(step(&mut p, 400).x, 400.);
+    }
+    p.advance(240);
+    assert_eq!(sequence(&mut p, LOW).action, 20);
+    let landing = step(&mut p, 667);
+    assert!((landing.x - 414.4).abs() < 1e-9);
+}
+
+#[test]
 fn rapid_passes_stationary_samples_and_tiny_tremors_do_not_even_swat() {
     for interval in [8, 16, 33, 60, 120, 180] {
         for mode in 0..3 {
@@ -550,6 +618,64 @@ fn a_chase_stays_on_the_exposed_segment_and_follows_its_moving_anchor() {
         assert!((455.0..=467.).contains(&f.x) && f.y <= moved.top - foot(f.size));
     }
     assert_eq!((p.frame().x, p.frame().y), (467., moved.top - foot(96.)));
+}
+
+#[test]
+fn live_window_updates_during_takeoff_and_after_planting_apply_each_delta_once() {
+    let mut still = on_ledge(LEDGE);
+    let mut moving = on_ledge(LEDGE);
+    for p in [&mut still, &mut moving] {
+        sequence(p, APPROACH);
+    }
+    for time in 1..=667 {
+        let expected = step(&mut still, 1);
+        moving.advance(1);
+        let dx = f64::from(time) * 0.125;
+        let w = PvWindow {
+            left: LEDGE.left + dx,
+            right: LEDGE.right + dx,
+            top: LEDGE.top + 0.5 * dx,
+            ..LEDGE
+        };
+        moving.windows(&[w]);
+        let f = moving.frame();
+        assert_eq!(
+            (moving.support(), f.action, f.tile),
+            (LEDGE.id, expected.action, expected.tile)
+        );
+        assert!((f.x - expected.x - dx).abs() < 1e-9, "{time} ms {f:?}");
+        assert!((f.y - expected.y - 0.5 * dx).abs() < 1e-9);
+        moving.windows(&[w]);
+        assert_eq!(step(&mut moving, 0), f);
+    }
+    moving.windows(&[LEDGE]);
+    let landing = moving.frame();
+    assert!((landing.x - 447.2).abs() < 1e-9);
+    assert_eq!(step(&mut moving, 1_500).x, landing.x);
+}
+
+#[test]
+fn clicks_hover_and_lost_support_keep_the_visible_horizontal_position_once() {
+    for elapsed in [0, 125, 240, 375, 582, 583, 624, 625, 666] {
+        for kind in 0..3 {
+            let mut p = on_ledge(LEDGE);
+            sequence(&mut p, APPROACH);
+            let visible = step(&mut p, elapsed);
+            match kind {
+                0 => assert!(p.pat()),
+                1 => p.hover(true),
+                _ => p.windows(&[]),
+            }
+            let f = p.frame();
+            assert_eq!(f.action, [4, 17, 6][kind]);
+            assert_eq!(f.x, visible.x);
+            if kind == 2 {
+                assert_eq!(f.y, visible.y);
+            }
+            assert_eq!(step(&mut p, 0), f);
+            assert_eq!(step(&mut p, 2_000).x, visible.x);
+        }
+    }
 }
 
 #[test]

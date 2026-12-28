@@ -46,7 +46,7 @@ static inline uint32_t pv_touch_event(uint32_t tile, uint32_t facing_left, doubl
     }
     if (u >= .30 && u <= .71 && v >= .32 && v < .54) return 28;
     if ((u < .33 || u > .69) && v >= .49 && v < .69) return 30;
-    if (u >= .25 && u <= .78 && v >= .78 && (u < .46 || u > .55)) return 31;
+    if (u >= .25 && u <= .72 && v >= .78 && (u < .46 || u > .55)) return 31;
     if (u >= .36 && u <= .65 && v >= .54 && v < .93) return 29;
     return 1;
 }
@@ -72,7 +72,8 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
  * unclipped rectangles in the bounds coordinate system. The core copies at
  * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in
  * free flight and on the desktop. A pointer chase keeps the launch window
- * ID. At rest on a window, y + size * 250/256 is the contact line. */
+ * ID and lands at the new x. At rest on a window, y + size * 250/256
+ * is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
 /* Optional pointer observation, in absolute logical desktop coordinates.

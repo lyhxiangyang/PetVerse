@@ -42,7 +42,7 @@ static void test_atlas_helpers(void) {
             {.50, loaf ? .54 : .22, 1}, {.50, loaf ? .73 : .44, 28},
             {.50, loaf ? .89 : .74, loaf ? 31. : 29.}, {.18, loaf ? .81 : .59, 30},
             {.78, loaf ? .72 : .58, 30}, {.36, loaf ? .92 : .89, 31},
-            {.64, loaf ? .92 : .89, 31}, {.81, .90, 1}
+            {.64, loaf ? .92 : .89, 31}, {.81, .90, 1}, {.76, .90, 1}
         };
         for (size_t i = 0; i < sizeof spots / sizeof spots[0]; ++i) {
             double u = spots[i][0], v = spots[i][1];
