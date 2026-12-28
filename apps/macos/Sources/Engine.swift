@@ -1,14 +1,13 @@
 import Foundation
 
 enum PetError: LocalizedError {
-    case incompatibleCore, unavailableData, invalidArt, test(String)
+    case incompatibleCore, unavailableData, pack(String), test(String)
 
     var errorDescription: String? {
         switch self {
         case .incompatibleCore: return "程序和动作引擎的版本不一致，请重新构建 PetVerse。"
         case .unavailableData: return "无法打开本地存档。请检查磁盘空间和写入权限后再试。"
-        case .invalidArt: return "星月的图片不完整，请重新安装 PetVerse。"
-        case .test(let reason): return reason
+        case .pack(let reason), .test(let reason): return reason
         }
     }
 }
@@ -17,9 +16,6 @@ enum PetEvent: UInt32 {
     case pat = 1, walk, sit, stand, pause, resume, size96, size104
     case reduceMotion, normalMotion, openChat, closeChat, recover
     case pointerEnter, pointerLeave, run
-    // Event codes 17...20 are reserved, independently of the sprite IDs.
-    case highFive = 21, wash, stretch, roll, flutter, sneeze
-    case touchFace = 28, touchBelly, touchWing, touchPaw
 }
 
 enum ReplyKind: UInt32, CaseIterable {
@@ -34,38 +30,51 @@ enum ReplyKind: UInt32, CaseIterable {
     }
 }
 
-extension PvFrame {
+extension PvFrameEx {
+    var x: Double { base.x }
+    var y: Double { base.y }
+    var size: Double { base.size }
+    var tile: UInt32 { base.tile }
+    var facing_left: UInt32 { base.facing_left }
+    var next_ms: UInt32 { base.next_ms }
+    var mood: UInt32 { base.mood }
+    var paused: UInt32 { base.paused }
+    var reduced: UInt32 { base.reduced }
     var rect: CGRect { CGRect(x: x, y: y, width: size, height: size) }
-    var hasPet: Bool { adopted != 0 }
-    var idle: Bool { action == 1 || action == 15 || action == 16 }
-    var flying: Bool { action == 6 || action == 7 }
-    var awaitingHighFive: Bool { action == 21 && tile == 156 }
+    var hasPet: Bool { base.adopted != 0 }
+    func has(_ flag: UInt32) -> Bool { flags & flag != 0 }
+    var idle: Bool { has(PV_FLAG_IDLE) }
+    var flying: Bool { has(PV_FLAG_AIRBORNE) }
+    var awaitingHighFive: Bool { has(PV_FLAG_CAN_ACCEPT) }
 
-    /// 折返正中的两帧可能复用同一格，只改变镜像。位置变化沿用原动画截止时间。
-    func poseChanged(since prior: PvFrame) -> Bool {
-        prior.action != action || prior.tile != tile || prior.facing_left != facing_left
+    func poseChanged(since prior: PvFrameEx) -> Bool {
+        prior.clip != clip || prior.tile != tile || prior.physical != physical ||
+            prior.facing_left != facing_left || prior.zone_set != zone_set || prior.flags != flags
     }
+}
+
+struct TouchTicket: Equatable {
+    let token: UInt64
+    let accepting: Bool
 }
 
 /// The handle, input events and wakeups all belong to AppKit's main actor.
 @MainActor
 final class Engine {
-    private let handle: UnsafeMutableRawPointer
+    let handle: UnsafeMutableRawPointer
+    let art: Artwork
     let uptime: () -> TimeInterval
     private var stationarySince: TimeInterval?
-    private(set) var frame = PvFrame()
-    private(set) var chasingFromWindow = false
+    private(set) var frame = PvFrameEx()
 
     enum Storage {
         case memory
         case file(URL)
     }
 
-    init(storage: Storage, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
+    init(art: Artwork, storage: Storage, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         self.uptime = uptime
-        guard pv_version() == 1, MemoryLayout<PvFrame>.size == 56, MemoryLayout<PvWindow>.size == 40 else {
-            throw PetError.incompatibleCore
-        }
+        self.art = art
         let path: String
         switch storage {
         case .memory:
@@ -75,7 +84,7 @@ final class Engine {
                                                     withIntermediateDirectories: true)
             path = database.path
         }
-        guard let context = path.withCString({ pv_open($0) }) else {
+        guard let context = path.withCString({ pv_open_pack($0, art.pack.handle) }) else {
             throw PetError.unavailableData
         }
         handle = context
@@ -86,19 +95,16 @@ final class Engine {
 
     @discardableResult
     func step(_ milliseconds: UInt32) -> Bool {
-        var newFrame = PvFrame()
-        guard pv_step(handle, milliseconds, &newFrame) == 0,
+        var newFrame = PvFrameEx()
+        let info = art.pack.info
+        guard pv_step_ex(handle, milliseconds, &newFrame) == PV_PACK_OK,
               newFrame.x.isFinite, newFrame.y.isFinite, newFrame.size.isFinite,
               !newFrame.hasPet || ((newFrame.size == 96 || newFrame.size == 104) &&
-                                   Artwork.tile(for: newFrame) != nil) else {
-            frame.next_ms = 0
+                  newFrame.facing_left <= 1 && newFrame.physical < info.physical_count &&
+                  newFrame.tile < info.logical_count && newFrame.clip < info.clip_count &&
+                  newFrame.zone_set <= info.zone_count) else {
+            frame.base.next_ms = 0
             return false
-        }
-        // The zero-step read after pv_pointer sees the wind-up, while the
-        // takeoff support is still known. Keep it across all later action 20
-        // frames, including detached flight and display/snapshot invalidation.
-        if newFrame.action != frame.action {
-            chasingFromWindow = newFrame.action == 20 && support != 0
         }
         frame = newFrame
         if frame.hasPet && frame.idle && frame.next_ms == 0 {
@@ -139,21 +145,30 @@ final class Engine {
 
     var support: UInt64 { pv_support(handle) }
 
-    var pointerDelay: UInt32 { pv_pointer_delay(handle) }
-
-    enum PointerSample {
-        case unavailable, far, nearby(CGPoint)
+    @discardableResult
+    func perform(_ index: UInt32) -> Bool {
+        settleIdle()
+        let result = pv_perform(handle, index)
+        return step(0) && result == PV_PACK_OK
     }
 
-    /// The controller advances time before supplying a sample. A zero-time
-    /// read picks up the very first chase tile and its new frame deadline.
-    func pointer(_ sample: PointerSample) {
-        switch sample {
-        case .unavailable: pv_pointer(handle, 0, 0, 0)
-        case .far: pv_pointer(handle, 0, 0, 2)
-        case .nearby(let point): pv_pointer(handle, point.x, point.y, 1)
-        }
+    func probe(_ displayed: PvFrameEx, u: Double, v: Double) -> TouchTicket? {
+        guard displayed.has(PV_FLAG_TAPPABLE),
+              !displayed.has(PV_FLAG_INVITING) || displayed.awaitingHighFive else { return nil }
+        var visible = displayed
+        let token = pv_probe_touch(handle, &visible, u, v)
+        return token == 0 ? nil : TouchTicket(token: token, accepting: displayed.awaitingHighFive)
+    }
+
+    func cancel(_ ticket: TouchTicket) {
+        pv_cancel_touch(handle, ticket.token)
+    }
+
+    func commit(_ ticket: TouchTicket) -> Int32 {
+        settleIdle()
+        let result = pv_commit_touch(handle, ticket.token)
         step(0)
+        return result
     }
 
     func windows(_ snapshot: [PvWindow]) {

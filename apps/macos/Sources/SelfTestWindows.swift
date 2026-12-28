@@ -46,13 +46,16 @@ extension SelfTest {
     /// Run the same release, clock and support logic with simulated geometry
     /// or with WindowServer geometry restricted to two owned window IDs.
     func testWindows(native: Bool) throws {
-        let desktop = native ? Desktop.current() : Desktop(top: 800, displays: [
+        let desktop = native ? Desktop(top: 720, displays: [
+            .init(id: 1, frame: CGRect(x: 0, y: 0, width: 960, height: 720),
+                  usable: CGRect(x: 0, y: 0, width: 960, height: 720))
+        ]) : Desktop(top: 800, displays: [
             .init(id: 4, frame: CGRect(x: -1200, y: 800, width: 1200, height: 800),
                   usable: CGRect(x: -1200, y: 850, width: 1200, height: 710))
         ])
         let screen = try require(desktop.displays.first, "需要 macOS 图形会话")
         let area = desktop.flip(screen.usable)
-        let original = CGRect(x: area.midX.rounded() - 230, y: area.midY.rounded(), width: 460, height: 150)
+        let original = CGRect(x: area.midX.rounded() - 214, y: area.midY.rounded(), width: 460, height: 150)
         let base = native ? fixture(desktop.flip(original)) : nil
         let front = native ? fixture(desktop.flip(original)) : nil
         defer {
@@ -90,6 +93,7 @@ extension SelfTest {
                 if covered { simulated.insert(PvWindow(id: UInt64(frontID), rect: cover), at: 0) }
             }
         }
+        var originOffset: Double?
         func sample(_ region: CGRect) -> [PvWindow] {
             guard native else { return simulated }
             // 默认只枚举本进程当前空间的窗口，按层叠顺序逐个读取两个夹具的矩形。
@@ -99,7 +103,17 @@ extension SelfTest {
                     rows.append(contentsOf: info)
                 }
             }
-            return WindowSnapshot.select(rows, in: region, fixtures: ids) { _ in false }
+            // Relate CG and synthetic AppKit coordinates using the first
+            // owned fixture only. No display or other app query is needed.
+            var owned = WindowSnapshot.select(rows, in: .infinite, fixtures: ids) { _ in false }
+            if originOffset == nil, let reference = owned.first(where: { $0.id == baseID }), let base {
+                originOffset = reference.top - desktop.flip(base.frame).minY
+            }
+            for i in owned.indices {
+                owned[i].top -= originOffset ?? 0
+                owned[i].bottom -= originOffset ?? 0
+            }
+            return owned
         }
         arrange(original)
         let first = try require(sample(area).first, "未采集到承托夹具")
@@ -107,11 +121,11 @@ extension SelfTest {
 
         var clock: TimeInterval = 10
         var reads = 0, ticks = 0
-        let engine = try Engine(storage: .memory, uptime: { clock })
+        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "窗口自测领养失败")
         engine.send(.recover)
-        let app = DesktopController(engine: engine, art: art, testDesktop: desktop) { region in
+        let app = DesktopController(engine: engine, testDesktop: desktop) { region in
             reads += 1
             return sample(region)
         }
@@ -138,7 +152,7 @@ extension SelfTest {
         }
         func drop(onto ledge: PvWindow, appearingDuringFlight: Bool = false, gentle: Bool = false) throws {
             let start = engine.frame.rect
-            let contact = start.height * 250 / 256
+            let contact = art.pack.foot(start.height)
             // Place the feet four points below the ledge. A snapshot taken
             // only after release would miss this shallow, immediate landing.
             let y = gentle ? ledge.top - contact + 4 + start.height / 2 : ledge.top - 160
@@ -178,19 +192,25 @@ extension SelfTest {
         facts["drop_ticks"] = ticks
         try record("landing")
         let landed = engine.frame.rect
+        for size in [104, 96] {
+            app.trigger(size == 104 ? .size104 : .size96)
+            try expect(engine.frame.size == Double(size) && engine.support == baseID &&
+                       abs(engine.frame.y + art.pack.foot(engine.frame.size) - first.top) < 1e-6,
+                       "更改尺寸时离开窗沿")
+        }
         let turnedAt = clock
         app.trigger(.stand)
         var turn: [UInt32] = []
-        for _ in 0..<8 where engine.frame.tile >= 223 {
+        for _ in 0..<8 where engine.frame.tile >= 207 {
             if turn.last != app.pet.tile { turn.append(app.pet.tile) }
             try expect(engine.support == baseID && engine.frame.rect == landed, "窗沿转身时改变了落脚点")
             try tick()
         }
-        try expect(turn == [227, 228, 229, 230] && app.pet.tile == 0 && engine.support == baseID &&
+        try expect(turn == [211, 212, 213, 214] && app.pet.tile == 0 && engine.support == baseID &&
                    abs(clock - turnedAt - 0.167) < 0.0001, "窗沿轮询打断或延迟了转身")
         facts["window_transition_seen"] = turn
         app.trigger(.sit)
-        for _ in 0..<8 where engine.frame.tile >= 223 { try tick() }
+        for _ in 0..<8 where engine.frame.tile >= 207 { try tick() }
         try expect(engine.support == baseID && app.pet.tile == 95, "窗沿转身后没有坐稳")
         if !native {
             var idleTiles = Set<UInt32>()
@@ -244,7 +264,7 @@ extension SelfTest {
 
         arrange(original)
         try drop(onto: try require(sample(area).first, "恢复夹具失败"), appearingDuringFlight: !native)
-        app.trigger(.highFive)
+        try selectPerformance(app, index: 0)
         for _ in 0..<12 where !engine.frame.awaitingHighFive { try tick() }
         try expect(engine.frame.awaitingHighFive && engine.support == baseID, "窗沿上没有举爪")
         let body = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
@@ -263,27 +283,80 @@ extension SelfTest {
             let nose = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
             try mouse(.leftMouseDown, app, at: nose)
             try mouse(.leftMouseUp, app, at: nose)
-            try expect(app.pet.tile == (turning ? 227 : 95) &&
-                       app.gesture.pendingTouch == (turning ? .pat : .touchFace), "窗沿上没有按显示格保存分区")
+            try expect(app.pet.tile == (turning ? 211 : 95) &&
+                       app.gesture.pendingTouch != nil && (engine.frame.zone_set == 0) == turning, "窗沿上没有按显示格保存分区")
             arrange(original, covered: true)
             let deadline = try require(app.gesture.deadline, "窗沿上的待定单击期限缺失")
             app.settleClick(at: deadline)
             try expectFall()
             try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "窗沿失效后仍有待定分区单击")
         }
+        // An actual button-down must freeze an eligible high five, but never
+        // pin a pet in mid-air when its window moves away or disappears.
+        for inviting in [false, true] {
+            arrange(original)
+            let source = try require(sample(area).first, "按住前恢复窗沿失败")
+            try drop(onto: source, gentle: true)
+            if inviting {
+                try selectPerformance(app, index: 0)
+                for _ in 0..<12 where !engine.frame.awaitingHighFive { try tick() }
+                try expect(engine.frame.awaitingHighFive, "按住前没有发出邀请")
+            }
+            let held = engine.frame
+            let down = CGPoint(x: held.rect.midX, y: held.rect.midY)
+            try mouse(.leftMouseDown, app, at: down)
+            try expect(app.gesture.isDown && app.nextWake != nil, "按下中停止检查窗沿")
+            arrange(moved)
+            let destination = try require(sample(area).first, "按住时移动夹具丢失")
+            let dx = destination.left - source.left, dy = destination.top - source.top
+            try tick()
+            let actual = engine.frame
+            try expect(destination.id == source.id && dx > 0 && dy > 0 &&
+                       abs(actual.x - held.x - dx) < 1e-6 && abs(actual.y - held.y - dy) < 1e-6,
+                       "按住时跟随异常，夹具移动 \(dx),\(dy)，桌宠移动 \(actual.x - held.x),\(actual.y - held.y)")
+            try expect(app.gesture.isDown && actual.tile == held.tile && held.awaitingHighFive == actual.awaitingHighFive,
+                       "按住时丢失按下姿势，按下 \(app.gesture.isDown)，图块 \(held.tile) → \(actual.tile)")
+            arrange(moved, covered: true)
+            try tick()
+            try expect(!app.gesture.isDown && !app.pet.pressed && engine.support == 0 && engine.frame.flying,
+                       "按住期间失去承托没有立即撤销手势")
+            try mouse(.leftMouseUp, app, at: down)
+            try expect(app.gesture.deadline == nil && engine.frame.mood == held.mood, "失去承托后仍然结算按下")
+            try settle()
+        }
         arrange(original)
         try drop(onto: try require(sample(area).first, "恢复轻放夹具失败"), gentle: true)
         app.trigger(.pause)
         try expect(engine.frame.next_ms == 0 && app.nextWake != nil, "暂停时没有维护承托")
-        if let base, let front {
-            try testWindowClock(area: area, ledge: first, sample: sample, hide: { base.orderOut(nil) })
-            // Leave room to the right for a complete outward leap and a catcher.
-            arrange(original.offsetBy(dx: -190, dy: 0))
-            let launch = try require(sample(area).first, "未能摆放起跳窗沿")
-            try testWindowLeap(desktop: desktop, area: area, ledge: launch, lower: front, sample: sample)
+        if let base {
+            let before = reads
+            for _ in 0..<2 { try tick() }
+            try expect(reads - before == 2 && app.nextWake == 0.25, "暂停时窗沿时钟未按期运行")
+            facts["support_reads_600ms"] = reads - before
+            base.orderOut(nil)
+            CATransaction.flush()
+            try expectFall()
+            let afterFall = reads
+            clock += 0.4
+            app.advanceFrame()
+            try expect(app.nextWake == nil && reads == afterFall, "落地后未停止窗沿检测")
+            facts["paused_floor_wakeups_400ms"] = reads - afterFall
+            app.trigger(.resume)
+            app.trigger(.stand)
+            try tick()
+            try expect(engine.frame.has(PV_FLAG_TRANSITION), "没有调度转身")
+            app.trigger(.reduceMotion)
+            let quiet = reads
+            clock += 0.4
+            app.advanceFrame()
+            try expect(app.nextWake == nil && reads == quiet, "减弱动效未取消过渡或仍在唤醒")
+            facts["reduced_floor_wakeups_400ms"] = reads - quiet
+            app.trigger(.normalMotion)
+            app.trigger(.pause)
             arrange(original)
+            try drop(onto: try require(sample(area).first, "窗沿恢复失败"), gentle: true)
         }
-        app.trigger(.roll)
+        try selectPerformance(app, index: 3)
         try tick()
         try expect(engine.frame.action == 24 && engine.support == baseID && engine.frame.paused == 1,
                    "窗沿暂停状态下未能原地表演")
@@ -293,147 +366,11 @@ extension SelfTest {
         try expect(app.nextWake == nil && !app.ticking && !NSApp.isActive, "地面停表或焦点检查失败")
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
         facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "pending-highfive",
-                                 "turn", "pending-touch", "pending-transition", "shrink", "gentle", "performance", "close"]
-            + (native ? ["orderOut", "runLoop", "tease-ledge", "late-catch"] :
+                                 "turn", "pending-touch", "pending-transition", "held-touch", "held-highfive", "resize", "shrink", "gentle", "performance", "close"]
+            + (native ? ["orderOut", "manual-clock"] :
                 ["new-window-in-flight", "display-change"])
     }
 
-    /// Exercise the production timer on an off-screen pet. Both empty,
-    /// click-through panels belong to this test. The catcher enters the
-    /// WindowServer list only after the pet has actually left its support.
-    private func testWindowLeap(desktop: Desktop, area: CGRect, ledge: PvWindow, lower: NSPanel,
-                                sample: @escaping (CGRect) -> [PvWindow]) throws {
-        let engine = try Engine(storage: .memory)
-        engine.bounds(area)
-        try expect(engine.save(name: "", renaming: false), "真实窗沿追玩测试未能领养")
-        let x = ledge.right - 40 - 48
-        let contact = engine.frame.size * 250 / 256
-        engine.windows(sample(area))
-        engine.drag(to: CGPoint(x: x, y: ledge.top - contact + 2))
-        engine.release(velocity: .zero)
-        engine.step(350)
-        let origin = engine.frame.rect
-        let room = area.maxX - origin.midX
-        try expect(engine.support == ledge.id && room > 256 && area.maxY - ledge.top > 178,
-                   "显示器可用区不足以摆放上下两层窗沿和追玩目标")
-        let smoke = SmokeProbe(active: true)
-        var reads = 0, inFlight = 0, airSnapshots = 0
-        let input = DesktopController.PointerInput(buttonDown: { false }, location: {
-            let dy = [12.0, 36, 60][min(reads, 2)]
-            reads += 1
-            if engine.frame.action == 20 && engine.support == 0 { inFlight += 1 }
-            return desktop.flip(CGPoint(x: origin.midX + 256, y: origin.midY - dy))
-        })
-        let app = DesktopController(engine: engine, art: art, smoke: smoke, testPointer: input) { region in
-            if engine.support == 0 { airSnapshots += 1 }
-            return sample(region)
-        }
-        app.start()
-        defer { app.stop(); lower.orderOut(nil) }
-        let lowerID = UInt64(lower.windowNumber)
-        let start = engine.uptime()
-        var introduced = false, missed = false, glided = false
-        let top = min(ledge.top + 172, area.maxY - 104)
-        while engine.uptime() - start < 5 {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.008))
-            let frame = engine.frame
-            if !introduced && frame.action == 20 && engine.support == 0 {
-                lower.setFrame(desktop.flip(CGRect(x: origin.midX + 40, y: top, width: 288, height: 96)),
-                               display: false)
-                lower.orderBack(nil)
-                CATransaction.flush()
-                introduced = true
-            }
-            if (235...238).contains(frame.tile) { missed = true }
-            if frame.action == 7 { glided = true }
-            if frame.idle && engine.support == lowerID { break }
-        }
-        // AppKit may constrain even a transparent panel to the usable area.
-        // Compare contact against the measured surface, as the core does.
-        let catcher = try require(sample(area).first { $0.id == lowerID }, "未采集到新下层窗口")
-        let error = engine.frame.y + contact - catcher.top
-        try expect(introduced && missed && glided && engine.support == lowerID && engine.frame.action == 15 &&
-                   catcher.top > ledge.top && abs(error) < 0.1 && inFlight >= 2 && airSnapshots >= 5,
-                   "真实主循环踏空或承接失败，空中观察 \(inFlight)，窗口采样 \(airSnapshots)，" +
-                   "踏空 \(missed)，滑翔 \(glided)，格 \(engine.frame.tile)，落差 \(error)，" +
-                   "支撑正确 \(engine.support == lowerID)")
-        let landed = engine.frame.rect
-        lower.setFrameOrigin(lower.frame.offsetBy(dx: -13, dy: 10).origin)
-        CATransaction.flush()
-        let moved = engine.uptime()
-        while engine.frame.rect == landed && engine.uptime() - moved < 1 {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-        }
-        let movedWindow = try require(sample(area).first { $0.id == lowerID }, "移动时下层窗口消失")
-        let dx = movedWindow.left - catcher.left, dy = movedWindow.top - catcher.top
-        try expect(dx < 0 && dy < 0 && engine.support == lowerID && engine.frame.rect == landed.offsetBy(dx: dx, dy: dy),
-                   "真实窗口移动 \(dx)、\(dy)，跟随 \(engine.frame.x - landed.minX)、\(engine.frame.y - landed.minY)")
-        try expect(!NSApp.isActive && smoke.draws > 0, "离屏追玩未绘制或抢焦点")
-        facts["tease_live_pointer_reads"] = reads
-        facts["tease_live_air_reads"] = inFlight
-        facts["tease_live_air_window_reads"] = airSnapshots
-        facts["tease_live_contact_error_pt"] = error
-        facts["tease_live_ledge_catches"] = 1
-    }
-
-    /// A second pet uses the real run loop, not the simulated stepper. The
-    /// smoke configuration keeps its nonactivating panel off every display.
-    private func testWindowClock(area: CGRect, ledge: PvWindow, sample: @escaping (CGRect) -> [PvWindow],
-                                 hide: () -> Void) throws {
-        let engine = try Engine(storage: .memory)
-        engine.bounds(area)
-        try expect(engine.save(name: "", renaming: false), "实时计时器测试领养失败")
-        engine.send(.recover)
-        engine.send(.pause)
-        let smoke = SmokeProbe(active: true)
-        var reads = 0
-        let app = DesktopController(engine: engine, art: art, smoke: smoke) { region in
-            reads += 1
-            return sample(region)
-        }
-        app.start()
-        defer { app.stop() }
-        func waitFor(_ condition: @autoclosure () -> Bool, _ reason: String, timeout: TimeInterval = 2) throws {
-            let deadline = engine.uptime() + timeout
-            while !condition() {
-                guard engine.uptime() < deadline else { throw PetError.test(reason) }
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-            }
-        }
-        try expect(!app.ticking && reads == 0, "地面暂停时启动了计时器")
-        engine.drag(to: CGPoint(x: (ledge.left + ledge.right - engine.frame.size) / 2, y: ledge.top - 132))
-        engine.windows(sample(area))
-        engine.release(velocity: .zero)
-        app.render()
-        try waitFor(engine.support == ledge.id && engine.frame.next_ms == 0, "真实计时器没有推进到窗沿")
-        let stable = reads
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
-        try expect(app.ticking && (1...3).contains(reads - stable), "暂停时承托轮询过密或中断")
-        facts["support_reads_600ms"] = reads - stable
-        hide()
-        try waitFor(engine.support == 0 && engine.frame.flying && app.ticking, "隐藏窗口后计时器未恢复动画")
-        try waitFor(engine.frame.idle && !app.ticking, "下落结束后未停表", timeout: 2 + area.height / 250)
-        let onFloor = (reads, smoke.advances)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
-        try expect(onFloor == (reads, smoke.advances) && engine.frame.rect.maxY == area.maxY,
-                   "暂停落地后仍有采样或唤醒")
-        facts["paused_floor_wakeups_400ms"] = smoke.advances - onFloor.1
-        app.trigger(.resume)
-        try waitFor(smoke.advances > onFloor.1, "恢复自主活动后未唤醒")
-        try expect(reads == onFloor.0, "地面动画仍在枚举窗口")
-        app.trigger(.stand)
-        try expect(app.pet.tile == 227 && app.ticking, "真实计时器没有调度转身")
-        try waitFor(engine.frame.tile < 223, "真实计时器停在过渡格")
-        try expect(engine.frame.action == 1 && app.pet.tile == engine.frame.tile, "转身没有落到站姿")
-        app.trigger(.sit)
-        try expect(app.pet.tile == 230, "站姿没有开始坐下")
-        app.trigger(.reduceMotion)
-        let still = smoke.advances
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
-        try expect(!app.ticking && app.nextWake == nil && app.pet.tile == 95 && smoke.advances == still &&
-                   reads == onFloor.0, "减弱动效未取消过渡或仍在唤醒")
-        facts["reduced_floor_wakeups_400ms"] = smoke.advances - still
-    }
 }
 
 private extension PvWindow {

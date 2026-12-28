@@ -7,6 +7,8 @@ import { finalize, render } from '../tools/pack.mjs'
 import { newActions } from '../tools/curiosity.mjs'
 import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
+import './grid.test.mjs'
+import './pack-info.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))
@@ -16,37 +18,111 @@ const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('H.starmoon 0.5.0 动作编号、逻辑格和播放时钟', () => {
-  const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
-  assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [2, 'H.starmoon', '0.5.0', 256, 8, 29, 250, 'right', 'alpha'])
-  assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
-    [1, 'idle.stand', 0, 4, 4, true], [2, 'touch.swat', 4, 4, 10, false],
-    [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
-    [5, 'drag.hold', 25, 5, 24, true], [6, 'fall', 30, 4, 24, true],
-    [7, 'h.glide', 34, 8, 24, true], [8, 'land', 42, 5, 24, false],
-    [9, 'idle.look', 47, 8, 8, false], [10, 'h.starplay', 55, 8, 8, false],
-    [11, 'idle.rest', 63, 8, 4, false], [12, 'edge.peek', 71, 8, 4, true],
-    [13, 'edge.climb', 79, 8, 12, true], [14, 'edge.hang', 87, 8, 6, true],
-    [15, 'idle.front', 95, 8, 4, true], [16, 'idle.loaf', 103, 8, 4, true],
-    [17, 'touch.hover', 111, 8, 8, false], [18, 'run.edge', 119, 8, 24, true],
-    [19, 'h.pounce', 127, 8, 8, false], [20, 'touch.chase', 135, 16, 24, false],
-    [21, 'touch.highfive', 151, 12, 12, false], [22, 'idle.wash', 163, 12, 8, false],
-    [23, 'idle.yawn', 175, 12, 8, false], [24, 'play.roll', 187, 12, 8, false],
-    [25, 'h.flutter', 199, 12, 12, false], [26, 'h.sneeze', 211, 12, 12, false]
-  ])
-  assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
-  assert.deepEqual(manifest.transitions, [
-    { id: 'settle', start: 223, count: 4, fps: 24 },
-    { id: 'turn', start: 227, count: 4, fps: 24 },
-    { id: 'stalk', start: 231, count: 4, fps: 24 },
-    { id: 'miss', start: 235, count: 4, fps: 24 }
-  ])
+test('星月 schema 3 保留 25 个行为号，举爪与接掌分段，按实际时钟播放', () => {
+  const { schema, id, cell, columns, rows, baseline, facing, hit, actions } = manifest
+  assert.deepEqual([schema, id, cell, columns, rows, baseline, facing, hit],
+    [3, 'H.starmoon', 256, 11, 19, 250, 'right', 'alpha'])
+  const pat = [18, 18, 19, 19, 20, 20, 21, 21, 21, 21, 22, 22, 23, 23, 24, 24, 24]
+  const raise = [135, 136, 137, 138, 139, 140, 139, 138, 137, 136, 135]
+  const range = (first, length) => Array.from({ length }, (_, i) => first + i)
+  const expected = [
+    [1, 'idle.stand', range(0, 4), 4, true, 0, 'side'],
+    [2, 'touch.swat', range(4, 4), 10, false, 6, 'tuck'],
+    [3, 'walk.edge', range(8, 10), 24, true, 8, 'side'],
+    [4, 'touch.pat', pat, 24, false, 21, 'side'],
+    [5, 'drag.hold', range(25, 5), 24, true, 25, 'front'],
+    [6, 'fall', range(30, 4), 24, true, 30, 'front'],
+    [7, 'h.glide', range(34, 8), 24, true, 37, 'front'],
+    [8, 'land', range(42, 4), [42, 42, 41, 58], false, 46, 'side'],
+    [9, 'idle.look', range(47, 8), 8, false, 47, 'tuck'],
+    [10, 'h.starplay', range(55, 8), 8, false, 55, 'low'],
+    [11, 'idle.rest', range(63, 8), 4, false, 63, 'flat'],
+    [12, 'edge.peek', range(71, 8), 4, true, 71, 'front'],
+    [13, 'edge.climb', range(79, 8), 12, true, 79, 'front'],
+    [14, 'edge.hang', range(87, 8), 6, true, 87, 'front'],
+    [15, 'idle.front', range(95, 8), 4, true, 95, 'front'],
+    [16, 'idle.loaf', range(103, 8), 4, true, 103, 'flat'],
+    [17, 'touch.hover', range(111, 8), 8, false, 111, 'front'],
+    [18, 'run.edge', range(119, 8), 24, true, 119, 'side'],
+    [19, 'h.pounce', range(127, 8), 8, false, 127, 'flat'],
+    [21, 'touch.highfive', raise, [84, 83, 83, 84, 83, 2883, 84, 83, 83, 84, 83], false, 140, 'front'],
+    [21, 'touch.answer', range(141, 6), 12, false, 140, 'front'],
+    [22, 'idle.wash', range(147, 12), 8, false, 153, 'front'],
+    [23, 'idle.yawn', range(159, 12), 8, false, 165, 'front'],
+    [24, 'play.roll', range(171, 12), 8, false, 177, 'front'],
+    [25, 'h.flutter', range(183, 12), 12, false, 189, 'front'],
+    [26, 'h.sneeze', range(195, 12), 12, false, 201, 'front']
+  ]
+  assert.deepEqual(actions.map(a => {
+    assert.notEqual('fps' in a, 'ms' in a, a.id)
+    return [a.legacyAction, a.id, a.frames, a.fps ?? a.ms, a.loop, a.reduced, a.pose]
+  }), expected)
+  assert.deepEqual(actions.find(a => a.id === 'run.edge').gait.startOrder, [0, 3, 1, 4, 5])
 })
 
-test('运行时只有三件套，图集为带校验的 58 MiB sRGB RGBA8', () => {
+test('正坐、趴卧、起身与折返的路径使用逻辑格，快捷衔接使用路径下标', () => {
+  assert.deepEqual(manifest.transitions, {
+    path: [210, 209, 208, 207, 211, 212, 213, 214],
+    poses: { flat: 0, low: 2, front: 4, tuck: 7, side: 8 },
+    boundary: [{ pose: 'low', toward: 'flat', at: 3 }],
+    cuts: [
+      { from: 'flat', to: 'side', limit: 2, indices: [1, 6] },
+      { from: 'flat', to: 'tuck', limit: 4, indices: [1, 2, 5, 6] },
+      { from: 'flat', to: 'side', limit: 4, indices: [1, 2, 5, 7] }
+    ],
+    turnIndices: [7, 6, 5]
+  })
+  for (const a of manifest.actions) {
+    const { legacyAction: n } = a
+    const auto = [9, 10, 11, 19].includes(n) ? { limit: 4, fps: 48 } :
+      n >= 22 ? { limit: n < 25 ? 2 : 1, fps: 24 } : undefined
+    assert.deepEqual(a.autoJoin, auto, a.id)
+    assert.deepEqual(a.manualJoin, [22, 23].includes(n) ? { limit: 2, fps: 24 } : undefined, a.id)
+  }
+})
+
+test('正面与趴卧按动作分区，爪部轻拨，原地扑星仍在自主池', () => {
+  const { actions, events, zones, manual, autonomy } = manifest
+  assert.deepEqual(actions.filter(a => a.zones).map(a => [a.id, a.zones]),
+    [['idle.front', 'front'], ['idle.loaf', 'loaf'], ['touch.hover', 'front']])
+  assert.deepEqual(Object.keys(zones).sort(), ['front', 'loaf'])
+  assert.deepEqual(['sit', 'loaf', 'stand'].map(id => events['pose.' + id]),
+    ['idle.front', 'idle.loaf', 'idle.stand'])
+  assert.deepEqual(['pat', 'face', 'belly', 'wing', 'paw'].map(id => events['touch.' + id]),
+    ['touch.pat', 'h.sneeze', 'play.roll', 'h.flutter', 'touch.swat'])
+  for (const [group, parts] of [['front', ['face', 'wing', 'wing', 'paw', 'paw', 'belly']],
+    ['loaf', ['paw', 'wing', 'wing', 'face']]]) {
+    assert.deepEqual(zones[group].map(r => r.event), parts.map(part => 'touch.' + part))
+    // Each rectangle overlaps actual solid pixels on every applicable pose.
+    for (const action of actions.filter(a => a.zones === group)) {
+      for (const i of action.frames) for (const { rect, event } of zones[group]) {
+        const box = rect.map((v, k) => k < 2 ? Math.ceil(256 * v) : Math.floor(256 * v))
+        assert(landmark(i, ...box, () => true).count > 0, event + ' on tile ' + i)
+      }
+    }
+  }
+  assert.deepEqual(manual.map(m => [m.label, m.legacyEvent, m.invite ?? m.clip]), [
+    ['击掌', 21, true], ['洗脸', 22, 'idle.wash'], ['伸懒腰', 23, 'idle.yawn'],
+    ['打滚', 24, 'play.roll'], ['扇翅膀', 25, 'h.flutter'], ['星星喷嚏', 26, 'h.sneeze']
+  ])
+  assert.deepEqual(autonomy.map(a => a.clip), ['idle.look', 'h.starplay', 'idle.rest', 'h.pounce',
+    'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze'])
+  assert.deepEqual(autonomy.filter(a => a.returnPose === 'previous'), autonomy.slice(0, 4))
+})
+
+test('原有三组十二句保留文字、昵称占位、轮换顺序和对应手势', () => {
+  const { greet, affection, joke } = manifest.replies
+  const pat = 'touch.pat', sit = 'pose.sit'
+  assert.deepEqual([greet, affection, joke].map(group => group.map(r => r.gesture)),
+    [[pat, sit, pat, sit], [pat, sit, pat, sit], [sit, sit, pat, sit]])
+  const lines = [...greet, ...affection, ...joke].map(r => r.text.replace('{name}', '{}'))
+  // b1a0a8f REPLIES, separated by one LF.
+  assert.equal(sha256(lines.join('\n')), '8c420b58f4fb416d2a8c454705faba35098018985aebd01a9ddd3ada3c1c6f02')
+})
+
+test('运行时只有三件套，图集为带校验的 52.25 MiB sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7424, 58 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2816, 4864, 52.25 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
@@ -55,18 +131,23 @@ test('运行时只有三件套，图集为带校验的 58 MiB sRGB RGBA8', () =>
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('239 个逻辑格按顺序复用 7 个末帧，物理格 0–231 无空格、无重复', () => {
-  const clips = [...manifest.actions, ...manifest.transitions]
-  const used = clips.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i))
-  assert.deepEqual(used, frames.map((_, i) => i), '每个逻辑格恰好属于一个动作或过渡')
+test('207 个动作格和 8 个过渡格覆盖 209 个物理格，无空格、无重复', () => {
+  const { actions, events, autonomy, manual } = manifest
+  const ids = new Set([...Object.values(events), ...autonomy.map(a => a.clip),
+    ...manual.filter(a => a.clip).map(a => a.clip)])
+  assert.deepEqual(ids, new Set(actions.map(a => a.id)), '每个动作都有来源')
+  const used = new Set(actions.flatMap(a => [...a.frames, a.reduced]))
+  assert.deepEqual([...used].sort((a, b) => a - b), Array.from({ length: 207 }, (_, i) => i))
+  const all = new Set([...used, ...manifest.transitions.path])
+  assert.deepEqual(all, new Set(frames.keys()))
   let next = 0
-  const expected = Array.from({ length: 239 }, (_, i) => {
+  const expected = Array.from({ length: 215 }, (_, i) => {
     if (i === 46) return 0
-    if ([150, 162, 174, 186, 198, 210].includes(i)) return 94
+    if ([146, 158, 170, 182, 194].includes(i)) return 94
     return next++
   })
   assert.deepEqual(manifest.cellMap, expected)
-  assert.equal(next, 232)
+  assert.equal(next, 209)
   const digests = new Set()
   for (let i = 0; i < next; ++i) {
     const { data } = tile(atlas, i)
@@ -76,10 +157,13 @@ test('239 个逻辑格按顺序复用 7 个末帧，物理格 0–231 无空格�
   assert.equal(digests.size, next)
 })
 
-test('保留 abd08f5 的前 28 行与头像 RGBA，单独锁定 8 张逗玩过渡', () => {
-  const end = 2048 * 7168 * 4
-  assert.equal(sha256(atlas.data.subarray(0, end)), 'fc4a68ff342cbf52dd9ae25bbf200ed675c8f2b19f41ee2a77792c33b70c2c37')
-  assert.equal(sha256(atlas.data.subarray(end)), 'a61a0d792ac69ef571eb460ef3d4324653376562dc3982b70ded4a07f73d08be')
+test('保留 b1a0a8f 逻辑格 0…134、151…230 的完整 RGBA 和原头像文件', () => {
+  // Hash the old tiles in logical order, independently of atlas geometry
+  // or PNG compression. Verification needs no Git history or retired art.
+  const hash = createHash('sha256')
+  for (const frame of frames) hash.update(frame.data)
+  assert.equal(hash.digest('hex'), '2f2fc4ed6c3f1d84a0d6e74f94ae799c234723eea1dd1a3d9551302f3ba0750f')
+  assert.equal(sha256(read('portrait.png')), '0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -155,8 +239,7 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147) ||
-      (i >= 202 && i <= 208) || (i >= 235 && i <= 238)
+    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 186 && i <= 192)
     const ground = i < 25 || (i >= 42 && i < 71) || (i >= 95 && !airborne)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
@@ -174,9 +257,9 @@ test('new poses retain a solid 60 px drag target throughout each action', () => 
   // At 96 pt this leaves a stable 22.5 pt square, including the hidden pose.
   for (const [start, left, top, count = 8] of [[4, 100, 135, 4], [47, 121, 102], [55, 85, 90], [63, 123, 165],
     [71, 5, 94], [79, 30, 45], [87, 97, 55], [95, 96, 91], [103, 95, 158],
-    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 101, 114, 16],
-    [151, 95, 143, 12], [163, 95, 142, 12], [175, 92, 150, 12], [187, 92, 162, 12],
-    [199, 98, 98, 12], [211, 101, 133, 12]]) {
+    [111, 96, 91], [119, 128, 113], [127, 84, 149],
+    [135, 95, 143, 12], [147, 95, 142, 12], [159, 92, 150, 12], [171, 92, 162, 12],
+    [183, 98, 98, 12], [195, 101, 133, 12]]) {
     for (let i = start; i < start + count; ++i) {
       for (let y = top; y < top + 60; ++y) for (let x = left; x < left + 60; ++x) {
         assert.equal(alpha(frames[i], x, y), 255, 'drag target on tile ' + i)
@@ -242,11 +325,18 @@ test('peek exposes the face from x=0, then hides again with the far side clear',
 })
 
 test('climb alternates front grips with a hind paw braced against the left edge', () => {
+  const climb = manifest.actions.find(a => a.id === manifest.events['edge.climb'])
+  assert.deepEqual(manifest.actions.filter(a => 'stepFrames' in a).map(a => a.id), ['edge.climb'])
+  const { stepFrames } = climb
+  assert.equal(stepFrames, 4)
+  assert.equal(climb.frames.length, stepFrames * 2)
   const support = []
-  const grips = frames.slice(79, 87).map((im, i) => {
+  const grips = climb.frames.map((index, i) => {
+    const im = frames[index]
     assert(contacts(im, 205, 246) >= 10)
     let total = 0, sum = 0
-    for (let y = i < 4 ? 106 : 50; y < (i < 4 ? 161 : 100); ++y) {
+    const [top, bottom] = i < stepFrames ? [106, 161] : [50, 100]
+    for (let y = top; y < bottom; ++y) {
       const a = alpha(im, 0, y)
       total += a
       sum += y * a
@@ -258,9 +348,10 @@ test('climb alternates front grips with a hind paw braced against the left edge'
     [true, true], [false, true], [false, true], [false, true],
     [true, true], [true, false], [true, false], [true, false]
   ])
-  for (const beat of [0, 4]) {
-    for (let i = beat; i < beat + 3; ++i) assert(support[i] > support[i+1], 'grip follows the drop')
-    assert(support[beat] - support[beat+3] > 18)
+  for (const first of [0, stepFrames]) {
+    const last = first + stepFrames - 1
+    for (let i = first; i < last; ++i) assert(support[i] > support[i+1], 'grip follows the drop')
+    assert(support[first] - support[last] > 18)
   }
 })
 
@@ -374,31 +465,6 @@ test('低拨先屈肘，格 6 单爪探到最远，收爪前不接触地面', ()
   }
 })
 
-test('高扑从正坐转头，压低蓄力，向前腾跃，双爪捞合，落稳为正坐', () => {
-  // 局部坐标只跟踪姿势。水平前移和在新落点坐稳由核心计算。
-  const forehead = i => landmark(i, 98, 10, 235, 175, gold)
-  assert(forehead(137).y > forehead(135).y + 65)
-  assert(forehead(140).y < forehead(137).y - 70)
-  const far = i => landmark(i, 204, 45, 253, 113, peach)
-  const near = i => landmark(i, 115, 105, 166, 149, peach)
-  for (let i = 142; i <= 144; ++i) {
-    assert(near(i).count > 300 && far(i).count > 225)
-    if (i > 142) assert(far(i).y < far(i - 1).y && near(i).y < near(i - 1).y)
-  }
-  const cupped = i => landmark(i, 187, 66, 253, 127, peach).count
-  assert(cupped(145) > 420 && cupped(146) < 125)
-  for (let i = 136; i <= 148; ++i) {
-    assert(landmark(i, 0, 0, 102, 205, gold).count > 400)
-    assert.equal(landmark(i, 185, 200, 256, 256, gold).count, 0)
-    if (i >= 138 && i <= 147) assert(landmark(i, 0, 231, 256, 246, () => true).count > 75)
-  }
-  for (const i of [135, 149]) {
-    const feet = im => im.data.subarray(194 * 256 * 4)
-    assert(feet(frames[i]).equals(feet(frames[95])))
-  }
-  assert(frames[150].data.equals(frames[95].data))
-})
-
 // 按源图区域的实际覆盖率重新采样，所得小图放在 256 格的左上角。
 function atSize(indices, size) {
   const small = {}
@@ -408,55 +474,9 @@ function atSize(indices, size) {
   return { small, sample }
 }
 
-const stalk = [231, 232, 233, 234]
-const miss = [235, 236, 237, 238]
-
-// 近眼、远眼、额月中心和尾星中心。框以 256 格计，颜色和锐度均在缩小后取样。
-const features = [
-  [[143, 95, 181, 125], [197, 87, 220, 115], [180, 78], [38, 96]],
-  [[150, 128, 187, 158], [203, 117, 224, 146], [187, 110], [91, 66]],
-  [[159, 167, 194, 194], [207, 157, 226, 183], [190, 151], [61, 44]],
-  [[164, 180, 200, 209], [212, 170, 232, 197], [197, 164], [136, 79]],
-  [[154, 76, 186, 105], [192, 61, 211, 86], [178, 60], [28, 75]],
-  [[160, 115, 193, 146], [203, 107, 221, 134], [193, 100], [36, 63]],
-  [[145, 117, 179, 147], [191, 114, 210, 144], [186, 101], [39, 54]],
-  [[128, 103, 163, 134], [175, 93, 196, 124], [163, 85], [41, 73]]
-]
-
-function eyeEdges({ data }, box, size) {
-  const [l, t, r, b] = box.map(v => Math.round(v * size / 256))
-  const luma = p => (54 * data[p] + 183 * data[p + 1] + 19 * data[p + 2]) / 256
-  let count = 0
-  for (let y = t; y < b; ++y) for (let x = l; x < r; ++x) {
-    const p = 4 * (y * 256 + x)
-    for (const q of [p + 4, p + 1024]) {
-      if (data[p + 3] === 255 && data[q + 3] === 255 && Math.abs(luma(p) - luma(q)) >= 80) count++
-    }
-  }
-  return count
-}
-
-function silhouetteDifference(a, b) {
-  let changed = 0, union = 0
-  for (let i = 0; i < a.length; i++) {
-    changed += a[i] ^ b[i]
-    union += a[i] | b[i]
-  }
-  return changed / union
-}
-
 for (const size of [96, 104]) {
-  test(size + ' 点蹲伏与踏空逐格可辨，镜像时连细毛命中也跟随画面', () => {
-    const masks = frames.map(frame => {
-      const small = cut(frame, [0, 0, 256, 256], size / 256, 0, 0)
-      return Uint8Array.from({ length: size * size }, (_, p) =>
-        Number(alpha(small, p % size, Math.floor(p / size)) >= 128))
-    })
-    for (const i of [...stalk, ...miss]) {
-      for (const [j, other] of masks.entries()) {
-        if (i === j) continue
-        assert(silhouetteDifference(masks[i], other) > .13, '轮廓过近 ' + i + '/' + j)
-      }
+  test(size + ' 点下正坐、趴卧、抬头、过渡和轻拨的镜像保持轮廓和颜色', () => {
+    for (const i of [95, 103, 111, 4, 5, 6, 7, ...manifest.transitions.path]) {
       // 分别验证原图镜像再采样、采样后镜像。浮点覆盖率在半值处可相差一个色阶。
       const mirror = surface(256, 256)
       for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
@@ -467,71 +487,21 @@ for (const size of [96, 104]) {
       const right = cut(frames[i], [0, 0, 256, 256], size / 256, 0, 0)
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         const p = 4 * (y * 256 + x), q = 4 * (y * 256 + size - 1 - x)
-        assert.equal(left.data[p + 3] > 0, right.data[q + 3] > 0, '命中 ' + i)
-        assert.equal(left.data[p + 3] >= 128, right.data[q + 3] >= 128, '轮廓 ' + i)
+        const a = left.data[p + 3], b = right.data[q + 3]
+        assert.equal(a >= 128, b >= 128, '轮廓 ' + i)
+        // cut 在取整后丢弃 alpha < 5 的像素。覆盖率恰为 4.5 时，
+        // 浮点累加顺序可使一侧清零；此时透明一侧没有可比的 RGB。
+        if ((a === 0) !== (b === 0)) {
+          assert.equal(a + b, 5, '细毛 ' + i)
+          continue
+        }
         for (let c = 0; c < 4; c++) assert(Math.abs(left.data[p + c] - right.data[q + c]) <= 1)
       }
     }
   })
 
-  test(size + ' 点蹲伏与踏空衔接原动作，眼、爪、尾星与翅膀各有独立行程', () => {
-    const ground = [95, ...stalk, 137, 138, 139, 140, 119]
-    const air = [143, 144, 145, ...miss, 30, 31, 32, 33, 34]
-    const { small, sample } = atSize([...ground, ...air], size)
-    for (const [group, l, t, side] of [[ground, 104, 142, 61], [air, 113, 85, 66]]) {
-      const x = Math.ceil(l * size / 256), y = Math.ceil(t * size / 256)
-      const n = Math.floor((side - 1) * size / 256)
-      for (const i of group) {
-        assert.equal(landmark(i, l, t, l + side, t + side, () => true).count, side * side, '实心区 ' + i)
-        assert.equal(landmark(i, x, y, x + n, y + n, () => true, small).count, n * n, '拖动区 ' + i)
-      }
-    }
-    const iris = (r, g, b) => r > g + 12 && g > b - 9 && b < 74 && r < 215 && g < 120
-    const around = ([x, y], d) => [x - d, y - d, x + d, y + d]
-    const eyes = [], tails = []
-    for (const i of [...stalk, ...miss]) {
-      const [near, far, [mx, my], tip] = features[i - 231]
-      const [l, t, r, b] = near
-      const inset = [l + 4, t + 5, r - 2, b - 1] // 略去上眼线
-      const eye = sample(i, inset, iris), sclera = sample(i, inset, eyeWhite)
-      const tail = sample(i, around(tip, 23), gold)
-      assert(sample(i, near, pupil).count >= 15 && sample(i, far, pupil).count >= 4, '双眼 ' + i)
-      assert(eyeEdges(small[i], near, size) >= 20, '近眼模糊 ' + i)
-      assert(eye.count >= 15 && sclera.count >= 20 && eye.x > sclera.x + 2, '朝右看 ' + i)
-      assert(i < 236 ? eye.y < sclera.y - 1 : eye.y > sclera.y + .5, '追视方向 ' + i)
-      assert(sample(i, around([mx, my], 10), gold).count >= 12 && tail.count >= 65, '月纹与尾星 ' + i)
-      assert(sample(i, [mx, my - 7, mx + 8, my], violet).count >= 2, '月纹缺口 ' + i)
-      eyes[i] = eye
-      tails[i] = tail
-    }
-    for (const i of [232, 233, 234]) {
-      assert(eyes[i].x > eyes[i - 1].x + 1 && eyes[i].y > eyes[i - 1].y + 4, '逐拍下压 ' + i)
-      assert(sample(i, [196, 216, 251, 250], lilac).count >= 50, '前爪贴地 ' + i)
-    }
-    assert(sample(231, [196, 216, 251, 250], lilac).count < 10)
-    assert(tails[231].y > tails[232].y + 9 && tails[232].y > tails[233].y + 7)
-    assert(tails[232].x > tails[233].x + 9 && tails[234].x > tails[233].x + 25)
-    const rear = i => sample(i, [16, 213, 58, 245], lilac)
-    assert(rear(234).y < rear(233).y - 1, '压低头部时后腿蹬起')
-
-    const pads = [
-      [[135, 107, 174, 137], [217, 71, 250, 103]],
-      [[169, 181, 208, 212], [217, 149, 251, 183]],
-      [[124, 194, 162, 221], [188, 186, 225, 218]],
-      [[117, 183, 156, 220], [165, 176, 204, 215]]
-    ].map((pair, k) => pair.map(box => sample(235 + k, box, peach)))
-    for (const j of [0, 1]) {
-      assert(pads[0][j].count >= 30 && pads[1][j].count >= 23 && pads[2][j].count >= 25)
-      assert(pads[1][j].y > pads[0][j].y + 25 && pads[2][j].x < pads[1][j].x - 8, '双爪向下捞合')
-      assert(pads[3][j].count >= 50, '收起后腿，露出脚垫')
-    }
-    const wing = i => sample(i, [210, 135, 249, 192], lilac)
-    assert(wing(235).count + wing(236).count < 5 && wing(237).count > 70)
-    assert(wing(238).y > wing(237).y + 1.5 && wing(238).count > wing(237).count, '翼尖下展')
-  })
-
   test(size + ' 点坐趴先伸爪再收后脚，视线逐拍下降，尾星留在右侧', () => {
-    const settle = [95, 223, 224, 225, 226, 103]
+    const settle = [95, 207, 208, 209, 210, 103]
     const { sample } = atSize(settle, size)
     const pads = i => sample(i, [47, 218, 186, 246], peach).count
     const paws = i => sample(i, [84, 228, 164, 248], lilac).count
@@ -557,8 +527,8 @@ for (const size of [96, 104]) {
   })
 
   test(size + ' 点转身先转头再撑起，尾星绕到左侧，同时衔接站立和首步', () => {
-    const turn = [95, 227, 228, 229, 230, 0, 8]
-    const all = [...turn, 223, 224, 225, 226, 103]
+    const turn = [95, 211, 212, 213, 214, 0, 8]
+    const all = [...turn, 207, 208, 209, 210, 103]
     const { small, sample } = atSize(all, size)
     // 取所有姿势共有的 68 × 68 实心区，缩小后只计完整落入其中的像素。
     const side = size === 96 ? 25 : 27
@@ -574,82 +544,59 @@ for (const size of [96, 104]) {
     })
     for (const [beat, pair] of eyes.entries()) {
       if (!beat) continue
-      // 两种末姿都从 230 接出。远侧眼睛转窄，仍可看到瞳孔。
+      // 两种末姿都从 214 接出。远侧眼睛转窄，仍可看到瞳孔。
       const previous = eyes[Math.min(beat - 1, 4)]
       pair.forEach(({ x, y, count }, eye) => {
         const dx = x - previous[eye].x
         assert(count >= 4 && dx > 3 && dx < 10 && Math.abs(y - previous[eye].y) < 5, '视线 ' + turn[beat])
       })
     }
-    assert(sample(227, [47, 218, 186, 246], peach).count > 60)
-    assert(sample(228, [84, 228, 164, 248], lilac).count > 45)
+    assert(sample(211, [47, 218, 186, 246], peach).count > 60)
+    assert(sample(212, [84, 228, 164, 248], lilac).count > 45)
     const right = i => sample(i, [184, 172, 256, 256], gold)
     const left = i => sample(i, [0, 46, 77, 205], gold)
-    assert(right(227).count > 35 && right(95).y - right(227).y > 7)
-    assert.equal(right(228).count + left(228).count, 0, '尾星藏在身后')
-    for (const i of [229, 230, 0, 8]) {
+    assert(right(211).count > 35 && right(95).y - right(211).y > 7)
+    assert.equal(right(212).count + left(212).count, 0, '尾星藏在身后')
+    for (const i of [213, 214, 0, 8]) {
       assert(left(i).count >= 35 && !right(i).count)
-      if (i === 229) continue
-      const rise = left(i === 230 ? 229 : 230).y - left(i).y
+      if (i === 213) continue
+      const rise = left(i === 214 ? 213 : 214).y - left(i).y
       assert(rise > 9 && rise < 19, '尾尖上扬 ' + i)
     }
   })
 
-  test(size + ' 点下低拨肉垫探出，高扑双爪伸向右上，起落衔接正坐', () => {
-    const indices = [4, 5, 6, 7, ...Array.from({ length: 16 }, (_, i) => 135 + i)]
-    const { small, sample } = atSize([...indices, 95], size)
+  test(size + ' 点下轻拨先伸肉垫，瞳孔与前爪向右', () => {
+    const indices = [4, 5, 6, 7]
+    const { small, sample } = atSize(indices, size)
     assert.equal(new Set(indices.map(i => sha256(small[i].data))).size, indices.length)
     const pad = i => sample(i, [202, 196, 255, 248], peach)
     assert.equal(pad(4).count + pad(7).count, 0)
     assert(pad(5).count >= 30 && pad(6).count >= 30)
     assert(pad(6).x > pad(5).x + 5 && pad(6).y > pad(5).y + 5)
-    // 沿近侧眼睛检查视线。轻拨时瞳孔偏右，转头和腾跃时又明显上抬。
-    for (const [i, eye] of [[6, [153, 160, 195, 193]], [135, [107, 86, 144, 112]], [142, [148, 87, 180, 112]]]) {
-      const dark = sample(i, eye, pupil), white = sample(i, eye, eyeWhite)
-      assert(dark.count >= 12 && white.count >= 15 && dark.x > white.x + 1)
-      if (i !== 6) assert(dark.y < white.y - 2)
-    }
-    const crown = i => sample(i, [98, 10, 235, 175], gold)
-    assert(crown(137).y > crown(135).y + 25 && crown(140).y < crown(137).y - 27)
-    const far = i => sample(i, [204, 45, 253, 113], peach)
-    const near = i => sample(i, [115, 105, 166, 149], peach)
-    // 画面上方的假想目标。捞到最高点后才向内合拢。
-    const distance = p => Math.hypot(.82 * size - p.x, -3 - p.y)
-    for (let i = 142; i <= 144; ++i) {
-      assert(near(i).count >= 40 && far(i).count >= 30 && far(i).x > near(i).x + 24)
-    }
-    assert(distance(far(144)) < distance(far(142)) - 3)
-    assert(distance(near(144)) < distance(near(142)) - 1)
-    assert(far(145).count > 40 && far(146).count < 20)
-    const center = i => sample(i, [0, 0, 256, 256], () => true).x
-    let last = center(95)
-    for (let i = 135; i <= 150; ++i) {
-      // 在格内检查横向跳变。核心从每次起跳的位置施加向前位移。
-      const cx = center(i)
-      assert(Math.abs(cx - last) < (i === 135 || i === 150 ? 1.5 : 6), '重心突变 ' + i)
-      last = cx
-    }
+    const eye = [153, 160, 195, 193]
+    const dark = sample(6, eye, pupil), white = sample(6, eye, eyeWhite)
+    assert(dark.count >= 12 && white.count >= 15 && dark.x > white.x + 1)
     for (const i of indices) {
-      const seated = i === 135 || i >= 149
-      const tail = seated ? [185, 211, 222, 251] : [0, 0, 102, 205]
-      assert(sample(i, tail, gold).count > 40, '尾星缺失 ' + i)
-      if (i < 147 || seated) assert(sample(i, [103, 55, 235, 191], amber).count >= 8, '眼睛缺失 ' + i)
+      assert(sample(i, [0, 0, 102, 205], gold).count > 40, '尾星缺失 ' + i)
+      assert(sample(i, [103, 55, 235, 191], amber).count >= 8, '眼睛缺失 ' + i)
     }
   })
 }
 
-test('轻拨、高扑与双向过渡在 60 Hz 下间歇跳过一次刷新仍能按序取到每一格', () => {
+test('轻拨、扑星与双向过渡在 60 Hz 下间歇跳过一次刷新仍能按序取到每一格', () => {
   // 合成时钟。三个起始相位都跳过每三次刷新中的一次，最长间隔 33.4 ms。
-  for (const { start, count, fps } of [manifest.actions[1], manifest.actions[19], ...manifest.transitions]) {
-    const expected = manifest.cellMap.slice(start, start + count)
+  const actions = manifest.actions.filter(a => ['touch.swat', 'h.pounce'].includes(a.id))
+  for (const clip of [...actions, { frames: manifest.transitions.path, fps: 24 }]) {
+    const { fps, frames: indices } = clip
+    const expected = indices.map(i => manifest.cellMap[i])
     for (let phase = 0; phase < 3; ++phase) {
       const played = new Set()
       const reversed = new Set()
-      for (let tick = 0; tick * fps < 60 * count; ++tick) {
+      for (let tick = 0; tick * fps < 60 * indices.length; ++tick) {
         if (tick % 3 === phase) continue
         const offset = Math.floor(tick * fps / 60)
-        played.add(manifest.cellMap[start + offset])
-        reversed.add(manifest.cellMap[start + count - 1 - offset])
+        played.add(expected[offset])
+        reversed.add(expected.at(-offset - 1))
       }
       assert.deepEqual([...played], expected)
       assert.deepEqual([...reversed], expected.toReversed())
@@ -662,28 +609,28 @@ test('轻拨、高扑与双向过渡在 60 Hz 下间歇跳过一次刷新仍能�
 test('high five raises a front pad to eye level before the invitation, then beams on contact', () => {
   const paw = i => landmark(i, 161, 79, 220, 185, peach)
   const eyes = i => landmark(i, 65, 90, 163, 125, amber)
-  assert(paw(151).count < 100)
-  for (let i = 153; i < 156; ++i) assert(paw(i).y > paw(i+1).y + 5)
-  assert(paw(156).count > 300 && Math.abs(paw(156).y - eyes(156).y) < 12)
-  assert(eyes(156).count > 90 && eyes(157).count === 0)
-  assert(paw(161).y > paw(156).y + 25 && paw(162).count < 100)
-  for (let i = 151; i <= 174; ++i) {
+  assert(paw(135).count < 100)
+  for (let i = 137; i < 140; ++i) assert(paw(i).y > paw(i+1).y + 5)
+  assert(paw(140).count > 300 && Math.abs(paw(140).y - eyes(140).y) < 12)
+  assert(eyes(140).count > 90 && eyes(141).count === 0)
+  assert(paw(145).y > paw(140).y + 25 && paw(146).count < 100)
+  for (let i = 135; i <= 158; ++i) {
     const seat = im => im.data.subarray(192 * 256 * 4)
     assert(seat(frames[95]).equals(seat(frames[i])), 'fixed hind paws on tile ' + i)
   }
 })
 
 test('wash licks the forepaws and presses both ears down while covering both eyes', () => {
-  assert(landmark(164, 108, 119, 140, 155, tongue).count > 70)
+  assert(landmark(148, 108, 119, 140, 155, tongue).count > 70)
   for (const [left, right] of [[28, 75], [179, 226]]) {
     const ear = i => landmark(i, left, 26, right, 73, violet).count
-    assert(ear(165) > 550 && ear(167) === 0 && ear(168) > 200 && ear(169) === 0 && ear(171) > 550)
+    assert(ear(149) > 550 && ear(151) === 0 && ear(152) > 200 && ear(153) === 0 && ear(155) > 550)
   }
   // Stay below the forehead freckles on the bowed head.
   for (const [left, right] of [[77, 115], [136, 174]]) {
-    assert(landmark(164, left, 114, right, 142, amber).count > 24)
-    assert(landmark(169, left, 114, right, 142, lilac).count > 400)
-    assert.equal(landmark(169, left, 114, right, 142, amber).count, 0)
+    assert(landmark(148, left, 114, right, 142, amber).count > 24)
+    assert(landmark(153, left, 114, right, 142, lilac).count > 400)
+    assert.equal(landmark(153, left, 114, right, 142, amber).count, 0)
   }
 })
 
@@ -691,39 +638,39 @@ test('stretch sends both front paws along the floor and opens a large pink yawn'
   const near = i => landmark(i, 143, 218, 195, 251, peach)
   const far = i => landmark(i, 204, 218, 251, 251, peach)
   const mouth = i => landmark(i, 144, 112, 213, 197, tongue)
-  assert(near(178).x + 24 < near(181).x && far(178).x + 10 < far(181).x)
-  assert(near(181).count > 175 && far(181).count > 225)
-  assert(mouth(179).count < 60 && mouth(181).count > 440 && !mouth(183).count)
+  assert(near(162).x + 24 < near(165).x && far(162).x + 10 < far(165).x)
+  assert(near(165).count > 175 && far(165).count > 225)
+  assert(mouth(163).count < 60 && mouth(165).count > 440 && !mouth(167).count)
 })
 
 test('roll turns over a pale belly and four pink soles, then regains the seat', () => {
   for (const [left, top, right, bottom] of [
     [30, 107, 89, 170], [158, 107, 210, 170], [40, 43, 114, 106], [121, 43, 194, 106]
   ]) {
-    assert(landmark(193, left, top, right, bottom, peach).count > 400)
+    assert(landmark(177, left, top, right, bottom, peach).count > 400)
   }
-  assert(landmark(193, 92, 80, 142, 147, lilac).count > 1000)
-  assert(landmark(193, 75, 188, 155, 250, gold).count > 1100, 'upside-down horns')
-  for (const i of [162, 174, 186, 198, 210]) assert(frames[i].data.equals(frames[95].data))
+  assert(landmark(177, 92, 80, 142, 147, lilac).count > 1000)
+  assert(landmark(177, 75, 188, 155, 250, gold).count > 1100, 'upside-down horns')
+  for (const i of [146, 158, 170, 182, 194]) assert(frames[i].data.equals(frames[95].data))
 })
 
 test('flutter reaches above, out and down on both sides and lifts the feet inside the cell', () => {
   for (const [left, right] of [[16, 54], [202, 240]]) {
     const high = i => landmark(i, left, 33, right, 95, violet).count
     const low = i => landmark(i, left, 160, right, 207, violet).count
-    assert(high(202) > 400 && low(204) > 600 && high(206) > 650 && low(207) > 400)
-    assert(landmark(205, left, 96, right, 139, violet).count > 500)
+    assert(high(186) > 400 && low(188) > 600 && high(190) > 650 && low(191) > 400)
+    assert(landmark(189, left, 96, right, 139, violet).count > 500)
   }
-  assert(!landmark(205, 0, 215, 256, 251, () => true).count)
+  assert(!landmark(189, 0, 215, 256, 251, () => true).count)
 })
 
 test('sneeze tips up, snaps forward, sprays gold across the chest, then stares', () => {
   const mouth = i => landmark(i, 123, 62, 193, 201, tongue)
   const stars = i => landmark(i, 86, 185, 190, 243, gold)
-  assert(mouth(216).y + 80 < mouth(217).y)
-  assert(!stars(216).count && stars(217).count > 600 && stars(219).count > 340 && !stars(221).count)
-  assert(stars(217).x > stars(218).x && stars(218).x > stars(219).x)
-  assert(stars(217).y < stars(219).y && landmark(222, 84, 65, 195, 131, amber).count > 100)
+  assert(mouth(200).y + 80 < mouth(201).y)
+  assert(!stars(200).count && stars(201).count > 600 && stars(203).count > 340 && !stars(205).count)
+  assert(stars(201).x > stars(202).x && stars(202).x > stars(203).x)
+  assert(stars(201).y < stars(203).y && landmark(206, 84, 65, 195, 131, amber).count > 100)
 })
 
 test('only the two short bursts change colors and neither adds a single hit pixel', () => {
@@ -731,7 +678,7 @@ test('only the two short bursts change colors and neither adds a single hit pixe
   const unlit = performances(front[0], front[5], false)
   const changed = []
   for (const [offset, frame] of unlit.entries()) {
-    const index = 151 + offset
+    const index = 135 + offset
     const a = finalize(frame, 'unlit ' + index).data
     const b = frames[index].data
     if (a.equals(b)) continue
@@ -741,13 +688,14 @@ test('only the two short bursts change colors and neither adds a single hit pixe
       assert(a[p+3] === 255 && b[p+3] === 255, 'changed alpha or transparent fur on tile ' + index)
     }
   }
-  assert.deepEqual(changed, [157, 158, 159, 160, 217, 218, 219, 220])
+  assert.deepEqual(changed, [141, 142, 143, 144, 201, 202, 203, 204])
 })
 
 test('distinct motion within each action, stable held head and a full wingbeat', () => {
   for (const action of manifest.actions) {
-    const digests = frames.slice(action.start, action.start + action.count).map(im => sha256(im.data))
-    assert.equal(new Set(digests).size, action.count, action.id)
+    const unique = [...new Set(action.frames)]
+    const digests = unique.map(i => sha256(frames[i].data))
+    assert.equal(new Set(digests).size, unique.length, action.id)
   }
   const head = frame => frame.data.subarray(0, 116 * 256 * 4)
   for (const frame of frames.slice(26, 30)) assert(head(frame).equals(head(frames[25])))

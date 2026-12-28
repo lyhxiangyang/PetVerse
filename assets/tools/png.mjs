@@ -12,39 +12,53 @@ export function surface(width, height) {
   return { width, height, data: Buffer.alloc(width * height * 4) }
 }
 
-export function decode(png, requireSRGB = true) {
+export function decode(png, requireSRGB = true, checkDimensions) {
   assert(png.subarray(0, 8).equals(signature), 'Invalid PNG signature')
-  const parts = []
-  let target, srgb = false, end = false
+  // Accumulate bounded IDAT bytes without retaining one object per chunk.
+  const compressed = Buffer.alloc(png.length)
+  let target, srgb = false, end = false, palette = false, previous, used = 0
   for (let i = 8; i < png.length;) {
+    assert(i + 12 <= png.length, 'Truncated PNG chunk')
     const size = png.readUInt32BE(i)
-    const type = png.toString('ascii', i + 4, i + 8)
+    assert(size <= png.length - i - 12, 'Truncated PNG chunk')
+    const type = png.toString('latin1', i + 4, i + 8)
+    assert(/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type), 'Invalid PNG chunk type')
+    assert(target || type === 'IHDR', 'Expected PNG header first')
     const bytes = png.subarray(i + 8, i + 8 + size)
     assert.equal(crc32(png.subarray(i + 4, i + 8 + size)), png.readUInt32BE(i + 8 + size), type + ' CRC')
     i += size + 12
     if (type === 'IHDR') {
       assert(!target && i === 33, 'Expected one 13-byte header')
       const width = bytes.readUInt32BE(0), height = bytes.readUInt32BE(4)
-      assert(width > 0 && height > 0 && width <= 2048 && height <= 7424, 'PNG dimensions outside budget')
+      assert(width > 0 && height > 0 && width <= 8192 && height <= 8192 &&
+        width * height <= 16_777_216, 'PNG dimensions outside budget')
       assert.deepEqual([...bytes.subarray(8)], [8, 6, 0, 0, 0], 'Expected non-interlaced RGBA8')
+      checkDimensions?.(width, height)
       target = surface(width, height)
     } else if (type === 'sRGB') {
-      assert(bytes.length === 1 && bytes[0] <= 3)
+      assert(!srgb && !palette && !used && size === 1 && bytes[0] <= 3, 'Invalid PNG sRGB chunk')
       srgb = true
+    } else if (type === 'PLTE') {
+      // RGBA8 permits a suggested palette, never a tRNS transparency table.
+      assert(!palette && !used && size > 0 && size <= 768 && size % 3 === 0, 'Invalid PNG palette')
+      palette = true
     } else if (type === 'IDAT') {
-      parts.push(bytes)
+      assert(!used || previous === type, 'Nonconsecutive PNG data')
+      used += bytes.copy(compressed, used)
     } else if (type === 'IEND') {
       assert(size === 0 && i === png.length, 'Invalid PNG ending')
       end = true
-    } else if (requireSRGB) {
+    } else if (requireSRGB || type[0] <= 'Z' || ['acTL', 'fcTL', 'fdAT', 'tRNS'].includes(type)) {
       assert.fail('Unexpected chunk ' + type)
     }
+    previous = type
   }
-  assert(target && parts.length && end && (!requireSRGB || srgb), 'PNG missing data, ending, or sRGB tag')
+  assert(target && used && end && (!requireSRGB || srgb), 'PNG missing data, ending, or sRGB tag')
   const { width, height, data } = target
   const stride = width * 4
   const length = (stride + 1) * height
-  const bytes = inflateSync(Buffer.concat(parts), { maxOutputLength: length })
+  const { buffer: bytes, engine } = inflateSync(compressed.subarray(0, used), { maxOutputLength: length, info: true })
+  assert.equal(engine.bytesWritten, used, 'Trailing PNG data')
   assert.equal(bytes.length, length)
   for (let y = 0, p = 0, i = 0; y < height; ++y) {
     const filter = bytes[p++]

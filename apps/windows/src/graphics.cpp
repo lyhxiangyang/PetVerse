@@ -1,59 +1,6 @@
 #include "graphics.hpp"
-#include <fstream>
 
 namespace pv {
-
-namespace {
-void checkManifest(const fs::path& path) {
-    const auto module = GetModuleHandleW(nullptr);
-    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(2), RT_RCDATA);
-    require(resource != nullptr, "missing embedded starmoon manifest");
-    const auto size = SizeofResource(module, resource);
-    const auto* data = static_cast<const BYTE*>(LockResource(LoadResource(module, resource)));
-    // 清单原文紧接完整的 cellMap，前缀也包括最后一行的过渡格。
-    require(data && size > tileCount, "invalid embedded starmoon manifest");
-    for (unsigned i = 0; i < tileCount; ++i)
-        require(data[i] < physicalTiles && data[i] == pv_physical_tile(i), "starmoon cellMap mismatch");
-
-    // 只读取构建时校验过的清单长度，拒绝截断、多余字节或其他版本的图集。
-    std::ifstream input(path, std::ios::binary);
-    std::vector<char> bytes(size - tileCount);
-    require(input.read(bytes.data(), static_cast<std::streamsize>(bytes.size())) &&
-                input.peek() == std::char_traits<char>::eof() &&
-                !std::memcmp(bytes.data(), data + tileCount, bytes.size()), "invalid starmoon/manifest.json");
-}
-} // namespace
-
-Assets::Assets(const fs::path& folder) {
-    checkManifest(folder / L"manifest.json");
-    portrait.reset(g::Bitmap::FromFile((folder / L"portrait.png").c_str()));
-    require(portrait && portrait->GetLastStatus() == g::Ok && portrait->GetWidth() > 0 &&
-                portrait->GetHeight() > 0 && portrait->GetWidth() <= 4096 &&
-                portrait->GetHeight() <= 4096, "invalid starmoon/portrait.png");
-    g::Bitmap sheet((folder / L"atlas.png").c_str());
-    require(sheet.GetLastStatus() == g::Ok && sheet.GetWidth() == columns * cell &&
-                sheet.GetHeight() == rows * cell, "invalid starmoon/atlas.png");
-    g::BitmapData data{};
-    g::Rect rect(0, 0, columns * cell, rows * cell);
-    require(sheet.LockBits(&rect, g::ImageLockModeRead, PixelFormat32bppPARGB, &data) == g::Ok,
-            "atlas LockBits");
-    try {
-        atlas.decode(static_cast<const Pixel*>(data.Scan0), data.Stride / static_cast<int>(sizeof(Pixel)));
-    } catch (...) {
-        sheet.UnlockBits(&data);
-        throw;
-    }
-    sheet.UnlockBits(&data);
-    g::Bitmap badge(48, 48, PixelFormat32bppPARGB);
-    {
-        g::Graphics graphics(&badge);
-        quality(graphics);
-        graphics.Clear(g::Color(0, 0, 0, 0));
-        drawPortrait(graphics, *portrait, 0, 0, 48);
-    }
-    badge.GetHICON(&icon);
-}
-
 void drawPortrait(g::Graphics& graphics, g::Bitmap& portrait, float x, float y, float size) {
     const float w = static_cast<float>(portrait.GetWidth());
     const float h = static_cast<float>(portrait.GetHeight());

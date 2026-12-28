@@ -1,72 +1,307 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { decode } from '../assets/tools/png.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
-const { schema, id, version, cell, columns, rows, actions, transitions, cellMap } = read('assets/starmoon/manifest.json');
-assert.deepEqual([schema, id, version, cell, columns, rows], [2, 'H.starmoon', '0.5.0', 256, 8, 29]);
-assert.ok(Array.isArray(actions) && actions.length === 26);
-// 动作格与过渡格分开计数。即使总数一致，也不能移动动作之间的分界。
-const starts = [0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103,
-  111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223];
-for (const [i, action] of actions.entries()) {
-  assert.deepEqual([action.code, action.start, action.count], [i + 1, starts[i], starts[i + 1] - starts[i]]);
-}
-const frames = starts.at(-1);
-assert.deepEqual(transitions, [
-  { id: 'settle', start: 223, count: 4, fps: 24 },
-  { id: 'turn', start: 227, count: 4, fps: 24 },
-  { id: 'stalk', start: 231, count: 4, fps: 24 },
-  { id: 'miss', start: 235, count: 4, fps: 24 },
-]);
-const transitionTiles = transitions.flatMap(({ start, count }) =>
-  Array.from({ length: count }, (_, i) => start + i));
-const tiles = rows * columns;
-// 同时核对逻辑格顺序和复用目标，不能仅看取值范围或去重后的格数。
-const expected = Array.from({ length: tiles }, (_, i) => i);
-expected.splice(46, 0, 0);
-for (const tile of [150, 162, 174, 186, 198, 210]) expected.splice(tile, 0, 94);
-assert.deepEqual(cellMap, expected);
+const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
+const unique = values => [...new Set(values)].sort((a, b) => a - b);
+const reduced = action => action.reduced ?? action.frames[0];
+const frames = actions => unique(actions.flatMap(a => [...a.frames, reduced(a)]));
 
-function checkFrames(report, actionFrames) {
-  assert.equal(actionFrames, frames);
-  assert.equal(report.physical_tiles, tiles);
-  assert.equal(report.transition_tiles, transitionTiles.length);
-  assert.deepEqual(report.transition_seen, transitionTiles);
-  for (const [field, min] of [['tease_far_dx_pt', 128], ['tease_run_dx_pt', 48]]) {
-    assert.ok(Number.isFinite(report[field]) && report[field] >= min, field);
-  }
-  for (const [field, min] of [['tease_miss_floor', 4], ['tease_miss_ledge', 2]]) {
-    assert.ok(Number.isSafeInteger(report[field]) && report[field] >= min, field);
-  }
+function fields(actual, expected) {
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
 }
 
-if (process.platform === 'win32') {
-  const files = globSync('dist/windows-test/*/report.json');
-  assert.equal(files.length, 1);
-  const report = read(files[0]);
-  assert.equal(report.passed, true);
-  assert.equal(report.hidden, true);
-  assert.equal(report.actions, actions.length);
-  checkFrames(report, report.tiles);
-  if ('chaseTiles' in report) assert.equal(report.chaseTiles, 16);
-  assert.equal(report.reopens, 3);
-} else {
-  assert.equal(process.platform, 'darwin');
-  const report = read('dist/mac-selftest/results.json');
-  assert.equal(report.result, 'passed');
-  assert.ok(Number.isInteger(report.assertions) && report.assertions > 0);
-  assert.equal(report.profile_reopens, 3);
-  assert.equal(report.visible_windows_at_exit, 0);
-  checkFrames(report, report.atlas_frames);
-  if ('chase_landing_dx_pt' in report) {
-    // 两档各自按靠近、反向上挑、两拨一小扑、头顶的顺序记相对位移。
-    const goals = [-61.6, -57.6, -14.4, 0, ...[61.6, -57.6, 14.4, 0].map(x => x * 104 / 96)];
-    const landings = report.chase_landing_dx_pt;
-    assert.ok(Array.isArray(landings) && landings.length === goals.length);
-    goals.forEach((goal, i) => {
-      assert.ok(Number.isFinite(landings[i]) && Math.abs(landings[i] - goal) < 0.01,
-        `chase_landing_dx_pt[${i}]`);
+function readReport(file) {
+  const report = read(file);
+  const retired = /chase|tease|wave|stalk|^miss|play_?round|repeat_?play|pointer|cursor|mouse_?(reads|samples)/i;
+  for (const key of Object.keys(report)) {
+    if (key !== 'pointer_delay_ms') assert.doesNotMatch(key, retired, `${file}: retired evidence ${key}`);
+  }
+  return report;
+}
+
+// Only the fixture checks below depend on a particular set of actions or menu items.
+function pack(file) {
+  const m = read(file);
+  assert.equal(m.schema, 3);
+  const clips = new Map(m.actions.map(a => [a.id, a]));
+  assert.equal(clips.size, m.actions.length, 'duplicate clip');
+  const clip = id => {
+    assert.ok(clips.has(id), `unknown clip ${id}`);
+    return clips.get(id);
+  };
+  const event = key => clip(m.events[key]);
+  for (const id of Object.values(m.events)) clip(id);
+  const resolve = entry => {
+    assert.equal(['invite', 'clip', 'event'].filter(key => key in entry).length, 1);
+    if (entry.invite) return event('invite.offer');
+    return entry.clip ? clip(entry.clip) : event(entry.event);
+  };
+  const manual = (m.manual ?? []).map(resolve);
+  const autonomy = (m.autonomy ?? []).map(resolve);
+  const count = m.columns * m.rows;
+  assert.ok(Number.isInteger(count) && count > 0 && count <= 4096, 'physical tile count');
+  const map = m.cellMap ?? range(0, count);
+  for (const tile of map) assert.ok(Number.isInteger(tile) && tile >= 0 && tile < count, 'physical tile');
+  const physical = tile => {
+    assert.ok(Number.isInteger(tile) && tile >= 0 && tile < map.length, 'logical tile');
+    return map[tile];
+  };
+  for (const action of m.actions) {
+    assert.ok(Array.isArray(action.frames) && action.frames.length, action.id);
+    if ('reduced' in action) physical(action.reduced);
+  }
+  const actionFrames = frames(m.actions);
+  const transitions = unique(m.transitions?.path ?? []);
+  const used = unique([...actionFrames, ...transitions].map(physical));
+  return { m, event, resolve, manual, autonomy, physical, used, actionFrames, transitions };
+}
+
+function starmoon() {
+  const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
+  fields(m, {
+    id: 'H.starmoon', version: '0.6.0', displayName: '星月龙猫', defaultName: '星月',
+    cell: 256, columns: 11, rows: 19, baseline: 250, facing: 'right', hit: 'alpha',
+  });
+  const codes = unique(m.actions.map(a => a.legacyAction));
+  assert.deepEqual(codes, [...range(1, 20), ...range(21, 27)]);
+  assert.deepEqual(m.actions.map(a => a.legacyAction), codes.flatMap(code => code === 21 ? [21, 21] : [code]));
+  // 21 covers the invitation and its answer. Landing references 46 only in reduced mode.
+  const starts = [0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103,
+    111, 119, 127, 135, 147, 159, 171, 183, 195, 207];
+  const byCode = code => m.actions.filter(a => a.legacyAction === code);
+  codes.forEach((code, i) => assert.deepEqual(frames(byCode(code)), range(starts[i], starts[i + 1]), `action ${code}`));
+  assert.deepEqual(byCode(21), [event('invite.offer'), event('invite.hit')]);
+  assert.deepEqual([event('invite.offer').id, event('invite.hit').id], ['touch.highfive', 'touch.answer']);
+  assert.deepEqual(actionFrames, range(0, 207));
+  assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
+  assert.deepEqual(used, range(0, 209));
+  const expected = range(0, used.length);
+  expected.splice(46, 0, 0);
+  for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
+  assert.deepEqual(m.cellMap, expected);
+
+  assert.deepEqual(m.manual.map(item => item.label), ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷嚏']);
+  assert.deepEqual(m.manual.map(item => item.legacyEvent), range(21, 27));
+  assert.deepEqual(manual.map(a => a.legacyAction), m.manual.map(item => item.legacyEvent));
+  assert.equal(m.manual[0].invite, true);
+  const shows = frames([...manual, event('invite.hit')]);
+  const automatic = autonomy.filter(a => manual.includes(a)).map(a => a.legacyAction);
+  assert.deepEqual(automatic, range(22, 27));
+  const live = ['touch.paw', 'pose.sit', 'pose.loaf', 'hover.greet', 'travel.run'].map(event);
+  const pounce = autonomy.find(a => a.id === 'h.pounce');
+  assert.equal(pounce?.legacyAction, 19);
+  assert.deepEqual(live.map(a => a.legacyAction), [2, 15, 16, 17, 18]);
+  const replies = ['greet', 'affection', 'joke'].map(group => m.replies[group].length);
+  assert.deepEqual(replies, [4, 4, 4]);
+  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies,
+    live: frames([...live, pounce]), swats: frames([event('touch.paw')]) };
+}
+
+function near(actual, expected, tolerance, field) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance, `${field}: ${actual} ≈ ${expected}`);
+}
+
+function series(values, targets, tolerance, field) {
+  assert.ok(Array.isArray(values) && values.length === targets.length, field);
+  targets.forEach((target, i) => near(values[i], target, tolerance, `${field}[${i}]`));
+}
+
+function checkGlide(r, mac) {
+  // Unobstructed release at y=250, H=720, vx=±640 and vy=-640, right/left at each size.
+  series(r.glide_tail_pt, [35.72233, 35.72233, 38.62977, 38.62977], 0.001, 'glide_tail_pt');
+  series(r.glide_last_quarter, [0.13474, 0.13474, 0.13183, 0.13183], 0.0001, 'glide_last_quarter');
+  near(mac ? r.glide_final_pt_per_second : r.glideSpeed, 176, 1, 'glide speed');
+  // Five ground throws. The hosts sample the apex and touchdown at different intervals.
+  const speeds = [640, 800, 1100, 1600, 2100];
+  assert.deepEqual(mac ? r.throw_axis_pt_per_second : r.throws.map(t => t.speed), speeds);
+  series(mac ? r.throw_reach_pt : r.throws.map(t => t.travel),
+    [270.97453, 307.41523, 348.72773, 385.42599, 406.00479], 0.01, 'throw reach');
+  series(mac ? r.throw_rise_pt : r.throws.map(t => t.rise), [81.92, 98, 119.02, 139.90, 152.27], 0.01, 'throw rise');
+  series(mac ? r.throw_flight_ms : r.throws.map(t => t.duration), [886, 1007, 1162, 1314, 1402], 1, 'throw duration');
+  const floor = mac ? 644 : 624;
+  series(mac ? r.arc_apex : r.arcApex, [524.05356, floor - 81.92], 0.1, 'gesture apex');
+  series(mac ? r.arc_landing : r.arcLanding, [670.97453, floor], 0.01, 'gesture landing');
+}
+
+const macPreviews = `
+  actions adoption adoption-dark edge.climb edge.hang edge.peek-left edge.peek-right h.flutter h.pounce
+  h.sneeze h.starplay help help-compact idle.front idle.loaf idle.look idle.rest idle.wash idle.yawn
+  interaction interaction-dark interaction-reply interaction-with-pet live-actions performances pet pet-pat
+  play.roll rename run.edge swat touch.highfive touch.hover touch.swat transitions window-follow window-glide
+  window-landing window-occluded window-run window-walk`.trim().split(/\s+/);
+const winPreviews = `
+  adoption pet pat chat glide wall-catch rename help pet-150 look starplay rest peek-left peek-right climb
+  hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
+  window-occluded transitions`.trim().split(/\s+/);
+
+function checkPreviews(directory, names) {
+  for (const name of names) {
+    const file = join(directory, name + '.png');
+    const { data } = decode(readFileSync(file), false);
+    // Screen-sized sheets may be opaque. Every preview needs more than a flat background.
+    const first = data.readUInt32BE(0);
+    let i = 0;
+    while (i < data.length && (data[i + 3] < 8 || data.readUInt32BE(i) === first)) i += 4;
+    assert.ok(i < data.length, file);
+  }
+}
+
+function checkDefault(mac) {
+  const s = starmoon();
+  const files = mac ? ['dist/mac-selftest/results.json'] : globSync('dist/windows-test/*/report.json');
+  assert.equal(files.length, 1, 'expected a single native report');
+  const directory = dirname(files[0]);
+  const r = readReport(files[0]);
+  fields(r, {
+    physical_tiles: s.used.length, transition_tiles: s.transitions.length, transition_seen: s.transitions,
+    pointer_delay_ms: 0, hover_gate_ms: 200,
+  });
+  checkGlide(r, mac);
+  if (mac) {
+    fields(r, {
+      result: 'passed', profile_reopens: 3, visible_windows_at_exit: 0, sizes_pt: [96, 104], render_scales: [1, 2],
+      actions: s.codes, atlas_frames: s.actionFrames.length, live_tiles: s.live, performance_tiles: s.shows,
+      performance_reduced_tiles: s.manual.map(reduced), performance_drag_interruptions: s.manual.length,
+      autonomous_performances: s.automatic, unique_replies_per_button: s.replies,
+      hover_invite_ms: 1200, highfive_withdraw_ms: 3717, passive_elapsed_ms: 360000, window_source: 'synthetic',
+      wall_contact_ms: [253, 253, 242, 242], glide_wall_contact_ms: [780, 780, 719, 719], glide_ledge_catches: 4,
     });
+    series(r.glide_reach_pt, [508.83118, 508.83118, 517.13325, 517.13325], 0.01, 'glide_reach_pt');
+    for (const key of ['assertions', 'touch_clicks', 'touch_pixel_samples', 'first_floor_activity_ms',
+      'transition_presses', 'windowserver_body_hits', 'windowserver_clear_passes']) {
+      assert.ok(Number.isInteger(r[key]) && r[key] > 0, key);
+    }
+    // The separate --self-test-windows route is not part of the standard CI invocation.
+    const windows = join(directory, 'windowserver.json');
+    if (existsSync(windows)) fields(readReport(windows), {
+      result: 'passed', visible_windows_at_exit: 0, window_source: 'WindowServer-owned',
+      paused_floor_wakeups_400ms: 0, reduced_floor_wakeups_400ms: 0, support_reads_600ms: 2,
+    });
+  } else {
+    fields(r, {
+      passed: true, abi: 1, hidden: true, upgraded: true, reopens: 3, actions: s.codes.length,
+      tiles: s.actionFrames.length, swatTiles: s.swats.length, performanceTiles: s.shows.length,
+      replies: s.replies.reduce((a, b) => a + b), panels: 4, clockTestMs: 360000, pngs: winPreviews.length,
+      zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
+    });
+    assert.ok(Number.isInteger(r.autonomousShows) && r.autonomousShows >= 15, 'autonomousShows');
+    assert.ok(Number.isInteger(r.firstFloorActivityMs) && r.firstFloorActivityMs > 0, 'firstFloorActivityMs');
+    assert.ok(Number.isInteger(r.flightSamples) && Number.isInteger(r.flightTicks) &&
+      r.flightSamples > 0 && r.flightSamples * 3 < r.flightTicks, 'flightSamples');
   }
-  if ('actions' in report) assert.deepEqual(report.actions, actions.map(a => a.code));
+  checkPreviews(directory, mac ? macPreviews : winPreviews);
 }
+
+const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
+
+// These fixtures use short non-looping clips, with no joins. At the end of a
+// performance the first idle frame is visible. An ordinary pat lasts 700 ms.
+function replay(action, { event, physical }, still) {
+  const sit = event('pose.sit');
+  const stops = [];
+  for (const i of action.frames.keys()) {
+    stops.push(action.ms ? (stops.at(-1) ?? 0) + action.ms[i] : Math.ceil((i + 1) * 1000 / action.fps));
+  }
+  const duration = action === event('touch.pat') ? 700 : stops.at(-1);
+  const tiles = [], clips = [], next = [];
+  for (const t of samples) {
+    const done = t >= duration;
+    const index = stops.findIndex(stop => t < stop);
+    const tile = done ? sit.frames[0] : still ? reduced(action) : action.frames.at(index);
+    tiles.push(physical(tile));
+    clips.push(done ? sit.id : action.id);
+    if (done) next.push(still ? 0 : Math.ceil(1000 / sit.fps));
+    else next.push(still ? Math.min(250, duration - t) : (stops[index] ?? duration) - t);
+  }
+  return { tiles, clips, next };
+}
+
+function checkGridImage(file, color) {
+  const { data, width, height } = decode(readFileSync(file), false);
+  assert.deepEqual([width, height], [96, 96], file);
+  // Scale the fixture's [24,104) × [16,112) rectangle from 128 to 96 pt.
+  // Allow the native interpolation fringe, but verify the entire silhouette and fill.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const inside = x >= 18 && x < 78 && y >= 12 && y < 84;
+      assert.equal(data[i + 3] >= 128, inside, file);
+      if (x < 16 || x >= 80 || y < 10 || y >= 86) assert.equal(data[i + 3], 0, file);
+      if (x >= 20 && x < 76 && y >= 14 && y < 82) {
+        assert.equal(data[i + 3], 255, file);
+        for (let c = 0; c < 3; c++) assert.ok(Math.abs(data[i + c] - color[c]) <= 2, file);
+      }
+    }
+  }
+}
+
+function checkGrid(stage, mac) {
+  const grid = pack(`assets/tests/fixtures/grid-${stage}.json`);
+  const { m, event, manual, physical } = grid;
+  const expanded = stage === 'b';
+  fields(m, {
+    id: 'test.grid', defaultName: '校验', displayName: '校验', version: expanded ? '1.1.0' : '1.0.0',
+    cell: 128, columns: 3, rows: expanded ? 3 : 2, baseline: 112, welcome: '测试',
+  });
+  assert.deepEqual(m.replies.greet.map(item => item.text), [expanded ? '{name}扩展' : '{name}基础']);
+  const labels = m.manual.map(item => item.label);
+  assert.deepEqual(labels, expanded ? ['闪烁', '变色'] : ['闪烁']);
+  const ids = manual.map(a => a.id);
+  assert.deepEqual(ids, expanded ? ['blink', 'flash'] : ['blink']);
+  const sit = event('pose.sit');
+  const hold = m.events['drag.hold'] ? event('drag.hold') : sit;
+  assert.deepEqual([sit.id, hold.id], ['sit', expanded ? 'hold' : 'sit']);
+  const touch = (x, y) => {
+    const zone = m.zones[sit.zones].find(({ rect: [l, t, r, b] }) => x >= l && x < r && y >= t && y < b);
+    return event(zone?.event ?? 'touch.pat');
+  };
+  const menu = manual.at(-1), face = touch(0.43, 0.42), zone = touch(0.32, 0.72);
+  assert.equal(face, menu);
+  assert.equal(zone.id, expanded ? 'flash' : 'tap');
+  assert.equal(physical(hold.frames[0]), expanded ? 7 : 0);
+  const directory = join('dist/pack-test', stage);
+  const r = readReport(join(directory, 'report.json'));
+  fields(r, {
+    passed: true, id: m.id, default_name: m.defaultName, cell: m.cell, columns: m.columns, rows: m.rows,
+    baseline: m.baseline, menu: labels, samples_ms: samples, menu_clip: menu.id, face_clip: face.id,
+    zone_clip: zone.id, end_clip: sit.id, alpha_hit: true, corner_passthrough: true,
+    hold_tile: physical(hold.frames[0]),
+  });
+  if (mac) fields(r, { version: m.version, menu_first_clips: ids, reduced_clip: menu.id });
+  for (const key of mac ? ['ledge_error_pt', 'ledge_error_104_pt'] : ['ledge_error_pt']) {
+    assert.ok(Number.isFinite(r[key]) && r[key] >= 0 && r[key] <= 1e-6, key);
+  }
+  const probes = { menu, face, zone, reduced: menu };
+  // Newer Mac runs also replay both facings and the opposite side of the custom zone.
+  if (mac && ('turned_zone_clip' in r || 'greet_reply' in r)) {
+    const [greet] = m.replies.greet;
+    fields(r, {
+      greet_reply: greet.text.replace('{name}', m.defaultName), greet_clip: grid.resolve(greet).id,
+      can_walk: false, can_run: false, autonomous_moved: false,
+      turned_zone_flipped: !r.zone_flipped, opposite_clip: 'tap', turned_zone_clip: zone.id,
+    });
+    assert.equal(typeof r.zone_flipped, 'boolean');
+    assert.ok(Array.isArray(r.autonomous_starts) && r.autonomous_starts.length === 2);
+    assert.deepEqual(new Set(r.autonomous_starts), new Set(grid.autonomy.map(a => a.id)));
+    probes.turned_zone = zone;
+    probes.opposite = touch(0.68, 0.72);
+  }
+  for (const [key, action] of Object.entries(probes)) {
+    const { tiles, clips, next } = replay(action, grid, key === 'reduced');
+    fields(r, { [key + '_tiles']: tiles });
+    if (mac) fields(r, { [key + '_clips']: clips, [key + '_next_ms']: next });
+  }
+  assert.equal(r.menu_tiles[0], expanded ? 6 : 4);
+  for (const name of ['menu', 'face']) {
+    checkGridImage(join(directory, name + '.png'), expanded ? [99, 143, 238] : [255, 119, 81]);
+  }
+}
+
+assert.ok(['darwin', 'win32'].includes(process.platform), 'expected a native desktop host');
+const mac = process.platform === 'darwin';
+checkDefault(mac);
+checkGrid('a', mac);
+checkGrid('b', mac);

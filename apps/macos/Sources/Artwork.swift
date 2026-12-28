@@ -37,130 +37,66 @@ final class Sprite {
 
 @MainActor
 final class Artwork {
-    private struct Manifest: Decodable {
-        struct Action: Decodable {
-            let id: String
-            let code, start, count, fps: Int
-            let loop: Bool
-        }
-        struct Transition: Decodable, Equatable {
-            let id: String
-            let start, count, fps: Int
-        }
-        let id, version, facing, hit: String
-        let schema, cell, columns, rows, baseline: Int
-        let cellMap: [Int]
-        let actions: [Action]
-        let transitions: [Transition]
-
-        @MainActor func validate() throws {
-            guard schema == 2, id == "H.starmoon", version == "0.5.0",
-                  facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 29, baseline == 250,
-                  transitions == [.init(id: "settle", start: 223, count: 4, fps: 24),
-                                  .init(id: "turn", start: 227, count: 4, fps: 24),
-                                  .init(id: "stalk", start: 231, count: 4, fps: 24),
-                                  .init(id: "miss", start: 235, count: 4, fps: 24)],
-                  cellMap.count == Artwork.tileCount,
-                  cellMap.enumerated().allSatisfy({ tile, physical in
-                      (0..<(columns * rows)).contains(physical) && physical == pv_physical_tile(UInt32(tile))
-                  }),
-                  actions.count == Artwork.clips.count else {
-                throw PetError.invalidArt
-            }
-            for (index, action) in actions.enumerated() {
-                let clip = Artwork.clips[index]
-                guard action.id == clip.id, action.code == index + 1,
-                      action.start == clip.tiles.lowerBound, action.count == clip.tiles.count,
-                      action.fps == clip.fps, action.loop == clip.loop else { throw PetError.invalidArt }
-            }
-        }
-    }
-
-    static let clips: [(id: String, tiles: Range<Int>, fps: Int, loop: Bool)] = [
-        ("idle.stand", 0..<4, 4, true), ("touch.swat", 4..<8, 10, false),
-        ("walk.edge", 8..<18, 24, true), ("touch.pat", 18..<25, 24, false),
-        ("drag.hold", 25..<30, 24, true), ("fall", 30..<34, 24, true),
-        ("h.glide", 34..<42, 24, true), ("land", 42..<47, 24, false),
-        ("idle.look", 47..<55, 8, false), ("h.starplay", 55..<63, 8, false),
-        ("idle.rest", 63..<71, 4, false), ("edge.peek", 71..<79, 4, true),
-        ("edge.climb", 79..<87, 12, true), ("edge.hang", 87..<95, 6, true),
-        ("idle.front", 95..<103, 4, true), ("idle.loaf", 103..<111, 4, true),
-        ("touch.hover", 111..<119, 8, false), ("run.edge", 119..<127, 24, true),
-        ("h.pounce", 127..<135, 8, false), ("touch.chase", 135..<151, 24, false),
-        ("touch.highfive", 151..<163, 12, false), ("idle.wash", 163..<175, 8, false),
-        ("idle.yawn", 175..<187, 8, false), ("play.roll", 187..<199, 8, false),
-        ("h.flutter", 199..<211, 12, false), ("h.sneeze", 211..<223, 12, false)
-    ]
-    static let transitionTiles = clips.last!.tiles.upperBound..<239
-    static let tileCount = transitionTiles.upperBound
+    let pack: CharacterPack
+    let menuLabels: [String]
     let portrait: NSImage
     private let atlas: CGImage
-    private let cellMap: [Int]
-    private var sprites: [Int: Sprite] = [:]
-    private var cacheOrder: [Int] = []
+    private var sprites: [UInt32: Sprite] = [:]
+    private var cacheOrder: [UInt32] = []
     private var pixelSide = 0
 
     init(directory: URL) throws {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent("manifest.json")),
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else {
-            throw PetError.invalidArt
-        }
-        try manifest.validate()
-        cellMap = manifest.cellMap
-        func source(_ file: String) -> CGImageSource? {
-            CGImageSourceCreateWithURL(directory.appendingPathComponent(file) as CFURL, nil)
-        }
-        let thumbnail: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                          kCGImageSourceThumbnailMaxPixelSize: 600,
-                                          kCGImageSourceShouldCacheImmediately: true]
-        guard let atlasFile = source("atlas.png"),
-              let properties = CGImageSourceCopyPropertiesAtIndex(atlasFile, 0, nil) as? [CFString: Any],
-              properties[kCGImagePropertyPixelWidth] as? Int == manifest.cell * manifest.columns,
-              properties[kCGImagePropertyPixelHeight] as? Int == manifest.cell * manifest.rows,
-              let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0,
-                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
-              sheet.width == manifest.cell * manifest.columns, sheet.height == manifest.cell * manifest.rows,
-              let portraitFile = source("portrait.png"),
-              let photo = CGImageSourceCreateThumbnailAtIndex(portraitFile, 0, thumbnail as CFDictionary) else {
-            throw PetError.invalidArt
-        }
-        atlas = sheet
+        let directory = try PackDirectory(directory)
+        let pack = try CharacterPack(directory)
+        self.pack = pack
+        menuLabels = (0..<pack.info.menu_count).map { pack.text(PV_TEXT_MENU_LABEL, $0) }
+        atlas = try pack.image(in: directory, atlas: true)
+        let photo = try pack.image(in: directory, atlas: false)
+        guard Self.visible(photo) else { throw PetError.pack("portrait.png 缺少可见头像。") }
         portrait = NSImage(cgImage: photo, size: NSSize(width: photo.width, height: photo.height))
+        for p in 0..<pack.info.physical_count where pv_pack_uses_tile(pack.handle, p) != 0 {
+            guard let image = crop(p), Self.visible(image) else {
+                throw PetError.pack("atlas.png 第 \(p) 格缺少可见主体。")
+            }
+        }
+    }
+
+    private static func visible(_ image: CGImage) -> Bool {
+        let w = image.width, h = image.height
+        guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: 2 * w, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data else { return false }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let pixels = UnsafeRawBufferPointer(start: bytes, count: 2 * w * h)
+        return stride(from: 1, to: pixels.count, by: 2).contains { pixels[$0] >= 8 }
     }
 
     static func bundled() throws -> Artwork {
-        guard let root = Bundle.main.resourceURL else { throw PetError.invalidArt }
+        guard let root = Bundle.main.resourceURL else { throw PetError.pack("无法打开内置角色。") }
         return try Artwork(directory: root.appendingPathComponent("starmoon"))
     }
 
-    /// 动作编号决定交互。显示格与朝向由核心逐帧给出，过渡期间也只取这一张。
-    static func tile(for frame: PvFrame) -> Int? {
-        let index = Int(frame.action) - 1
-        let tile = Int(frame.tile)
-        guard clips.indices.contains(index), frame.facing_left <= 1 else { return nil }
-        if transitionTiles.contains(tile) {
-            return frame.reduced == 0 && frame.next_ms > 0 ? tile : nil
-        }
-        return clips[index].tiles.contains(tile) ? tile : nil
+    private func crop(_ physical: UInt32) -> CGImage? {
+        let cell = Int(pack.info.cell), columns = Int(pack.info.columns), p = Int(physical)
+        let rect = CGRect(x: (p % columns) * cell, y: (p / columns) * cell, width: cell, height: cell)
+        return atlas.cropping(to: rect)
     }
 
-    func sprite(tile: Int, pixels: Int) -> Sprite? {
-        guard cellMap.indices.contains(tile), (1...512).contains(pixels) else { return nil }
+    func sprite(physical: UInt32, pixels: Int) -> Sprite? {
+        guard physical < pack.info.physical_count, (1...512).contains(pixels) else { return nil }
         if pixelSide != pixels {
             sprites.removeAll(keepingCapacity: true)
             cacheOrder.removeAll(keepingCapacity: true)
             pixelSide = pixels
         }
-        // 逻辑帧共用收势。绘制和命中使用同一份物理格，缩放后的像素最多缓存 4 MiB。
-        let index = cellMap[tile]
-        if let cached = sprites[index] { return cached }
-        let rect = CGRect(x: (index % 8) * 256, y: (index / 8) * 256, width: 256, height: 256)
-        guard let cell = atlas.cropping(to: rect), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
+        if let cached = sprites[physical] { return cached }
+        guard let cell = crop(physical), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
         let limit = min(24, 4 * 1024 * 1024 / (pixels * pixels * 4))
         if cacheOrder.count >= limit { sprites.removeValue(forKey: cacheOrder.removeFirst()) }
-        cacheOrder.append(index)
-        sprites[index] = sprite
+        cacheOrder.append(physical)
+        sprites[physical] = sprite
         return sprite
     }
 }

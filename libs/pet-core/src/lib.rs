@@ -1,9 +1,11 @@
 //! Shared, offline behaviour and storage for the native PetVerse clients.
 
 mod action;
+mod api;
+mod flags;
+mod pack;
 mod pet;
 mod physics;
-mod pointer;
 mod routine;
 mod store;
 #[cfg(test)]
@@ -15,9 +17,12 @@ use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
-use action::Action;
+use action::Event;
+use api::Ticket;
+use pack::Pack;
 use pet::Pet;
 use physics::Bounds;
+use std::sync::Arc;
 use store::{Store, nickname};
 use windows::{MAX_WINDOWS, PvWindow, Windows};
 
@@ -37,7 +42,19 @@ struct PvFrame {
     reduced: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PvFrameEx {
+    base: PvFrame,
+    physical: u32,
+    clip: u32,
+    flags: u32,
+    zone_set: u32,
+}
+
 struct Session {
+    pack: Arc<Pack>,
+    tickets: [Option<Ticket>; 2],
     store: Store,
     pet: Option<Pet>,
     area: Option<Bounds>,
@@ -46,17 +63,59 @@ struct Session {
 
 impl Session {
     fn open(path: &str) -> Option<Self> {
+        Self::with_pack(path, pack::bundled()?)
+    }
+
+    fn with_pack(path: &str, pack: Arc<Pack>) -> Option<Self> {
         if path.trim().is_empty() {
             return None;
         }
         let store = Store::open(path).ok()?;
-        let pet = store.load().ok()?.map(|p| Pet::new(p, None, false));
+        let pet = store
+            .load()
+            .ok()?
+            .map(|p| Pet::with_pack(p, None, false, pack.clone()));
         Some(Self {
             store,
             pet,
             area: None,
-            pending_windows: Windows::default(),
+            pending_windows: Windows::new(pack.info),
+            pack,
+            tickets: [None; 2],
         })
+    }
+
+    fn step(&mut self, ms: u32) -> PvFrameEx {
+        if let Some(pet) = &mut self.pet {
+            pet.advance(ms);
+            pet.display()
+        } else {
+            PvFrameEx {
+                base: PvFrame {
+                    action: self.pack.clips[self.pack.key(Event::Stand)].code,
+                    size: 96.,
+                    ..PvFrame::default()
+                },
+                physical: u32::MAX,
+                clip: u32::MAX,
+                ..PvFrameEx::default()
+            }
+        }
+    }
+
+    fn reward(&mut self) {
+        let Some(pet) = self.pet.as_mut() else {
+            return;
+        };
+        if pet.reward_due() {
+            let mood = (pet.profile.mood + 5).min(100);
+            let habit = (pet.profile.habit + 1).min(20);
+            if (mood != pet.profile.mood || habit != pet.profile.habit)
+                && self.store.reward(mood, habit)
+            {
+                pet.rewarded(mood, habit);
+            }
+        }
     }
 
     fn event(&mut self, kind: u32) {
@@ -66,22 +125,16 @@ impl Session {
                 let accepted = if kind == 1 {
                     pet.pat()
                 } else {
-                    let gestures = [Action::Sneeze, Action::Roll, Action::Flutter, Action::Swat];
+                    let gestures = [Event::Face, Event::Belly, Event::Wing, Event::Paw];
                     pet.touch(gestures[kind as usize - 28])
                 };
-                if accepted && pet.reward_due() {
-                    let mood = (pet.profile.mood + 5).min(100);
-                    let habit = (pet.profile.habit + 1).min(20);
-                    if (mood != pet.profile.mood || habit != pet.profile.habit)
-                        && self.store.reward(mood, habit)
-                    {
-                        pet.profile.mood = mood;
-                        pet.profile.habit = habit;
-                    }
+                if accepted {
+                    pet.interrupt();
+                    self.reward();
                 }
             }
             2..=4 => {
-                pet.gesture([Action::Walk, Action::Front, Action::Stand][kind as usize - 2]);
+                pet.gesture([Event::Walk, Event::Front, Event::Stand][kind as usize - 2]);
             }
             5..=10 => {
                 let mut prefs = pet.profile.prefs;
@@ -98,44 +151,15 @@ impl Session {
             13 => pet.recover(),
             14 | 15 => pet.hover(kind == 14),
             16 => {
-                pet.gesture(Action::Run);
+                pet.gesture(Event::Run);
             }
             21..=26 => {
-                let shows = [
-                    Action::HighFive,
-                    Action::Wash,
-                    Action::Yawn,
-                    Action::Roll,
-                    Action::Flutter,
-                    Action::Sneeze,
-                ];
-                pet.gesture(shows[kind as usize - 21]);
+                pet.legacy(kind);
             }
             _ => (),
         }
     }
 }
-
-const REPLIES: [[(&str, Action); 4]; 3] = [
-    [
-        ("我叫{}。我的尾巴也想跟你打个招呼！", Action::Pat),
-        ("嗨，给你留了个位置，挨着我的小翅膀。", Action::Front),
-        ("听见啦！两只耳朵一起答的。", Action::Pat),
-        ("你好呀。今天的第一颗星，咱们一起找吧。", Action::Front),
-    ],
-    [
-        ("头顶还有一小撮毛，想让你顺一顺。", Action::Pat),
-        ("挨着你坐会儿，尾巴就不乱跑啦。", Action::Front),
-        ("嘘，听见呼噜声了吗？是我偷偷开的。", Action::Pat),
-        ("我把爪子捂热了，分你一只。", Action::Front),
-    ],
-    [
-        ("我以为月亮是块饼，咬了一口……月牙就有啦！", Action::Front),
-        ("我给影子放了一天假。它非要跟我去玩。", Action::Front),
-        ("月亮问我几斤重。我说，得先把月光抖掉。", Action::Pat),
-        ("我数羊数到一半，羊说，轮到我数龙猫了。", Action::Front),
-    ],
-];
 
 // C callers own all argument storage and serialize calls on each live handle.
 // A non-null string must be readable through its NUL. A non-null output must
@@ -199,7 +223,9 @@ unsafe extern "C" fn pv_close(ctx: Handle) {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
     with_session(ctx, -1, |s| {
-        let Some(name) = unsafe { input(name) }.and_then(|n| nickname(n, true)) else {
+        let Some(name) =
+            unsafe { input(name) }.and_then(|n| nickname(n, Some(s.pack.default_name())))
+        else {
             return -1;
         };
         if s.pet.is_some() {
@@ -208,8 +234,11 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
         let Ok(profile) = s.store.adopt(name) else {
             return -1;
         };
-        let mut pet = Pet::new(profile, s.area, true);
-        pet.set_windows(std::mem::take(&mut s.pending_windows));
+        let mut pet = Pet::with_pack(profile, s.area, true, s.pack.clone());
+        pet.set_windows(std::mem::replace(
+            &mut s.pending_windows,
+            Windows::new(s.pack.info),
+        ));
         s.pet = Some(pet);
         0
     })
@@ -218,7 +247,7 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_rename(ctx: Handle, name: *const c_char) -> i32 {
     with_session(ctx, -1, |s| {
-        let Some(name) = unsafe { input(name) }.and_then(|n| nickname(n, false)) else {
+        let Some(name) = unsafe { input(name) }.and_then(|n| nickname(n, None)) else {
             return -1;
         };
         let Some(pet) = s.pet.as_mut() else { return -1 };
@@ -280,17 +309,11 @@ unsafe extern "C" fn pv_support(ctx: Handle) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_pointer(ctx: Handle, x: f64, y: f64, valid: u32) {
-    with_session(ctx, (), |s| {
-        if let Some(pet) = &mut s.pet {
-            pet.pointer(x, y, valid);
-        }
-    })
-}
+extern "C" fn pv_pointer(_ctx: Handle, _x: f64, _y: f64, _valid: u32) {}
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_pointer_delay(ctx: Handle) -> u32 {
-    with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::pointer_delay))
+extern "C" fn pv_pointer_delay(_ctx: Handle) -> u32 {
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -330,15 +353,15 @@ unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capa
     with_session(ctx, 0, |s| {
         let Some(pet) = s.pet.as_mut() else { return 0 };
         let index = category as usize;
-        let Some(variants) = REPLIES.get(index) else {
+        let Some(variants) = s.pack.replies.get(index) else {
             return 0;
         };
-        let (line, action) = variants[pet.replies[index]];
-        let text = line.replace("{}", &pet.profile.name);
+        let line = &variants[pet.replies[index]];
+        let text = line.text.replace("{name}", &pet.profile.name);
         let bytes = unsafe { output(&text, buf, capacity) };
         if bytes > 0 {
             pet.replies[index] = (pet.replies[index] + 1) % variants.len();
-            pet.gesture(action);
+            pet.reply(line.motion);
         }
         bytes
     })
@@ -350,16 +373,7 @@ unsafe extern "C" fn pv_step(ctx: Handle, elapsed_ms: u32, out: *mut PvFrame) ->
         return -1;
     }
     with_session(ctx, -1, |s| {
-        let frame = if let Some(p) = &mut s.pet {
-            p.advance(elapsed_ms);
-            p.frame()
-        } else {
-            PvFrame {
-                action: Action::Stand as u32,
-                size: 96.,
-                ..PvFrame::default()
-            }
-        };
+        let frame = s.step(elapsed_ms).base;
         unsafe { out.write(frame) };
         0
     })

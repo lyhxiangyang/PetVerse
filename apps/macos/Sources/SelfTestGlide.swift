@@ -64,14 +64,14 @@ extension SelfTest {
 
     /// 通过同一个面板派发最后一段甩动。计时器和窗沿采样走实际调度，窗口全部来自局部夹具。
     func testGlide() throws {
-        let area = CGRect(x: 0, y: 0, width: 1000, height: 720)
+        let area = CGRect(x: 0, y: 0, width: 3000, height: 720)
         let desktop = Desktop(top: 720, displays: [.init(id: 7, frame: area, usable: area)])
         var time: TimeInterval = 10
         var windows: [PvWindow] = []
-        let engine = try Engine(storage: .memory, uptime: { time })
+        let engine = try Engine(art: art, storage: .memory, uptime: { time })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "滑翔测试领养失败")
-        let app = DesktopController(engine: engine, art: art, testDesktop: desktop) { _ in windows }
+        let app = DesktopController(engine: engine, testDesktop: desktop) { _ in windows }
         app.start()
         defer { app.stop() }
         app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
@@ -114,17 +114,18 @@ extension SelfTest {
             let reach = engine.frame.x - 400
             let ms = Int(((time - launch) * 1000).rounded())
             try expect(engine.frame.action == 8 && engine.frame.y == 624 && reach > (reaches.last ?? 0) &&
-                       reach < 400 && ms > (flights.last ?? 0), "滑翔距离和滞空时间没有随速度递增")
+                       ms > (flights.last ?? 0), "滑翔距离和滞空时间没有随速度递增")
             if speed == 640 {
-                try expect(abs(apex.x - 531.072) < 1 && abs(apex.y - 542.08) < 0.1 &&
-                           abs(reach - 288.5422) < 0.1 && abs(ms - 886) <= 2, "640 点每秒的惯性轨迹错误")
+                try expect(abs(apex.x - 524.05356) < 1 && abs(apex.y - 542.08) < 0.1 &&
+                           abs(reach - 270.97453) < 0.1 && abs(ms - 886) <= 2, "640 点每秒的惯性轨迹错误")
             } else if speed == 800 {
-                try expect(abs(rise - 98) < 0.1 && abs(reach - 320.4154) < 0.1 && abs(ms - 1007) <= 2,
+                try expect(abs(rise - 98) < 0.1 && abs(reach - 307.415) < 0.1 && abs(ms - 1007) <= 2,
                            "800 点每秒的惯性轨迹错误")
             } else if speed == 1600 {
-                try expect(abs(rise - 139.90) < 0.1 && abs(reach - 361.9174) < 0.1 && abs(ms - 1314) <= 2,
+                try expect(abs(rise - 139.90) < 0.1 && abs(reach - 385.426) < 0.1 && abs(ms - 1314) <= 2,
                            "1600 点每秒的惯性轨迹错误")
             }
+            if speed == 2100 { try expect(abs(reach - 406.00479) < 0.01, "高速斜上甩横移过早停止") }
             rises.append(rise)
             reaches.append(reach)
             flights.append(ms)
@@ -135,7 +136,7 @@ extension SelfTest {
         facts["throw_flight_ms"] = flights
 
         var shallowReaches: [Double] = []
-        for (vx, vy, distance) in [(240.0, -115.0, 32.408), (1800, -300, 91.145)] {
+        for (vx, vy, distance) in [(240.0, -115.0, 32.29094), (1800, -300, 88.65793)] {
             try toss(x: 400, y: 624, sign: 1, speed: vx, vy: vy)
             for _ in 0..<100 where engine.frame.action == 6 { try tick(limit: 0.002) }
             try expect(engine.frame.action == 7 && abs(engine.frame.y - 620) < 0.2,
@@ -147,21 +148,56 @@ extension SelfTest {
         }
         facts["shallow_throw_reach_pt"] = shallowReaches
 
+        var tails: [Double] = [], quarters: [Double] = [], totals: [Double] = []
         var contacts: [Int] = [], descendingContacts: [Int] = []
         var ledgeCatches = 0
         for size: CGFloat in [96, 104] {
             app.trigger(size == 96 ? .size96 : .size104)
             let floor = area.maxY - size
+            try toss(x: 1200, y: 250, sign: 0)
+            for _ in 0..<400 where engine.frame.flying {
+                try tick()
+                try expect(engine.frame.x == 1200, "纯竖抛发生横漂")
+            }
+            try expect(engine.frame.action == 8, "竖抛没有落地")
             for right in [true, false] {
                 let sign: CGFloat = right ? 1 : -1
                 let wall = right ? area.maxX - size : 0
                 windows = []
+                try toss(x: 1200, y: 250, sign: sign)
+                var xs = [engine.frame.x]
+                while engine.frame.flying && xs.count < 5000 {
+                    try expect(engine.step(1) && (engine.frame.x - xs.last!) * sign > 0, "宽场斜甩反向或提前停住")
+                    xs.append(engine.frame.x)
+                }
+                let duration = xs.count - 1
+                try expect(engine.frame.action == 8 && duration == (size == 96 ? 3011 : 2760), "斜甩落地时刻错误")
+                let total = abs(xs[duration] - xs[0])
+                let tail = abs(xs[duration] - xs[duration - 400])
+                let quarter = abs(xs[duration] - xs[duration * 3 / 4]) / total
+                try expect(abs(total - (size == 96 ? 508.83118 : 517.13325)) < 0.001 &&
+                           abs(tail - (size == 96 ? 35.72 : 38.63)) < 0.01 &&
+                           (0.12...0.26).contains(quarter), "滑翔尾段位移异常")
+                totals.append(total)
+                tails.append(tail)
+                quarters.append(quarter)
+                // Repeat the gesture with late wakeups through the production controller.
+                try toss(x: 1200, y: 250, sign: sign)
+                var t = 0
+                while t < duration {
+                    let dt = min(167, duration - t)
+                    time += Double(dt) / 1000
+                    t += dt
+                    app.advanceFrame()
+                    try expect(abs(engine.frame.x - xs[t]) < 1e-6 && engine.frame.flying == (t < duration),
+                               "低帧率下的斜甩轨迹与逐毫秒回放不符")
+                }
                 try toss(x: wall - sign * 100, y: 400, sign: sign)
                 let start = time
-                for _ in 0..<300 where engine.frame.flying { try tick(limit: 0.004) }
+                for _ in 0..<300 where engine.frame.flying { try tick(limit: 0.001) }
                 let elapsed = Int(((time - start) * 1000).rounded())
                 try expect(engine.frame.action == 13 && engine.frame.x == wall && engine.frame.y < 400 &&
-                           app.pet.facingLeft == right && abs(elapsed - (size == 96 ? 245 : 234)) <= 4,
+                           app.pet.facingLeft == right && elapsed == (size == 96 ? 253 : 242),
                            "空中撞墙没有及时转身抓住侧沿")
                 contacts.append(elapsed)
                 let startY = engine.frame.y
@@ -187,26 +223,26 @@ extension SelfTest {
                 let launch = time
                 for _ in 0..<80 where engine.frame.action == 6 { try tick() }
                 try expect(engine.frame.action == 7, "撞墙前没有展翅")
-                for _ in 0..<200 where engine.frame.flying { try tick(limit: 0.004) }
+                for _ in 0..<600 where engine.frame.flying { try tick(limit: 0.001) }
                 let contact = Int(((time - launch) * 1000).rounded())
                 try expect(engine.frame.action == 13 && engine.frame.x == wall && app.pet.facingLeft == right &&
-                           abs(contact - (size == 96 ? 674 : 630)) <= 4,
+                           contact == (size == 96 ? 780 : 719),
                            "慢滑碰边时机或动作错误，\(size) 点第 \(contact) 毫秒动作 \(engine.frame.action)")
                 descendingContacts.append(contact)
                 try toss(x: wall - sign * 250, y: 400, sign: sign)
                 for _ in 0..<80 where engine.frame.action == 6 { try tick() }
                 try expect(engine.frame.action == 7, "到达顶点时没有展翅")
-                let ledge = PvWindow(id: 72, left: 0, top: engine.frame.y + size * 250 / 256 + 15,
+                let ledge = PvWindow(id: 72, left: 0, top: engine.frame.y + art.pack.foot(size) + 15,
                                      right: area.width, bottom: area.maxY)
                 windows = [ledge]
                 for _ in 0..<100 where engine.frame.flying { try tick() }
                 try expect(engine.frame.action == 8 && engine.support == ledge.id &&
-                           abs(engine.frame.y + size * 250 / 256 - ledge.top) < 0.01 &&
+                           abs(engine.frame.y + art.pack.foot(size) - ledge.top) < 0.01 &&
                            abs(engine.frame.x - wall) > 1, "窗沿先命中时没有截住滑翔")
                 ledgeCatches += 1
                 if size == 96 && right {
                     try exportWindow(app.pet, frame: engine.frame, windows: windows,
-                                     reference: CGRect(x: 500, y: ledge.top, width: 500, height: 150),
+                                     reference: CGRect(x: area.width - 500, y: ledge.top, width: 500, height: 150),
                                      name: "window-glide")
                 }
                 windows = []
@@ -216,6 +252,9 @@ extension SelfTest {
                 try expect(engine.frame.idle && engine.frame.y == floor, "撤去窗沿后没有落回地面")
             }
         }
+        facts["glide_tail_pt"] = tails
+        facts["glide_last_quarter"] = quarters
+        facts["glide_reach_pt"] = totals
         facts["wall_contact_ms"] = contacts
         facts["glide_wall_contact_ms"] = descendingContacts
         facts["glide_ledge_catches"] = ledgeCatches

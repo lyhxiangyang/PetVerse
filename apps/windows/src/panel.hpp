@@ -14,6 +14,7 @@ class Panel {
     HWND owner_ = nullptr;
     HWND window_ = nullptr;
     HWND edit_ = nullptr;
+    HWND reading_ = nullptr;
     HWND hot_ = nullptr;
     HFONT editFont_ = nullptr;
     Scale scale_;
@@ -38,6 +39,7 @@ class Panel {
     int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
     void label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER) const;
+    void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
     void background();
     void button(HWND control, HDC target, UINT state);
     void addButton(Command command, const wchar_t* text);

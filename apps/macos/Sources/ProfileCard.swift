@@ -4,20 +4,10 @@ import AppKit
 final class ProfileCard: NSView, NSTextFieldDelegate {
     enum Mode { case adopt, rename, help }
     private static let gestures = [
-        ("hand.point.up.left", "单击触摸", "看到小手就能摸头，挠肚子会打滚。"),
+        ("hand.point.up.left", "单击触摸", "看到小手时，轻点一下试试。"),
         ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
         ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "斜上甩出会滑翔，碰到墙会抓稳爬下。"),
-        ("ellipsis.circle", "右键菜单", "选「表演」看我打滚，或让我小跑。")
-    ]
-    private static let helpRows = gestures + [
-        ("sparkles", "摸摸哪里", "点鼻脸打喷嚏，点翅扑翅，点爪轻拨。"),
-        ("hand.raised", "一起击掌", "停留约 1.2 秒，等我举爪再单击。"),
-        ("cursorarrow", "来回逗我", "我坐着或趴着时，在身旁轻晃鼠标。"),
-        ("pawprint", "低处追跑", "近了伸爪拨一拨，拉远些我就追着跑。"),
-        ("arrow.up.forward", "挑高远扑", "往斜上方挑，我会伏低甩尾，扑过去！"),
-        ("arrow.turn.down.left", "转身再追", "我落稳后，换到另一边接着逗。"),
-        ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
-        ("macwindow", "窗沿踏空", "朝窗外逗，我会滑到下层窗沿或底边。")
+        ("ellipsis.circle", "右键菜单", "暂停、调整大小或切换动效。")
     ]
     let mode: Mode
     let nameField = NSTextField()
@@ -36,19 +26,20 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    init(mode: Mode, name: String, portrait: NSImage, compact: Bool = false) {
+    init(mode: Mode, name: String, art: Artwork, compact: Bool = false) {
         self.mode = mode
-        self.portrait = portrait
+        portrait = art.portrait
+        let nickname = art.pack.text(PV_TEXT_DEFAULT_NAME)
         let width: CGFloat = 408
         let hero: CGFloat = mode == .adopt ? (compact ? 158 : 230) : 118
         heroBottom = hero
         helpSpacing = compact ? 23 : 28
-        let height: CGFloat = mode == .help ? 210 + CGFloat(Self.helpRows.count) * helpSpacing :
+        let height: CGFloat = mode == .help ? (compact ? 448 : 506) :
             hero + (mode == .adopt ? 294 : 218)
         fieldFrame = CGRect(x: 32, y: hero + 88, width: width - 64, height: 44)
         let action: String
         switch mode {
-        case .adopt: action = "领养星月龙猫"
+        case .adopt: action = "领养" + art.pack.text(PV_TEXT_DISPLAY_NAME)
         case .rename: action = "保存新昵称"
         case .help: action = "知道了"
         }
@@ -63,20 +54,32 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         if mode == .help {
             text("和我一起玩", frame: CGRect(x: 32, y: 54, width: 230, height: 36),
                  size: 24, weight: .bold, alignment: .left)
-            for (index, info) in Self.helpRows.enumerated() {
+            for (index, info) in Self.gestures.enumerated() {
                 let y = 103 + CGFloat(index) * helpSpacing
                 text(info.1, frame: CGRect(x: 65, y: y, width: 70, height: 22),
                      size: 14, weight: .semibold, alignment: .left)
                 text(info.2, frame: CGRect(x: 136, y: y, width: 256, height: 22),
                      size: 13, color: Ink.secondary, alignment: .left)
             }
-            text("找不到我时，点菜单栏的月亮，选择「找回龙猫」。",
+            let y = 110 + CGFloat(Self.gestures.count) * helpSpacing
+            let details = NSScrollView(frame: CGRect(x: 32, y: y, width: width - 64, height: height - y - 112))
+            details.drawsBackground = false
+            details.hasVerticalScroller = true
+            details.autohidesScrollers = true
+            let body = NSTextField(wrappingLabelWithString: art.pack.text(PV_TEXT_HELP))
+            body.font = .systemFont(ofSize: 14)
+            body.textColor = Ink.secondary
+            body.preferredMaxLayoutWidth = details.contentSize.width - 12
+            body.frame.size = CGSize(width: body.preferredMaxLayoutWidth, height: body.intrinsicContentSize.height + 4)
+            details.documentView = body
+            addSubview(details)
+            text("找不到我时，点菜单栏的月亮，选择「找回桌宠」。",
                  frame: CGRect(x: 20, y: height - 103, width: width - 40, height: 22),
                  size: 13, weight: .medium, color: Ink.accent)
         } else {
             let adopting = mode == .adopt
-            introduction = adopting ? "借我一小块桌面，陪你一起看月亮吧。" : "换个叫法，还是你熟悉的那只小龙猫。"
-            text(adopting ? "你好呀，我是星月" : "给我取个新名字",
+            introduction = adopting ? "借我一小块桌面，陪你一起看月亮吧。" : "换个叫法，我还是你熟悉的伙伴。"
+            text(adopting ? "你好呀，我是" + nickname : "给我取个新名字",
                  frame: CGRect(x: 22, y: hero + 10, width: width - 44, height: 36),
                  size: adopting ? 25 : 22, weight: .bold)
             subtitle = text(introduction, frame: CGRect(x: 14, y: hero + 51, width: width - 28, height: 23),
@@ -86,9 +89,9 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
             nameField.frame = CGRect(x: 106, y: fieldFrame.minY + 11, width: width - 152, height: 24)
             nameField.stringValue = adopting ? "" : name
             nameField.placeholderAttributedString = NSAttributedString(
-                string: adopting ? "星月（可留空）" : "输入新昵称",
+                string: adopting ? nickname + "（可留空）" : "输入新昵称",
                 attributes: [.foregroundColor: Ink.secondary, .font: NSFont.systemFont(ofSize: 15)])
-            nameField.setAccessibilityLabel(adopting ? "昵称，留空使用星月" : "新昵称")
+            nameField.setAccessibilityLabel(adopting ? "昵称，留空使用" + nickname : "新昵称")
             nameField.font = .systemFont(ofSize: 15, weight: .medium)
             nameField.textColor = Ink.primary
             nameField.isBordered = false
@@ -167,7 +170,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
             .draw(in: CGRect(x: 0, y: 0, width: bounds.width, height: heroBottom + 12), angle: 90)
         if mode == .help {
             Ink.photo(portrait, in: CGRect(x: 264, y: 23, width: 74, height: 74))
-            for (index, info) in Self.helpRows.enumerated() {
+            for (index, info) in Self.gestures.enumerated() {
                 let rect = CGRect(x: 30, y: 101 + CGFloat(index) * helpSpacing, width: 22, height: 22)
                 Ink.symbol(info.0, size: 16, weight: .medium, in: rect, color: Ink.accent)
             }

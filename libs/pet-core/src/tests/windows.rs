@@ -1,6 +1,6 @@
 use super::motion::{AREA, pet, step};
 use crate::{
-    action::Action,
+    action::Event,
     pet::Pet,
     physics::Bounds,
     store::Preferences,
@@ -71,6 +71,9 @@ fn eight_point_tolerance_is_only_for_a_direct_gentle_placement() {
     }
 }
 
+// 从底边以 (8, -8) B/s 松手，600 ms 时的横移（身位），尚处于平滑减速段。
+const TOSS_DX_AT_600_MS: f64 = 2.606_156_654_010_668;
+
 #[test]
 fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
     // 上升穿过第一扇窄窗，展翼后在 600 ms 到达第二扇。更低的窗在最前方。
@@ -78,7 +81,7 @@ fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
     let windows = [
         window(42, 50., top + 50., 950.),
         window(7, 145., top, 245.),
-        window(8, 330., top, 430.),
+        window(8, 310., top, 410.),
     ];
     for interval in [1, 13, 42, 166, 599] {
         let mut p = pet(8);
@@ -93,7 +96,7 @@ fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
             assert_eq!(p.support(), 0);
         }
         assert_eq!(step(&mut p, 1).action, 8);
-        assert_on(&p, 8, 330.90983050847456, top);
+        assert_on(&p, 8, 100. + 80. * TOSS_DX_AT_600_MS, top);
     }
     let mut p = pet(8);
     p.windows(&windows[..2]);
@@ -130,7 +133,10 @@ fn crossing_beats_z_order_but_a_nearer_window_can_hide_the_body_or_the_feet() {
 fn a_visible_ledge_must_beat_the_wall_even_inside_one_millisecond() {
     // 700.4 ms 撞墙，前后各 0.2 ms 的窗沿都会量化到 701 ms。
     let wall_t = 0.7004;
-    let range = |t: f64| 80. * (3.776 - (5.664 - 5.12 * t).powi(2) / 7.552);
+    let range = |t: f64| {
+        let d = 5.12 * t;
+        80. * d * (0.2 + 0.8 / (1. + (d / 4.25).powi(2)).sqrt())
+    };
     let height = |t: f64| 218.08 + 176. * (t - 0.42);
     for right in [false, true] {
         let edge = if right { 904. } else { 0. };
@@ -235,7 +241,7 @@ fn follows_unclipped_origins_while_paused_walking_and_resizing() {
         size: 96,
         ..p.profile.prefs
     });
-    p.gesture(Action::Walk);
+    p.gesture(Event::Walk);
     p.advance(250);
     p.windows(&[base]);
     p.advance(250);
@@ -291,7 +297,7 @@ fn moving_the_window_preserves_run_phase_distance_and_turnaround() {
             p.windows(&[base]);
             drop_at(p, 300., base.top - foot(f64::from(size)));
             p.advance(350);
-            assert!(p.gesture(Action::Run));
+            assert!(p.gesture(Event::Run));
         }
         for frame in 1..=100 {
             let reference = step(&mut still, 10);
@@ -319,9 +325,9 @@ fn quiet_time_survives_manual_trips_and_continuous_window_updates() {
     let mut x = 610.;
     for i in 0..3_000 {
         if i == 500 || i == 1_000 {
-            let action = if i == 500 { Action::Walk } else { Action::Run };
+            let action = if i == 500 { Event::Walk } else { Event::Run };
             assert!(p.gesture(action));
-            assert_eq!(p.frame().action, action as u32);
+            assert_eq!(p.frame().action, p.pack.clips[p.pack.key(action)].code);
         }
         let dx = f64::from(i % 20) * 0.5;
         let top = w.top + dx;
@@ -423,7 +429,7 @@ fn fractional_desktops_keep_the_first_crossing_at_the_same_instant() {
             let b = crate::physics::body(size);
             let x = area.left + 111. / scale;
             let y = area.floor(size);
-            let landing_x = x + 2.886372881355932 * b;
+            let landing_x = x + TOSS_DX_AT_600_MS * b;
             let top = y - 0.628 * b + foot(size);
             let back = window(6, landing_x - 5., top, landing_x + size + 5.);
             let partly_covering = window(9, area.left, top - 45., landing_x - 8.);
@@ -481,7 +487,7 @@ fn a_body_sized_exposed_segment_is_usable_but_not_walkable() {
     drop_at(&mut p, 292., 40.);
     p.advance(4_000);
     assert_on(&p, 1, 292., base.top);
-    for action in [Action::Walk, Action::Run] {
+    for action in [Event::Walk, Event::Run] {
         p.gesture(action);
         assert!(matches!(p.frame().action, 15 | 16));
         assert_on(&p, 1, 292., base.top);

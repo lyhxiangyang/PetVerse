@@ -1,0 +1,175 @@
+import AppKit
+
+extension SelfTest {
+    /// Replay the production selectors and local input on ordered-out panels.
+    /// Only the caller knows the expected program, pictures and menu labels.
+    func testPack() throws {
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let pack = art.pack, info = pack.info
+        let samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400]
+        var clock: TimeInterval = 100
+        let edge = PvWindow(id: 1, left: 180, top: 360, right: 920, bottom: 600)
+        func scene() throws -> DesktopController {
+            let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+            try expect(engine.save(name: "", renaming: false), "内存领养失败")
+            let app = DesktopController(engine: engine, testDesktop: base) { _ in [edge] }
+            app.start(recover: true)
+            try expect(engine.frame.idle && engine.frame.size == 96 && app.profile == nil &&
+                       !app.panel.isVisible && !app.ticking, "预览未在隐藏窗口中坐稳")
+            return app
+        }
+
+        let first = try scene()
+        defer { first.stop() }
+        let root = NSMenu()
+        let menu = first.populate(root, inMenuBar: false)
+        let titles = menu?.items.map(\.title) ?? []
+        try expect(titles.count == info.menu_count && titles == art.menuLabels, "表演菜单与角色包不符")
+        let face = CGPoint(x: 0.43, y: 0.42), zone = CGPoint(x: 0.32, y: 0.72)
+        func local(_ point: CGPoint, _ app: DesktopController) -> CGPoint {
+            let bounds = app.pet.bounds
+            return CGPoint(x: (app.pet.facingLeft ? 1 - point.x : point.x) * bounds.width,
+                           y: (1 - point.y) * bounds.height)
+        }
+        let name = first.engine.name
+        let alpha = first.pet.hitTest(local(face, first)) === first.pet
+        let clear = first.pet.hitTest(CGPoint(x: 0.5, y: first.pet.bounds.height - 0.5)) == nil
+        var report: [String: Any] = [
+            "id": pack.text(PV_TEXT_ID), "version": pack.text(PV_TEXT_VERSION),
+            "cell": info.cell, "columns": info.columns, "rows": info.rows, "baseline": info.baseline,
+            "default_name": name, "menu": titles, "samples_ms": samples,
+            "alpha_hit": alpha, "corner_passthrough": clear, "end_clip": ""
+        ]
+        try expect(name == pack.text(PV_TEXT_DEFAULT_NAME), "空昵称未采用角色包的名字")
+        var firstClips: [String] = []
+        for index in titles.indices {
+            let app = try scene()
+            defer { app.stop() }
+            try selectPerformance(app, index: index, status: true)
+            firstClips.append(pack.text(PV_TEXT_CLIP_ID, app.engine.frame.clip))
+            _ = try capturePose(app)
+        }
+        report["menu_first_clips"] = firstClips
+
+        func replay(_ key: String, touch: CGPoint? = nil, reduced: Bool = false, turn: Bool = false) throws {
+            let app = try scene()
+            defer { app.stop() }
+            let engine = app.engine
+            if turn {
+                engine.drag(to: CGPoint(x: 480, y: engine.frame.y))
+                engine.release(velocity: CGPoint(x: 450, y: 0))
+                engine.step(350)
+                app.render()
+            }
+            report[key + "_flipped"] = app.pet.facingLeft
+            report[key + "_tiles"] = [UInt32]()
+            report[key + "_clip"] = ""
+            if let touch {
+                let point = local(touch, app)
+                guard app.pet.hitTest(point) === app.pet else { return }
+                let p = base.flip(app.panel.convertPoint(toScreen: point))
+                try mouse(.leftMouseDown, app, at: p)
+                try expect(app.gesture.isDown && app.pet.pressed, "实体点击未按下")
+                try mouse(.leftMouseUp, app, at: p)
+                let deadline = try require(app.gesture.deadline, "未进入单击判定")
+                let ticket = try require(app.gesture.pendingTouch, "没有生成分区凭据")
+                app.settleClick(at: deadline)
+                try expect(engine.commit(ticket) == PV_PACK_REJECTED, "凭据能重复提交")
+            } else {
+                guard let index = titles.indices.last else { return }
+                if reduced { app.trigger(.reduceMotion) }
+                try selectPerformance(app, index: index)
+            }
+            report[key + "_clip"] = pack.text(PV_TEXT_CLIP_ID, engine.frame.clip)
+            var tiles: [UInt32] = [], clips: [String] = [], remaining: [UInt32] = []
+            var previous = 0
+            for sample in samples {
+                if sample > previous {
+                    clock += Double(sample - previous) / 1000
+                    app.advanceFrame()
+                    previous = sample
+                }
+                let frame = engine.frame
+                let image = try capturePose(app, scale: 1)
+                if sample == 0 && (key == "face" || key == "menu") {
+                    try write(image, key)
+                }
+                tiles.append(frame.physical)
+                clips.append(pack.text(PV_TEXT_CLIP_ID, frame.clip))
+                remaining.append(frame.next_ms)
+            }
+            report[key + "_tiles"] = tiles
+            report[key + "_clips"] = clips
+            report[key + "_next_ms"] = remaining
+            if key == "menu" || titles.isEmpty && key == "face" { report["end_clip"] = clips.last }
+        }
+        try replay("menu")
+        try replay("face", touch: face)
+        try replay("zone", touch: zone)
+        try replay("reduced", reduced: true)
+        try replay("turned_zone", touch: zone, turn: true)
+        try replay("opposite", touch: CGPoint(x: 1 - zone.x, y: zone.y))
+
+        let conversation = try scene()
+        defer { conversation.stop() }
+        let mood = conversation.engine.frame.mood
+        conversation.showInteraction()
+        let chat = try require(conversation.interaction?.view, "本地互动未打开")
+        try expect(chat.message == pack.text(PV_TEXT_WELCOME), "欢迎语与当前角色包不符")
+        chat.choices[0].performClick(nil)
+        report["greet_reply"] = chat.message
+        report["greet_clip"] = pack.text(PV_TEXT_CLIP_ID, conversation.engine.frame.clip)
+        try expect(conversation.engine.frame.mood == mood, "对话误触奖励")
+        _ = try capturePose(conversation)
+
+        let passive = try scene()
+        defer { passive.stop() }
+        let still = passive.engine.frame
+        report["can_walk"] = still.has(PV_FLAG_CAN_WALK)
+        report["can_run"] = still.has(PV_FLAG_CAN_RUN)
+        var started: [String] = []
+        var moved = false
+        for _ in 0..<250 {
+            let before = passive.engine.frame
+            try expect(passive.engine.step(100), "自主回放停止")
+            let after = passive.engine.frame
+            moved = moved || after.x != still.x
+            if before.idle && !after.idle { started.append(pack.text(PV_TEXT_CLIP_ID, after.clip)) }
+        }
+        report["autonomous_starts"] = started
+        report["autonomous_moved"] = moved
+
+        let engine = first.engine
+        engine.drag(to: CGPoint(x: 420, y: edge.top - pack.foot(96) + 2))
+        first.render()
+        try expect(engine.frame.has(PV_FLAG_HELD), "缺少抓取状态")
+        report["hold_tile"] = engine.frame.physical
+        _ = try capturePose(first)
+        engine.windows([edge])
+        engine.release(velocity: .zero)
+        engine.step(350)
+        first.render()
+        let error = abs(engine.frame.y + pack.foot(96) - edge.top)
+        try expect(engine.frame.idle && engine.support == edge.id && error <= 1e-6, "窗沿基线不正确")
+        report["ledge_error_pt"] = error
+        first.trigger(.size104)
+        let largeError = abs(engine.frame.y + pack.foot(104) - edge.top)
+        try expect(engine.frame.size == 104 && engine.support == edge.id && largeError <= 1e-6, "缩放时脚底离开窗沿")
+        report["ledge_error_104_pt"] = largeError
+        try expect(!NSApp.isActive && NSApp.keyWindow == nil && !NSApp.windows.contains(where: \.isVisible),
+                   "角色包自测窗口意外显示或激活")
+        report["passed"] = true
+        let json = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: output.appendingPathComponent("report.json"), options: .atomic)
+    }
+
+    func selectPerformance(_ app: DesktopController, index: Int, status: Bool = false) throws {
+        let root = NSMenu()
+        let menu = try require(app.populate(root, inMenuBar: status), "缺少表演子菜单")
+        try expect(menu.items.indices.contains(index) && menu.items[index].isEnabled &&
+                   root.items.contains(where: { $0.submenu === menu && $0.isEnabled }), "表演入口无效")
+        menu.performActionForItem(at: index)
+        try expect(app.lastPerformance == UInt32(index), "菜单项未被核心接受")
+        try observe(app.engine.frame)
+    }
+}

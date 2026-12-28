@@ -2,48 +2,67 @@ import AppKit
 
 extension SelfTest {
     // 在画面上独立选点，覆盖两翼和趴卧时不对称的翅尖。坐姿和抬头共用一组。
-    private typealias Touch = (u: CGFloat, v: CGFloat, event: PetEvent, action: UInt32)
+    private typealias Touch = (u: CGFloat, v: CGFloat, action: UInt32)
 
     private static let seated: [Touch] = [
-        (0.44, 0.24, .pat, 4), (0.50, 0.44, .touchFace, 26), (0.50, 0.68, .touchBelly, 24),
-        (0.22, 0.60, .touchWing, 25), (0.78, 0.60, .touchWing, 25),
-        (0.36, 0.87, .touchPaw, 2), (0.64, 0.87, .touchPaw, 2), (0.76, 0.84, .pat, 4)
+        (0.44, 0.24, 4), (0.50, 0.44, 26), (0.50, 0.68, 24),
+        (0.22, 0.60, 25), (0.78, 0.60, 25),
+        (0.36, 0.87, 2), (0.64, 0.87, 2), (0.76, 0.84, 4)
     ]
     private static let loaf: [Touch] = [
-        (0.44, 0.56, .pat, 4), (0.50, 0.74, .touchFace, 26), (0.50, 0.90, .touchPaw, 2),
-        (0.20, 0.80, .touchWing, 25), (0.78, 0.71, .touchWing, 25), (0.76, 0.84, .pat, 4)
+        (0.44, 0.56, 4), (0.50, 0.74, 26), (0.50, 0.90, 2),
+        (0.20, 0.80, 25), (0.78, 0.71, 25), (0.76, 0.84, 4)
     ]
 
     private func testTouchPixels() throws {
         let view = PetView()
         let panel = PetPanel(view: view)
         defer { panel.close() }
+        let engine = try Engine(art: art, storage: .memory, uptime: { 0 })
+        engine.bounds(base.flip(base.displays[0].usable))
+        try expect(engine.save(name: "", renaming: false), "分区领养失败")
         var samples = 0
         for size in [96, 104] {
+            engine.send(size == 96 ? .size96 : .size104)
             panel.setContentSize(CGSize(width: size, height: size))
             for scale in [1, 2] {
                 for tile in 95...118 {
-                    let sprite = try require(art.sprite(tile: tile, pixels: size * scale), "分区原图缺失")
+                    let loaf = (103...110).contains(tile)
                     for left in [false, true] {
-                        view.display(sprite: sprite, tile: UInt32(tile), left: left)
-                        let clear = CGPoint(x: 2, y: 2)
-                        try expect(view.hitTest(clear) == nil && view.touch(at: clear) == nil, "透明区域参与分区")
-                        for hit in (103...110).contains(tile) ? Self.loaf : Self.seated {
+                        for hit in loaf ? Self.loaf : Self.seated {
+                            // Generate this pose through ordinary motion. A hand-built
+                            // frame would fail the core's displayed-frame check.
+                            engine.drag(to: CGPoint(x: 500, y: 740 - size))
+                            engine.release(velocity: CGPoint(x: left ? -450 : 450, y: 0))
+                            engine.step(350)
+                            if loaf {
+                                // A scheduled activity may interrupt this cycle. Wait
+                                // for the actual target frame, never assume its age.
+                                for _ in 0..<600 where engine.frame.tile != tile { engine.step(engine.frame.next_ms) }
+                            } else if tile >= 111 {
+                                engine.send(.pointerEnter)
+                                engine.step(200)
+                                engine.send(.pointerLeave)
+                            }
+                            if !loaf { engine.step(UInt32((tile - 95) % 8 * (tile >= 111 ? 125 : 250))) }
+                            let frame = engine.frame
+                            try expect(frame.tile == tile && (frame.facing_left != 0) == left, "分区姿势未就绪 \(tile)")
+                            let sprite = try require(art.sprite(physical: frame.physical, pixels: size * scale), "分区原图缺失")
+                            view.display(sprite: sprite, frame: frame)
+                            let clear = CGPoint(x: 2, y: 2)
+                            try expect(view.hitTest(clear) == nil && view.touch(at: clear, engine: engine) == nil,
+                                       "透明区域参与分区")
                             let point = CGPoint(x: (left ? 1 - hit.u : hit.u) * CGFloat(size),
                                                 y: (1 - hit.v) * CGFloat(size))
-                            try expect(view.hitTest(point) === view && view.touch(at: point) == hit.event,
-                                       "逻辑帧 \(tile) 的分区 \(hit.event.rawValue) 命中错误，镜像 \(left)")
+                            let ticket = try require(view.touch(at: point, engine: engine), "实体分区缺少凭据")
+                            try expect(view.hitTest(point) === view && engine.commit(ticket) >= 0 &&
+                                       engine.frame.action == hit.action, "逻辑帧 \(tile) 的分区错误，镜像 \(left)")
+                            if tile >= 111 { engine.step(6000) }
                             samples += 1
                         }
                     }
                 }
             }
-        }
-        let sprite = try require(art.sprite(tile: 95, pixels: 208), "正坐图缺失")
-        for tile: UInt32 in [95, 150, 162, 95] {
-            view.display(sprite: sprite, tile: tile, left: false)
-            try expect(view.touch(at: CGPoint(x: 52, y: 60)) == (tile == 95 ? .touchFace : .pat),
-                       "共用收势时错误地按物理格分区")
         }
         facts["touch_pixel_samples"] = samples
     }
@@ -51,10 +70,10 @@ extension SelfTest {
     func testTouches() throws {
         try testTouchPixels()
         let area = base.flip(base.displays[0].usable)
-        let engine = try Engine(storage: .memory, uptime: { 100 })
+        let engine = try Engine(art: art, storage: .memory, uptime: { 100 })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "分区测试领养失败")
-        let app = DesktopController(engine: engine, art: art, testDesktop: base)
+        let app = DesktopController(engine: engine, testDesktop: base)
         // 自测截获光标状态变化，不调用系统光标 API。
         var hand: [Bool] = []
         app.onHandChange = { hand.append($0) }
@@ -101,7 +120,7 @@ extension SelfTest {
                     try expect(hand.dropFirst(n).elementsEqual([true, false]) && app.hoverPoint == nil,
                                "小手在透明处未恢复、停留时重复设置或打断暂停")
                     let deadline = try tap(center)
-                    try expect(app.gesture.pendingTouch == hit.event, "未保存按下时的分区")
+                    try expect(app.gesture.pendingTouch != nil, "未保存按下时的分区")
                     app.settleClick(at: deadline)
                     try observe(engine.frame)
                     try expect(engine.frame.action == hit.action && engine.frame.paused == 1 &&
@@ -111,6 +130,14 @@ extension SelfTest {
                         let menu = NSMenu()
                         app.populate(menu, inMenuBar: false)
                         try expect(menu.item(withTitle: "站起来") == nil, "轻拨仍显示旧坐姿菜单")
+                        if size == 96 && !left {
+                            for tile in 4...7 {
+                                try expect(engine.frame.action == 2 && engine.frame.tile == tile, "点爪轻拨未逐拍播放")
+                                try sampleLiveTile(app)
+                                engine.step(100)
+                            }
+                            try expect(engine.frame.idle && engine.frame.paused == 1, "轻拨结束后没有恢复暂停")
+                        }
                     }
                     taps += 1
                 }
@@ -122,7 +149,7 @@ extension SelfTest {
         try finishTransition(app, action: 15)
         // 跨越脸和肚子的边界，松手后姿势也发生变化。仍应按按下时的鼻脸回应。
         let boundary = try tap(point(0.5, 0.535), up: point(0.5, 0.545))
-        engine.send(.stand)
+        engine.step(250)
         app.render()
         app.settleClick(at: boundary)
         try expect(engine.frame.action == 26, "松手位置或等待期间的新姿势覆盖了原分区")
@@ -153,6 +180,9 @@ extension SelfTest {
                    engine.frame.mood == oldMood, "菜单打开时留下小手或结算了旧点击")
         app.menuDidClose(NSMenu())
         try mouse(.mouseMoved, app, at: nose)
+        try expect(app.handVisible && engine.frame.has(PV_FLAG_HOVER_PENDING), "问候等待时小手未出现")
+        engine.step(200)
+        app.render()
         try expect(app.handVisible && engine.frame.action == 17, "非激活面板移入实体后没有小手或抬头")
         let hoverTap = try tap(point(0.5, 0.68))
         app.settleClick(at: hoverTap)
@@ -164,7 +194,7 @@ extension SelfTest {
         app.settleClick(at: still)
         try expect(engine.frame.action == 2 && engine.frame.tile == 6, "减弱动效下轻拨关键帧不正确")
         engine.step(200)
-        try expect(engine.frame.tile == 6 && engine.pointerDelay == 0, "减弱动效仍在播放轻拨或观察指针")
+        try expect(engine.frame.tile == 6 && pv_pointer_delay(engine.handle) == 0, "减弱动效仍在播放轻拨或观察指针")
         engine.step(200)
         app.render()
         try expect(engine.frame.idle && app.nextWake == nil, "减弱动效下轻拨后没有停表")

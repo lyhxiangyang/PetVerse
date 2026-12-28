@@ -104,6 +104,9 @@ inline Point clientToScreen(HWND hwnd, LPARAM lp) {
 static_assert(sizeof(void*) == 8 && sizeof(PvFrame) == 56, "PetVerse requires the 64-bit v1 ABI");
 static_assert(sizeof(PvWindow) == 40, "unexpected window ABI");
 
+static_assert(sizeof(PvPackInfo) == 104 && sizeof(PvFrameEx) == 72, "unexpected pack ABI");
+static_assert(offsetof(PvFrameEx, physical) == 56 && offsetof(PvFrameEx, zone_set) == 68);
+
 class Core {
     struct Free {
         void operator()(HMODULE module) const { FreeLibrary(module); }
@@ -111,7 +114,7 @@ class Core {
     std::unique_ptr<std::remove_pointer_t<HMODULE>, Free> dll_;
     template <typename F> F bind(const char* symbol) {
         FARPROC proc = GetProcAddress(dll_.get(), symbol);
-        require(proc != nullptr, symbol);
+        if (!proc) throw std::runtime_error(std::string("pet_core.dll ABI mismatch, missing ") + symbol);
         static_assert(sizeof(F) == sizeof(proc));
         F entry;
         std::memcpy(&entry, &proc, sizeof(entry));
@@ -119,7 +122,15 @@ class Core {
     }
 
     // Use the official declarations for calling convention and parameter types.
-    decltype(&pv_open) open_ = bind<decltype(&pv_open)>("pv_open");
+    decltype(&pv_pack_create) create_ = bind<decltype(&pv_pack_create)>("pv_pack_create");
+    decltype(&pv_pack_close) freePack_ = bind<decltype(&pv_pack_close)>("pv_pack_close");
+    decltype(&pv_pack_uses_tile) used_ = bind<decltype(&pv_pack_uses_tile)>("pv_pack_uses_tile");
+    decltype(&pv_pack_text) text_ = bind<decltype(&pv_pack_text)>("pv_pack_text");
+    decltype(&pv_open_pack) open_ = bind<decltype(&pv_open_pack)>("pv_open_pack");
+    decltype(&pv_perform) perform_ = bind<decltype(&pv_perform)>("pv_perform");
+    decltype(&pv_probe_touch) probe_ = bind<decltype(&pv_probe_touch)>("pv_probe_touch");
+    decltype(&pv_commit_touch) commit_ = bind<decltype(&pv_commit_touch)>("pv_commit_touch");
+    decltype(&pv_cancel_touch) cancel_ = bind<decltype(&pv_cancel_touch)>("pv_cancel_touch");
     decltype(&pv_close) close_ = bind<decltype(&pv_close)>("pv_close");
     decltype(&pv_adopt) adopt_ = bind<decltype(&pv_adopt)>("pv_adopt");
     decltype(&pv_rename) rename_ = bind<decltype(&pv_rename)>("pv_rename");
@@ -127,14 +138,14 @@ class Core {
     decltype(&pv_bounds) bounds_ = bind<decltype(&pv_bounds)>("pv_bounds");
     decltype(&pv_windows) windows_ = bind<decltype(&pv_windows)>("pv_windows");
     decltype(&pv_support) support_ = bind<decltype(&pv_support)>("pv_support");
-    decltype(&pv_pointer) pointer_ = bind<decltype(&pv_pointer)>("pv_pointer");
-    decltype(&pv_pointer_delay) pointerDelay_ = bind<decltype(&pv_pointer_delay)>("pv_pointer_delay");
     decltype(&pv_drag) drag_ = bind<decltype(&pv_drag)>("pv_drag");
     decltype(&pv_release) release_ = bind<decltype(&pv_release)>("pv_release");
     decltype(&pv_release_2d) release2d_ = bind<decltype(&pv_release_2d)>("pv_release_2d");
     decltype(&pv_event) event_ = bind<decltype(&pv_event)>("pv_event");
     decltype(&pv_reply) reply_ = bind<decltype(&pv_reply)>("pv_reply");
-    decltype(&pv_step) step_ = bind<decltype(&pv_step)>("pv_step");
+    decltype(&pv_step_ex) step_ = bind<decltype(&pv_step_ex)>("pv_step_ex");
+    PvPack* pack_ = nullptr;
+    PvPackInfo info_{};
     void* session_ = nullptr;
 
     static HMODULE load(const fs::path& path) {
@@ -146,17 +157,38 @@ class Core {
 
 public:
     explicit Core(const fs::path& path) : dll_(load(path)) {
-        require(version() == 1, "pet_core.dll ABI mismatch");
+        require(version() == 1 && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
+                    PV_PACK_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
-    ~Core() { close(); }
+    ~Core() {
+        close();
+        if (pack_) freePack_(pack_);
+    }
+    void configure(const std::vector<BYTE>& manifest) {
+        char error[PV_PACK_ERROR_CAPACITY]{};
+        require(!pack_, "pack already loaded");
+        if (create_(manifest.data(), static_cast<uint32_t>(manifest.size()), &pack_, &info_,
+                    error, sizeof(error)) != PV_PACK_OK)
+            throw std::runtime_error(error);
+        require(pack_ && info_.schema == PV_PACK_SCHEMA && info_.menu_count <= PV_PACK_MAX_MENU,
+                "invalid pack result");
+    }
+    const PvPackInfo& info() const { return info_; }
+    bool used(unsigned index) const { return used_(pack_, index) != 0; }
+    std::wstring text(unsigned field, unsigned index = 0) const {
+        char value[PV_PACK_TEXT_CAPACITY]{};
+        const auto length = text_(pack_, field, index, value, sizeof(value));
+        require(length && length < sizeof(value) && !value[length], "pv_pack_text");
+        return wide(value, static_cast<int>(length));
+    }
     void close() {
         if (session_) close_(std::exchange(session_, nullptr));
     }
     void open(const fs::path& file) {
         close();
-        session_ = open_(utf8(file.wstring()).c_str());
-        require(session_ != nullptr, "pv_open");
+        session_ = open_(utf8(file.wstring()).c_str(), pack_);
+        require(session_ != nullptr, "pv_open_pack");
     }
     bool namePet(bool rename, const std::wstring& name) {
         return (rename ? rename_ : adopt_)(session_, utf8(name).c_str()) == 0;
@@ -181,19 +213,25 @@ public:
     }
     void windows(const WindowSnapshot& list) { windows_(session_, list.data(), list.count()); }
     std::uint64_t support() const { return support_(session_); }
-    Time pointerDelay() const { return pointerDelay_(session_); }
-    void pointer(PointerSample p) {
-        pointer_(session_, p.point.x, p.point.y, static_cast<std::uint32_t>(p.kind));
+    bool perform(unsigned index) { return perform_(session_, index) == PV_PACK_OK; }
+    Ticket probe(const Frame& f, Point local, int side) {
+        if (!f.has(PV_FLAG_TAPPABLE) || local.x < 0 || local.y < 0 ||
+            local.x >= side || local.y >= side) return 0;
+        const auto shown = f.displayed();
+        return probe_(session_, &shown, (local.x + .5) / side, (local.y + .5) / side);
     }
+    int commit(Ticket ticket) { return commit_(session_, ticket); }
+    void cancel(Ticket ticket) { if (ticket) cancel_(session_, ticket); }
+    friend struct SelfTest; // The legacy pointer stubs are exercised only in the ABI test.
     void event(Command cmd) { event_(session_, id(cmd)); }
     void drag(double x, double y) { drag_(session_, x, y); }
     void release(Vector velocity) { release2d_(session_, velocity.x, velocity.y); }
     void cancelDrag() { release_(session_, 0); } // No edge attachment after capture loss.
-    PvFrame step(Time delta = 0) {
-        PvFrame frame{};
-        require(step_(session_, delta, &frame) == 0, "pv_step");
-        require(validPose(frame) && std::isfinite(frame.x) && std::isfinite(frame.y) &&
-                    (frame.size == 96 || frame.size == 104), "invalid frame");
+    Frame step(Time delta = 0) {
+        PvFrameEx result{};
+        require(step_(session_, delta, &result) == PV_PACK_OK, "pv_step_ex");
+        Frame frame(result);
+        require(frame.valid(info_), "invalid pack frame");
         return frame;
     }
 };

@@ -36,40 +36,39 @@ extension SelfTest {
 
     /// No tile selection here. The running core chooses a pose, the controller
     /// renders it, and the test retains the first actual drawing of each tile.
-    func capturePose(_ app: DesktopController) throws -> NSBitmapImageRep {
+    func capturePose(_ app: DesktopController, scale: Int = 2) throws -> NSBitmapImageRep {
         let frame = app.engine.frame
         try observe(frame)
         let pixels = Int((frame.size * app.panel.backingScaleFactor).rounded())
-        try expect(app.pet.tile == frame.tile && app.pet.sprite === art.sprite(tile: Int(frame.tile), pixels: pixels) &&
+        try expect(app.pet.tile == frame.tile && app.pet.sprite === art.sprite(physical: frame.physical, pixels: pixels) &&
                    app.pet.facingLeft == (frame.facing_left != 0), "实际绘制与引擎帧不一致")
-        return try capture(app.pet)
+        return try capture(app.pet, scale: scale)
     }
 
     func sampleLiveTile(_ app: DesktopController, rendered: Bool = false) throws {
         let frame = app.engine.frame
         try observe(frame)
         let tile = Int(frame.tile)
-        guard !Artwork.transitionTiles.contains(tile), liveTiles[tile] == nil else { return }
-        try expect(frame.action == 2 || (15...20).contains(frame.action), "新动作意外中断")
+        guard !Self.transitionTiles.contains(tile), liveTiles[tile] == nil else { return }
+        try expect(frame.action == 2 || (15...19).contains(frame.action), "新动作意外中断")
         if !rendered { app.render() }
         let image = try capturePose(app)
         liveTiles[tile] = try require(image.cgImage, "实际动作绘制失败")
-        let clip = Artwork.clips[Int(frame.action) - 1]
-        let pose = frame.action == 20 ? 8 : (frame.action == 2 ? 2 : 3)
-        if tile == clip.tiles.lowerBound + pose { try write(image, clip.id) }
+        if [6, 98, 106, 114, 122, 130].contains(tile) {
+            try write(image, art.pack.text(PV_TEXT_CLIP_ID, frame.clip))
+        }
     }
 
     func samplePerformance(_ app: DesktopController) throws {
         let frame = app.engine.frame
         try observe(frame)
         let tile = Int(frame.tile)
-        guard !Artwork.transitionTiles.contains(tile), performanceTiles[tile] == nil else { return }
+        guard !Self.transitionTiles.contains(tile), performanceTiles[tile] == nil else { return }
         try expect((21...26).contains(frame.action) && frame.size == 96, "表演中断或尺寸不对")
         let image = try capturePose(app)
         performanceTiles[tile] = try require(image.cgImage, "无法导出表演姿势")
-        let clip = Artwork.clips[Int(frame.action) - 1]
-        if tile == clip.tiles.lowerBound + (frame.action == 21 ? 5 : 6) {
-            try write(image, clip.id)
+        if [140, 153, 165, 177, 189, 201].contains(tile) {
+            try write(image, art.pack.text(PV_TEXT_CLIP_ID, frame.clip))
         }
     }
 
@@ -87,8 +86,8 @@ extension SelfTest {
 
     func exportLiveTiles() throws {
         try exportGrid(liveTiles, 4..<8, columns: 4, name: "swat")
-        try exportGrid(liveTiles, 95..<151, columns: 8, name: "live-actions")
-        try exportGrid(performanceTiles, 151..<223, columns: 12, name: "performances")
+        try exportGrid(liveTiles, 95..<135, columns: 8, name: "live-actions")
+        try exportGrid(performanceTiles, 135..<207, columns: 12, name: "performances")
         facts["live_tiles"] = liveTiles.keys.sorted()
         facts["performance_tiles"] = performanceTiles.keys.sorted()
     }
@@ -105,7 +104,7 @@ extension SelfTest {
     }
 
     /// A schematic of the simulated ledges with the actual rendered pose.
-    func exportWindow(_ pet: PetView, frame: PvFrame, windows: [PvWindow], reference: CGRect, name: String) throws {
+    func exportWindow(_ pet: PetView, frame: PvFrameEx, windows: [PvWindow], reference: CGRect, name: String) throws {
         let animal = try require(capture(pet).cgImage, "窗口场景桌宠绘制失败")
         let canvas = try bitmap(CGSize(width: 600, height: 360))
         let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "窗口场景预览失败")
@@ -142,24 +141,39 @@ extension SelfTest {
         }
         let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
         let manifest = try require(try JSONSerialization.jsonObject(with: data) as? [String: Any], "缺少 manifest")
-        let original = try require(manifest["cellMap"] as? [Int], "缺少物理格映射")
-        let transitions = try require(manifest["transitions"] as? [[String: Any]], "缺少过渡定义")
-        var wrong = original
-        wrong.swapAt(95, 96)
-        var swapped = original
-        swapped.swapAt(231, 238)
+        // This is an independent oracle for the default bundled fixture only.
+        // Production never parses the JSON in Swift.
+        fixtureCells = try require(manifest["cellMap"] as? [UInt32], "缺少物理格映射")
+        let transitions = try require(manifest["transitions"] as? [String: Any], "缺少过渡定义")
+        let path = try require(transitions["path"] as? [Int], "缺少过渡路径")
+        let actions = try require(manifest["actions"] as? [[String: Any]], "缺少星月动作")
+        var referenced = Set<Int>()
+        for action in actions {
+            let frames = try require(action["frames"] as? [Int], "缺少动作格")
+            fixtureFirstFrames.append(try require(frames.first, "缺少首帧"))
+            referenced.formUnion(frames)
+            if let reduced = action["reduced"] as? Int { referenced.insert(reduced) }
+        }
+        let physical = Set(fixtureCells)
+        try expect(referenced == Set(0..<207) && Set(path) == Set(Self.transitionTiles) &&
+                   physical == Set(UInt32(0)..<209) && fixtureCells.count == 215 &&
+                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == physical.count &&
+                   art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
+        facts["atlas_frames"] = referenced.count
+        facts["transition_tiles"] = path.count
+        facts["physical_tiles"] = physical.count
         var errors: [(String, Any)] = [
-            ("schema", 1), ("version", "0.4.1"), ("rows", 28), ("cellMap", Array(original.dropLast())),
-            ("cellMap", wrong), ("cellMap", swapped), ("cellMap", [232] + original.dropFirst()),
-            ("cellMap", [-1] + original.dropFirst()), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", Array(transitions.reversed()))
+            ("schema", 2), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
+            ("cellMap", [209]), ("cellMap", [-1]), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", ["path": [215]]),
+            ("manual", [["event": "custom.absent", "label": "未知"]]),
+            ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for key in ["id", "start", "count", "fps"] {
-            for i in transitions.indices {
-                var changed = transitions
-                changed[i][key] = key == "id" ? "未知" : 0
-                errors.append(("transitions", changed))
-            }
+        for (key, bad) in [("id", "" as Any), ("frames", [215]), ("frames", []), ("fps", 0),
+                           ("reduced", 215), ("legacyAction", 20), ("zones", "unknown")] {
+            var changed = actions
+            changed[0][key] = bad
+            errors.append(("actions", changed))
         }
         for (key, value) in errors {
             var broken = manifest
@@ -169,52 +183,35 @@ extension SelfTest {
             do {
                 _ = try Artwork(directory: temp)
                 throw PetError.test("未拒绝错误图集字段 \(key)")
-            } catch PetError.invalidArt {}
+            } catch PetError.pack {}
         }
         facts["invalid_manifests_rejected"] = errors.count
     }
 
+    func fixtureSprite(_ tile: Int, pixels: Int) -> Sprite? {
+        art.sprite(physical: fixtureCells[tile], pixels: pixels)
+    }
+
     func testSprites() throws {
-        var frame = PvFrame()
-        frame.next_ms = 42
-        for action in 0...27 {
-            frame.action = UInt32(action)
-            for tile in 0...239 {
-                frame.tile = UInt32(tile)
-                let valid = (1...26).contains(action) &&
-                    (Artwork.clips[action - 1].tiles.contains(tile) || (223...238).contains(tile))
-                try expect(Artwork.tile(for: frame) == (valid ? tile : nil), "动作 \(action) 错误地接受或拒绝了格 \(tile)")
-            }
-        }
-        frame.action = 15
-        frame.tile = 223
-        frame.reduced = 1
-        try expect(Artwork.tile(for: frame) == nil, "减弱动效仍显示了过渡格")
-        frame.reduced = 0
-        frame.next_ms = 0
-        try expect(Artwork.tile(for: frame) == nil, "停在了过渡格")
-        try expect(art.sprite(tile: 239, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
-                   pv_physical_tile(239) == .max, "越界逻辑格未被拒绝")
-        try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
-        let physical = Set((0..<Artwork.tileCount).map { pv_physical_tile(UInt32($0)) })
-        try expect(physical == Set(0..<232) && pv_physical_tile(95) == 94 &&
-                   (223...238).map { pv_physical_tile($0) } == Array(216...231), "图集映射缺格或错位")
-        for tile in [46, 150, 162, 174, 186, 198, 210] {
+        try expect(art.sprite(physical: 209, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
+                   art.sprite(physical: 208, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
+        for tile in [46, 146, 158, 170, 182, 194] {
             let first = tile == 46 ? 0 : 95
-            let sprite = try require(art.sprite(tile: first, pixels: 192), "缺少复用格")
-            try expect(art.sprite(tile: tile, pixels: 192) === sprite, "收势 \(tile) 没有复用原图和命中数据")
+            let sprite = try require(fixtureSprite(first, pixels: 192), "缺少复用格")
+            try expect(fixtureSprite(tile, pixels: 192) === sprite, "收势 \(tile) 没有复用原图和命中数据")
         }
-        let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
+        let columns = Int(art.pack.info.clip_count)
+        let sheet = try bitmap(CGSize(width: columns * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
         var checked = Set<Int>()
         for (row, size) in [96, 104].enumerated() {
             let originY = row == 0 ? 120 : 0
             cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
-            cg.fill(CGRect(x: 0, y: originY, width: Artwork.clips.count * 118, height: 120))
+            cg.fill(CGRect(x: 0, y: originY, width: columns * 118, height: 120))
             for scale in [1, 2] {
-                for tile in 0..<Artwork.tileCount {
-                    let sprite = try require(art.sprite(tile: tile, pixels: size * scale), "缺少图块 \(tile)")
+                for tile in fixtureCells.indices {
+                    let sprite = try require(fixtureSprite(tile, pixels: size * scale), "缺少图块 \(tile)")
                     let n = sprite.side
                     let corners = [0, n - 1]
                     for x in corners {
@@ -242,19 +239,14 @@ extension SelfTest {
                     checked.insert(tile)
                 }
             }
-            for (index, clip) in Artwork.clips.enumerated() {
-                let sprite = try require(art.sprite(tile: clip.tiles.lowerBound, pixels: size * 2), "动作预览帧缺失")
+            for (index, first) in fixtureFirstFrames.enumerated() {
+                let sprite = try require(fixtureSprite(first, pixels: size * 2), "动作预览帧缺失")
                 cg.draw(sprite.image, in: CGRect(x: index * 118 + (118 - size) / 2, y: originY + 8,
                                                  width: size, height: size))
             }
         }
         try write(sheet, "actions")
-        let actions = checked.subtracting(Artwork.transitionTiles)
-        let transitions = checked.intersection(Artwork.transitionTiles)
-        try expect(actions == Set(0..<223) && transitions == Set(223...238), "图集动作格或过渡格缺失")
-        facts["atlas_frames"] = actions.count
-        facts["transition_tiles"] = transitions.count
-        facts["physical_tiles"] = physical.count
+        try expect(checked == Set(fixtureCells.indices), "星月清单没有逐格核对")
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]
     }
@@ -265,21 +257,17 @@ extension SelfTest {
     func testNativeHit() throws {
         let low = Int(CGWindowLevelForKey(.minimumWindow))
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
-        let area = try require(NSScreen.screens.first?.visibleFrame, "需要 macOS 图形会话")
-        // macOS can scale the desktop plane about its center during a Space
-        // transition. Keep fixtures near that center, away from the scaled
-        // edges, and separate concurrent runs into small non-overlapping slots.
+        // Keep the probe near the center of the synthetic display. The
+        // desktop plane can be scaled during a Space transition. Separate
+        // concurrent fixtures by window level without pushing them to its edges.
+        let area = base.displays[0].frame
         let slot = Int(ProcessInfo.processInfo.processIdentifier)
         // 保留最下面三层给旧版探针和自测事件面板。并发任务即使落在同一位置，
         // 也分开上下对照窗之间的查询区间，避免另一套夹具被误算成穿透目标。
         let groups = (desktop - low - 4) / 3
         try expect(groups > 0, "没有可用的隐藏测试层级")
-        let bottom = low + 4 + 3 * ((slot / 9) % groups)
-        let dx = area.width >= 410 ? (slot % 3 - 1) * 136 : 0
-        let dy = area.height >= 410 ? ((slot / 3) % 3 - 1) * 136 : 0
-        let rect = CGRect(x: area.midX.rounded() - 48 + CGFloat(dx),
-                          y: area.midY.rounded() - 48 + CGFloat(dy),
-                          width: 96, height: 96)
+        let bottom = low + 4 + 3 * (slot % groups)
+        let rect = CGRect(x: area.midX - 48, y: area.midY - 48, width: 96, height: 96)
         let pet = PetView()
         let upper = PetPanel(view: pet)
         let lower = PetPanel(view: NSView(frame: pet.bounds))
@@ -322,10 +310,17 @@ extension SelfTest {
         let scale = upper.backingScaleFactor
         var transparent = 0
         var opaque = 0
-        let poses = ([0, 46, 95, 114, 150, 156, 193] + Artwork.transitionTiles).flatMap { [($0, false), ($0, true)] }
+        let poses = ([0, 46, 95, 114, 146, 140, 177] + Self.transitionTiles).flatMap { [($0, false), ($0, true)] }
+        func displayFixture(_ sprite: Sprite, _ tile: Int, _ left: Bool) {
+            var frame = PvFrameEx()
+            frame.base.tile = UInt32(tile)
+            frame.base.facing_left = left ? 1 : 0
+            frame.physical = fixtureCells[tile]
+            pet.display(sprite: sprite, frame: frame)
+        }
         for (tile, left) in poses {
-            let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
-            pet.display(sprite: sprite, tile: UInt32(tile), left: left)
+            let sprite = try require(fixtureSprite(tile, pixels: Int(96 * scale)), "命中检测图块缺失")
+            displayFixture(sprite, tile, left)
             upper.display()
             if !upper.isVisible { upper.orderFrontRegardless() }
             CATransaction.flush()
@@ -333,7 +328,7 @@ extension SelfTest {
             for (i, pair) in samples.enumerated() {
                 for (index, sample) in pair.enumerated() {
                     let body = index == 1
-                    let lowPose = (223...226).contains(tile) || (231...234).contains(tile)
+                    let lowPose = (207...210).contains(tile)
                     let point = body && lowPose ? CGPoint(x: sample.x, y: sample.y - 16) : sample
                     try expect((pet.hitTest(point) === pet) == body, "自有视图逐像素命中错误，帧 \(tile)，样本 \(i)")
                     let actual = target(point)
@@ -354,11 +349,11 @@ extension SelfTest {
             upper.setContentSize(CGSize(width: size, height: size))
             for scale in [1, 2] {
                 let side = size * scale
-                for tile in 0..<Artwork.tileCount {
-                    let sprite = try require(art.sprite(tile: tile, pixels: side), "图块缺失")
+                for tile in fixtureCells.indices {
+                    let sprite = try require(fixtureSprite(tile, pixels: side), "图块缺失")
                     for left in [false, true] {
                         try autoreleasepool {
-                            pet.display(sprite: sprite, tile: UInt32(tile), left: left)
+                            displayFixture(sprite, tile, left)
                             let image = try capture(pet, scale: scale)
                             let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
                             var mismatch = 0
@@ -368,8 +363,6 @@ extension SelfTest {
                                                         y: CGFloat(size) - (CGFloat(row) + 0.5) / CGFloat(scale))
                                     let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
                                     if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
-                                    if Artwork.transitionTiles.contains(tile) &&
-                                        pet.touch(at: point) != (drawn ? .pat : nil) { mismatch += 1 }
                                     compared += 1
                                 }
                             }

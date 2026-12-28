@@ -5,7 +5,7 @@ extension SelfTest {
         let engine = app.engine
         let rect = base.flip(app.panel.frame)
         let seated = try require(app.pet.sprite, "缺少正面坐姿")
-        let looking = try require(art.sprite(tile: 114, pixels: seated.side), "缺少竖耳姿势")
+        let looking = try require(fixtureSprite(114, pixels: seated.side), "缺少竖耳姿势")
         let facing = app.pet.facingLeft
         // Start on real fur that moves away during the greeting. Retaining
         // this initial hit must not turn the empty pixel into a click target.
@@ -24,7 +24,9 @@ extension SelfTest {
         let clear = CGPoint(x: rect.minX + 2, y: rect.minY + 2)
         let start = engine.uptime()
         try mouse(.mouseMoved, app, at: enter)
-        try expect(engine.frame.action == 17, "首次移入没有先抬头")
+        try expect(engine.frame.has(PV_FLAG_HOVER_PENDING), "首次移入未开始计时")
+        try tick()
+        try expect(engine.frame.has(PV_FLAG_HOVER_GREETING), "等待 200 毫秒后未抬头")
         var changed = false
         for _ in 0..<12 where engine.frame.action != 21 {
             try tick()
@@ -53,12 +55,10 @@ extension SelfTest {
     /// as the live pet. Only the clock and the desktop input are simulated.
     func testPerformances() throws {
         var time: TimeInterval = 100
-        var reads = 0
-        let engine = try Engine(storage: .memory, uptime: { time })
+        let engine = try Engine(art: art, storage: .memory, uptime: { time })
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "", renaming: false), "表演自测领养失败")
-        let source = DesktopController.PointerInput(buttonDown: { false }, location: { reads += 1; return nil })
-        let app = DesktopController(engine: engine, art: art, testDesktop: base, testPointer: source)
+        let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }
         app.trigger(.recover)
@@ -77,7 +77,7 @@ extension SelfTest {
             let menu = try require(entry.submenu, "缺少表演子菜单")
             try expect(entry.isEnabled && menu.items.map(\.title) == titles, "表演菜单顺序或状态错误")
             menu.performActionForItem(at: code - 21)
-            try expect(engine.frame.action == code && engine.pointerDelay == 0, "表演指令未生效或允许追逐")
+            try expect(engine.frame.action == code && pv_pointer_delay(engine.handle) == 0, "表演指令未生效或指针延时非零")
             try observe(engine.frame)
         }
         func tick() throws {
@@ -99,7 +99,6 @@ extension SelfTest {
 
         try testHoverInvitation(app, tick: tick)
         app.trigger(.recover)
-        let before = reads
         for code in 21...26 {
             try choose(code)
             let start = time
@@ -108,7 +107,7 @@ extension SelfTest {
             try mouse(.mouseMoved, app, at: clear)
             for _ in 0..<40 where engine.frame.action == code {
                 let frame = engine.frame
-                try expect(frame.rect == origin && frame.paused == 0 && engine.pointerDelay == 0,
+                try expect(frame.rect == origin && frame.paused == 0 && pv_pointer_delay(engine.handle) == 0,
                            "表演发生位移、修改暂停设置或观察了指针")
                 try samplePerformance(app)
                 if seen.last != Int(frame.tile) { seen.append(Int(frame.tile)) }
@@ -120,17 +119,18 @@ extension SelfTest {
                     app.settleClick(at: deadline - 0.001)
                     try expect(engine.frame.mood == mood && engine.frame.awaitingHighFive, "松手过早结算击掌")
                     app.settleClick(at: deadline + 0.001)
-                    try expect(engine.frame.tile == 157 && engine.frame.mood > mood &&
+                    try expect(engine.frame.tile == 141 && engine.frame.mood > mood &&
                                app.interaction == nil && !app.pet.awaitingHighFive, "单击未接掌或误触互动")
                 } else {
                     try tick()
                 }
             }
             let expected = code == 21 ? 917 : (code <= 24 ? 1500 : 1000)
-            try expect(seen == Array(Artwork.clips[code - 1].tiles) && elapsed(start) == expected &&
+            let first = 135 + (code - 21) * 12
+            try expect(seen == Array(first..<(first + 12)) && elapsed(start) == expected &&
                        engine.frame.idle && engine.frame.rect == origin, "表演 \(code) 漏帧、超时或未原地结束")
         }
-        try expect(reads == before && performanceTiles.count == 72, "表演时仍在读取指针或绘制不全")
+        try expect(performanceTiles.count == 72, "菜单表演绘制不全")
 
         try choose(21, status: true)
         let start = time, mood = engine.frame.mood
@@ -140,7 +140,7 @@ extension SelfTest {
             if withdrawn.last != tile { withdrawn.append(tile) }
             try tick()
         }
-        try expect(withdrawn == Array(151...156) + Array((151...155).reversed()) &&
+        try expect(withdrawn == Array(135...140) + Array((135...139).reversed()) &&
                    elapsed(start) == 3717 && engine.frame.mood == mood && engine.frame.idle,
                    "未接掌时没有自然收爪，或改变了心情")
         facts["highfive_withdraw_ms"] = elapsed(start)
@@ -164,7 +164,7 @@ extension SelfTest {
         time += 0.4
         app.advanceFrame()
         app.settleClick(at: last)
-        try expect(engine.frame.tile == 157, "等待双击使末尾的击掌变成了普通抚摸")
+        try expect(engine.frame.tile == 141, "等待双击使末尾的击掌变成了普通抚摸")
         try raisePaw()
         let beforeDouble = engine.frame.mood
         try tap()
@@ -173,7 +173,7 @@ extension SelfTest {
                    app.gesture.deadline == nil && engine.frame.idle, "击掌与双击互动冲突")
         app.closeInteraction()
         try raisePaw()
-        try expect(app.pet.accessibilityPerformPress() && engine.frame.tile == 157 &&
+        try expect(app.pet.accessibilityPerformPress() && engine.frame.tile == 141 &&
                    app.interaction == nil, "辅助访问按钮未回应击掌")
 
         app.trigger(.pause)
@@ -197,7 +197,7 @@ extension SelfTest {
             try expect(elapsed(start) == expected && engine.frame.idle && engine.frame.paused == 1 &&
                        engine.frame.reduced == 1 && app.nextWake == nil, "减弱动效下表演超时或未恢复静止")
         }
-        try expect(stills == [156, 169, 181, 193, 205, 217], "减弱动效下的表演关键帧不正确")
+        try expect(stills == [140, 153, 165, 177, 189, 201], "减弱动效下的表演关键帧不正确")
         facts["performance_reduced_tiles"] = stills
         app.trigger(.normalMotion)
         app.trigger(.resume)

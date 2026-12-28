@@ -1,0 +1,16 @@
+pub(crate) const IDLE: u32 = 0x00000001;
+pub(crate) const STANDING: u32 = 0x00000002;
+pub(crate) const HELD: u32 = 0x00000004;
+pub(crate) const AIRBORNE: u32 = 0x00000008;
+pub(crate) const EDGE: u32 = 0x00000010;
+pub(crate) const HOVER_ELIGIBLE: u32 = 0x00000020;
+pub(crate) const TAPPABLE: u32 = 0x00000040;
+pub(crate) const CAN_PERFORM: u32 = 0x00000080;
+pub(crate) const INVITING: u32 = 0x00000100;
+pub(crate) const CAN_ACCEPT: u32 = 0x00000200;
+pub(crate) const PAT: u32 = 0x00000400;
+pub(crate) const TRANSITION: u32 = 0x00000800;
+pub(crate) const HOVER_PENDING: u32 = 0x00001000;
+pub(crate) const HOVER_GREETING: u32 = 0x00002000;
+pub(crate) const CAN_WALK: u32 = 0x00004000;
+pub(crate) const CAN_RUN: u32 = 0x00008000;

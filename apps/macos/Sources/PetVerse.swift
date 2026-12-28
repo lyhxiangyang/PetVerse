@@ -20,35 +20,41 @@ final class SmokeProbe {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let smoke: SmokeProbe?
+    private let preview: Artwork?
     private var desktop: DesktopController?
     private var expiry: Timer?
 
-    init(smoke: SmokeProbe?) { self.smoke = smoke }
+    init(smoke: SmokeProbe?, preview: Artwork?) {
+        self.smoke = smoke
+        self.preview = preview
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
+            let art = try preview ?? Artwork.bundled()
             let storage: Engine.Storage
-            if smoke != nil {
+            if smoke != nil || preview != nil {
                 storage = .memory
             } else {
                 let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                             appropriateFor: nil, create: true)
                 storage = .file(directory.appendingPathComponent("PetVerse/pet.sqlite3"))
             }
-            let art = try Artwork.bundled()
-            let engine = try Engine(storage: storage)
-            if smoke != nil {
+            let engine = try Engine(art: art, storage: storage)
+            if smoke != nil || preview != nil {
                 guard engine.save(name: "", renaming: false) else { throw PetError.unavailableData }
+            }
+            if smoke != nil {
                 let timer = Timer(timeInterval: 50, target: self, selector: #selector(endSmoke),
                                   userInfo: nil, repeats: false)
                 RunLoop.main.add(timer, forMode: .common)
                 expiry = timer
             }
-            let controller = DesktopController(engine: engine, art: art, smoke: smoke)
+            let controller = DesktopController(engine: engine, smoke: smoke)
             desktop = controller
-            controller.start()
+            controller.start(recover: preview != nil)
         } catch {
-            if smoke != nil {
+            if smoke != nil || preview != nil {
                 FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
                 exit(1)
             }
@@ -85,29 +91,52 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 enum PetVerse {
     @MainActor static func main() {
-        let args = CommandLine.arguments
+        let args = Array(CommandLine.arguments.dropFirst())
         let app = NSApplication.shared
-        let windowsOnly = args.contains("--self-test-windows")
-        if args.contains("--self-test") || windowsOnly {
-            // This route never constructs the delegate or evaluates the user's
-            // Application Support URL, including on failure.
-            _ = app.setActivationPolicy(.prohibited)
-            app.finishLaunching()
-            let output = args.count == 3 && ["--self-test", "--self-test-windows"].contains(args[1])
-                ? URL(fileURLWithPath: args[2], isDirectory: true)
-                : FileManager.default.temporaryDirectory.appendingPathComponent("PetVerse-preview-\(UUID())")
-            do {
-                try SelfTest.run(output: output, windowsOnly: windowsOnly)
-                return
-            } catch {
-                FileHandle.standardError.write(Data("PetVerse 自测失败：\(error.localizedDescription)\n".utf8))
-                exit(1)
+        let mode = args.first
+        var preview: Artwork?
+        var smoke: SmokeProbe?
+        do {
+            func directory(_ index: Int) throws -> URL {
+                guard args.indices.contains(index), !args[index].isEmpty, !args[index].hasPrefix("--") else {
+                    throw PetError.pack("请指定有效的目录。")
+                }
+                return URL(fileURLWithPath: args[index], isDirectory: true)
             }
+            // Resolve exclusive modes before opening a profile, asking for a
+            // desktop, or creating any normal application surfaces.
+            switch mode {
+            case "--self-test-pack" where args.count == 3:
+                let art = try Artwork(directory: directory(1))
+                _ = app.setActivationPolicy(.prohibited)
+                app.finishLaunching()
+                try SelfTest(art: art, output: directory(2)).testPack()
+                return
+            case "--character-pack" where args.count == 2:
+                preview = try Artwork(directory: directory(1))
+            case "--self-test", "--self-test-windows":
+                guard args.count <= 2 else { throw PetError.pack("自测参数不能混用。") }
+                _ = app.setActivationPolicy(.prohibited)
+                app.finishLaunching()
+                let output = args.count == 2 ? try directory(1)
+                    : FileManager.default.temporaryDirectory.appendingPathComponent("PetVerse-preview-\(UUID())")
+                try SelfTest.run(output: output, windowsOnly: mode == "--self-test-windows")
+                return
+            case "--smoke-active", "--smoke-idle":
+                guard args.count == 1 else { throw PetError.pack("试玩参数不能混用。") }
+                smoke = SmokeProbe(active: mode == "--smoke-active")
+            default:
+                guard !args.contains(where: { $0.hasPrefix("--") }) else {
+                    throw PetError.pack("请单独使用 --character-pack <目录> 或 --self-test-pack <目录> <输出目录>。")
+                }
+            }
+        } catch {
+            let reason = (error as? PetError)?.localizedDescription ?? "无法写入自测目录。"
+            FileHandle.standardError.write(Data("PetVerse 启动或自测失败：\(reason)\n".utf8))
+            exit(1)
         }
-        let active = args.contains("--smoke-active")
-        let smoke = active || args.contains("--smoke-idle") ? SmokeProbe(active: active) : nil
-        _ = app.setActivationPolicy(active ? .prohibited : .accessory)
-        let delegate = AppDelegate(smoke: smoke)
+        _ = app.setActivationPolicy(smoke?.active == true ? .prohibited : .accessory)
+        let delegate = AppDelegate(smoke: smoke, preview: preview)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }

@@ -24,6 +24,28 @@ impl FileDb {
         unsafe { pv_open(path.as_ptr()) }
     }
 
+    fn open_pack(&self, bytes: &[u8]) -> Handle {
+        let path = CString::new(self.0.to_str().unwrap()).unwrap();
+        let mut pack = ptr::null_mut();
+        let mut info = pack::PvPackInfo::default();
+        unsafe {
+            assert_eq!(
+                api::pv_pack_create(
+                    bytes.as_ptr(),
+                    bytes.len() as u32,
+                    &mut pack,
+                    &mut info,
+                    ptr::null_mut(),
+                    0
+                ),
+                0
+            );
+            let s = api::pv_open_pack(path.as_ptr(), pack);
+            api::pv_pack_close(pack);
+            s
+        }
+    }
+
     fn identity(&self) -> (String, i64, i64, u32, u32) {
         self.connect()
             .query_row(
@@ -113,7 +135,13 @@ fn failed_writes_leave_the_session_consistent_and_retryable() {
         assert_eq!(name(ctx), "小星");
         pv_event(ctx, 8);
         assert_eq!(frame(ctx).size, 96.);
+        let mood = frame(ctx).mood;
+        pv_event(ctx, 1);
+        assert_eq!(frame(ctx).mood, mood);
         lock.rollback().unwrap();
+        pv_event(ctx, 1);
+        assert_eq!(frame(ctx).mood, mood + 5);
+        assert_eq!(file.identity().3, 1);
         assert_eq!(pv_rename(ctx, c"小月".as_ptr()), 0);
         pv_close(ctx);
         let reopened = file.open();
@@ -200,11 +228,11 @@ fn out_of_range_values_in_an_old_profile_do_not_cross_the_abi() {
 
 #[test]
 fn text_limits_use_scalars_and_reward_is_throttled() {
-    assert_eq!(nickname(" \t ", true), Some("星月"));
-    assert!(nickname(" \t ", false).is_none());
-    assert!(nickname("头\n尾", true).is_none());
-    assert!(nickname(&"星".repeat(24), true).is_some());
-    assert!(nickname(&"🐾".repeat(25), true).is_none());
+    assert_eq!(nickname(" \t ", Some("星月")), Some("星月"));
+    assert!(nickname(" \t ", None).is_none());
+    assert!(nickname("头\n尾", Some("星月")).is_none());
+    assert!(nickname(&"星".repeat(24), Some("星月")).is_some());
+    assert!(nickname(&"🐾".repeat(25), Some("星月")).is_none());
     let mut s = Session::open(":memory:").unwrap();
     let profile = s.store.adopt("星月").unwrap();
     s.pet = Some(Pet::new(
@@ -289,7 +317,9 @@ fn hover_preserves_the_next_pat_reward_and_window_geometry_dies_with_the_session
         assert_eq!(pv_support(s), 73);
         let mood = f.mood;
         pv_event(s, 14);
-        assert_eq!(frame(s).action, 17);
+        assert_eq!(frame(s).action, 15);
+        assert_eq!(pv_step(s, 200, &mut f), 0);
+        assert_eq!(f.action, 17);
         assert_eq!(file.identity().3, 0);
         pv_event(s, 1);
         assert_eq!(frame(s).mood, mood + 5);
@@ -304,4 +334,37 @@ fn hover_preserves_the_next_pat_reward_and_window_geometry_dies_with_the_session
         assert_eq!((pv_support(reopened), f.y, f.mood), (0, 624., mood + 5));
         pv_close(reopened);
     }
+}
+
+#[test]
+fn legacy_and_pack_sessions_share_a_single_migrated_identity() {
+    let file = FileDb::new();
+    let id = Uuid::new_v4().to_string();
+    version_one(&file, &id);
+    let s = file.open_pack(super::GRID_A);
+    assert_eq!(name(s), "小星");
+    assert_eq!(frame(s).mood, 71);
+    unsafe {
+        assert_ne!(pv_adopt(s, c"".as_ptr()), 0);
+        assert_eq!(pv_rename(s, c"新昵称".as_ptr()), 0);
+        pv_event(s, 5);
+        pv_event(s, 8);
+        pv_event(s, 9);
+        pv_event(s, 28);
+        pv_close(s);
+    }
+    for bytes in [None, Some(super::GRID_B), Some(super::GRID_A)] {
+        let s = bytes.map_or_else(|| file.open(), |data| file.open_pack(data));
+        assert_eq!(name(s), "新昵称");
+        let f = frame(s);
+        assert_eq!((f.mood, f.size, f.reduced, f.paused), (76, 104., 1, 1));
+        unsafe {
+            pv_close(s);
+        }
+        assert_eq!(file.identity(), (id.clone(), 1234, -42, 1, 1));
+    }
+    let damaged = FileDb::new();
+    version_one(&damaged, "bad");
+    assert!(damaged.open_pack(super::GRID_A).is_null());
+    assert!(damaged.connect().prepare("SELECT habit FROM pet").is_err());
 }

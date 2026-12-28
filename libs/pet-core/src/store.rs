@@ -21,10 +21,10 @@ pub(crate) struct Preferences {
     pub size: u32,
 }
 
-pub(crate) fn nickname(input: &str, adopting: bool) -> Option<&str> {
+pub(crate) fn nickname<'a>(input: &'a str, default: Option<&'a str>) -> Option<&'a str> {
     let name = input.trim();
     if name.is_empty() {
-        return adopting.then_some("星月");
+        return default;
     }
     if name.chars().count() > 24 || name.chars().any(char::is_control) {
         return None;
@@ -100,7 +100,7 @@ impl Store {
                 let reduced: u32 = r.get(5)?;
                 let size: u32 = r.get(6)?;
                 // Older or externally damaged files may lack CHECK constraints.
-                if nickname(&name, false) != Some(&name)
+                if nickname(&name, None) != Some(&name)
                     || Uuid::parse_str(&id).is_err()
                     || adopted_at <= 0
                     || mood > 100

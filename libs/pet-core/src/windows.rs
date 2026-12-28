@@ -30,8 +30,9 @@ impl PvWindow {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn foot(size: f64) -> f64 {
-    size * 250. / 256.
+    Windows::new(crate::pack::bundled().unwrap().info).foot(size)
 }
 
 /// A contiguous interval of safe frame origins on a single window.
@@ -47,18 +48,6 @@ impl Support {
     pub fn nearest(self, x: f64) -> f64 {
         x.clamp(self.left, self.right)
     }
-
-    // 只允许从窗口本身露出的自由端起跳。遮挡造成的区段尽头和屏幕边界
-    // 仍是硬限制，即便指针已经越过被遮住的那一段。
-    pub fn free_end(self, left: bool, area: Bounds, size: f64) -> bool {
-        let inset = (size - body(size)) / 2.;
-        if left {
-            self.left > area.left && (self.left - (self.window.left - inset)).abs() < EDGE_EPS
-        } else {
-            self.right < area.end(size)
-                && (self.right - (self.window.right - size + inset)).abs() < EDGE_EPS
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -68,10 +57,17 @@ pub(crate) struct Contact {
     pub ms: u64,
 }
 
-#[derive(Default)]
-pub(crate) struct Windows(Vec<PvWindow>);
+pub(crate) struct Windows(Vec<PvWindow>, f64);
 
 impl Windows {
+    pub fn new(info: crate::pack::PvPackInfo) -> Self {
+        Self(Vec::new(), f64::from(info.baseline) / f64::from(info.cell))
+    }
+
+    pub fn foot(&self, size: f64) -> f64 {
+        self.1 * size
+    }
+
     pub fn update(&mut self, snapshot: &[PvWindow]) -> bool {
         let snapshot = &snapshot[..snapshot.len().min(MAX_WINDOWS)];
         if self.0 == snapshot {
@@ -95,7 +91,7 @@ impl Windows {
         reach: f64,
     ) -> Option<Support> {
         let window = self.0[index];
-        let y = window.top - foot(size);
+        let y = window.top - self.foot(size);
         if area.right - area.left < size || y < area.top || y + size > area.bottom {
             return None;
         }
@@ -173,38 +169,6 @@ impl Windows {
         Some((support, support.nearest(target)))
     }
 
-    /// The support interval already protects the grounded body. Also check
-    /// the air above the entire reach against windows in front of this one.
-    pub fn headroom(&self, s: Support, size: f64, x: f64, dx: f64) -> f64 {
-        let inset = (size - body(size)) / 2.;
-        let left = x + dx.min(0.) + inset;
-        let right = x + dx.max(0.) + size - inset;
-        self.0
-            .iter()
-            .take_while(|w| w.id != s.window.id)
-            .filter(|w| w.left < right && w.right > left && w.bottom <= s.y)
-            .map(|w| s.y - w.bottom)
-            .fold(f64::INFINITY, f64::min)
-    }
-
-    pub fn leap_limits(&self, s: Support, area: Bounds, size: f64, left: bool) -> (f64, f64) {
-        if !s.free_end(left, area, size) {
-            return (s.left, s.right);
-        }
-        let inset = (size - body(size)) / 2.;
-        let mut limits = (area.left, area.end(size));
-        for w in self.0.iter().take_while(|w| w.id != s.window.id) {
-            if w.top < s.window.top && w.bottom > s.y {
-                if left && w.right <= s.window.left {
-                    limits.0 = limits.0.max(w.right - inset);
-                } else if !left && w.left >= s.window.right {
-                    limits.1 = limits.1.min(w.left - size + inset);
-                }
-            }
-        }
-        limits
-    }
-
     // Only a direct gentle release may correct a few points of undershoot.
     // A new snapshot, a lost perch or a fast throw must never pull upward.
     pub fn placement(&self, x: f64, y: f64, area: Bounds, size: f64) -> Option<Support> {
@@ -212,7 +176,7 @@ impl Windows {
             .iter()
             .enumerate()
             .filter_map(|(i, w)| {
-                if !(0.0..=8.).contains(&(y + foot(size) - w.top)) {
+                if !(0.0..=8.).contains(&(y + self.foot(size) - w.top)) {
                     return None;
                 }
                 self.open_span(i, area, size, x, 0.)
@@ -227,7 +191,7 @@ impl Windows {
             if window.top >= top {
                 continue;
             }
-            let Some(t) = flight.descent(window.top - foot(size)) else {
+            let Some(t) = flight.descent(window.top - self.foot(size)) else {
                 continue;
             };
             // Only a future crossing counts. A surface moved out from under

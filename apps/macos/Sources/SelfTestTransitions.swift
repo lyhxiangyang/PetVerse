@@ -3,7 +3,7 @@ import AppKit
 extension SelfTest {
     struct Pose {
         let ms: Int
-        let frame: PvFrame
+        let frame: PvFrameEx
         let image: CGImage
 
         var tile: Int { Int(frame.tile) }
@@ -27,15 +27,14 @@ extension SelfTest {
             for left in [false, true] {
                 let shown = try playTransitions(size: size, left: left, board: &board, traces: &traces,
                                                 presses: &presses)
-                try expect(shown == Set(223...230), "\(size) 点、镜像 \(left) 未实际绘制全部 8 个过渡格")
+                try expect(shown == Set(207...214), "\(size) 点、镜像 \(left) 未实际绘制全部 8 个过渡格")
                 seen.formUnion(shown)
             }
         }
         try drawTransitions(board)
         let json = try JSONSerialization.data(withJSONObject: traces, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent("transitions.json"), options: .atomic)
-        seen.formUnion(try testTease())
-        try expect(seen == Set(Artwork.transitionTiles), "未实际播完全部过渡格")
+        try expect(seen == Set(Self.transitionTiles), "未实际播完全部过渡格")
         facts["transition_seen"] = seen.sorted()
         facts["transition_sequences"] = traces.count
         facts["transition_presses"] = presses
@@ -45,11 +44,11 @@ extension SelfTest {
                                  traces: inout [[String: Any]], presses: inout Int) throws -> Set<Int> {
         var time: TimeInterval = 100
         var ms: Int { Int(((time - 100) * 1000).rounded()) }
-        let engine = try Engine(storage: .memory, uptime: { time })
+        let engine = try Engine(art: art, storage: .memory, uptime: { time })
         let area = base.flip(base.displays[0].usable)
         engine.bounds(area)
         try expect(engine.save(name: "星月", renaming: false), "过渡自测领养失败")
-        let app = DesktopController(engine: engine, art: art, testDesktop: base)
+        let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }
         app.trigger(size == 96 ? .size96 : .size104)
@@ -64,7 +63,7 @@ extension SelfTest {
                 let pose = Pose(ms: ms, frame: engine.frame, image: image)
                 try expect(pose.frame.size == Double(size) && app.pet.bounds.size == pose.frame.rect.size,
                            "过渡中改变了显示尺寸")
-                if Artwork.transitionTiles.contains(pose.tile) {
+                if Self.transitionTiles.contains(pose.tile) {
                     try expect((1...42).contains(pose.frame.next_ms), "过渡停留过久")
                     seen.insert(pose.tile)
                 }
@@ -113,7 +112,7 @@ extension SelfTest {
             return try snap()
         }
         func staticChange(_ title: String, after prior: Pose, path: [Int]) throws -> [Pose] {
-            let clips = try play(title, after: prior) { engine.frame.tile < 223 }
+            let clips = try play(title, after: prior) { engine.frame.tile < 207 }
             try expect(clips.dropFirst().map(\.tile) == path &&
                        clips.dropFirst().map { $0.ms - clips[1].ms } == [0, 42, 84, 125, 167] &&
                        clips.allSatisfy { $0.frame.rect == prior.frame.rect && $0.left == left },
@@ -123,7 +122,7 @@ extension SelfTest {
 
         place(500)
         let landing = try play("落地坐稳") { engine.frame.idle }
-        try expect(landing.map(\.tile) == [42, 43, 44, 45, 230, 229, 228, 227, 95] &&
+        try expect(landing.map(\.tile) == [42, 43, 44, 45, 214, 213, 212, 211, 95] &&
                    landing.last!.ms - landing[0].ms == 350 &&
                    landing.dropLast().allSatisfy { $0.frame.action == 8 && $0.left == left },
                    "落地收势未在 350 毫秒内接到正坐")
@@ -136,17 +135,17 @@ extension SelfTest {
             try tick()
         }
         try expect(previous.frame.action == 15 && engine.frame.action == 16, "没有从正坐开始趴卧")
-        let settle = try staticChange("正坐趴下", after: previous, path: [223, 224, 225, 226, 103])
+        let settle = try staticChange("正坐趴下", after: previous, path: [207, 208, 209, 210, 103])
         show("正坐趴下", settle)
         app.trigger(.sit)
-        let up = try staticChange("趴卧起身", after: settle.last!, path: [226, 225, 224, 223, 95])
+        let up = try staticChange("趴卧起身", after: settle.last!, path: [210, 209, 208, 207, 95])
         show("趴卧起身", up)
         app.trigger(.stand)
-        let turn = try staticChange("站起来", after: up.last!, path: [227, 228, 229, 230, 0])
+        let turn = try staticChange("站起来", after: up.last!, path: [211, 212, 213, 214, 0])
         show("向右站起", turn)
         show("向左站起", turn, mirror: true)
         app.trigger(.sit)
-        let sit = try staticChange("转身坐下", after: turn.last!, path: [230, 229, 228, 227, 95])
+        let sit = try staticChange("转身坐下", after: turn.last!, path: [214, 213, 212, 211, 95])
         show("转身坐下", sit)
         app.trigger(.stand)
         try tick()
@@ -154,7 +153,7 @@ extension SelfTest {
         let interrupted = try snap()
         app.trigger(.sit)
         let back = try play("站起中途坐回") { engine.frame.tile == 95 }
-        try expect(interrupted.tile == 229 && back.map(\.tile) == [229, 228, 227, 95] &&
+        try expect(interrupted.tile == 213 && back.map(\.tile) == [213, 212, 211, 95] &&
                    back[0].left == interrupted.left && ms - interrupted.ms <= 125, "中途坐回没有沿当前姿势倒放")
 
         // 给行走和小跑分别预留 0.6 秒的直线距离，两次都应在行程内折返。
@@ -174,7 +173,7 @@ extension SelfTest {
             try expect(start.tile == 95 && moving.count > 12 &&
                        Set(moving.map(\.tile)).isSuperset(of: gait) &&
                        trip[moving.count + 1].ms - start.ms == duration &&
-                       trip.suffix(5).map(\.tile) == [230, 229, 228, 227, 95], "\(name)漏步、超时或没有坐稳")
+                       trip.suffix(5).map(\.tile) == [214, 213, 212, 211, 95], "\(name)漏步、超时或没有坐稳")
             for pose in moving {
                 let distance = speed * Double(pose.ms - start.ms) / 1000
                 let expected = x + (left ? -1 : 1) * min(distance, 2 * room - distance)
@@ -182,14 +181,14 @@ extension SelfTest {
                            "\(name)过渡改变了原定轨迹")
             }
             // 起步和转弯可选取不同数量的中间姿势，按实际方向、顺序和截止时间验收。
-            let intro = moving.prefix { (227...230).contains($0.tile) }
+            let intro = moving.prefix { (211...214).contains($0.tile) }
             let first = try require(moving.dropFirst(intro.count).first, "\(name)没有进入步态")
             try expect(!intro.isEmpty && intro.map(\.tile) == intro.map(\.tile).sorted() &&
                        first.ms - start.ms == (run ? 32 : 42) && gait.contains(first.tile) && first.left == left,
                        "\(name)起步过慢或漏过渡")
             let pivot = try require(moving.firstIndex { $0.left != left }, "\(name)未切换朝向")
-            let entering = moving[..<pivot].reversed().prefix { (227...230).contains($0.tile) }
-            let leaving = moving[pivot...].prefix { (227...230).contains($0.tile) }
+            let entering = moving[..<pivot].reversed().prefix { (211...214).contains($0.tile) }
+            let leaving = moving[pivot...].prefix { (211...214).contains($0.tile) }
             let begin = pivot - entering.count, end = pivot + leaving.count
             let before = trip[pivot - 1].frame, after = trip[pivot].frame
             try expect(before.action == after.action && before.tile == after.tile &&
@@ -207,22 +206,22 @@ extension SelfTest {
             if run { show("跑后坐稳", Array(trip.suffix(6))) }
         }
 
-        func checkRise(_ poses: [Pose], action: UInt32) throws -> [Pose] {
-            let rise = poses.dropFirst().prefix { (223...226).contains($0.tile) }
-            let rest = Array(poses.dropFirst(1 + rise.count))
+        func checkRise(_ poses: [Pose], action: UInt32, first: Int) throws -> [Pose] {
+            let entered = poses.drop(while: { $0.frame.action != action })
+            let rise = entered.prefix { (207...210).contains($0.tile) }
+            let rest = Array(entered.dropFirst(rise.count))
             try expect(!rise.isEmpty && rise.map(\.tile) == rise.map(\.tile).sorted(by: >) &&
                        rise.allSatisfy { $0.frame.action == action && $0.left == left } &&
-                       rest.first?.ms == poses[0].ms + 84 && rest.first?.tile == Artwork.clips[Int(action) - 1].tiles.lowerBound,
+                       rest.first?.ms == rise.first!.ms + 84 && rest.first?.tile == first,
                        "从趴卧进入动作 \(action) 时丢失起身、延长节拍或跳过首格")
             return rest
         }
-        for event in [PetEvent.wash, .stretch] {
-            let title = event == .wash ? "起身洗脸" : "伸懒腰"
+        for (index, title, first) in [(1, "起身洗脸", 147), (2, "伸懒腰", 159)] {
             let prior = try loaf()
-            app.trigger(event)
+            try selectPerformance(app, index: index)
             let clips = try play(title, after: prior) { engine.frame.idle }
-            let poses = try checkRise(clips, action: event.rawValue)
-            let range = Artwork.clips[Int(event.rawValue) - 1].tiles
+            let poses = try checkRise(clips, action: UInt32(21 + index), first: first)
+            let range = first..<(first + 12)
             try expect(poses.map(\.tile) == Array(range) + [95] && ms - prior.ms == 1500 &&
                        clips.allSatisfy { $0.frame.rect == prior.frame.rect && $0.left == left },
                        "「\(title)」从趴卧起身后漏帧、超时或改变了落点")
@@ -232,10 +231,13 @@ extension SelfTest {
         let resting = try loaf()
         let box = base.flip(app.panel.frame)
         try mouse(.mouseMoved, app, at: CGPoint(x: box.midX, y: box.minY + box.height * 0.74))
+        try expect(engine.frame.has(PV_FLAG_HOVER_PENDING), "趴卧时没有等待实体停留")
         let hover = try play("趴卧抬头举爪", after: resting) { engine.frame.awaitingHighFive }
-        let offer = try checkRise(hover, action: 17)
-        try expect(offer.map(\.tile) == Array(111...118) + [95] + Array(151...156) &&
-                   offer[8].ms - resting.ms == 1000 && offer[9].ms - resting.ms == 1200 &&
+        let greeting = try require(hover.first { $0.frame.has(PV_FLAG_HOVER_GREETING) }, "缺少问候首拍")
+        try expect(greeting.ms - resting.ms == 200, "趴卧问候提前或超时")
+        let offer = try checkRise(hover, action: 17, first: 111)
+        try expect(offer.map(\.tile) == Array(111...118) + Array(135...140) &&
+                   offer[8].ms - resting.ms == 1200 &&
                    ms - resting.ms == 1617, "趴卧悬停后回趴、遗漏抬头帧或推迟举爪")
         show("趴卧抬头", Array(hover.prefix(8)))
         show("竖耳", Array(offer.prefix(8)))
@@ -266,26 +268,24 @@ extension SelfTest {
                 try mouse(.leftMouseDown, app, at: body)
                 try expect(app.pet.pressed && app.nextWake == nil && app.pet.tile == frame.tile, "按下时跳过当前姿势")
                 try mouse(.leftMouseUp, app, at: body)
-                try expect(app.gesture.pendingTouch == .pat && engine.frame.mood == frame.mood,
+                try expect(app.gesture.pendingTouch != nil && frame.zone_set == 0 && engine.frame.mood == frame.mood,
                            "过渡时按下套用了前后动作的分区")
                 pressed.insert(frame.tile)
                 app.cancelGesture()
                 try tick()
             }
         }
-        try expect(pressed == Set(223...230), "按下测试没有经过全部 8 个过渡格")
+        try expect(pressed == Set(207...214), "按下测试没有经过全部 8 个过渡格")
 
         // 最后一格转身时按下，等系统双击期限期间已坐稳。同一个点此时属于肚子。
         app.trigger(.sit)
         for _ in 0..<3 { try tick() }
-        try expect(app.pet.tile == 227, "没有到达坐下前的最后一格")
+        try expect(app.pet.tile == 211, "没有到达坐下前的最后一格")
         try mouse(.leftMouseDown, app, at: body)
         try mouse(.leftMouseUp, app, at: body)
         let deadline = try require(app.gesture.deadline, "过渡格按下未进入单击判定")
         try tick()
-        let local = CGPoint(x: box.width / 2, y: box.height * 0.32)
-        try expect(app.pet.tile == 95 && app.pet.touch(at: local) == .touchBelly &&
-                   app.gesture.pendingTouch == .pat, "等待期间新分区覆盖了按下时的抚摸")
+        try expect(app.pet.tile == 95 && engine.frame.zone_set != 0 && app.gesture.pendingTouch != nil, "等待期间新分区覆盖了按下时的抚摸")
         app.settleClick(at: deadline)
         try expect(engine.frame.action == 4 && app.gesture.deadline == nil, "过渡抚摸延迟或误触打滚")
 
@@ -294,7 +294,7 @@ extension SelfTest {
         app.trigger(.resume)
         app.trigger(.stand)
         try tick()
-        try expect(app.pet.tile == 228, "拖动前的过渡格错误")
+        try expect(app.pet.tile == 212, "拖动前的过渡格错误")
         try mouse(.leftMouseDown, app, at: body)
         let moved = CGPoint(x: body.x, y: body.y - 60)
         try mouse(.leftMouseDragged, app, at: moved, after: 0.2)
@@ -305,10 +305,10 @@ extension SelfTest {
         for mode in [PetEvent.pause, .reduceMotion, .openChat] {
             app.trigger(.stand)
             try tick()
-            try expect(app.pet.tile == 228, "安静模式前没有开始转身")
+            try expect(app.pet.tile == 212, "安静模式前没有开始转身")
             app.trigger(mode)
-            try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 223 &&
-                       engine.pointerDelay == 0, "安静模式下过渡未停表")
+            try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 207 &&
+                       pv_pointer_delay(engine.handle) == 0, "安静模式下过渡未停表")
             app.trigger(.sit)
             try expect(app.pet.tile == 95 && app.nextWake == nil, "安静模式下坐姿唤醒了计时器")
             app.trigger(mode == .pause ? .resume : (mode == .openChat ? .closeChat : .normalMotion))
@@ -334,7 +334,7 @@ extension SelfTest {
         cg.setFillColor(NSColor(hex: 0xF2EEF7).cgColor)
         cg.fill(CGRect(origin: .zero, size: size))
         label(title + "   ·   96 点", x: 18, y: Int(size.height) - 34, pt: 17, strong: true)
-        label("逻辑格  /  相对本行首格的毫秒数", x: Int(size.width) - 228, y: Int(size.height) - 30, pt: 12)
+        label("逻辑格  /  相对本行首格的毫秒数", x: Int(size.width) - 212, y: Int(size.height) - 30, pt: 12)
         for (index, strip) in board.enumerated() {
             let y = (board.count - index - 1) * 128
             cg.setFillColor(NSColor(hex: index.isMultiple(of: 2) ? 0xFFFBF5 : 0xF9F6FC).cgColor)

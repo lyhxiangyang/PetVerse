@@ -1,11 +1,17 @@
-use crate::PvFrame;
-use crate::action::{Action, HighFive};
-use crate::physics::{Bounds, Climb, Flight, LEDGE_MS, MISS_MS, Trip, body};
-use crate::pointer::{Play, Pointer, SAFETY, TAKEOFF_MS};
-use crate::routine::Routine;
+//! Per-session simulation. Movement and semantic deadlines advance only
+//! here. Inputs issue commands, rendering only samples the resulting state.
+mod display;
+mod input;
+
+use crate::action::{Event, Invitation, Join, Key};
+use crate::pack::Pack;
+use crate::physics::{Bounds, Climb, Flight, Trip, body};
+use crate::routine::{Decision, Routine};
 use crate::store::{Preferences, Profile};
-use crate::transition::{Gait, Pose, Transition};
+use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
+
+use std::sync::Arc;
 
 const LAND_MS: u64 = 350;
 const LAND_TURN_MS: u64 = LAND_MS - 167;
@@ -14,16 +20,32 @@ const PAT_RETURN_MS: u64 = 84;
 const QUIET_MS: u64 = 300_000;
 const HOVER_COOLDOWN_MS: u64 = 6_000;
 const INVITE_COOLDOWN_MS: u64 = 45_000;
-const DWELL_MS: u64 = 200; // After the one-second greeting.
+const DWELL_MS: u64 = 200;
+const GREET_MS: u64 = 1000;
+const PEEK_MS: u64 = 2000;
 const EDGE: f64 = 10.;
 const ATTACH_MS: u64 = 125;
 const HANG_MS: u64 = 4_000;
 
 #[derive(Clone, Copy, Debug)]
+enum Origin {
+    Auto { previous: bool },
+    Manual,
+    Touch,
+    Reply,
+}
+
+#[derive(Clone, Copy)]
+struct PendingHover {
+    entered: u64,
+    invite: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum Mode {
-    Still(Action),
+    Still(Event),
     Travel {
-        action: Action,
+        action: Event,
         manual: bool,
         trip: Trip,
         gait: Gait,
@@ -33,28 +55,14 @@ enum Mode {
     Held,
     Air(Flight, Option<Contact>),
     Land,
-    Idle(Action),
-    Perform(Action),
+    Show(Key, Origin),
     Hover {
         invite: bool,
     },
-    Dwell,
-    HighFive(HighFive),
-    Play(Play),
+    HighFive(Invitation),
     Peek(f64),
     Climb(Climb),
     Hang(f64),
-}
-
-impl Mode {
-    fn pose(self) -> Pose {
-        match self {
-            Self::Still(action) | Self::Idle(action) | Self::Perform(action) => Pose::of(action),
-            Self::Travel { .. } | Self::Pat | Self::Land => Pose::Side,
-            Self::Play(play) => Pose::of(play.action),
-            _ => Pose::Front,
-        }
-    }
 }
 
 pub(crate) struct Pet {
@@ -76,14 +84,25 @@ pub(crate) struct Pet {
     hover_after: u64,
     invite_after: u64,
     hovering: bool,
-    pointer: Pointer,
+    pending: Option<PendingHover>,
+    pub revision: u64,
+    pub pack: Arc<Pack>,
     chat: bool,
 }
 
 impl Pet {
+    #[cfg(test)]
     pub fn new(profile: Profile, bounds: Option<Bounds>, entering: bool) -> Self {
+        Self::with_pack(profile, bounds, entering, crate::pack::bundled().unwrap())
+    }
+    pub fn with_pack(
+        profile: Profile,
+        bounds: Option<Bounds>,
+        entering: bool,
+        pack: Arc<Pack>,
+    ) -> Self {
         let mut pet = Self {
-            routine: Routine::new(profile.seed),
+            routine: Routine::new(profile.seed, pack.clone()),
             profile,
             replies: [0; 3],
             area: Bounds {
@@ -93,12 +112,12 @@ impl Pet {
                 bottom: 0.,
             },
             entering,
-            windows: Windows::default(),
+            windows: Windows::new(pack.info),
             support: None,
             left: true,
             x: 0.,
             y: 0.,
-            mode: Mode::Still(Action::Front),
+            mode: Mode::Still(Event::Front),
             transition: Transition::default(),
             now: 0,
             since: 0,
@@ -106,7 +125,9 @@ impl Pet {
             hover_after: 0,
             invite_after: 0,
             hovering: false,
-            pointer: Pointer::default(),
+            pack,
+            pending: None,
+            revision: 0,
             chat: false,
         };
         if let Some(area) = bounds {
@@ -149,32 +170,9 @@ impl Pet {
     fn refresh(&mut self) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
-                // 窗口缩到空中脚掌以内时，不把整只猫横向拖回新端点。纯平移和
-                // 前景遮挡仍走原先的跟随、限制逻辑。
-                if matches!(self.mode, Mode::Play(play) if play.action == Action::Chase
-                    && (TAKEOFF_MS..625).contains(&(self.now - self.since)))
-                    && support.window.right - support.window.left
-                        < old.window.right - old.window.left - 1e-8
-                    && ((self.x < support.left - 1e-8
-                        && support.free_end(true, self.area, self.size()))
-                        || (self.x > support.right + 1e-8
-                            && support.free_end(false, self.area, self.size())))
-                {
-                    self.lose_support();
-                    return;
-                }
-                if (x, support.y) != (self.x, self.y)
-                    || (support.left, support.right) != (old.left, old.right)
-                {
-                    self.pointer.clear();
-                }
                 self.support = Some(support);
                 self.x = x;
                 self.y = support.y;
-                if let Mode::Play(mut play) = self.mode {
-                    self.fit_play(&mut play, self.now - self.since);
-                    self.mode = Mode::Play(play);
-                }
                 if let Mode::Travel {
                     action,
                     manual,
@@ -205,9 +203,7 @@ impl Pet {
     }
 
     fn lose_support(&mut self) {
-        if let Mode::Play(play) = self.mode {
-            self.y -= play.height(self.now - self.since);
-        }
+        self.interrupt();
         self.support = None;
         self.clamp();
         self.drop(0., false);
@@ -224,71 +220,95 @@ impl Pet {
 
     fn begin(&mut self, mode: Mode, transition: Transition) {
         self.transition = transition;
-        self.pointer.clear();
         self.mode = mode;
         self.since = self.now;
     }
 
-    fn current_transition(&self) -> Option<(u32, u32)> {
+    fn key(&self, mode: Mode, age: u64) -> Key {
+        use Event::*;
+        let event = match mode {
+            Mode::Show(key, _) => return key,
+            Mode::Still(event) | Mode::Travel { action: event, .. } => event,
+            Mode::Land => Land,
+            Mode::Held => Hold,
+            Mode::Air(f, _) if age >= f.glide_at() => Glide,
+            Mode::Air(f, _) if f.rising() => Rise,
+            Mode::Air(..) => Fall,
+            Mode::Pat | Mode::PatReturn => Pat,
+            Mode::Hover { .. } => Hover,
+            Mode::HighFive(Invitation::Offer) => Offer,
+            Mode::HighFive(Invitation::Hit) => Hit,
+            Mode::Peek(_) => Peek,
+            Mode::Climb(_) => Climb,
+            Mode::Hang(_) => Hang,
+        };
+        self.pack.key(event)
+    }
+
+    fn pose(&self, mode: Mode) -> usize {
+        let key = if matches!(mode, Mode::PatReturn) {
+            self.pack.key(Event::Front)
+        } else {
+            self.key(mode, 0)
+        };
+        self.pack.clips[key].pose
+    }
+
+    fn current_transition(&self) -> Option<(usize, u32)> {
         if self.profile.prefs.reduced {
             return None;
         }
-        if let Some(frame) = self.transition.sample(self.now) {
-            return Some(frame);
+        if let Some(current) = self.transition.sample(self.now) {
+            return Some(current);
         }
         if let Mode::Travel {
             action, trip, gait, ..
         } = self.mode
         {
             if self.now < trip.until {
-                let frame = gait.frame(action, self.now, trip);
-                return (frame.0 >= 223).then_some(frame);
+                let (_, delay, index) = self.pack.steps(action).frame(gait, self.now, trip);
+                return index.map(|i| (i, delay));
             }
         }
         None
     }
 
     fn approach(&self, mode: Mode) -> Transition {
-        if self.profile.prefs.reduced {
+        if self.profile.prefs.reduced || self.pack.path.tiles.is_empty() {
             return Transition::default();
         }
+        let path = &self.pack.path;
         if matches!(mode, Mode::Land) {
-            return Transition::join(
-                Pose::Side,
-                Pose::Front,
+            return path.join(
+                self.pose(mode),
+                self.pose(Mode::Still(Event::Front)),
                 None,
                 self.now + LAND_TURN_MS,
-                4,
-                24,
+                Join { limit: 4, fps: 24 },
             );
         }
-        let (limit, fps) = match mode {
-            Mode::Still(_) if self.autonomous() => (4, 24),
-            Mode::Idle(Action::Rest | Action::Pounce | Action::StarPlay | Action::Look) => (4, 48),
-            Mode::Idle(action) => match action.next_tile_ms(0) {
-                125 => (2, 24),
-                _ => (1, 24),
-            },
-            Mode::Perform(Action::Wash | Action::Yawn) if self.autonomous() => (2, 24),
-            // 悬停从趴卧起身完整经过四格，84 ms 内抬头，首个动作格仍有 41 ms。
-            Mode::Hover { .. } | Mode::PatReturn => (4, 48),
-            Mode::Pat => (2, 48),
-            // 拖起、飞行、攀爬、分区、逗玩和击掌直接使用本动作的第一格。
-            _ => return Transition::default(),
+        let join = match mode {
+            Mode::Still(_) if self.autonomous() => Some(Join { limit: 4, fps: 24 }),
+            Mode::Show(k, Origin::Auto { .. }) => self.pack.clips[k].auto_join,
+            Mode::Show(k, Origin::Manual) if self.autonomous() => self.pack.clips[k].manual_join,
+            Mode::Hover { .. } | Mode::PatReturn => Some(Join { limit: 4, fps: 48 }),
+            Mode::Pat => Some(Join { limit: 2, fps: 48 }),
+            _ => None,
         };
-        Transition::join(
-            self.mode.pose(),
-            mode.pose(),
-            self.current_transition(),
-            self.now,
-            limit,
-            fps,
-        )
+        join.map_or_else(Transition::default, |j| {
+            path.join(
+                self.pose(self.mode),
+                self.pose(mode),
+                self.current_transition(),
+                self.now,
+                j,
+            )
+        })
     }
 
     fn settle(&mut self) {
         self.routine.settle(self.now, self.profile.habit);
-        self.begin(Mode::Still(Action::Front), Transition::default());
+        self.begin(Mode::Still(Event::Front), Transition::default());
     }
 
     fn rest(&mut self) {
@@ -296,10 +316,9 @@ impl Pet {
         // 正坐收势与交互都留在正坐。自主计划的姿势和下一次决策时刻仍然独立。
         if !matches!(
             self.mode,
-            Mode::Idle(Action::Look | Action::StarPlay | Action::Rest | Action::Pounce)
-                | Mode::Travel { manual: false, .. }
+            Mode::Show(_, Origin::Auto { previous: true }) | Mode::Travel { manual: false, .. }
         ) {
-            self.routine.pose = Action::Front;
+            self.routine.pose = Event::Front;
         }
         self.set_mode(Mode::Still(self.routine.pose));
     }
@@ -312,10 +331,7 @@ impl Pet {
     // A new display or size invalidates absolute launch points and edges.
     // Keep the current visible position and discard any stale destination.
     fn reflow(&mut self) {
-        self.pointer.clear();
-        if matches!(self.mode, Mode::Play(_)) {
-            self.rest();
-        }
+        self.interrupt();
         if self.support.is_some() {
             self.refresh();
             return;
@@ -323,7 +339,7 @@ impl Pet {
         self.clamp();
         match self.mode {
             Mode::Held => (),
-            Mode::Air(f, _) => self.interrupt_flight(f),
+            Mode::Air(f, _) => self.drop(0., f.manual),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
             _ => {
                 self.y = self.floor();
@@ -353,6 +369,7 @@ impl Pet {
     }
 
     pub fn recover(&mut self) {
+        self.interrupt();
         self.support = None;
         self.x = self.area.left + (self.end() - self.area.left) * 0.82;
         self.y = self.floor();
@@ -365,6 +382,7 @@ impl Pet {
             return;
         }
         if !matches!(self.mode, Mode::Held) {
+            self.interrupt();
             self.support = None;
             self.set_mode(Mode::Held);
         }
@@ -445,23 +463,6 @@ impl Pet {
         self.launch(flight);
     }
 
-    fn interrupt_flight(&mut self, flight: Flight) {
-        // 在离地的精确时刻打断时脚底可能仍接触窗沿。只接触同高处，
-        // 不能用拖放的 8 点宽限把已经下落的身体吸上去。
-        if flight.is_leap() {
-            if let Some(s) = self
-                .windows
-                .placement(self.x, self.y, self.area, self.size())
-                .filter(|s| (s.y - self.y).abs() < 1e-9)
-            {
-                self.support = Some(s);
-                self.land(false);
-                return;
-            }
-        }
-        self.drop(0., flight.manual);
-    }
-
     fn launch(&mut self, flight: Flight) {
         if flight.horizontal() != 0. {
             self.left = flight.horizontal() < 0.;
@@ -510,22 +511,18 @@ impl Pet {
     }
 
     fn sync_autonomy(&mut self) {
-        self.pointer.clear();
+        self.interrupt();
         if self.autonomous() {
             self.routine.settle(self.now, self.profile.habit);
             if matches!(self.mode, Mode::Still(_)) {
-                self.begin(Mode::Still(Action::Front), Transition::default());
+                self.begin(Mode::Still(Event::Front), Transition::default());
             }
         } else {
             match self.mode {
                 Mode::Still(_) => self.transition = Transition::default(),
-                Mode::Air(f, _) if f.is_leap() => self.interrupt_flight(f),
                 Mode::Travel { manual: false, .. }
-                | Mode::Idle(_)
-                | Mode::Play(_)
+                | Mode::Show(..)
                 | Mode::Hover { .. }
-                | Mode::Dwell
-                | Mode::Perform(_)
                 | Mode::HighFive(_) => self.rest(),
                 Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
                 _ => (),
@@ -534,10 +531,14 @@ impl Pet {
     }
 
     pub fn preferences(&mut self, prefs: Preferences) {
+        self.interrupt();
         let active = self.autonomous();
         let before = self.profile.prefs;
         if (before.paused != prefs.paused || before.reduced != prefs.reduced)
-            && matches!(self.mode, Mode::Perform(_) | Mode::HighFive(_))
+            && matches!(
+                self.mode,
+                Mode::Show(_, Origin::Manual | Origin::Touch | Origin::Reply) | Mode::HighFive(_)
+            )
         {
             self.rest();
         }
@@ -551,16 +552,20 @@ impl Pet {
             }
         }
         if delta != 0. {
-            self.x += delta / 2.;
-            self.y += if self.support.is_some() {
-                crate::windows::foot(delta)
-            } else {
-                delta
-            };
+            // Releasing a grip starts a vertical drop at the current origin.
+            // Grounded poses keep their contact line instead.
+            if !matches!(self.mode, Mode::Climb(_)) {
+                self.x += delta / 2.;
+                self.y += if self.support.is_some() {
+                    self.windows.foot(delta)
+                } else {
+                    delta
+                };
+            }
             self.reflow();
         } else if prefs.reduced {
             if let Mode::Air(f, _) = self.mode {
-                self.interrupt_flight(f);
+                self.drop(0., f.manual);
             }
         }
         if active != self.autonomous() {
@@ -572,273 +577,20 @@ impl Pet {
         if self.chat == open {
             return;
         }
+        if !open && matches!(self.mode, Mode::Show(_, Origin::Reply)) {
+            self.rest();
+        }
         self.chat = open;
         self.sync_autonomy();
     }
 
-    pub fn pointer_delay(&self) -> u32 {
-        if self.autonomous()
-            && !self.hovering
-            && (matches!(
-                self.mode,
-                Mode::Still(Action::Front | Action::Loaf)
-                    | Mode::Travel { manual: false, .. }
-                    | Mode::Idle(_)
-                    | Mode::Play(_)
-            ) || matches!(self.mode, Mode::Air(f, _) if f.is_leap() && self.now - self.since < MISS_MS))
-            && self.area.right - self.area.left >= self.size()
-            && self.area.bottom - self.area.top >= self.size()
-        {
-            self.pointer.delay(self.now)
-        } else {
-            0
-        }
-    }
-
-    fn headroom(&self, dx: f64) -> f64 {
-        let screen = self.y - self.area.top;
-        self.support.map_or(screen, |s| {
-            screen.min(self.windows.headroom(s, self.size(), self.x, dx))
-        })
-    }
-
-    fn fit_play(&self, play: &mut Play, age: u64) {
-        let limits = match self.support {
-            Some(s) if play.exit => self
-                .windows
-                .leap_limits(s, self.area, self.size(), play.left),
-            _ => self.limits(),
-        };
-        let forward = play.forward();
-        let reach = play.constrain(self.x, limits, age);
-        play.exit &= self.support.is_some_and(|s| {
-            let end = self.x + reach;
-            end < s.left - 1e-6 || end > s.right + 1e-6
-        });
-        play.rise = play.rise.min(self.headroom(reach));
-        if age == 0
-            && (play.action == Action::Swat
-                || (play.action == Action::Chase && play.rise < 0.1 * self.body())
-                || (!play.exit
-                    && (limits.1 - limits.0 < 0.1 * self.body()
-                        || (forward && reach.abs() < 0.05 * self.body()))))
-        {
-            play.swat(self.x);
-        }
-    }
-
-    fn start_play(&mut self, mut play: Play) {
-        self.fit_play(&mut play, 0);
-        self.left = play.left;
-        if play.forward() {
-            self.routine
-                .rest_after_play(self.now + play.action.cycle_ms());
-        }
-        self.pointer.start(play.action);
-        self.transition = Transition::default();
-        self.mode = Mode::Play(play);
-        self.since = self.now;
-    }
-
-    fn track_play(&mut self, mut play: Play, next: Option<Play>, target: (f64, f64)) {
-        let age = self.now - self.since;
-        if let Some(mut aim) = next {
-            // 跑动中可以直接折返、起跳。蓄力中继续向外引可延长扑距，
-            // 不重播前三拍，也不在腾空后反向瞬移。
-            if play.action == Action::Run
-                && age >= 120
-                && (aim.left != play.left || aim.exit || aim.action == Action::Chase)
-            {
-                self.start_play(aim);
-                return;
-            }
-            if play.action == Action::Chase
-                && age < TAKEOFF_MS
-                && aim.action == Action::Chase
-                && aim.left == play.left
-                && aim.distance().abs() > play.distance().abs()
-                && target.0.abs() >= 1.65 * self.body()
-            {
-                self.fit_play(&mut aim, 0);
-                if aim.action == Action::Chase {
-                    play = aim;
-                }
-            }
-        }
-        let clearance = SAFETY * self.body();
-        if play.forward() && (target.0 < 0.) == play.left && target.1 > -play.rise - clearance {
-            let room = (target.0.abs() - clearance).max(0.);
-            if (play.x(play.action.cycle_ms()) - self.x).abs() > room + 1e-8 {
-                play.constrain(self.x, (self.x - room, self.x + room), age);
-                if play.exit {
-                    self.fit_play(&mut play, age);
-                }
-            }
-        }
-        self.mode = Mode::Play(play);
-    }
-
-    fn cancel_pointer(&mut self, stop: bool) {
-        self.pointer.clear();
-        if let Mode::Play(play) = self.mode {
-            if stop
-                && (play.action == Action::Run
-                    || (play.action == Action::Chase && self.now - self.since < TAKEOFF_MS))
-            {
-                self.rest();
-            }
-        }
-        if stop {
-            self.pointer.guard_crossing(self.now);
-        }
-    }
-
-    pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {
-        if valid != 1
-            || self.pointer_delay() == 0
-            || !(self.area.left..=self.area.right).contains(&x)
-            || !(self.area.top..=self.area.bottom).contains(&y)
-        {
-            self.cancel_pointer(valid != 2);
-            return;
-        }
-        let height = match self.mode {
-            Mode::Play(play) => play.height(self.now - self.since),
-            _ => 0.,
-        };
-        let base_y = self.y + self.size() / 2.;
-        let center = (self.x + self.size() / 2., base_y - height);
-        let left = x < center.0;
-        let outside = self.support.is_some_and(|s| {
-            s.free_end(left, self.area, self.size())
-                && (if left {
-                    x < s.window.left
-                } else {
-                    x > s.window.right
-                })
-        });
-        let next = self
-            .pointer
-            .observe(self.now, (x, y), center, self.body(), outside);
-        match self.mode {
-            Mode::Play(play) => self.track_play(play, next, (x - center.0, y - base_y)),
-            Mode::Air(mut flight, _) => {
-                let room = ((x - center.0).abs() - SAFETY * self.body()).max(0.);
-                if left == self.left && flight.brake_leap(self.now - self.since, self.x, room) {
-                    self.mode = Mode::Air(flight, None);
-                    self.refresh();
-                }
-            }
-            _ => {
-                if let Some(play) = next {
-                    self.start_play(play)
-                }
-            }
-        }
-    }
-
-    pub fn hover(&mut self, inside: bool) {
-        if self.hovering == inside {
-            return;
-        }
-        self.hovering = inside;
-        self.pointer.clear();
-        if !inside {
-            match &mut self.mode {
-                Mode::Hover { invite } => *invite = false,
-                Mode::Dwell => self.rest(),
-                _ => (),
-            }
-            return;
-        }
-        if !self.autonomous() || self.now < self.hover_after {
-            return;
-        }
-        if matches!(
-            self.mode,
-            Mode::Still(_) | Mode::Idle(_) | Mode::Play(_) | Mode::Travel { manual: false, .. }
-        ) {
-            self.hover_after = self.now + HOVER_COOLDOWN_MS;
-            self.set_mode(Mode::Hover {
-                invite: self.now >= self.invite_after,
-            });
-        }
-    }
-
-    // Only a physical single click can answer the invitation. Reply animations
-    // may use Pat too and must not count as either a hit or a reward.
-    pub fn pat(&mut self) -> bool {
-        match self.mode {
-            Mode::HighFive(HighFive::Hit) => false,
-            Mode::HighFive(HighFive::Offer)
-                if HighFive::waiting(self.now - self.since, self.profile.prefs.reduced) =>
-            {
-                self.set_mode(Mode::HighFive(HighFive::Hit));
-                true
-            }
-            _ => self.gesture(Action::Pat),
-        }
-    }
-
-    fn invite(&mut self) {
-        self.invite_after = self.now + INVITE_COOLDOWN_MS;
-        self.set_mode(Mode::HighFive(HighFive::Offer));
-    }
-
-    // 按下时尚未举爪的分区单击，不能在延迟确认时替用户接掌或打断击掌反馈。
-    pub fn touch(&mut self, action: Action) -> bool {
-        if self.chat {
-            return self.pat();
-        }
-        !matches!(self.mode, Mode::HighFive(_)) && self.gesture(action)
-    }
-
-    pub fn gesture(&mut self, action: Action) -> bool {
-        if matches!(
-            self.mode,
-            Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
-        ) {
-            return false;
-        }
-        match action {
-            Action::Pat => self.set_mode(Mode::Pat),
-            Action::Front | Action::Stand => {
-                self.routine.rest(self.now);
-                self.routine.set_pose(action, self.now, self.profile.habit);
-                self.set_mode(Mode::Still(action));
-            }
-            Action::Walk | Action::Run => self.start_trip(action, true),
-            Action::HighFive if !self.chat => self.invite(),
-            Action::Swat
-            | Action::Wash
-            | Action::Yawn
-            | Action::Roll
-            | Action::Flutter
-            | Action::Sneeze
-                if !self.chat =>
-            {
-                self.set_mode(Mode::Perform(action))
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    pub fn reward_due(&mut self) -> bool {
-        if self.now < self.reward_after {
-            return false;
-        }
-        self.reward_after = self.now + 5_000;
-        true
-    }
-
-    fn start_trip(&mut self, action: Action, manual: bool) {
+    fn start_trip(&mut self, action: Event, manual: bool) {
         let ms = self.routine.trip_ms(action, manual);
         self.travel(action, manual, ms);
     }
 
-    fn travel(&mut self, action: Action, manual: bool, ms: u64) {
-        let speed = self.body() * if action == Action::Run { 2.5 } else { 1. };
+    fn travel(&mut self, action: Event, manual: bool, ms: u64) {
+        let speed = self.body() * if action == Event::Run { 2.5 } else { 1. };
         if let Some(trip) = Trip::new((self.x, self.left), self.limits(), speed, self.now, ms) {
             let left = trip.sample(self.now).1;
             // 同向重新规划时，保留已经迈出的那一拍及剩余的过渡。
@@ -848,17 +600,23 @@ impl Pet {
                     trip: prior,
                     gait,
                     ..
-                } if old == action && self.left == left => {
-                    (self.transition, gait.current(action, self.now, prior))
-                }
+                } if old == action && self.left == left => (
+                    self.transition,
+                    self.pack.steps(action).current(gait, self.now, prior),
+                ),
                 // 遮挡突然迫使它转向，已没有进弯距离，只接出弯的三拍。
                 Mode::Travel { .. } if self.left != left && !self.profile.prefs.reduced => (
                     Transition::default(),
-                    Gait::after_turn(action, self.now, trip),
+                    self.pack.steps(action).after_turn(self.now, trip),
                 ),
                 _ => {
                     let entry = self.start_step(action, left);
-                    (entry, Gait::new(action, entry.end().max(self.now), trip))
+                    (
+                        entry,
+                        self.pack
+                            .steps(action)
+                            .begin(entry.end().max(self.now), trip),
+                    )
                 }
             };
             self.left = left;
@@ -876,32 +634,37 @@ impl Pet {
         }
     }
 
-    fn start_step(&self, action: Action, left: bool) -> Transition {
-        if self.profile.prefs.reduced {
+    fn start_step(&self, action: Event, left: bool) -> Transition {
+        let path = &self.pack.path;
+        if self.profile.prefs.reduced || path.tiles.is_empty() {
             return Transition::default();
         }
-        let from = if left != self.left && matches!(self.mode.pose(), Pose::Side | Pose::Crouch) {
-            Pose::Front
-        } else {
-            self.mode.pose()
-        };
-        let fps = if action == Action::Run { 64 } else { 48 };
-        Transition::join(
+        let front = self.pose(Mode::Still(Event::Front));
+        let to = self.pack.clips[self.pack.key(action)].pose;
+        let mut from = self.pose(self.mode);
+        if left != self.left
+            && path.poses[from].abs_diff(path.poses[to])
+                < path.poses[front].abs_diff(path.poses[to])
+        {
+            from = front;
+        }
+        let fps = if action == Event::Run { 64 } else { 48 };
+        path.join(
             from,
-            Pose::Side,
+            to,
             self.current_transition(),
             self.now,
-            2,
-            fps,
+            Join { limit: 2, fps },
         )
     }
 
     fn decide(&mut self) {
-        let action = self.routine.decide(self.now, &self.profile);
-        match action {
-            Action::Walk | Action::Run => self.start_trip(action, false),
-            Action::Front | Action::Loaf => self.set_mode(Mode::Still(action)),
-            _ => self.set_mode(Mode::Idle(action)),
+        match self.routine.decide(self.now, &self.profile) {
+            Decision::Pose(action) => self.set_mode(Mode::Still(action)),
+            Decision::Trip(action) => self.start_trip(action, false),
+            Decision::Show(key, previous) => {
+                self.set_mode(Mode::Show(key, Origin::Auto { previous }))
+            }
         }
     }
 
@@ -915,30 +678,31 @@ impl Pet {
         }
     }
 
-    // The clock runs through pause/chat. Hard constraints only gate choices.
-    // Advance from boundary to boundary without simulating missed render frames.
+    fn deadline(&self) -> u64 {
+        match self.mode {
+            Mode::Still(_) if self.autonomous() => self.routine.next().max(self.now),
+            Mode::Still(_) | Mode::Held => u64::MAX,
+            Mode::Pat => self.pat_deadline(),
+            Mode::PatReturn => self.since + PAT_RETURN_MS,
+            Mode::Land => self.since + LAND_MS,
+            Mode::Travel { trip, .. } => trip.until,
+            Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
+            Mode::Hang(_) => self.since + HANG_MS,
+            Mode::Peek(_) => self.since + PEEK_MS,
+            Mode::Climb(c) => self.since + c.duration_ms,
+            Mode::Show(key, _) => self.since + self.pack.clips[key].duration,
+            Mode::Hover { .. } => self.since + GREET_MS,
+            Mode::HighFive(phase) => self.since + phase.duration(self.profile.prefs.reduced),
+        }
+    }
+
+    /// Advance across decisions, contacts and the entry gate, without
+    /// simulating any missed draw calls. Reading a frame never advances time.
     pub fn advance(&mut self, elapsed_ms: u32) {
         let target = self.now + u64::from(elapsed_ms);
         while self.now < target {
-            let boundary = match self.mode {
-                Mode::Still(_) if self.autonomous() => self.routine.next().max(self.now),
-                Mode::Still(_) | Mode::Held => u64::MAX,
-                Mode::Pat => self.pat_deadline(),
-                Mode::PatReturn => self.since + PAT_RETURN_MS,
-                Mode::Land => self.since + LAND_MS,
-                Mode::Travel { trip, .. } => trip.until,
-                Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
-                Mode::Hang(_) => self.since + HANG_MS,
-                Mode::Peek(_) => self.since + Action::Peek.cycle_ms(),
-                Mode::Climb(c) => self.since + c.duration_ms,
-                Mode::Idle(action) | Mode::Perform(action) => self.since + action.cycle_ms(),
-                Mode::Hover { .. } => self.since + Action::Hover.cycle_ms(),
-                Mode::Dwell => self.since + DWELL_MS,
-                Mode::HighFive(phase) => self.since + phase.duration(self.profile.prefs.reduced),
-                Mode::Play(play) if play.exit => self.since + TAKEOFF_MS,
-                Mode::Play(play) => self.since + play.action.cycle_ms(),
-            };
-            let next = target.min(boundary);
+            let boundary = self.deadline();
+            let next = target.min(boundary).min(self.hover_deadline());
             self.now = next;
             let age = self.now - self.since;
             let attach = |from: f64, to: f64| {
@@ -988,38 +752,10 @@ impl Pet {
                 }
                 Mode::Hover { invite: true } if next == boundary => {
                     self.routine.rest(self.now);
-                    self.set_mode(Mode::Dwell);
-                }
-                Mode::Dwell if next == boundary => self.invite(),
-                Mode::Play(play) => {
-                    // 横坐标只在推进时写入一次，点击中断、支撑移动都从当前点继续。
-                    let (left, right) = self.limits();
-                    self.x = play.x(age).clamp(left, right);
-                    if next == boundary && play.exit {
-                        let pointer = std::mem::take(&mut self.pointer);
-                        self.support = None;
-                        self.launch(Flight::leap(
-                            (self.x, self.y),
-                            self.body(),
-                            self.floor(),
-                            play.distance(),
-                            play.rise,
-                        ));
-                        self.pointer = pointer;
-                    } else if next == boundary {
-                        if play.action == Action::Chase {
-                            // 末格 150 与正坐 95 同画。
-                            self.routine.face_front();
-                        }
-                        let mut pointer = std::mem::take(&mut self.pointer);
-                        self.rest();
-                        pointer.resume(self.now);
-                        self.pointer = pointer;
-                    }
+                    self.invite();
                 }
                 Mode::Pat if next == boundary && age < PAT_MS => self.set_mode(Mode::PatReturn),
-                Mode::Idle(_)
-                | Mode::Perform(_)
+                Mode::Show(..)
                 | Mode::HighFive(_)
                 | Mode::Hover { .. }
                 | Mode::Pat
@@ -1032,148 +768,9 @@ impl Pet {
                 Mode::Still(_) if next == boundary => self.decide(),
                 _ => (),
             }
-        }
-        self.pointer.expire(self.now);
-    }
-
-    pub fn frame(&self) -> PvFrame {
-        let prefs = self.profile.prefs;
-        let mut age = self.now - self.since;
-        let mut y = self.y;
-        // A 4 fps idle tick must not skip the first tile of a faster gesture.
-        let idle_ms = if self.autonomous() {
-            self.routine.next().saturating_sub(self.now).clamp(1, 250) as u32
-        } else {
-            0
-        };
-        let mut special_tile = None;
-        let mut left = self.left;
-        let (action, mut next_ms) = match self.mode {
-            Mode::Still(pose) => {
-                let mut next = idle_ms.min(pose.next_tile_ms(age));
-                if let Some((tile, delay, facing)) = self.pointer.stalk(self.now) {
-                    left = facing;
-                    special_tile = Some(tile);
-                    next = next.min(delay);
-                }
-                (pose, next)
+            if next == self.hover_deadline() {
+                self.greet();
             }
-            Mode::Travel {
-                action, trip, gait, ..
-            } => {
-                let start = self.transition.end().max(self.since);
-                if prefs.reduced || self.now < start {
-                    (action, 16.min((trip.until - self.now) as u32))
-                } else {
-                    let (tile, delay) = gait.frame(action, self.now, trip);
-                    special_tile = Some(tile);
-                    (action, delay)
-                }
-            }
-            Mode::Pat => (
-                Action::Pat,
-                Action::Pat
-                    .next_tile_ms(age)
-                    .min((self.pat_deadline() - self.now) as u32),
-            ),
-            Mode::PatReturn => {
-                // 中途开关减弱动效时也不重播摸头的第一拍。
-                special_tile = Some(Action::Pat.tile(0, true));
-                (Action::Pat, (PAT_RETURN_MS - age).min(42) as u32)
-            }
-            Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
-            Mode::Air(f, _) if age >= f.glide_at() => {
-                age -= f.glide_at();
-                (Action::Glide, 16)
-            }
-            Mode::Air(f, hit) if f.is_leap() => {
-                let until = hit.map_or(f.duration_ms, |c| c.ms);
-                let next = (until - age).min(16) as u32;
-                if until <= LEDGE_MS || age < 209 {
-                    age += TAKEOFF_MS;
-                    (Action::Chase, next.min(Action::Chase.next_tile_ms(age)))
-                } else if age < MISS_MS {
-                    // 只在确定扑空时延长伸爪三拍。省去闭眼收腿的 146、147，
-                    // 仍用原来的位移时钟。每次直接唤醒到下一格或位移截止。
-                    let (tile, end) = match age {
-                        ..279 => (143, 279),
-                        279..348 => (144, 348),
-                        _ => (145, MISS_MS),
-                    };
-                    special_tile = Some(tile);
-                    (Action::Chase, next.min((end - age) as u32))
-                } else {
-                    age -= MISS_MS;
-                    special_tile = Some(235 + (age * 24 / 1_000) as u32);
-                    (Action::Fall, next.min(Action::Fall.next_tile_ms(age)))
-                }
-            }
-            Mode::Air(..) => (Action::Fall, 16),
-            Mode::Land => {
-                let delay = if prefs.reduced || self.transition.end() == 0 {
-                    special_tile = Some(Action::Land.tile(0, true));
-                    42
-                } else if age < LAND_TURN_MS {
-                    special_tile = Some(42 + (age * 24 / 1_000).min(3) as u32);
-                    if age < 125 {
-                        Action::Land.next_tile_ms(age)
-                    } else {
-                        (LAND_TURN_MS - age) as u32
-                    }
-                } else {
-                    42
-                };
-                (Action::Land, delay.min((LAND_MS - age) as u32))
-            }
-            Mode::Perform(action) if prefs.reduced => {
-                (action, (action.cycle_ms() - age).min(250) as u32)
-            }
-            Mode::Idle(action) | Mode::Perform(action) => (action, action.next_tile_ms(age)),
-            Mode::Hover { .. } => (Action::Hover, Action::Hover.next_tile_ms(age)),
-            Mode::Dwell => (Action::Front, (DWELL_MS - age) as u32),
-            Mode::HighFive(phase) => {
-                let (tile, delay) = phase.frame(age, prefs.reduced);
-                special_tile = Some(tile);
-                (Action::HighFive, delay)
-            }
-            Mode::Play(play) => {
-                y -= play.height(age);
-                let next = play.action.next_tile_ms(age);
-                (
-                    play.action,
-                    if play.action == Action::Run
-                        || (play.action == Action::Chase && (125..625).contains(&age))
-                    {
-                        next.min(16)
-                    } else {
-                        next
-                    },
-                )
-            }
-            Mode::Peek(_) if self.x > self.area.left && self.x < self.end() => (Action::Peek, 16),
-            Mode::Peek(_) => (Action::Peek, Action::Peek.next_tile_ms(age)),
-            Mode::Hang(_) if self.y > self.area.top => (Action::Hang, 16),
-            Mode::Hang(_) => (Action::Hang, Action::Hang.next_tile_ms(age)),
-            Mode::Climb(_) => (Action::Climb, 16),
-        };
-        if !prefs.reduced && next_ms != 0 {
-            if let Some((tile, delay)) = self.transition.sample(self.now) {
-                special_tile = Some(tile);
-                next_ms = next_ms.min(delay);
-            }
-        }
-        PvFrame {
-            x: self.x,
-            y,
-            size: self.size(),
-            action: action as u32,
-            tile: special_tile.unwrap_or_else(|| action.tile(age, prefs.reduced || next_ms == 0)),
-            facing_left: left.into(),
-            next_ms,
-            mood: self.profile.mood,
-            adopted: 1,
-            paused: prefs.paused.into(),
-            reduced: prefs.reduced.into(),
         }
     }
 }

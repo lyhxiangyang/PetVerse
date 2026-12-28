@@ -1,0 +1,137 @@
+import CryptoKit
+import Foundation
+import ImageIO
+import zlib
+
+/// Pin the selected directory, then open just its three regular files. A system
+/// symlink in an ancestor (e.g. /tmp) is fine. A link at the leaf is not.
+struct PackDirectory {
+    private let directory: FileHandle
+
+    init(_ url: URL) throws {
+        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw PetError.pack("无法打开角色目录，请选择普通目录。") }
+        directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    func read(_ name: String, limit: UInt32) throws -> Data {
+        let fd = openat(directory.fileDescriptor, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw PetError.pack("\(name) 缺失或无法安全打开。") }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size > 0, info.st_size <= limit else {
+            throw PetError.pack("\(name) 须为大小在限制内的普通文件。")
+        }
+        // One extra byte detects concurrent growth without reading an unbounded file.
+        var bytes = Data(count: Int(info.st_size) + 1)
+        let count = bytes.withUnsafeMutableBytes { buffer -> Int in
+            var pos = 0
+            while pos < buffer.count {
+                let n = Darwin.read(fd, buffer.baseAddress! + pos, buffer.count - pos)
+                if n == -1 && errno == EINTR { continue }
+                if n <= 0 { return n < 0 ? -1 : pos }
+                pos += n
+            }
+            return pos
+        }
+        guard count == info.st_size else { throw PetError.pack("\(name) 读取不完整或正在更改。") }
+        bytes.removeLast()
+        return bytes
+    }
+}
+
+/// Rust owns the schema, bindings and frame mapping. Keep the compiled handle
+/// with the decoded art, even when two different directories declare the same ID.
+final class CharacterPack {
+    let handle: OpaquePointer
+    let info: PvPackInfo
+
+    init(_ directory: PackDirectory) throws {
+        guard pv_version() == 1, pv_pack_api_version() == PV_PACK_API_VERSION,
+              MemoryLayout<PvFrame>.size == 56, MemoryLayout<PvWindow>.size == 40,
+              MemoryLayout<PvPackInfo>.size == 104, MemoryLayout<PvFrameEx>.size == 72 else {
+            throw PetError.incompatibleCore
+        }
+        let json = try directory.read("manifest.json", limit: PV_PACK_MAX_JSON)
+        var message = [CChar](repeating: 0, count: Int(PV_PACK_ERROR_CAPACITY))
+        var compiled: OpaquePointer?
+        var layout = PvPackInfo()
+        let status = json.withUnsafeBytes { bytes in
+            pv_pack_create(bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(bytes.count),
+                           &compiled, &layout, &message, PV_PACK_ERROR_CAPACITY)
+        }
+        guard status == PV_PACK_OK, let compiled else {
+            throw PetError.pack("manifest.json 无效（\(status)）\(String(cString: message))")
+        }
+        handle = compiled
+        info = layout
+    }
+
+    deinit { pv_pack_close(handle) }
+
+    func text(_ field: UInt32, _ index: UInt32 = 0) -> String {
+        var bytes = [CChar](repeating: 0, count: Int(PV_PACK_TEXT_CAPACITY))
+        let n = pv_pack_text(handle, field, index, &bytes, PV_PACK_TEXT_CAPACITY)
+        guard n > 0, n < bytes.count else { return "" }
+        return bytes.withUnsafeBytes { String(decoding: $0.prefix(Int(n)), as: UTF8.self) }
+    }
+
+    func foot(_ size: CGFloat) -> CGFloat { size * CGFloat(info.baseline) / CGFloat(info.cell) }
+
+    func image(in directory: PackDirectory, atlas: Bool) throws -> CGImage {
+        let file = atlas ? "atlas.png" : "portrait.png"
+        let bytes = try directory.read(file, limit: PV_PACK_MAX_PNG)
+        let expected = atlas ? info.atlas_sha256 : info.portrait_sha256
+        let digest = SHA256.hash(data: bytes)
+        guard withUnsafeBytes(of: expected, { digest.elementsEqual($0) }) else {
+            throw PetError.pack("\(file) 的 SHA-256 与清单不符。")
+        }
+        guard let (w, h) = Self.pngSize(bytes),
+              w > 0, h > 0, w <= PV_PACK_MAX_DIMENSION, h <= PV_PACK_MAX_DIMENSION,
+              w * h <= PV_PACK_MAX_PIXELS,
+              atlas ? (w == Int(info.cell) * Int(info.columns) && h == Int(info.cell) * Int(info.rows))
+                    : (w <= PV_PACK_MAX_PORTRAIT && h <= PV_PACK_MAX_PORTRAIT) else {
+            throw PetError.pack("\(file) 的 PNG 格式、尺寸或数据不正确。")
+        }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let image = CGImageSourceCreateImageAtIndex(source, 0,
+                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              image.width == w, image.height == h, image.bitsPerComponent == 8,
+              [.first, .last, .premultipliedFirst, .premultipliedLast].contains(image.alphaInfo) else {
+            throw PetError.pack("\(file) 无法解码为单张 RGBA 图片。")
+        }
+        return image
+    }
+
+    // ImageIO can recover a partial image. Check PNG structure and every chunk
+    // checksum first, including a complete IEND and no animation chunks.
+    private static func pngSize(_ data: Data) -> (Int, Int)? {
+        data.withUnsafeBytes { raw in
+            let p = raw.bindMemory(to: UInt8.self)
+            func word(_ i: Int) -> Int { Int(raw.loadUnaligned(fromByteOffset: i, as: UInt32.self).bigEndian) }
+            guard p.count >= 45, p.prefix(8).elementsEqual([137, 80, 78, 71, 13, 10, 26, 10]),
+                  word(8) == 13, word(12) == 0x49484452, // IHDR
+                  p[24...28].elementsEqual([8, 6, 0, 0, 0]) else { return nil }
+            var i = 8, hasPixels = false
+            while i <= p.count - 12 {
+                let n = word(i)
+                guard n <= p.count - i - 12,
+                      crc32(0, p.baseAddress! + i + 4, UInt32(n + 4)) == word(i + 8 + n) else { return nil }
+                switch word(i + 4) {
+                case 0x49484452: guard i == 8 else { return nil }
+                case 0x6163544c, 0x6663544c, 0x66644154: return nil // acTL, fcTL, fdAT
+                case 0x49444154: hasPixels = true // IDAT
+                case 0x49454e44: // IEND
+                    guard hasPixels, n == 0, i + 12 == p.count else { return nil }
+                    return (word(16), word(20))
+                default: break
+                }
+                i += 12 + n
+            }
+            return nil
+        }
+    }
+}
