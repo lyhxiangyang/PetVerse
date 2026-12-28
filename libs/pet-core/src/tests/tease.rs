@@ -784,3 +784,32 @@ fn near_sides_blend_into_the_long_leap_on_both_first_and_repeat_attempts() {
         }
     }
 }
+
+#[test]
+fn close_low_waves_keep_the_two_swats_and_small_third_hop() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            let mut p = placed(size, &[]);
+            for (action, wait) in [(2, 300), (2, 180), (20, 480), (2, 180), (2, 180)] {
+                let a = p.frame();
+                let mut t = 0;
+                while p.frame().action == 15 && t < 1_000 {
+                    let dt = p.pointer_delay();
+                    t += dt;
+                    let low = if t == dt {
+                        14.
+                    } else if t / 60 % 2 == 0 {
+                        22.
+                    } else {
+                        10.
+                    };
+                    feed(&mut p, a, dt, d * 110. / 80., low / 80.);
+                }
+                assert_eq!((p.frame().action, t), (action, wait));
+                let f = step(&mut p, if action == 2 { 400 } else { 667 });
+                let expected = if action == 2 { 0. } else { 0.18 * body(a.size) };
+                assert!((d * (f.x - a.x) - expected).abs() < 1e-8);
+            }
+        }
+    }
+}

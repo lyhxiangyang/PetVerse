@@ -283,7 +283,8 @@ impl Play {
         } else if overhead && distance < 1.9 {
             distance * 0.52 * scale
         } else if !high && distance < 1.65 {
-            (distance - 1.02).max(0.)
+            // 身旁的两拨一小扑保留原节奏，更远的低位引导直接小跑。
+            (distance - 1.02).clamp(0., 0.18)
         } else {
             let gap = 0.96 - 0.18 * ((distance - 1.) / 0.5).clamp(0., 1.);
             (distance - gap).clamp(0., 2.8)
