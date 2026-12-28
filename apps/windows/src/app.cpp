@@ -82,6 +82,7 @@ void App::sync(bool find) {
         if (gesture_.held() && dpi != screen_.scale.dpi) speed_ = {};
         if (previous != screen_.id && !gesture_.held()) find = true;
     }
+    windows_.invalidate();
     core_.bounds(screen_);
     if (frame_.adopted && find) core_.event(Command::Find);
     step();
@@ -91,7 +92,7 @@ void App::sync(bool find) {
 // next_ms == 0 suppresses the timer, not the passage of time. Settle once
 // before an event changes the paused/chat state, while autonomy is still off.
 Time App::settleIdle() {
-    if (!frame_.adopted || frame_.next_ms || frame_.action > 2 || gesture_.held()) return 0;
+    if (!frame_.adopted || frame_.next_ms || gesture_.held()) return 0;
     const Time current = now();
     const Time elapsed = current - lastTick_;
     if (elapsed) frame_ = core_.step(elapsed);
@@ -120,16 +121,39 @@ void App::render() {
     if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
 }
 
+void App::refreshWindows() {
+    if (testing_) {
+        ++testReads_;
+        if (testWindows_) core_.windows(*testWindows_);
+        else core_.windows({});
+    } else {
+        core_.windows(desktopWindows(screen_));
+    }
+    windows_.sampled(now());
+}
+
 void App::step(Time delta) {
+    // Refresh before crossing a ledge in flight. On a ledge, advance the
+    // existing pose first: time asleep must not become time spent falling
+    // when the window vanishes. Re-read the frame after applying the change.
+    if (delta && flying(frame_.action) && !suspended_ && windows_.due(now(), frame_.action, false))
+        refreshWindows();
     frame_ = core_.step(delta);
     lastTick_ = now();
     if (!frame_.adopted || suspended_) return;
+    bool supported = core_.support() != 0;
+    if (!inMenu_ && !gesture_.held() && windows_.due(lastTick_, frame_.action, supported)) {
+        refreshWindows();
+        frame_ = core_.step();
+        supported = core_.support() != 0;
+    }
+    if (!supported && !flying(frame_.action)) windows_.invalidate();
     render();
     if (testing_) return;
     KillTimer(pet_, tickTimer);
-    if (frame_.next_ms && !inMenu_ && (!gesture_.held() || gesture_.dragging())) {
-        SetTimer(pet_, tickTimer, frame_.next_ms, nullptr);
-    }
+    const auto delay = windows_.delay(now(), frame_.next_ms, supported);
+    if (delay && !inMenu_ && (!gesture_.held() || gesture_.dragging()))
+        SetTimer(pet_, tickTimer, delay, nullptr);
 }
 
 void App::stopFeedback() {
@@ -208,7 +232,10 @@ void App::release(Point point) {
     move(point);
     const auto action = gesture_.up();
     if (!testing_ && GetCapture() == pet_) ReleaseCapture();
-    if (action == Release::Drop) core_.release(speed_.release());
+    if (action == Release::Drop) {
+        refreshWindows();
+        core_.release(speed_.release());
+    }
     step();
     if (action == Release::Chat) command(Command::Open);
     if (action == Release::Pending && !testing_) {
@@ -226,7 +253,10 @@ void App::cancel() {
         KillTimer(pet_, clickTimer);
         if (GetCapture() == pet_) ReleaseCapture();
     }
-    if (dragged) core_.cancelDrag();
+    if (dragged) {
+        if (!suspended_) refreshWindows();
+        core_.cancelDrag();
+    }
     if (held) step();
 }
 

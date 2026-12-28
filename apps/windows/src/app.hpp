@@ -30,6 +30,9 @@ class App {
     std::tuple<int, unsigned, bool, bool> painted_{};
     Gesture gesture_;
     Velocity speed_;
+    WindowWatch windows_;
+    const WindowSnapshot* testWindows_ = nullptr;
+    unsigned testReads_ = 0;
     double grabX_ = 0;
     double grabY_ = 0;
     Time testTime_ = 1000;
@@ -49,6 +52,7 @@ class App {
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
     void sync(bool find);
+    void refreshWindows();
     void render();
     void step(Time delta = 0);
     Time settleIdle();

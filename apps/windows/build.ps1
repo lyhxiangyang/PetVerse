@@ -60,7 +60,7 @@ try {
                  '/DUNICODE', '/D_UNICODE', '/D_WIN32_WINNT=0x0A00', "/I$include", "/Fe$exe")
     $link = @('/link', '/SUBSYSTEM:WINDOWS', '/MACHINE:X64', '/MANIFEST:NO', '/INCREMENTAL:NO',
               'gdiplus.lib', 'comctl32.lib', 'shcore.lib', 'shell32.lib', 'ole32.lib', 'uuid.lib',
-              'gdi32.lib', 'user32.lib')
+              'gdi32.lib', 'user32.lib', 'dwmapi.lib')
     & cl.exe @options @sources $resource @link
     if ($LASTEXITCODE) { throw "cl.exe failed with code $LASTEXITCODE" }
 } finally {

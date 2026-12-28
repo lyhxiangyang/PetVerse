@@ -57,7 +57,7 @@ pwsh -NoProfile -File apps/windows/test.ps1 -OutputDirectory 'dist/Windows ä½“éª
 ```sh
 bash apps/windows/cross-build.sh dist/win-cross
 clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
-  -DPV_PORTABLE_TEST apps/windows/tests/portable.cpp -o dist/win-cross/input-test
+  -Ilibs/contracts -DPV_PORTABLE_TEST apps/windows/tests/portable.cpp -o dist/win-cross/input-test
 dist/win-cross/input-test
 ```
 
