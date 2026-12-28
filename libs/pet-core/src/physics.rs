@@ -128,6 +128,9 @@ impl Toss {
 
     // 前半程保持初速，之后平顺刹停在本次甩动的最大距离。屏幕宽度不改变出手速度。
     fn dx(self, t: f64) -> f64 {
+        if self.reach == 0. {
+            return 0.;
+        }
         let travel = self.vx.abs() * t;
         let coast = 0.5 * self.reach;
         if travel <= coast {

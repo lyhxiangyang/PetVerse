@@ -169,10 +169,10 @@ fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
         let f = step(&mut p, 100);
         assert_eq!((f.x, f.y), (400., 208.));
     }
-    release(&mut p, 400., 200., 119.99, -240.);
+    release(&mut p, 400., 200., 27.99, -240.);
     let up = step(&mut p, 100);
     assert_eq!((up.x, up.y), (400., 184.));
-    release(&mut p, 400., 200., 120., 240.);
+    release(&mut p, 400., 200., 28., 240.);
     let down = step(&mut p, 100);
     assert!(down.x > 400. && down.y == 232.);
     assert_eq!(release(&mut p, 0., 0., 240., 0.).action, 6);
@@ -182,6 +182,63 @@ fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
     assert_eq!(release(&mut p, 5., 600., 0., 0.).action, 12);
     assert_eq!(step(&mut p, 2_000).action, 6);
     assert_eq!(step(&mut p, 180).action, 8);
+}
+
+#[test]
+fn shallow_angles_share_one_scale_and_braking_or_reversal_replaces_the_old_motion() {
+    let mut p = pet(2);
+    for sign in [-1., 1.] {
+        for (vx, vy) in [
+            (240., -115.),
+            (1_800., -300.),
+            (450., -1_500.),
+            (3_500., 700.),
+            (320., -320.),
+            (320.001, -320.),
+            (1e308, -5e307),
+        ] {
+            let start = release(&mut p, 450., 300., sign * vx, vy);
+            let f = step(&mut p, 20);
+            // 前 20 ms 内尚未减速。去掉水平阻尼和重力，恢复出手角度。
+            let x_speed = sign * (f.x - start.x) / (0.8 * 0.02);
+            let y_speed = (f.y - start.y - 800. * 0.02_f64.powi(2)) / 0.02;
+            assert!((y_speed / x_speed - vy / vx).abs() < 1e-9);
+            assert!(x_speed > 0. && x_speed <= 800. + 1e-8);
+            if vy < 0. {
+                assert!(f.y < start.y);
+            }
+        }
+        let mid = step(&mut p, 240);
+        release(&mut p, mid.x, mid.y, 0., 0.);
+        let braking = step(&mut p, 100);
+        assert_eq!(braking.x, mid.x);
+        assert!(braking.y > mid.y);
+        release(&mut p, braking.x, braking.y, -sign * 800., -400.);
+        assert!((step(&mut p, 100).x - braking.x) * sign < 0.);
+    }
+}
+
+#[test]
+fn extreme_finite_axes_and_zero_or_tiny_reach_remain_bounded() {
+    for vx in [0., 28., -28., 1e308, -1e308, f64::MAX, -f64::MAX] {
+        for vy in [-1e308, 1e308, -28., 0., 28.] {
+            let mut p = pet(41);
+            let mut f = release(&mut p, 450., 275., vx, vy);
+            for _ in 0..650 {
+                if f.action == 8 {
+                    break;
+                }
+                let next = step(&mut p, 10);
+                assert!((50.0..=850.).contains(&next.x) && (0.0..=624.).contains(&next.y));
+                assert!((next.x - f.x) * vx.signum() >= 0.);
+                if vx == 0. || (vx.abs() == 28. && vy.abs() > 1e307) {
+                    assert_eq!(next.x, 450.);
+                }
+                f = next;
+            }
+            assert_eq!((f.action, f.y), (8, 624.), "{vx} {vy}");
+        }
+    }
 }
 
 #[test]

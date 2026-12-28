@@ -290,7 +290,7 @@ impl Pet {
                 self.drop(0., true);
                 return;
             }
-            let axis = |v: f64| if v.abs() < 1.5 * body { 0. } else { v };
+            let axis = |v: f64| if v.abs() < 0.35 * body { 0. } else { v };
             // 已贴边时向外甩没有横向飞行空间，保留竖直动量，不把松手当成撞墙。
             let outward = (vx < 0. && self.x - self.area.left <= EDGE)
                 || (vx > 0. && self.end() - self.x <= EDGE);
@@ -473,12 +473,13 @@ impl Pet {
         let center = (self.x + self.size() / 2., self.y + self.size() / 2.);
         if let Some(mut play) = self.pointer.observe(self.now, (x, y), center, self.body()) {
             let (left, right) = self.limits();
+            let forward = play.forward();
             let reach = play.constrain(self.x, (left, right), 0);
             play.rise = play.rise.min(self.headroom(reach));
             if play.action == Action::Swat
                 || play.rise < 0.1 * self.body()
                 || right - left < 0.1 * self.body()
-                || (reach.abs() < 0.05 * self.body() && x != center.0)
+                || (forward && reach.abs() < 0.05 * self.body())
             {
                 play.swat(self.x);
             }
@@ -691,6 +692,10 @@ impl Pet {
                     let (left, right) = self.limits();
                     self.x = play.x(age).clamp(left, right);
                     if next == boundary {
+                        if play.action == Action::Chase {
+                            // 末格 150 与正坐 95 同画。只改姿势，保留安静期和原有决策时钟。
+                            self.routine.pose = Action::Front;
+                        }
                         self.rest();
                         self.pointer.resume(self.now, play);
                     }

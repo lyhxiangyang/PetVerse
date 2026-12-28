@@ -138,6 +138,36 @@ fn above_the_head_is_a_vertical_jump_and_large_steps_do_not_skip_the_return() {
 }
 
 #[test]
+fn slightly_off_center_overhead_targets_jump_vertical_and_loaf_lands_front() {
+    for size in [96, 104] {
+        for dx in [-4., 4.] {
+            let mut p = settled(size, 400.);
+            let loaf = (0..200)
+                .map(|_| step(&mut p, 100))
+                .find(|f| f.action == 16)
+                .unwrap();
+            let height = -120. * 96. / loaf.size;
+            let x = dx * 96. / loaf.size;
+            for y in [height - 40., height - 20., height] {
+                point(&mut p, loaf, 60, x, y);
+            }
+            let peak = step(&mut p, 375);
+            assert_eq!(
+                (peak.action, peak.x, peak.facing_left),
+                (20, loaf.x, u32::from(dx < 0.))
+            );
+            assert!(loaf.y - peak.y > 55.);
+            assert_eq!(step(&mut p, 291).tile, 150);
+            let front = step(&mut p, 1);
+            assert_eq!(
+                (front.action, front.tile, front.x, front.y),
+                (15, 95, loaf.x, loaf.y)
+            );
+        }
+    }
+}
+
+#[test]
 fn nearby_reversals_resume_after_a_short_rest_and_stale_samples_never_replay() {
     let mut p = settled(96, 400.);
     let anchor = p.frame();

@@ -165,7 +165,8 @@ impl Play {
         let mut rise = (0.44 - 0.42 * dy).clamp(0.33, 0.94) * scale;
         // 侧扑停在目标前约一个身位，给下一次轻晃留空间。头顶的指针
         // 由垂直方向避让，半格为 0.60 B，再留 0.06 B 的点击余量。
-        if dx.abs() >= -dy {
+        let overhead = dx.abs() < -dy;
+        if !overhead {
             let gap = if eager && !high {
                 // 低处先短扑，给在同一侧往返的指针多留些距离。
                 reach = reach.min(0.18);
@@ -178,9 +179,12 @@ impl Play {
             reach = reach.min((dx.abs() - gap).max(0.));
         } else {
             rise = rise.min((-dy - 0.66).max(0.));
+            if reach < 0.05 {
+                reach = 0.;
+            }
         }
         Self {
-            action: if jump && (reach >= 0.05 || dx == 0.) {
+            action: if jump && (reach >= 0.05 || overhead) {
                 Action::Chase
             } else {
                 Action::Swat
@@ -191,6 +195,10 @@ impl Play {
             left: dx < 0.,
             rhythm,
         }
+    }
+
+    pub fn forward(self) -> bool {
+        self.dx != 0.
     }
 
     fn progress(age: u64) -> f64 {
