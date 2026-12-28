@@ -52,6 +52,7 @@ final class DesktopController: NSObject, PetInput {
     private var missedUp = false
     private var sleeping = false
     private var inactiveSession = false
+    private var occluded = false
     private var stopped = false
     private var dormant: Bool { sleeping || inactiveSession || stopped || display == nil }
     var ticking: Bool { tick?.isValid == true }
@@ -68,7 +69,9 @@ final class DesktopController: NSObject, PetInput {
         offscreen = testDesktop != nil
         if offscreen || smoke != nil {
             readWindows = testWindows ?? { _ in [] }
-            pointerInput = offscreen ? testPointer : nil
+            // Only the isolated run-loop probe supplies both a smoke panel and
+            // synthetic observations. Neither smoke mode has a system source.
+            pointerInput = testPointer
         } else {
             readWindows = { WindowSnapshot.current(in: $0) }
             pointerInput = PointerInput(buttonDown: { NSEvent.pressedMouseButtons != 0 },
@@ -227,7 +230,7 @@ final class DesktopController: NSObject, PetInput {
     // All three deadlines are independent. A nearby pointer must not restart
     // a slow animation or defer a support check, and vice versa.
     var nextWake: TimeInterval? {
-        guard !dormant, engine.frame.hasPet, !gesture.isDown || gesture.dragging else { return nil }
+        guard !dormant, !occluded, engine.frame.hasPet, !gesture.isDown || gesture.dragging else { return nil }
         var deadline = min(animationDeadline ?? .infinity, pointerDeadline ?? .infinity)
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
@@ -265,6 +268,9 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         let prior = engine.frame
+        // A button can go down between observations, even during the last
+        // wind-up frame. Cancel before charging the elapsed time to that leap.
+        if sentPoint && !pointerAllowed { clearCandidate() }
         let dt = max(0, min((time - lastStep) * 1000, Double(UInt32.max)))
         // Update airborne obstacles before crossing the ledge. On a support,
         // advance the old pose first so a newly triggered fall starts at t=0.
@@ -286,12 +292,12 @@ final class DesktopController: NSObject, PetInput {
     // MARK: Nearby movement
 
     private var pointerAllowed: Bool {
-        guard let pointerInput, !dormant, !trackingMenu, profile == nil, interaction == nil,
+        guard let pointerInput, !dormant, !occluded, !trackingMenu, profile == nil, interaction == nil,
               hoverPoint == nil, !gesture.isDown, gesture.deadline == nil,
               engine.pointerDelay != 0 else { return false }
         // The pet never needs to activate its application. Visibility in the
         // current Space matters, as do buttons held outside the pet panel.
-        guard offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace &&
+        guard offscreen || smoke?.active == true || (canAnimate && panel.isVisible && panel.isOnActiveSpace &&
                             !NSApp.isHidden && NSApp.modalWindow == nil) else { return false }
         return !pointerInput.buttonDown()
     }
@@ -704,7 +710,12 @@ final class DesktopController: NSObject, PetInput {
     @objc private func backingChanged() { render(keepClock: true) }
 
     @objc private func visibilityChanged() {
-        if canAnimate {
+        updateVisibility(canAnimate)
+    }
+
+    func updateVisibility(_ visible: Bool) {
+        occluded = !visible
+        if visible {
             startClock()
         } else {
             cancelGesture()

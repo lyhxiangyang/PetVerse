@@ -89,6 +89,15 @@ extension SelfTest {
                 try sample(target(-120, -12))
                 try sample(target(-46, -46))
                 try expect(engine.pointerDelay == 180 && app.hoverPoint == nil, "透明区成为了追逐或悬停目标")
+                try sample(target(-120, -12))
+                try sample(target(-120, -36))
+                try expect(app.pet.tile == 231, "未能在伏低时测试单击")
+                let paw = CGPoint(x: origin.midX, y: origin.minY + 0.68 * origin.height)
+                try mouse(.leftMouseDown, app, at: paw)
+                try mouse(.leftMouseUp, app, at: paw)
+                try expect(app.gesture.pendingTouch == .pat && engine.pointerDelay == 180,
+                           "伏低时没有按当前实体格保存触摸或取消追玩")
+                app.cancelGesture()
                 let menu = NSMenu()
                 app.menuWillOpen(menu)
                 try blocked("菜单打开时读取了指针")
@@ -279,6 +288,13 @@ extension SelfTest {
                 for _ in 0..<80 where engine.frame.action == 20 { try tick() }
                 try expect(engine.frame.tile == 235 && engine.support == 0 && engine.frame.x > origin.minX,
                            "短窗沿没有接上踏空")
+                let miss = desktop.flip(app.panel.frame)
+                let claw = CGPoint(x: miss.midX, y: miss.midY)
+                try mouse(.leftMouseDown, app, at: claw)
+                try expect(app.gesture.isDown && app.nextWake == nil, "不能按住踏空中的星月")
+                try mouse(.leftMouseUp, app, at: claw)
+                try expect(app.gesture.pendingTouch == nil && engine.frame.mood == mood,
+                           "踏空中按下产生了延迟奖励")
                 continue
             }
             try wave(high: true)

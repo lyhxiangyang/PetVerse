@@ -11,7 +11,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     ]
     private static let helpRows = gestures + [
         ("sparkles", "摸摸哪里", "点鼻脸打喷嚏，点翅扑翅，点爪轻拨。"),
-        ("hand.raised", "一起击掌", "悬停或选「击掌」，等我举爪再单击。"),
+        ("hand.raised", "一起击掌", "停留约 1.2 秒，等我举爪再单击。"),
         ("cursorarrow", "来回逗我", "我坐着或趴着时，在身旁轻晃鼠标。"),
         ("pawprint", "低处追跑", "近了伸爪拨一拨，拉远些我就追着跑。"),
         ("arrow.up.forward", "挑高远扑", "往斜上方挑，我会伏低甩尾，扑过去！"),
