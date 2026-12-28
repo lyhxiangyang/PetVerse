@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png) 和 16–19 的四张透明源图。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png) 和 16–20 的五张透明源图。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -166,7 +166,7 @@ Clean transparent background, alpha ZERO outside the fur contours. Absolutely no
 
 ## v0.3.0 的参考关系
 
-16–18 依次引用 `26aee87` 的 [原画头像](../starmoon/portrait.png) 和 [分层源图](poses.png)，两者与上节记录的校验值一致。19 引用 16 和原画头像。四次调用均使用内置 `image_gen` 的透明背景模式。保留这四张输出，离线重建无需调用生成工具。[动作脚本](../tools/curiosity.mjs) 记录各姿势的裁切坐标、分层范围、支点与节拍。
+16–18 依次引用 `26aee87` 的 [原画头像](../starmoon/portrait.png) 和 [分层源图](poses.png)，两者与上节记录的校验值一致。19 引用 16 和原画头像，20 引用 18 和原画头像。五次调用均使用内置 `image_gen` 的透明背景模式。保留这五张输出，离线重建无需调用生成工具。[动作脚本](../tools/curiosity.mjs) 和 [追逐脚本](../tools/chase.mjs) 记录各姿势的裁切坐标、分层范围、支点与节拍。
 
 ## 16 正面坐、惊喜与伏趴
 

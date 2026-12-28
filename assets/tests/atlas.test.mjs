@@ -321,6 +321,38 @@ test('pounce sends one toy star from the floor to the paws, back down and up aga
   assert(landmark(130, 226, 132, 245, 168, pads).count > 20)
 })
 
+test('chase follows a high target with both paws, cups them, then recovers to the standing drawing', () => {
+  // Cell coordinates only. The build and tests never read a real pointer.
+  const target = { x: 265, y: 44 }
+  const distance = pad => Math.hypot(target.x - pad.x, target.y - pad.y)
+  const pink = (r, g, b) => r > 195 && r - g > 30 && b > 118 && b > g && r - b > 17
+  const gold = (r, g, b) => r > 229 && g > 140 && r - b > 70 && g - b > 40
+  const forehead = i => landmark(i, 145, 15, 240, 170, gold)
+  assert(forehead(137).y > forehead(135).y + 30, 'lower the head to load the jump')
+  assert(forehead(139).y < forehead(137).y - 70, 'look up on take-off')
+
+  const far = i => landmark(i, 219, 45, 255, 138, pink)
+  const near = i => landmark(i, 173, 102, 207, 166, pink)
+  for (let i = 140; i <= 144; ++i) {
+    assert(near(i).count > 60 && far(i).count > 60, 'two raised paw pads on tile ' + i)
+    if (i > 140) assert(far(i).y < far(i-1).y, 'scoop upwards')
+  }
+  assert(distance(far(144)) + 24 < distance(far(140)))
+  assert(distance(near(144)) + 7 < distance(near(140)))
+  const cupped = i => landmark(i, 204, 86, 251, 128, pink).count
+  for (let i = 145; i <= 147; ++i) assert(cupped(i) > 275)
+  assert(cupped(148) < 125, 'retract the paws')
+  for (let i = 135; i <= 150; ++i) {
+    assert(landmark(i, 0, 0, 78, 200, gold).count > 300, 'tail star on tile ' + i)
+    assert.equal(landmark(i, 185, 200, 256, 256, gold).count, 0, 'no toy star')
+    if (i >= 138 && i <= 147) {
+      // The core moves the cell. Keep toes near the baseline during flight.
+      assert(landmark(i, 0, 231, 256, 246, () => true).count > 75)
+    }
+  }
+  assert(frames[150].data.equals(frames[0].data))
+})
+
 test('distinct motion within each action, stable held head and a full wingbeat', () => {
   for (const action of manifest.actions) {
     const digests = frames.slice(action.start, action.start + action.count).map(im => sha256(im.data))
