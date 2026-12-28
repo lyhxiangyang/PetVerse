@@ -1,6 +1,6 @@
 // The pack uses only non-interlaced RGBA8. Keep both build and verification offline.
 import assert from 'node:assert/strict'
-import { crc32, deflateSync, inflateSync } from 'node:zlib'
+import { constants, crc32, deflateSync, inflateSync } from 'node:zlib'
 
 const signature = Buffer.from([137,80,78,71,13,10,26,10])
 const paeth = (a, b, c) => {
@@ -70,7 +70,7 @@ function chunk(type, bytes) {
   return out
 }
 
-export function encode({ width, height, data }) {
+export function encode({ width, height, data }, { filtered = false } = {}) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width)
   header.writeUInt32BE(height, 4)
@@ -87,8 +87,10 @@ export function encode({ width, height, data }) {
       raw[p++] = data[i] - paeth(a, b, c)
     }
   }
+  // 大图集的 Paeth 残差以小数值为主。仅改变无损压缩策略，保留原头像文件。
+  const compression = filtered ? { level: 9, memLevel: 9, strategy: constants.Z_FILTERED } : { level: 9 }
   return Buffer.concat([signature, chunk('IHDR', header), chunk('sRGB', Buffer.from([0])),
-    chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))])
+    chunk('IDAT', deflateSync(raw, compression)), chunk('IEND', Buffer.alloc(0))])
 }
 
 export function copy(dst, src, dx = 0, dy = 0, sx = 0, sy = 0, w = src.width, h = src.height) {

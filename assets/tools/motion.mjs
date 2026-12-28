@@ -81,24 +81,6 @@ export function over(dst, src, opacity = () => 1, light = 1) {
   }
 }
 
-function seated(portrait) {
-  const out = blank()
-  for (let y = 0, p = 0; y < 256; y++) for (let x = 0; x < 256; x++, p += 4) {
-    const q = (y * 512 + x) * 8
-    const src = portrait.data
-    const sum = k => src[q+k] + src[q+4+k] + src[q+2048+k] + src[q+2052+k]
-    const alpha = sum(3)
-    if (alpha < 12) continue
-    for (let k = 0; k < 3; ++k) {
-      let v = 0
-      for (const i of [q, q+4, q+2048, q+2052]) v += src[i+k] * src[i+3]
-      out.data[p+k] = Math.round(v / alpha)
-    }
-    out.data[p+3] = Math.round(alpha / 4)
-  }
-  return place(out, 0, 0, 0, 2)
-}
-
 const tail = (src, angle) => joint(src, 70, 138, angle,
   (x, y) => Math.min((108 - x) / 15, (158 - y - Math.max(0, x - 48) * .8) / 15))
 
@@ -107,13 +89,6 @@ function stand(src, i) {
   const ear = joint(breathed, 128, 117, [0, -4, -1, 1][i],
     (x, y) => Math.min((x - 97) / 7, (148 - x) / 11, (126 - y) / 12, (y - 62) / 8))
   return tail(ear, [0, 1.5, 3, 1][i])
-}
-
-function sit(src, i) {
-  const chest = joint(src, 0, 0, 0, (x, y) => (195 - y) / 27, [0, -1, -3, -2][i])
-  const head = joint(chest, 125, 125, [0, -.6, -1.2, -.4][i], (x, y) => (130 - y) / 20)
-  return joint(head, 84, 134, [0, 1.4, 2.3, 1.1][i],
-    (x, y) => Math.min((89 - x) / 22, (y - 102) / 12, (176 - y) / 12))
 }
 
 function held(src, i) {
@@ -175,15 +150,14 @@ function walk(keys, parts, i) {
   return dst
 }
 
-export function animate(source, portrait) {
+export function animate(source, swat) {
   // The lower-right 2 x 2 block is reserved for the 512 px portrait.
   const keys = Array.from({ length: 20 }, (_, i) => tile(source, i < 16 ? i : i + 2))
   const parts = [0, 1, 2, 3].map(i => tile(keys[19], i, 128))
-  const seat = seated(portrait)
   const cycle = (n, draw) => Array.from({ length: n }, (_, i) => draw(i))
   return [
     ...cycle(4, i => stand(keys[0], i)),
-    ...cycle(4, i => sit(seat, i)),
+    ...swat,
     ...cycle(10, i => walk(keys, parts, i)),
     ...[1, 2, 3, 3, 2, 4, 1].map((k, i) => tail(keys[k], [1, 3, 4, 2, 0, -2, -1][i])),
     ...cycle(5, i => held(keys[5], i)),

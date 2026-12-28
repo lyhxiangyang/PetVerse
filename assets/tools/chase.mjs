@@ -1,87 +1,92 @@
-// A single right-facing strike. Keep the airborne drawings registered to
-// the torso. The native core owns the whole jump, including its return.
-import { bend, cut, ground, ramp, sheet, turn } from './layers.mjs'
+// 逗猫棒的目标在画外。这里只画朝右的星月，整体位移和镜像交给核心与客户端。
+import { band, bend, ground, ramp, sheet, turn } from './layers.mjs'
+import { over, place, stitch } from './motion.mjs'
 import { surface, tile } from './png.mjs'
-import { over, place } from './motion.mjs'
 
-// The brace originally looked down for a landing. Register the standing
-// eyes on the lower head so the gaze follows the same high target.
-function trackingEyes(stand, brace) {
-  over(brace, place(stand, 185, 115, 198, 155, 8),
-    (x, y) => ramp(Math.hypot(x - 198, y - 155), 20, 15))
-  over(brace, place(stand, 221, 102, 237, 153, 24),
-    (x, y) => ramp(Math.hypot((x - 237) * 1.65, y - 153), 16, 12))
-  return brace
+function keys(file) {
+  const poses = sheet(file, 512, 512)
+  return [0, 1, 2, 3].map(i => tile(poses, i))
 }
 
-function watch(pose, pitch, flick, lift, jump = false) {
-  return bend(pose, (x, y) => {
-    const neck = ramp(x, 66, 131) * ramp(y, 235, 191)
-    const shoulder = ramp(y, 235, 164)
-    const tail = ramp(x, 106, 67) * ramp(y, 167, 118)
-    const legs = jump ? ramp(y, 184, 225) : 0
-    const [u, v] = turn(x, y + lift * shoulder + 15 * legs, 183, 174, neck * pitch)
-    const [tx, ty] = turn(u, v, 64, 131, tail * flick)
-    const fore = ramp(x, 118, 152)
-    return turn(tx, ty, 152, 198, -14 * legs * fore)
+// 4–7 四张独立原画。支撑爪压住地面，另一只爪先曲起再向前下方拨。
+// 轻拨定格用 6，肉垫伸到最远，爪尖与地面之间留一道空隙。
+export function swat() {
+  const [watch, lift, tap, fold] = keys('swat.png')
+  const raised = stitch(lift, place(lift, 19, 2, 0, 0), (x, y) => {
+    const chin = 209 - .0053 * Math.max(x - 170, 0) ** 2
+    return ramp(x, 144, 161) * ramp(y, chin - 1, chin + 1)
+  })
+  const extended = bend(tap, (x, y) => {
+    const wrist = ramp(x, 169, 224) * ramp(y, 194, 210)
+    const toes = ramp(y, 200, 233) * ramp(x, 168, 142)
+    return [x - 7 * toes * ramp(x, 79, 104), y + 11 * wrist - 5 * toes]
+  })
+  return [ground(watch), ground(raised), ground(extended, 6), ground(fold)]
+}
+
+// 压低脖子时，肩胛后的绒毛随之拱起。用原画上的背毛衬在翼根后面，
+// 翼缘、脸颊、耳朵和前爪保持各自的轮廓。
+function shoulder(pose, x, y, width, height, lift, dx = 0, fur = pose) {
+  const back = surface(256, 256)
+  over(back, place(fur, 0, lift, dx, 0), (u, v) =>
+    ramp(Math.hypot((u - x) / width, (v - y) / height), 1, .89), .91)
+  over(back, pose)
+  return back
+}
+
+function crouch(pose, hip, press) {
+  const loaded = bend(pose, (x, y) => {
+    const rump = ramp(x, 137, 69) * ramp(y, 219, 165)
+    const neck = ramp(x, 73, 138) * ramp(y, 234, 190)
+    const tail = ramp(x, 113, 78) * ramp(y, 140, 98)
+    const [u, v] = turn(x + (press ? 4 : -3) * rump,
+      y + (press ? 9 : -2) * rump + (press ? 8 : 14) * neck, 173, 189, (press ? 1 : -3) * neck)
+    return turn(u, v, 63, 119, (press ? -9 : 7) * tail)
+  })
+  return shoulder(loaded, 121, 133, 58, 34, 80, 28, hip)
+}
+
+// 前爪张开、向上捞、合拢。远爪从肘向上转，近爪绕肩展开，
+// 后腿蹬直后向腹部收，尾巴比身体迟一拍。
+function spread(pose, reach, open, kick, sweep) {
+  // 远爪在脸颊后方，单独裁开旋转，避免把脸和肉垫一起拉长。
+  const arm = surface(256, 256)
+  const far = (x, y) => {
+    const cheek = Math.max(195, 215 - .014 * Math.max(y - 88, 0) ** 2)
+    return ramp(x, cheek - 1, cheek + 1) * ramp(y, 147, 133)
+  }
+  over(arm, pose, far)
+  const out = place(arm, 196, 122, 196, 122, reach)
+  over(out, pose, (x, y) => 1 - far(x, y) * (1 - ramp(y, 120, 130) * ramp(x, 204, 197)))
+  return bend(out, (x, y) => {
+    const near = band(x, 133, 14, 31) * band(y, 127, 13, 30)
+    const hind = ramp(x, 163, 113) * ramp(y, 164, 216)
+    const tail = ramp(x, 100, 61) * ramp(y, 174, 131)
+    const [a, b] = turn(x, y, 161, 147, open * near)
+    const [h, k] = turn(a, b, 115, 181, kick * hind)
+    return turn(h, k, 65, 145, sweep * tail)
   })
 }
 
-// Arch the shoulder behind the lowered head. Use the original tuft from
-// the upper back so the forefeet and cheeks keep their shape.
-function crouchBeat(pose, low) {
-  const out = surface(256, 256)
-  const crest = low ? 113 : 110
-  const back = place(pose, 73, 134, 117, crest)
-  over(out, back, (x, y) => ramp(y - .009 * (x - 117) ** 2, crest - 2, crest + 1)
-    * ramp(y, 172, 157) * ramp(Math.abs(x - 117), 43, 38), .94)
-  over(out, watch(pose, low ? -7 : -10, low ? 2 : -4, low ? 5 : 11))
-  return out
-}
-
-function reach(pose, angle, wrist, kick, sweep, elbow = 0) {
-  return bend(pose, (x, y) => {
-    const paw = ramp(x, 191, 225) * ramp(y, 153, 103)
-    const head = ramp(x, 88, 130) * ramp(y, 145, 101)
-    const tail = ramp(x, 97, 61) * ramp(y, 174, 136)
-    const hip = ramp(y, 144, 202) * ramp(x, 188, 143)
-    const near = ramp(x, 148, 175) * ramp(x, 222, 201) * ramp(y, 98, 119)
-    const [u, v] = turn(x, y, 154, 118, angle * head)
-    const [ex, ey] = turn(u, v, 154, 148, elbow * near)
-    const [px, py] = turn(ex, ey, 202, 112, wrist * paw)
-    const [hx, hy] = turn(px, py, 122, 172, kick * hip)
-    return turn(hx, hy, 61, 148, sweep * tail)
-  })
-}
-
-export function chase(source, crouch, up) {
-  const poses = sheet('chase.png', 1294, 1216)
-  const stand = tile(source, 0)
-  // Register the loaded forefeet over the standing support point.
-  const brace = place(trackingEyes(stand, tile(source, 14)), 7, 0, 0, 0)
-  const spring = cut(poses, [0, 0, 635, 599], .42, -14, 1)
-  const scoop = cut(poses, [635, 0, 1294, 599], .401, 6, 17)
-  const close = cut(poses, [0, 599, 635, 1216], .42, -10, 25)
-  const fold = ground(cut(poses, [635, 599, 1294, 1216], .42, -1, 18))
+export function chase(sit) {
+  const [spring, bow, push, land] = keys('brace.png')
+  const [lift, close, reach, miss] = keys('jump.png')
+  const [look, lean, squash, settle] = keys('turn.png')
+  const brace = ground(bow)
+  // 扭头和坐回去时固定正坐的后脚与尾星。
+  const seated = pose => stitch(sit, pose, (x, y) => ramp(y, 194, 171))
   return [
-    // Look at the target, crouch, then press into the floor.
-    watch(brace, -9, -5, 2),
-    crouchBeat(crouch, false),
-    crouchBeat(crouch, true),
-    // Lift the forefeet before reaching with the far paw, then the near one.
-    watch(brace, -11, 1, 5, true),
-    reach(spring, 6, -2, 4, -2),
-    reach(up, 2, 5, 13, -2, 7),
-    reach(up, -2, -8, 16, 1, 1),
-    reach(scoop, 2, 5, 6, 1, 6),
-    reach(scoop, 0, -5, 5, 4),
-    reach(scoop, -2, -9, 4, 6, -5),
-    // Cup both paws together, pull them in, absorb the landing.
-    reach(close, -4, -7, -2, 4),
-    reach(close, -2, -2, 1, 0),
-    reach(close, 1, 6, 3, -3),
-    reach(fold, 2, 0, 0, -3),
-    watch(brace, -3, 2, 0),
-    stand
+    seated(look), ground(lean),
+    crouch(brace, spring, false), crouch(place(brace, 0, 8, 0, 0), spring, true),
+    shoulder(spring, 98, 129, 21, 22, 25),
+    shoulder(push, 107, 157, 20, 23, 33),
+    shoulder(lift, 101, 144, 20, 18, 14),
+    spread(reach, 0, -8, -2, -2),
+    spread(reach, -9, -1, 0, 0),
+    spread(reach, -21, 8, 4, 5),
+    close,
+    shoulder(miss, 97, 141, 21, 39, 19),
+    shoulder(land, 98, 146, 18, 18, 17),
+    ground(squash), seated(settle), sit
   ]
 }
