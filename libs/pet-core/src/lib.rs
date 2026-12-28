@@ -61,8 +61,14 @@ impl Session {
     fn event(&mut self, kind: u32) {
         let Some(pet) = self.pet.as_mut() else { return };
         match kind {
-            1 => {
-                if pet.pat() && pet.reward_due() {
+            1 | 28..=31 => {
+                let accepted = if kind == 1 {
+                    pet.pat()
+                } else {
+                    let gestures = [Action::Sneeze, Action::Roll, Action::Flutter, Action::Swat];
+                    pet.touch(gestures[kind as usize - 28])
+                };
+                if accepted && pet.reward_due() {
                     let mood = (pet.profile.mood + 5).min(100);
                     let habit = (pet.profile.habit + 1).min(20);
                     if (mood != pet.profile.mood || habit != pet.profile.habit)
@@ -112,21 +118,21 @@ impl Session {
 const REPLIES: [[(&str, Action); 4]; 3] = [
     [
         ("我叫{}。我的尾巴也想跟你打个招呼！", Action::Pat),
-        ("嗨，给你留了个位置，挨着我的小翅膀。", Action::Sit),
+        ("嗨，给你留了个位置，挨着我的小翅膀。", Action::Front),
         ("听见啦！两只耳朵一起答的。", Action::Pat),
         ("你好呀。今天的第一颗星，咱们一起找吧。", Action::Front),
     ],
     [
         ("头顶还有一小撮毛，想让你顺一顺。", Action::Pat),
-        ("挨着你坐会儿，尾巴就不乱跑啦。", Action::Sit),
+        ("挨着你坐会儿，尾巴就不乱跑啦。", Action::Front),
         ("嘘，听见呼噜声了吗？是我偷偷开的。", Action::Pat),
-        ("我把爪子捂热了，分你一只。", Action::Sit),
+        ("我把爪子捂热了，分你一只。", Action::Front),
     ],
     [
         ("我以为月亮是块饼，咬了一口……月牙就有啦！", Action::Front),
-        ("我给影子放了一天假。它非要跟我去玩。", Action::Sit),
+        ("我给影子放了一天假。它非要跟我去玩。", Action::Front),
         ("月亮问我几斤重。我说，得先把月光抖掉。", Action::Pat),
-        ("我数羊数到一半，羊说，轮到我数龙猫了。", Action::Sit),
+        ("我数羊数到一半，羊说，轮到我数龙猫了。", Action::Front),
     ],
 ];
 

@@ -531,6 +531,11 @@ impl Pet {
         self.set_mode(Mode::HighFive(HighFive::Offer));
     }
 
+    // 按下时尚未举爪的分区单击，不能在延迟确认时替用户接掌或打断击掌反馈。
+    pub fn touch(&mut self, action: Action) -> bool {
+        !matches!(self.mode, Mode::HighFive(_)) && self.gesture(action)
+    }
+
     pub fn gesture(&mut self, action: Action) -> bool {
         if matches!(
             self.mode,
@@ -540,14 +545,19 @@ impl Pet {
         }
         match action {
             Action::Pat => self.set_mode(Mode::Pat),
-            Action::Front | Action::Sit | Action::Stand => {
+            Action::Front | Action::Stand => {
                 self.routine.rest(self.now);
                 self.routine.set_pose(action, self.now, self.profile.habit);
                 self.set_mode(Mode::Still);
             }
             Action::Walk | Action::Run => self.start_trip(action, true),
             Action::HighFive if !self.chat => self.invite(),
-            Action::Wash | Action::Yawn | Action::Roll | Action::Flutter | Action::Sneeze
+            Action::Swat
+            | Action::Wash
+            | Action::Yawn
+            | Action::Roll
+            | Action::Flutter
+            | Action::Sneeze
                 if !self.chat =>
             {
                 self.set_mode(Mode::Perform(action))

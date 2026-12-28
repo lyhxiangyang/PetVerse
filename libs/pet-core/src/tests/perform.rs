@@ -121,6 +121,77 @@ fn only_one_reward_is_saved_and_high_fives_share_the_pat_cooldown() {
 }
 
 #[test]
+fn touch_zones_share_one_reward_with_pats_and_do_not_answer_a_later_invitation() {
+    let mut s = Session::open(":memory:").unwrap();
+    let saved = s.store.adopt("星月").unwrap();
+    s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
+    s.event(21);
+    for dt in [416, 1, 2_882] {
+        s.pet.as_mut().unwrap().advance(dt);
+        let invitation = s.pet.as_ref().unwrap().frame();
+        for code in 28..=31 {
+            s.event(code);
+            assert_eq!(s.pet.as_ref().unwrap().frame(), invitation);
+        }
+    }
+    assert_eq!(s.store.load().unwrap().unwrap(), saved);
+    s.event(1);
+    s.event(31);
+    assert_eq!(s.pet.as_ref().unwrap().frame().tile, 157);
+    s.pet.as_mut().unwrap().advance(500);
+    for (code, action, duration) in [
+        (28, 26, 1_000),
+        (29, 24, 1_500),
+        (30, 25, 1_000),
+        (31, 2, 400),
+    ] {
+        s.event(code);
+        let pet = s.pet.as_mut().unwrap();
+        assert_eq!(pet.frame().action, action);
+        assert_eq!(step(pet, duration - 1).action, action);
+        assert_eq!(step(pet, 1).action, 15);
+        assert_eq!(pet.profile.habit, 1);
+    }
+    s.pet.as_mut().unwrap().advance(599);
+    s.event(1);
+    assert_eq!(s.pet.as_ref().unwrap().profile.habit, 1);
+    s.pet.as_mut().unwrap().advance(1);
+    s.event(28);
+    let profile = s.store.load().unwrap().unwrap();
+    assert_eq!((profile.mood, profile.habit), (saved.mood + 10, 2));
+}
+
+#[test]
+fn chat_drag_and_airborne_modes_reject_delayed_zone_clicks() {
+    let mut s = Session::open(":memory:").unwrap();
+    let saved = s.store.adopt("星月").unwrap();
+    s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
+    for mode in [15, 5, 6, 14, 12, 13] {
+        let p = s.pet.as_mut().unwrap();
+        match mode {
+            15 => p.chat(true),
+            5 => {
+                p.chat(false);
+                p.drag(400., 150.);
+            }
+            6 => p.release_2d(0., 0.),
+            14 | 12 => {
+                p.drag(0., if mode == 14 { 0. } else { 150. });
+                p.release_2d(0., 0.);
+            }
+            _ => p.advance(2_000),
+        }
+        let before = p.frame();
+        assert_eq!(before.action, mode);
+        for code in 28..=31 {
+            s.event(code);
+            assert_eq!(s.pet.as_ref().unwrap().frame(), before);
+        }
+        assert_eq!(s.store.load().unwrap().unwrap(), saved);
+    }
+}
+
+#[test]
 fn long_hover_requires_uninterrupted_contact_until_the_invitation() {
     for leave in [0, 500, 999, 1_000, 1_199, 1_200, 1_617] {
         let mut p = pet(53);

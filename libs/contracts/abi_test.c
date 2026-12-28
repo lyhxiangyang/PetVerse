@@ -42,7 +42,7 @@ static void test_atlas_helpers(void) {
             {.50, loaf ? .54 : .22, 1}, {.50, loaf ? .73 : .44, 28},
             {.50, loaf ? .89 : .74, 29}, {.18, loaf ? .81 : .59, 30},
             {.78, loaf ? .72 : .58, 30}, {.36, loaf ? .92 : .89, 31},
-            {.64, loaf ? .92 : .89, 31}, {loaf ? .81 : .19, .90, 1}
+            {.64, loaf ? .92 : .89, 31}, {.81, .90, 1}
         };
         for (size_t i = 0; i < sizeof spots / sizeof spots[0]; ++i) {
             double u = spots[i][0], v = spots[i][1];
@@ -149,12 +149,40 @@ static void test_motion(void *s) {
         assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 21);
     }
     for (size_t i = 163; i < sizeof seen; ++i) assert(seen[i]);
-    /* Legacy side sit is still used as a chat reply. */
+    /* 旧侧坐回复也使用正坐，回复不算单击。 */
     char reply[512];
     assert(pv_reply(s, 0, reply, sizeof reply));
     assert(pv_reply(s, 0, reply, sizeof reply));
-    sample(s, 2, 4, 250);
+    sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
+}
+
+static void test_touches(void) {
+    static const uint32_t actions[] = {26, 24, 25, 2};
+    void *s = pv_open(":memory:");
+    assert(s && !pv_adopt(s, "星月"));
+    pv_bounds(s, 0, 0, 1000, 720);
+    pv_event(s, 13);
+    const PvFrame start = read_frame(s, 0);
+    for (uint32_t kind = 28; kind <= 31; ++kind) {
+        pv_event(s, kind);
+        PvFrame f = read_frame(s, 0);
+        assert(f.action == actions[kind - 28]);
+        assert(f.mood == start.mood + 5 && f.x == start.x && f.y == start.y);
+    }
+    for (uint32_t tile = 4; tile <= 7; ++tile) {
+        const PvFrame f = read_frame(s, tile == 4 ? 0 : 100);
+        assert(f.action == 2 && f.tile == tile && f.next_ms == 100);
+    }
+    assert(read_frame(s, 100).action == 15);
+    pv_event(s, 5);
+    pv_event(s, 9);
+    assert(read_frame(s, 4600).mood == start.mood + 5);
+    pv_event(s, 31);
+    assert(read_frame(s, 0).tile == 6 && read_frame(s, 399).tile == 6);
+    const PvFrame end = read_frame(s, 1);
+    assert(end.mood == start.mood + 10 && !end.next_ms && end.action == 15);
+    pv_close(s);
 }
 
 static void test_chase(void *s) {
@@ -437,7 +465,7 @@ int main(void) {
         for (int i = 0; i < 4; ++i) {
             uint32_t n = pv_reply(s, category, lines[i], sizeof lines[i]);
             assert(n && n == strlen(lines[i]));
-            if ((!category && i == 3) || (category == 2 && i == 0)) {
+            if (i == 1 || i == 3 || (category == 2 && i == 0)) {
                 f = read_frame(s, 0);
                 assert(f.action == 15 && f.tile == 95 && !f.next_ms);
             }
@@ -459,6 +487,7 @@ int main(void) {
     pv_close(s);
     test_snapshot_limits();
     test_perform();
+    test_touches();
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     puts("C ABI v1 OK (17 functions, 26 actions, 223 tiles, 12 replies)");
     return 0;

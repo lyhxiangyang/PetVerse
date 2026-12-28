@@ -2,7 +2,7 @@
 #[repr(u32)]
 pub(crate) enum Action {
     Stand = 1,
-    Sit,
+    Swat,
     Walk,
     Pat,
     Hold,
@@ -52,7 +52,7 @@ impl Clip {
 
 pub(crate) const CLIPS: [Clip; 26] = [
     Clip::new("idle.stand", 0, 4, 4),
-    Clip::new("idle.sit", 4, 4, 4),
+    Clip::new("touch.swat", 4, 4, 10),
     Clip::new("walk.edge", 8, 10, 24),
     Clip::new("touch.pat", 18, 7, 24),
     Clip::new("drag.hold", 25, 5, 24),
@@ -95,6 +95,7 @@ impl Action {
         let clip = CLIPS[self as usize - 1];
         let beat = age_ms * u64::from(clip.fps) / 1_000;
         let offset = match (self, reduced) {
+            (Self::Swat, true) => 2,
             (Self::Pat, true) => 3,
             (Self::Land, true) => 4,
             (Self::Glide, true) => 3,
@@ -106,7 +107,8 @@ impl Action {
             }
             (Self::Land, false) => [0, 1, 1, 2, 2, 3, 3, 4, 4][beat.min(8) as usize],
             (
-                Self::Look
+                Self::Swat
+                | Self::Look
                 | Self::StarPlay
                 | Self::Rest
                 | Self::Hover
