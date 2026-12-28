@@ -19,6 +19,7 @@ const APPROACH: &[(u32, f64, f64)] = &[
 ];
 const WAVE: &[(u32, f64, f64)] = &[(0, -120., -12.), (60, -120., -36.), (60, -120., -58.)];
 const ABOVE: &[(u32, f64, f64)] = &[(0, 0., -176.), (60, 0., -148.), (60, 0., -124.)];
+const LOW: &[(u32, f64, f64)] = &[(0, 120., 8.), (60, 108., 8.), (60, 96., 8.)];
 
 fn settled(size: u32, x: f64) -> Pet {
     let mut p = pet(34);
@@ -47,14 +48,17 @@ fn sequence(p: &mut Pet, points: &[(u32, f64, f64)]) -> PvFrame {
     for (i, &(dt, x, y)) in points.iter().enumerate() {
         let f = point(p, anchor, dt, x, y);
         if i + 1 < points.len() {
-            assert_ne!(f.action, 20, "early trigger at {i}: {points:?}");
+            assert!(
+                !matches!(f.action, 2 | 20),
+                "early trigger at {i}: {points:?}"
+            );
         }
     }
     p.frame()
 }
 
 #[test]
-fn mirrored_reaches_use_all_tiles_reserve_click_space_and_return_to_the_same_footing() {
+fn mirrored_reaches_use_all_tiles_and_plant_without_reversing_or_covering_the_pointer() {
     for size in [96, 104] {
         for sign in [-1., 1.] {
             let mut p = settled(size, 400.);
@@ -78,10 +82,17 @@ fn mirrored_reaches_use_all_tiles_reserve_click_space_and_return_to_the_same_foo
                 assert!((f.x - last.x).abs() < 0.008 * b && (f.y - last.y).abs() < 0.012 * b);
                 let reach = (f.x - start.x) * sign / b;
                 assert!((0.0..=0.85).contains(&reach));
+                assert!(reach >= peak, "水平倒退 {ms} ms");
                 peak = peak.max(reach);
-                assert!((pointer_x - f.x - 0.5 * f.size).abs() > 0.5 * f.size);
-                if ms <= 125 || ms >= 625 {
+                assert!((pointer_x - f.x - 0.5 * f.size).abs() >= 0.96 * b - 1e-9);
+                if ms <= 125 {
                     assert_eq!((f.x, f.y), (start.x, start.y));
+                }
+                if ms >= 583 {
+                    assert!((reach - 0.59).abs() < 1e-9);
+                }
+                if ms >= 625 {
+                    assert_eq!(f.y, start.y);
                 }
                 if ms <= 375 {
                     assert!(f.y <= last.y);
@@ -94,7 +105,7 @@ fn mirrored_reaches_use_all_tiles_reserve_click_space_and_return_to_the_same_foo
             let rest = step(&mut p, 1);
             assert_eq!(
                 (rest.x, rest.y, rest.action, rest.facing_left),
-                (start.x, start.y, start.action, start.facing_left)
+                (last.x, start.y, start.action, last.facing_left)
             );
             assert_eq!(p.profile, profile);
             assert!(p.reward_due());
@@ -127,25 +138,41 @@ fn above_the_head_is_a_vertical_jump_and_large_steps_do_not_skip_the_return() {
 }
 
 #[test]
-fn expiry_requires_departure_and_a_coordinate_free_exit_can_span_cooldown() {
+fn nearby_reversals_resume_after_a_short_rest_and_stale_samples_never_replay() {
+    let mut p = settled(96, 400.);
+    let anchor = p.frame();
+    assert_eq!(sequence(&mut p, LOW).action, 2);
+    for tile in 4..8 {
+        let f = p.frame();
+        assert_eq!(
+            (f.action, f.tile, f.next_ms, p.pointer_delay()),
+            (2, tile, 100, 0)
+        );
+        assert_eq!((f.x, f.y, f.facing_left), (anchor.x, anchor.y, 0));
+        p.advance(100);
+    }
+    assert_eq!(p.pointer_delay(), 60);
+    for (dt, y) in [(0, -32.), (60, -48.), (60, -32.)] {
+        assert_eq!(point(&mut p, anchor, dt, -96., y).action, 15);
+    }
+    let jump = point(&mut p, anchor, 60, -96., -48.);
+    assert_eq!((jump.action, jump.tile, jump.facing_left), (20, 135, 1));
+    p.advance(667);
+    assert_eq!(p.pointer_delay(), 60);
+    p.advance(360);
+    assert_eq!(p.pointer_delay(), 180);
+    assert_eq!(sequence(&mut p, WAVE).action, 20);
     for departure in [0, 2, 3] {
         let mut p = settled(96, 400.);
+        sequence(&mut p, &WAVE[..2]);
+        p.pointer(0., 0., departure);
+        assert_eq!(p.pointer_delay(), 180);
+        assert_eq!(sequence(&mut p, &WAVE[2..]).action, 15);
+        p.advance(241);
         assert_eq!(sequence(&mut p, WAVE).action, 20);
         p.advance(667);
-        p.pointer(0., 0., departure);
-        p.advance(5_332);
-        assert_eq!(p.pointer_delay(), 0);
-        p.advance(1);
-        assert_eq!(p.pointer_delay(), 180);
-        if departure != 2 {
-            assert_ne!(sequence(&mut p, WAVE).action, 20);
-            // A real far sample is also sufficient. No need to save its position.
-            p.pointer(90., 400., 1);
-        }
-        assert_eq!(sequence(&mut p, WAVE).action, 20);
-        p.advance(6_000);
-        assert_ne!(sequence(&mut p, WAVE).action, 20);
         p.pointer(f64::NAN, f64::INFINITY, 2);
+        p.advance(180);
         assert_eq!(sequence(&mut p, WAVE).action, 20);
     }
 }
@@ -180,6 +207,168 @@ fn observation_interval_backs_off_when_still_and_is_independent_of_animation_tic
     p.advance(241);
     assert_eq!(p.pointer_delay(), 180);
     assert_eq!(p.frame().action, 15);
+}
+
+#[test]
+fn eight_seconds_of_nearby_play_follow_the_live_sample_and_render_independently() {
+    // 按宿主的两个独立截止时间唤醒。每次只提供此刻的指针，整轮不离远。
+    fn replay(size: u32, sign: f64, high: bool, frame_ms: u32) -> Vec<(u32, u32)> {
+        let mut p = settled(size, 400.);
+        let anchor = p.frame();
+        let profile = p.profile.clone();
+        let mut now = 0;
+        let mut next = p.pointer_delay();
+        let mut end = 0;
+        let mut x = anchor.x;
+        let mut actions = Vec::new();
+        while now < 8_000 {
+            let dt = frame_ms.min(next - now).min(8_000 - now);
+            let f = step(&mut p, dt);
+            now += dt;
+            assert!(sign * (f.x - x) >= -1e-9);
+            x = f.x;
+            if now < end {
+                assert!(matches!(f.action, 2 | 20));
+                assert_eq!(p.pointer_delay(), 0);
+            } else {
+                assert_eq!((f.action, f.y), (15, anchor.y));
+                if now == end {
+                    assert_eq!(p.pointer_delay(), 60);
+                    next = now + p.pointer_delay();
+                }
+            }
+            if now == next {
+                let r = (f64::from(now % 480) - 240.).abs() / 10.;
+                let dx = sign * (96. + r);
+                let dy = if high { -64. } else { 8. };
+                let play = point(&mut p, anchor, 0, dx, dy);
+                if matches!(play.action, 2 | 20) {
+                    assert_eq!(play.facing_left, u32::from(sign < 0.));
+                    assert_eq!(play.tile, if play.action == 2 { 4 } else { 135 });
+                    assert!((180..=900).contains(&(now - end)), "{actions:?}, {now}");
+                    actions.push((now, play.action));
+                    end = now + if play.action == 2 { 400 } else { 667 };
+                    next = end;
+                } else {
+                    assert!(p.pointer_delay() > 0);
+                    next = now + p.pointer_delay();
+                }
+            }
+        }
+        assert_eq!(p.profile, profile);
+        assert!(p.reward_due());
+        assert!(
+            actions.len() >= 7 && (x - anchor.x).abs() > 8.,
+            "{actions:?}"
+        );
+        if high {
+            assert_eq!(actions[0].1, 20);
+        } else {
+            assert_eq!(actions[0].1, 2);
+            assert!(actions.iter().any(|&(_, action)| action == 20));
+        }
+        actions
+    }
+    for high in [false, true] {
+        let expected = replay(96, 1., high, 1);
+        println!("8 秒单侧往返，高位 {high}，触发时刻与动作 {expected:?}");
+        for size in [96, 104] {
+            for sign in [1., -1.] {
+                for frame_ms in [8, 16, 33, 100, 250] {
+                    assert_eq!(replay(size, sign, high, frame_ms), expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn radial_reversals_and_alternating_sides_do_not_need_a_far_sample() {
+    let mut p = settled(96, 400.);
+    for (i, dx) in [1., -1., 1., -1., 1.].into_iter().enumerate() {
+        let anchor = p.frame();
+        if i == 2 {
+            p.advance(300);
+        }
+        let points = if i % 2 == 0 {
+            [92., 104., 92.]
+        } else {
+            [108., 92., 108.]
+        };
+        for x in points {
+            point(&mut p, anchor, 60, x * dx, 4.);
+        }
+        let f = p.frame();
+        assert_eq!(f.facing_left, u32::from(dx < 0.));
+        assert_eq!(f.action, if i == 2 { 20 } else { 2 });
+        p.advance(if f.action == 20 { 667 } else { 400 });
+        assert_eq!(p.frame().y, anchor.y);
+        assert_eq!(p.frame().x > anchor.x, i == 2);
+    }
+    let anchor = step(&mut p, 300);
+    for x in [108., 92., 108.] {
+        point(&mut p, anchor, 60, x, -58.);
+    }
+    assert_eq!(p.frame().action, 20);
+}
+
+#[test]
+fn rapid_passes_stationary_samples_and_tiny_tremors_do_not_even_swat() {
+    for interval in [8, 16, 33, 60, 120, 180] {
+        for mode in 0..3 {
+            let mut p = settled(96, 400.);
+            let anchor = p.frame();
+            for now in (0..8_000).step_by(interval) {
+                let dx = match mode {
+                    0 => 96.,
+                    1 => 96. + if now / interval % 2 == 0 { 2. } else { -2. },
+                    _ => (now % 600) as f64 - 300.,
+                };
+                let f = point(&mut p, anchor, interval as u32, dx, -72.);
+                assert!(!matches!(f.action, 2 | 20), "{interval}, {mode}, {now}");
+            }
+        }
+    }
+}
+
+#[test]
+fn low_swats_follow_a_ledge_and_yield_to_explicit_input() {
+    for kind in 0..6 {
+        let mut p = on_ledge(LEDGE);
+        let before = p.frame();
+        assert_eq!(sequence(&mut p, LOW).action, 2);
+        p.advance(160);
+        p.windows(&[PvWindow {
+            left: LEDGE.left + 18.,
+            top: LEDGE.top - 10.,
+            ..LEDGE
+        }]);
+        let shifted = p.frame();
+        assert_eq!(
+            (shifted.tile, shifted.x, shifted.y, p.support()),
+            (5, before.x + 18., before.y - 10., LEDGE.id)
+        );
+        match kind {
+            0 => p.drag(450., 370.),
+            1 => p.chat(true),
+            2 => p.preferences(Preferences {
+                paused: true,
+                ..p.profile.prefs
+            }),
+            3 => p.preferences(Preferences {
+                reduced: true,
+                ..p.profile.prefs
+            }),
+            4 => assert!(p.gesture(Action::Roll)),
+            _ => p.windows(&[]),
+        }
+        let f = p.frame();
+        assert_eq!(f.action, [5, 15, 15, 15, 24, 6][kind]);
+        assert_eq!(p.pointer_delay(), 0);
+        if (1..=3).contains(&kind) {
+            assert_eq!(f.next_ms, 0);
+        }
+    }
 }
 
 #[test]
@@ -230,10 +419,12 @@ fn direct_interactions_take_precedence_and_do_not_consume_hover_or_pat_rewards()
         let mut p = settled(96, 400.);
         let start = p.frame();
         sequence(&mut p, APPROACH);
-        assert_eq!(step(&mut p, 375).action, 20);
+        let mid = step(&mut p, 375);
+        assert_eq!(mid.action, 20);
+        assert!(mid.x > start.x);
         assert!(p.gesture(action));
         let f = p.frame();
-        assert_eq!((f.x, f.y, f.action), (start.x, start.y, action as u32));
+        assert_eq!((f.x, f.y, f.action), (mid.x, start.y, action as u32));
         assert!(p.reward_due());
     }
     let mut p = settled(96, 400.);
@@ -258,7 +449,7 @@ fn no_observation_during_hover_pause_reduction_chat_or_other_busy_states() {
         let mut p = settled(96, 400.);
         let start = p.frame();
         sequence(&mut p, WAVE);
-        p.advance(375);
+        let mid = step(&mut p, 375);
         if kind == 0 {
             p.chat(true);
         } else {
@@ -269,7 +460,7 @@ fn no_observation_during_hover_pause_reduction_chat_or_other_busy_states() {
             });
         }
         let f = p.frame();
-        assert_eq!((f.action, f.next_ms, f.x, f.y), (15, 0, start.x, start.y));
+        assert_eq!((f.action, f.next_ms, f.x, f.y), (15, 0, mid.x, start.y));
         p.advance(10_000);
         assert_eq!(p.pointer_delay(), 0);
         assert_eq!(sequence(&mut p, WAVE), f);
@@ -358,7 +549,7 @@ fn a_chase_stays_on_the_exposed_segment_and_follows_its_moving_anchor() {
         assert_eq!(p.support(), LEDGE.id);
         assert!((455.0..=467.).contains(&f.x) && f.y <= moved.top - foot(f.size));
     }
-    assert_eq!((p.frame().x, p.frame().y), (455., moved.top - foot(96.)));
+    assert_eq!((p.frame().x, p.frame().y), (467., moved.top - foot(96.)));
 }
 
 #[test]
@@ -387,11 +578,12 @@ fn low_headroom_never_allows_a_leap_through_the_ceiling_or_a_higher_window() {
         assert!((f.y - min_y).abs() < 1e-9);
         assert_eq!(p.support(), LEDGE.id);
     }
-    let p = on_ledge(PvWindow {
+    let mut p = on_ledge(PvWindow {
         top: foot(96.) + 7.,
         ..LEDGE
     });
-    assert_eq!(p.pointer_delay(), 0);
+    assert_eq!(p.pointer_delay(), 180);
+    assert_eq!(sequence(&mut p, APPROACH).action, 2);
     let mut p = on_ledge(LEDGE);
     let roof = PvWindow {
         id: 33,
@@ -400,10 +592,18 @@ fn low_headroom_never_allows_a_leap_through_the_ceiling_or_a_higher_window() {
         ..LEDGE
     };
     p.windows(&[roof, LEDGE]);
-    assert_eq!((p.support(), p.pointer_delay()), (LEDGE.id, 0));
-    assert_eq!(sequence(&mut p, WAVE).action, 15);
+    assert_eq!((p.support(), p.pointer_delay()), (LEDGE.id, 180));
+    assert_eq!(sequence(&mut p, WAVE).action, 2);
     p.windows(&[LEDGE]);
+    p.advance(760);
     assert_eq!(p.pointer_delay(), 180);
+    let mut p = on_ledge(PvWindow {
+        left: 408.,
+        right: 488.,
+        ..LEDGE
+    });
+    assert_eq!(sequence(&mut p, WAVE).action, 2);
+    assert_eq!(step(&mut p, 400).x, 400.);
 }
 
 #[test]
@@ -421,7 +621,7 @@ fn support_loss_drops_from_the_visible_position_and_resize_discards_the_arc() {
 
     let mut p = on_ledge(LEDGE);
     sequence(&mut p, WAVE);
-    p.advance(340);
+    let mid = step(&mut p, 340);
     p.preferences(Preferences {
         size: 104,
         ..p.profile.prefs
@@ -429,7 +629,7 @@ fn support_loss_drops_from_the_visible_position_and_resize_discards_the_arc() {
     let resized = p.frame();
     assert_eq!(
         (resized.action, resized.x, resized.y, p.support()),
-        (15, 396., LEDGE.top - foot(104.), LEDGE.id)
+        (15, mid.x - 4., LEDGE.top - foot(104.), LEDGE.id)
     );
 }
 
@@ -446,22 +646,31 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
     let mut elapsed = 5_000;
     let mut chases = 1;
     let mut loaf = false;
+    let mut expected_x = initial.x - 43.2;
     while elapsed < 300_000 {
         let f = p.frame();
         assert_eq!(
-            (p.support(), f.x, f.y, f.mood),
-            (LEDGE.id, initial.x, initial.y, initial.mood)
+            (p.support(), f.y, f.mood),
+            (LEDGE.id, initial.y, initial.mood)
         );
+        assert!((f.x - expected_x).abs() < 1e-8, "自主走动 {elapsed} ms");
         assert!(!matches!(f.action, 3 | 18));
-        if elapsed < 290_000 && p.pointer_delay() != 0 && matches!(f.action, 15 | 16) {
-            p.pointer(0., 0., 2);
-            let jump = sequence(&mut p, WAVE);
-            if jump.action == 20 {
-                chases += 1;
-                loaf |= f.action == 16;
+        // 留出换姿势的时间，来回逗引，只有追扑能改变落脚点。
+        if elapsed < 290_000
+            && elapsed % 20_000 < 10_000
+            && p.pointer_delay() != 0
+            && matches!(f.action, 15 | 16)
+        {
+            let sign = if chases % 2 == 0 { -1. } else { 1. };
+            for &(dt, x, y) in WAVE {
+                point(&mut p, f, dt, x.abs() * sign, y);
             }
-            p.advance(667);
-            elapsed += 787;
+            assert_eq!(p.frame().action, 20);
+            chases += 1;
+            loaf |= f.action == 16;
+            expected_x += sign * 43.2;
+            p.advance(667 + 480);
+            elapsed += 1_267;
         } else {
             p.advance(200);
             elapsed += 200;

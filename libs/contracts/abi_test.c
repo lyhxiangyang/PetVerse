@@ -241,22 +241,32 @@ static void test_chase(void *s) {
     for (uint32_t ms = 0; ms < 667;) {
         assert(f.action == 20 && f.next_ms > 0 && f.next_ms <= 42);
         assert(f.tile == 135 + ms * 24 / 1000 && f.mood == start.mood);
-        if (f.x < min_x) min_x = f.x;
+        assert(f.x <= min_x);
+        min_x = f.x;
         ms += f.next_ms;
         f = read_frame(s, f.next_ms);
     }
-    assert(start.x - min_x > 44 && start.x - min_x <= 68);
-    assert(f.action == 15 && f.x == start.x && f.y == start.y && !pv_pointer_delay(s));
-    pv_pointer(s, 0, 0, 2);
-    assert(!pv_pointer_delay(s));
-    assert(read_frame(s, 5333).action == 15 && pv_pointer_delay(s) == 180);
+    assert(fabs(start.x - min_x - 47.2) < 1e-8);
+    assert(f.action == 15 && f.x == min_x && f.y == start.y && pv_pointer_delay(s) == 60);
+    /* 连续近处轻晃，无离远报文。低位原地伸爪，朝向按最新目标决定。 */
+    const int low[] = {120, 108, 96};
+    for (int i = 0; i < 3; ++i) {
+        assert(read_frame(s, 60).action == 15);
+        pv_pointer(s, min_x + 48 + low[i], start.y + 48 + 8, 1);
+    }
+    for (uint32_t tile = 4; tile < 8; ++tile) {
+        f = read_frame(s, tile == 4 ? 0 : 100);
+        assert(f.action == 2 && f.tile == tile && f.facing_left == 0 && !pv_pointer_delay(s));
+        assert(f.x == min_x && f.y == start.y && f.mood == start.mood);
+    }
+    assert(read_frame(s, 100).action == 15 && pv_pointer_delay(s) == 60);
     const int wave[] = {-12, -36, -58};
     for (int i = 0; i < 3; ++i) {
-        assert(read_frame(s, i ? 60 : 0).action == 15);
-        pv_pointer(s, start.x + 48 - 120, start.y + 48 + wave[i], 1);
+        assert(read_frame(s, 60).action == 15);
+        pv_pointer(s, min_x + 48 - 120, start.y + 48 + wave[i], 1);
     }
     assert(read_frame(s, 0).action == 20);
-    assert(read_frame(s, 667).x == start.x);
+    assert(fabs(min_x - read_frame(s, 667).x - 43.2) < 1e-8);
 }
 
 static void test_windows(void *s) {
