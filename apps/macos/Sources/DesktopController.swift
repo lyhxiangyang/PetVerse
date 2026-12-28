@@ -340,20 +340,26 @@ final class DesktopController: NSObject, PetInput {
 
     // 只跟踪本窗口收到的点。换帧时轮廓可能移出指针，举爪计时仍保留最初的命中。
     private func updateHand(at point: CGPoint?) {
-        cursorPoint = point
-        var show = false
+        cursorPoint = nil
         if let point, !dormant, !trackingMenu, profile == nil, interaction == nil, !gesture.dragging,
-           panel.frame.contains(point), pet.containsBody(localPoint(point)) {
-            // 非激活窗口也能显示小手。仅在取得光标时确认顶层命中，隔离自测不碰系统指针。
-            show = offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace && !NSApp.isHidden &&
-                (handVisible || NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber))
+           panel.frame.contains(point),
+           offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace && !NSApp.isHidden) {
+            cursorPoint = point
+            if pet.containsBody(localPoint(point)) {
+                // 非激活窗口也能显示小手。仅在取得光标时确认顶层命中，隔离自测不碰系统指针。
+                if handVisible { return }
+                if offscreen || NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber {
+                    handVisible = true
+                    onHandChange?(true)
+                } else {
+                    cursorPoint = nil
+                }
+                return
+            }
         }
-        if !show && (point.map { !panel.frame.contains($0) } == true || trackingMenu || gesture.dragging) {
-            cursorPoint = nil
-        }
-        guard show != handVisible else { return }
-        handVisible = show
-        onHandChange?(show)
+        guard handVisible else { return }
+        handVisible = false
+        onHandChange?(false)
     }
 
     private func endHover() {
@@ -399,7 +405,7 @@ final class DesktopController: NSObject, PetInput {
             guard !trackingMenu, profile == nil, let touch = pet.touch(at: localPoint(screenPoint)) else { return }
             // 过早点击不能在等待双击时变成击掌，飞行和贴边时按下也不能等落地再摸。
             let frame = engine.frame
-            let ignoreTap = interaction != nil || frame.flying || (12...14).contains(frame.action) ||
+            let ignoreTap = frame.flying || (12...14).contains(frame.action) ||
                 (frame.action == 21 && !frame.awaitingHighFive)
             clearCandidate()
             endHover()
@@ -536,7 +542,7 @@ final class DesktopController: NSObject, PetInput {
         let highFive = engine.frame.awaitingHighFive
         engine.send(event)
         render()
-        if event == .pat && !highFive { sparkle(heart: true) }
+        if event == .pat && !highFive && engine.frame.action == 4 { sparkle(heart: true) }
     }
 
     func activatePet() {

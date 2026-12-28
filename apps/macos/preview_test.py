@@ -22,19 +22,33 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_assets_dir(root: Path, atlas_bytes: bytes = b"ATLAS-PNG", portrait_bytes: bytes = b"PORTRAIT-PNG") -> Path:
+def make_assets_dir(root: Path, *, legacy: bool = False) -> Path:
     assets_dir = root / "assets" / "starmoon"
     assets_dir.mkdir(parents=True, exist_ok=True)
+    atlas_bytes = b"ATLAS-0.3" if legacy else b"ATLAS-0.4"
+    portrait_bytes = b"PORTRAIT-PNG"
+    cells = list(range(216))
+    cells.insert(46, 0)
+    for tile in range(150, 211, 12):
+        cells.insert(tile, 94)
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "id": "H.starmoon",
-        "version": "0.3.0",
+        "version": "0.4.0",
+        "columns": 8,
+        "rows": 27,
+        "cellMap": cells,
         "actions": [{"id": "idle.stand", "code": 1, "start": 0, "count": 4, "fps": 4, "loop": True}],
         "sha256": {
             "atlas.png": _sha256(atlas_bytes),
             "portrait.png": _sha256(portrait_bytes),
         },
     }
+    if legacy:
+        manifest.update(schema=1, version="0.3.0", rows=28)
+        del manifest["cellMap"]
+    else:
+        manifest["actions"].append({"id": "touch.swat", "code": 2, "start": 4, "count": 4, "fps": 10, "loop": False})
     (assets_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (assets_dir / "atlas.png").write_bytes(atlas_bytes)
     (assets_dir / "portrait.png").write_bytes(portrait_bytes)
@@ -47,8 +61,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.3.0",
-    bundle_version: str = "3",
+    short_version: str = "0.4.0",
+    bundle_version: str = "4",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -212,13 +226,14 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(again.status, "up_to_date")
 
     def test_upgrade_keeps_non_app_backup_refuses_downgrade_and_recovers_on_swap_error(self) -> None:
-        v1 = make_app_bundle(self.root / "v1", self.assets_dir, short_version="0.2.0", bundle_version="2", binary_bytes=b"#!/bin/sh\necho v1\n")
-        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, short_version="0.3.1", bundle_version="4", binary_bytes=b"#!/bin/sh\necho v3\n")
+        old_art = make_assets_dir(self.root / "old", legacy=True)
+        v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
+        v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="5", binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
-        preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir, verifiers=rec.build(), platform="darwin", env={})
+        preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=old_art, verifiers=rec.build(), platform="darwin", env={})
         up = preview.install_preview(v2, target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir, verifiers=rec.build(), platform="darwin", env={})
         self.assertEqual(up.status, "updated")
         self.assertEqual(preview.bundle_digest(self.target), v2_digest)
@@ -229,7 +244,7 @@ class PreviewInstallerTests(unittest.TestCase):
 
         # Refuse automatic downgrade
         with self.assertRaises(preview.PreviewError) as ctx:
-            preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir, verifiers=rec.build(), platform="darwin", env={})
+            preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=old_art, verifiers=rec.build(), platform="darwin", env={})
         self.assertIn("禁止自动降级", str(ctx.exception))
         self.assertEqual(preview.bundle_digest(self.target), v2_digest)
 
@@ -277,12 +292,13 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
 
     def test_running_protection_and_concurrency_lock(self) -> None:
-        v1 = make_app_bundle(self.root / "v1", self.assets_dir, short_version="0.2.0", bundle_version="2", binary_bytes=b"#!/bin/sh\necho v1\n")
-        v2 = make_app_bundle(self.root / "v2", self.assets_dir, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v2\n")
+        old_art = make_assets_dir(self.root / "old", legacy=True)
+        v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
+        v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
         v1_digest = preview.bundle_digest(v1)
         rec = MockVerifiers(running=False)
 
-        preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir, verifiers=rec.build(), platform="darwin", env={})
+        preview.install_preview(v1, target=self.target, state_dir=self.state_dir, assets_dir=old_art, verifiers=rec.build(), platform="darwin", env={})
 
         # Running app blocks update without touching files
         rec.running = True
@@ -317,6 +333,21 @@ class PreviewInstallerTests(unittest.TestCase):
         with self.assertRaises(preview.PreviewError):
             preview.install_preview(src2, target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir, verifiers=rec.build(), platform="darwin", env={})
         self.assertFalse(self.target.exists())
+
+    def test_reject_old_or_incomplete_atlas_before_launch(self) -> None:
+        src = make_app_bundle(self.root / "mismatch", self.assets_dir)
+        path = src / "Contents" / "Resources" / "starmoon" / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        cells = manifest["cellMap"]
+        for key, value in (("schema", 1), ("version", "0.3.0"), ("rows", 28),
+                           ("cellMap", cells[:-1]), ("cellMap", [True] + cells[1:]),
+                           ("cellMap", [216] + cells[1:])):
+            with self.subTest(key=key):
+                path.write_text(json.dumps({**manifest, key: value}), encoding="utf-8")
+                rec = MockVerifiers()
+                with self.assertRaisesRegex(preview.PreviewError, "216"):
+                    preview.validate_source(src, rec.build())
+                self.assertFalse(rec.self_test_calls)
 
 
 if __name__ == "__main__":

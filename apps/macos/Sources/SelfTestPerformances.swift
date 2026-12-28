@@ -30,6 +30,7 @@ extension SelfTest {
             try tick()
             if app.pet.hitTest(point) == nil {
                 changed = true
+                try expect(!app.handVisible, "轮廓移开后透明像素仍显示小手")
                 try mouse(.mouseMoved, app, at: enter)
             }
             try expect(app.hoverPoint != nil, "换帧丢失了原有悬停")
@@ -143,6 +144,15 @@ extension SelfTest {
                    elapsed(start) == 3717 && engine.frame.mood == mood && engine.frame.idle,
                    "未接掌时没有自然收爪，或改变了心情")
         facts["highfive_withdraw_ms"] = elapsed(start)
+
+        // 点在抬爪前，双击期限内才出现举爪，不能把早先的点击补算成击掌。
+        try choose(21)
+        try tap()
+        let early = try require(app.gesture.deadline, "抬爪前的点击没有等待双击")
+        for _ in 0..<8 where !engine.frame.awaitingHighFive { try tick() }
+        app.settleClick(at: early)
+        try expect(engine.frame.awaitingHighFive && engine.frame.mood == mood &&
+                   app.gesture.deadline == nil, "提前点击误触击掌")
 
         // The same visible invitation must remain clickable close to 3300 ms.
         try raisePaw()

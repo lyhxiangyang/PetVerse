@@ -145,9 +145,19 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
         manifest = json.loads((starmoon / "manifest.json").read_text(encoding="utf-8"))
     except Exception as exc:
         raise PreviewError(f"正式素材 manifest.json 无效：{exc}") from exc
+    if not isinstance(manifest, dict):
+        raise PreviewError("正式素材 manifest.json 顶层必须是字典。")
     sha_map = manifest.get("sha256")
     if manifest.get("id") != "H.starmoon" or not isinstance(manifest.get("actions"), list) or not isinstance(sha_map, dict):
         raise PreviewError("正式素材 manifest.json 不符合 H.starmoon 规范。")
+    if info.get("CFBundleShortVersionString") == "0.4.0":
+        # 旧版受管安装仍按原摘要识别。新包的逐帧映射由签名后的原生自测与共享头文件核对。
+        cells = manifest.get("cellMap")
+        if (manifest.get("version") != "0.4.0" or manifest.get("schema") != 2
+                or manifest.get("rows") != 27 or manifest.get("columns") != 8
+                or not isinstance(cells, list) or len(cells) != 223
+                or any(type(cell) is not int for cell in cells) or set(cells) != set(range(216))):
+            raise PreviewError("0.4.0 需要 223 个逻辑帧映射到 216 个物理格。")
     for fname in ("atlas.png", "portrait.png"):
         if not sha_map.get(fname) or _sha256(starmoon / fname) != sha_map[fname]:
             raise PreviewError(f"正式素材 {fname} 校验失败。")
@@ -179,8 +189,12 @@ def default_run_self_test(app_path: Path) -> None:
         if res.returncode != 0:
             raise PreviewError(f"隔离自测失败：{(res.stderr or res.stdout).strip() or res.returncode}")
         results = out_dir / "results.json"
-        if not results.is_file() or json.loads(results.read_text(encoding="utf-8")).get("result") != "passed":
+        report = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else None
+        if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
+        if _read_plist(app_path).get("CFBundleShortVersionString") == "0.4.0" and (
+                report.get("atlas_frames") != 223 or report.get("physical_tiles") != 216):
+            raise PreviewError("隔离自测未确认 223 个逻辑帧和 216 个物理格。")
 
 
 def default_is_app_running(target_app: Path) -> bool:

@@ -40,7 +40,7 @@ struct PetGesture {
     mutating func down(at point: CGPoint, origin: CGPoint, time: TimeInterval,
                        clickCount: Int, limits: Limits, touch: PetEvent? = .pat) -> Result {
         // clickCount accounts for both the system's timing and spatial slop.
-        let second = clickCount >= 2 && deadline.map { time <= $0 } == true
+        let second = clickCount >= 2 && deadline.map { time < $0 } == true
         let settle: Result = second ? .none : pendingTouch.map(Result.touch) ?? .none
         pending = nil
         var next = Press(point: point, offset: CGPoint(x: point.x - origin.x, y: point.y - origin.y),

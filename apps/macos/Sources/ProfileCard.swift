@@ -4,16 +4,16 @@ import AppKit
 final class ProfileCard: NSView, NSTextFieldDelegate {
     enum Mode { case adopt, rename, help }
     private static let gestures = [
-        ("hand.point.up.left", "单击触摸", "看到小手就能点。摸头耳，挠肚子。"),
+        ("hand.point.up.left", "单击触摸", "看到小手就能摸头，挠肚子会打滚。"),
         ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
         ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "斜上甩出会滑翔，碰到墙会抓稳爬下。"),
         ("ellipsis.circle", "右键菜单", "选「表演」看我打滚，或让我小跑。")
     ]
     private static let helpRows = gestures + [
-        ("sparkles", "摸摸哪里", "点鼻脸打星星喷嚏，挠肚子会打滚。"),
-        ("hand.tap", "试试轻拨", "点翅膀会扑翅，点爪子会轻拨。"),
+        ("sparkles", "摸摸哪里", "点鼻脸打喷嚏，点翅扑翅，点爪轻拨。"),
         ("hand.raised", "一起击掌", "悬停或选「击掌」，等我举爪再单击。"),
-        ("cursorarrow", "来回逗我", "坐趴时在身旁晃，低处轻拨高处跳。"),
+        ("cursorarrow", "来回逗我", "坐好或趴下时，在我身旁轻晃鼠标。"),
+        ("pawprint", "低拨高跳", "低处轻拨，高处前扑。落稳接着逗！"),
         ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
         ("macwindow", "窗口上沿", "从上方松手，我会落在露出的窗沿上。")
     ]

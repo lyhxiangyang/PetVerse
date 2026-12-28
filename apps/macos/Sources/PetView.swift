@@ -68,7 +68,7 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("小手出现时，点头耳可抚摸。正坐、趴下或抬头时，点鼻脸会打星星喷嚏，点肚子会打滚，点翅膀会扑翅，点爪子会轻拨。坐着或趴下时在身旁来回晃动鼠标，低处轻拨，高处跃起。悬停片刻可能举爪，此时单击或按下按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以点播动作。")
+        setAccessibilityHelp("小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。坐着或趴下时在身旁来回晃动鼠标，低处轻拨，高处前扑。落稳后可以在新位置接着逗。悬停片刻可能举爪，此时单击或按下按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以点播动作。")
         // activeAlways 不能与 cursorUpdate 组合。非激活时使用本地进入、移动和离开事件。
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
                                                             .mouseMoved, .mouseEnteredAndExited],

@@ -45,10 +45,13 @@ final class SelfTest {
         try test.testWindows(native: false)
         try test.testGeometryAndInput()
         try test.testQuietTime()
+        try test.testManifest(in: temp)
         try test.testSprites()
         try test.testProfile(storage)
-        try test.testChase()
+        try test.testTouches()
+        try test.testGlide()
         try test.testPerformances()
+        try test.testChase()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -105,6 +108,16 @@ final class SelfTest {
         }
         var gesture = PetGesture()
         let normal = PetGesture.Limits.system()
+        for margin: TimeInterval in [0, 0.001] {
+            _ = gesture.down(at: .zero, origin: .zero, time: 0, clickCount: 1, limits: normal, touch: .touchFace)
+            _ = gesture.up(at: .zero, time: 0.01)
+            let next = try require(gesture.deadline, "第一次单击没有保存期限") + margin
+            let first = gesture.down(at: .zero, origin: .zero, time: next, clickCount: 2,
+                                     limits: normal, touch: .touchPaw)
+            _ = gesture.up(at: .zero, time: next + 0.01)
+            try expect(first == .touch(.touchFace) && gesture.settle(at: next + 5) == .touch(.touchPaw),
+                       "第二次按下覆盖了已超时单击的分区")
+        }
         var trials = 0
         for interval in [normal.doubleClick, max(1.25, normal.doubleClick + 0.25)] {
             let limits = PetGesture.Limits(doubleClick: interval, movement: normal.movement)
@@ -535,29 +548,32 @@ extension SelfTest {
         let body = engine.frame.size * 5 / 6
         var apex = engine.frame
         var flightMS = 0, glideMS = 0
+        var lastSpeed: Double = 0
         var descent: CGFloat = 0
         while engine.frame.flying && flightMS < 5000 {
             let prior = engine.frame
-            try advance(10)
-            flightMS += 10
+            try advance(4)
+            flightMS += 4
             let frame = engine.frame
             if frame.y < apex.y { apex = frame }
             try expect(frame.x >= prior.x && frame.x <= 400 + 5 * body, "斜甩反向或越过五身位")
             if prior.action == 7 && frame.action == 7 && frame.y > prior.y {
-                glideMS += 10
+                glideMS += 4
                 descent += frame.y - prior.y
+                lastSpeed = (frame.y - prior.y) * 250
             }
         }
         let speed = descent * 1000 / (body * CGFloat(max(1, glideMS)))
         try expect(apex.x > 400 && apex.x < engine.frame.x && abs(apex.y - floor + 128) < 1,
                    "斜上甩未到达弧线顶点")
-        try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body,
+        try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body && abs(lastSpeed - 176) < 1,
                    "顶点后没有展翼慢滑")
         try expect(engine.frame.action == 8 && abs(engine.frame.x - 400 - 5 * body) < 1 && engine.frame.y == floor,
                    "斜甩没有滑到五身位落稳")
         facts["arc_apex"] = [apex.x, apex.y]
         facts["arc_flight_ms"] = flightMS
         facts["glide_bodies_per_second"] = speed
+        facts["glide_final_pt_per_second"] = lastSpeed
         facts["arc_landing"] = [engine.frame.x, engine.frame.y]
         let landedX = engine.frame.x
         try settle(engine)

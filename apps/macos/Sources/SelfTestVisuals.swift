@@ -12,12 +12,12 @@ extension SelfTest {
     }
 
     /// Redraw an owned AppKit view into a fresh bitmap, never reading display pixels.
-    private func capture(_ view: NSView, dark: Bool = false) throws -> NSBitmapImageRep {
+    private func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
         let window = try require(view.window, "自有视图没有窗口")
         let saved = window.appearance
         defer { window.appearance = saved }
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let rep = try bitmap(view.bounds.size)
+        let rep = try bitmap(view.bounds.size, scale: scale)
         view.layoutSubtreeIfNeeded()
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             view.cacheDisplay(in: view.bounds, to: rep)
@@ -130,6 +130,35 @@ extension SelfTest {
         }
         cg.draw(animal, in: local(frame.rect))
         try write(canvas, name)
+    }
+
+    func testManifest(in temp: URL) throws {
+        let fm = FileManager.default
+        let root = try require(Bundle.main.resourceURL, "缺少图集资源目录").appendingPathComponent("starmoon")
+        for file in ["atlas.png", "portrait.png"] {
+            try fm.copyItem(at: root.appendingPathComponent(file), to: temp.appendingPathComponent(file))
+        }
+        let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
+        let manifest = try require(try JSONSerialization.jsonObject(with: data) as? [String: Any], "缺少 manifest")
+        let original = try require(manifest["cellMap"] as? [Int], "缺少物理格映射")
+        var wrong = original
+        wrong.swapAt(95, 96)
+        let errors: [(String, Any)] = [
+            ("schema", 1), ("rows", 28), ("cellMap", Array(original.dropLast())),
+            ("cellMap", wrong), ("cellMap", [216] + original.dropFirst()),
+            ("cellMap", [-1] + original.dropFirst()), ("cellMap", NSNull())
+        ]
+        for (key, value) in errors {
+            var broken = manifest
+            broken[key] = value
+            let json = try JSONSerialization.data(withJSONObject: broken)
+            try json.write(to: temp.appendingPathComponent("manifest.json"))
+            do {
+                _ = try Artwork(directory: temp)
+                throw PetError.test("未拒绝错误图集字段 \(key)")
+            } catch PetError.invalidArt {}
+        }
+        facts["invalid_manifests_rejected"] = errors.count
     }
 
     func testSprites() throws {
@@ -284,22 +313,31 @@ extension SelfTest {
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
         var compared = 0
-        for tile in 0..<Artwork.tileCount {
-            let retina = try require(art.sprite(tile: tile, pixels: 192), "2x 图块缺失")
-            for left in [false, true] {
-                pet.display(sprite: retina, tile: UInt32(tile), left: left)
-                let image = try capture(pet)
-                let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
-                var mismatch = 0
-                for row in 0..<192 {
-                    for x in 0..<192 {
-                        let point = CGPoint(x: (CGFloat(x) + 0.5) / 2, y: 96 - (CGFloat(row) + 0.5) / 2)
-                        let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
-                        if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
-                        compared += 1
+        for size in [96, 104] {
+            upper.setContentSize(CGSize(width: size, height: size))
+            for scale in [1, 2] {
+                let side = size * scale
+                for tile in 0..<Artwork.tileCount {
+                    let sprite = try require(art.sprite(tile: tile, pixels: side), "图块缺失")
+                    for left in [false, true] {
+                        try autoreleasepool {
+                            pet.display(sprite: sprite, tile: UInt32(tile), left: left)
+                            let image = try capture(pet, scale: scale)
+                            let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
+                            var mismatch = 0
+                            for row in 0..<side {
+                                for x in 0..<side {
+                                    let point = CGPoint(x: (CGFloat(x) + 0.5) / CGFloat(scale),
+                                                        y: CGFloat(size) - (CGFloat(row) + 0.5) / CGFloat(scale))
+                                    let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
+                                    if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
+                                    compared += 1
+                                }
+                            }
+                            try expect(mismatch == 0, "\(size) 点 \(scale)x 图块 \(tile) 绘制和命中不一致，共 \(mismatch) 个像素")
+                        }
                     }
                 }
-                try expect(mismatch == 0, "图块 \(tile) 绘制和命中不一致，共 \(mismatch) 个像素")
             }
         }
         facts["compared_alpha_pixels"] = compared

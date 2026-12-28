@@ -5,10 +5,10 @@ import AppKit
 /// rectangle even when its top or one side is on a different display.
 @MainActor
 enum WindowSnapshot {
-    static func current(in area: CGRect, fixtures: Set<CGWindowID>? = nil) -> [PvWindow] {
+    static func current(in area: CGRect) -> [PvWindow] {
         guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [NSDictionary] else { return [] }
-        return select(rows, in: area, fixtures: fixtures) { pid in
+        return select(rows, in: area) { pid in
             guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
             return app.activationPolicy == .regular && !app.isTerminated && !app.isHidden
         }
