@@ -89,8 +89,8 @@ unsigned checkTiles(const Assets& assets) {
     unsigned checked = 0;
     std::vector<Pixel> tile(96 * 96), reflected(96 * 96);
     for (unsigned i = 0; i < tileCount; ++i) {
-        rasterize(assets.atlas.data(), i, tile.data(), 96, false, false);
-        rasterize(assets.atlas.data(), i, reflected.data(), 96, true, false);
+        rasterize(assets.atlas, i, tile.data(), 96, false, false);
+        rasterize(assets.atlas, i, reflected.data(), 96, true, false);
         int ink = 0, clear = 0;
         for (int y = 0; y < 96; ++y) for (int x = 0; x < 96; ++x) {
             const auto& p = tile[y * 96 + x];
@@ -108,11 +108,7 @@ unsigned checkTiles(const Assets& assets) {
         }
         ++checked;
     }
-    for (int y = (rows - 1) * cell; y < rows * cell; ++y) {
-        const auto* blank = assets.atlas.data() + (y * columns + columns - 1) * cell;
-        require(std::all_of(blank, blank + cell, [](Pixel px) { return px.a == 0; }),
-                "reserved final tile is not transparent");
-    }
+    require(assets.atlas.bytes() < physicalTiles * cell * cell * sizeof(Pixel), "atlas cache size");
     return checked;
 }
 
@@ -893,7 +889,9 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     core.close();
     std::ofstream report(output / L"report.json");
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
-           << R"(,"tiles":)" << checked << R"(,"actions":)" << evidence.actions.count()
+           << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
+           << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
+           << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
            << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs

@@ -8,13 +8,11 @@ include="${PV_EXCHANGE:-$root/libs/contracts}"
 test -f "$include/pet_core.h" || { echo 'Missing pet_core.h' >&2; exit 1; }
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-portrait="$root/assets/starmoon/portrait.png"
-if [[ -n "${PV_EXCHANGE:-}" ]]; then portrait="$include/starmoon/portrait.png"; fi
-rcflags=(-O coff)
-if [[ -f "$portrait" ]]; then
-    node "$root/apps/windows/icon.mjs" "$portrait" "$out/PetVerse.ico"
-    rcflags+=(-D PV_HAS_ICON -I "$out")
-fi
+assets="$root/assets/starmoon"
+if [[ -n "${PV_EXCHANGE:-}" ]]; then assets="$include/starmoon"; fi
+node "$root/apps/windows/manifest.mjs" "$assets/manifest.json" "$out/starmoon.bin"
+node "$root/apps/windows/icon.mjs" "$assets/portrait.png" "$out/PetVerse.ico"
+rcflags=(-O coff -D PV_HAS_ICON -I "$out")
 (
     cd "$root/apps/windows"
     "${WINDRES:-x86_64-w64-mingw32-windres}" "${rcflags[@]}" PetVerse.rc -o "$out/PetVerse.res.o"

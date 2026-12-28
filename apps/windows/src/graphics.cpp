@@ -1,9 +1,30 @@
 #include "graphics.hpp"
+#include <fstream>
 
 namespace pv {
 
+namespace {
+void checkManifest(const fs::path& path) {
+    const auto module = GetModuleHandleW(nullptr);
+    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(2), RT_RCDATA);
+    require(resource != nullptr, "missing embedded starmoon manifest");
+    const auto size = SizeofResource(module, resource);
+    const auto* data = static_cast<const BYTE*>(LockResource(LoadResource(module, resource)));
+    require(data && size > tileCount, "invalid embedded starmoon manifest");
+    for (unsigned i = 0; i < tileCount; ++i)
+        require(data[i] < physicalTiles && data[i] == pv_physical_tile(i), "starmoon cellMap mismatch");
+
+    // 只读取构建时校验过的清单长度，拒绝截断、多余字节或其他版本的图集。
+    std::ifstream input(path, std::ios::binary);
+    std::vector<char> bytes(size - tileCount);
+    require(input.read(bytes.data(), static_cast<std::streamsize>(bytes.size())) &&
+                input.peek() == std::char_traits<char>::eof() &&
+                !std::memcmp(bytes.data(), data + tileCount, bytes.size()), "invalid starmoon/manifest.json");
+}
+} // namespace
+
 Assets::Assets(const fs::path& folder) {
-    require(fs::is_regular_file(folder / L"manifest.json"), "missing starmoon/manifest.json");
+    checkManifest(folder / L"manifest.json");
     portrait.reset(g::Bitmap::FromFile((folder / L"portrait.png").c_str()));
     require(portrait && portrait->GetLastStatus() == g::Ok && portrait->GetWidth() > 0 &&
                 portrait->GetHeight() > 0 && portrait->GetWidth() <= 4096 &&
@@ -11,14 +32,15 @@ Assets::Assets(const fs::path& folder) {
     g::Bitmap sheet((folder / L"atlas.png").c_str());
     require(sheet.GetLastStatus() == g::Ok && sheet.GetWidth() == columns * cell &&
                 sheet.GetHeight() == rows * cell, "invalid starmoon/atlas.png");
-    atlas.resize(columns * rows * cell * cell);
     g::BitmapData data{};
     g::Rect rect(0, 0, columns * cell, rows * cell);
     require(sheet.LockBits(&rect, g::ImageLockModeRead, PixelFormat32bppPARGB, &data) == g::Ok,
             "atlas LockBits");
-    for (int y = 0; y < rows * cell; ++y) {
-        std::memcpy(atlas.data() + y * columns * cell,
-                    static_cast<BYTE*>(data.Scan0) + y * data.Stride, columns * cell * 4);
+    try {
+        atlas.decode(static_cast<const Pixel*>(data.Scan0), data.Stride / static_cast<int>(sizeof(Pixel)));
+    } catch (...) {
+        sheet.UnlockBits(&data);
+        throw;
     }
     sheet.UnlockBits(&data);
     g::Bitmap badge(48, 48, PixelFormat32bppPARGB);

@@ -16,23 +16,6 @@ if ($env:PV_EXCHANGE) {
 foreach ($file in @("$include/pet_core.h", $dll, "$assets/manifest.json", "$assets/portrait.png", "$assets/atlas.png")) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build input: $file" }
 }
-$manifest = Get-Content -LiteralPath "$assets/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
-if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.version -cne '0.3.0' -or
-    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 28 -or $manifest.baseline -ne 250 -or
-    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 26 -or
-    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 223) {
-    throw 'Unexpected starmoon manifest. Run the assets:verify target.'
-}
-$shows = @('touch.highfive', 'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze')
-for ($i = 0; $i -lt $shows.Count; ++$i) {
-    $action = $manifest.actions[20 + $i]
-    $fps = if ($i -in 1..3) { 8 } else { 12 }
-    if ($action.id -cne $shows[$i] -or $action.code -ne (21 + $i) -or $action.count -ne 12 -or
-        $action.start -ne (151 + 12 * $i) -or $action.fps -ne $fps -or $action.loop -ne $false) {
-        throw "Unexpected performance in the starmoon manifest at index $i."
-    }
-}
-
 # Also work from a regular PowerShell prompt on a Windows build agent. Import
 # the VS developer environment into this process only.
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or
@@ -60,6 +43,8 @@ New-Item -ItemType Directory -Force -Path $obj, $out, "$out/starmoon" | Out-Null
 $sources = (Get-ChildItem -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/tests" -Filter '*.cpp' -File).FullName
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    & node.exe "$PSScriptRoot/manifest.mjs" "$assets/manifest.json" "$obj/starmoon.bin"
+    if ($LASTEXITCODE) { throw '星月图集清单校验失败。' }
     & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
     & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
@@ -76,5 +61,7 @@ try {
     Pop-Location
 }
 Copy-Item -LiteralPath $dll -Destination "$out/pet_core.dll" -Force
-Get-ChildItem -LiteralPath $assets -Force | Copy-Item -Destination "$out/starmoon" -Recurse -Force
+foreach ($name in 'manifest.json', 'atlas.png', 'portrait.png') {
+    Copy-Item -LiteralPath "$assets/$name" -Destination "$out/starmoon" -Force
+}
 Write-Host "Built $exe"

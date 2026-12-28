@@ -140,7 +140,7 @@ void App::render() {
     const bool left = frame_.facing_left != 0;
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
     const bool moved = origin_.x != point.x || origin_.y != point.y;
-    const auto key = std::make_tuple(side, frame_.tile, left, pressed);
+    const auto key = std::make_tuple(side, pv_physical_tile(frame_.tile), left, pressed);
     if (dispatched_ && (moved || key != painted_)) {
         // Only suppress synthetic hover using the already-dispatched message.
         // Never feed this point to the chase detector.
@@ -151,7 +151,7 @@ void App::render() {
     }
     if (key != painted_) {
         sprite_.resize(side, side);
-        rasterize(assets_.atlas.data(), frame_.tile, sprite_.pixels(), side, left, pressed);
+        rasterize(assets_.atlas, frame_.tile, sprite_.pixels(), side, left, pressed);
         sprite_.present(pet_, point);
         painted_ = key;
     } else if (moved) {

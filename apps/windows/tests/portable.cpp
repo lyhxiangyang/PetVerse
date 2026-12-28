@@ -162,16 +162,40 @@ void checkPortable() {
     speed.add(0x22U, {0, std::numeric_limits<double>::infinity()});
     check(stopped(), "non-finite sample");
 
-    std::vector<Pixel> atlas(columns * rows * cell * cell, Pixel{255, 0, 255, 255});
-    for (int y = 0; y < cell; ++y) {
-        auto* row = atlas.data() + (((rows - 1) * cell + y) * columns + columns - 2) * cell;
-        std::fill_n(row, cell / 2, Pixel{});
-        std::fill_n(row + cell / 2, cell / 2, Pixel{9, 17, 110, 110});
+    Atlas atlas;
+    {
+        std::vector<Pixel> pixels(columns * rows * cell * cell);
+        for (unsigned i = 0; i < physicalTiles; ++i) {
+            auto* mark = pixels.data() + ((i / columns) * cell * columns + i % columns) * cell;
+            *mark = {static_cast<std::uint8_t>(i), 0, 0, 255};
+        }
+        for (int y = 0; y < cell; ++y) {
+            auto* line = pixels.data() + (((rows - 1) * cell + y) * columns + columns - 1) * cell;
+            std::fill_n(line, cell / 2, Pixel{});
+            std::fill_n(line + cell / 2, cell / 2, Pixel{9, 17, 110, 110});
+        }
+        atlas.decode(pixels.data(), columns * cell);
+    }
+    unsigned occupied = 0;
+    for (unsigned i = 0; i < tileCount; ++i) {
+        const auto expected = i == 46 ? 0 : i >= 150 && i <= 210 && (i - 150) % 12 == 0 ? 94 : occupied++;
+        check(pv_physical_tile(i) == expected && !atlas[i].pixels.empty(), "logical tile mapping");
+        if (i + 1 < tileCount) check(atlas[i].pixels.front().b == expected, "decoded physical tile");
+    }
+    check(occupied == physicalTiles && &atlas[46] == &atlas[0] && &atlas[150] == &atlas[95] &&
+              atlas.bytes() < 1024 * 1024, "duplicated cells or untrimmed cache");
+    for (const auto invalid : {tileCount, UINT32_MAX}) {
+        check(pv_physical_tile(invalid) == UINT32_MAX, "invalid map index");
+        Pixel out[64]{};
+        bool rejected = false;
+        try { rasterize(atlas, invalid, out, 8, false, false); }
+        catch (const std::out_of_range&) { rejected = true; }
+        check(rejected, "out-of-range tile was read");
     }
     for (const int size : {96, 104, 120, 144, 156, 191, 208, 312}) {
         std::vector<Pixel> right(size * size), left(size * size);
-        rasterize(atlas.data(), tileCount - 1, right.data(), size, false, false);
-        rasterize(atlas.data(), tileCount - 1, left.data(), size, true, false);
+        rasterize(atlas, tileCount - 1, right.data(), size, false, false);
+        rasterize(atlas, tileCount - 1, left.data(), size, true, false);
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
                 const auto& pixel = right[y * size + x];
@@ -183,11 +207,9 @@ void checkPortable() {
         }
         check(!hasInk(right.data(), size, 0, 0) && hasInk(right.data(), size, size - 1, size - 1) &&
                   !hasInk(right.data(), size, size, -1), "transparent hit");
-        rasterize(atlas.data(), tileCount - 1, left.data(), size, false, true);
+        rasterize(atlas, tileCount - 1, left.data(), size, false, true);
         check(!hasInk(left.data(), size, size - 1, 0) && hasInk(left.data(), size, size - 1, size - 1),
               "press keeps feet anchored");
-        rasterize(atlas.data(), tileCount, left.data(), size, false, false);
-        check(left.front().a == 255, "unknown tile fallback");
     }
 }
 
