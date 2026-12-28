@@ -101,14 +101,6 @@ inline Point clientToScreen(HWND hwnd, LPARAM lp) {
     return {static_cast<int>(p.x), static_cast<int>(p.y)};
 }
 
-enum class Command : int {
-    Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
-    Hover = 14, Leave, Run,
-    Rename = 20, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
-};
-
-constexpr int id(Command command) { return static_cast<int>(command); }
-
 static_assert(sizeof(void*) == 8 && sizeof(PvFrame) == 56, "PetVerse requires the 64-bit v1 ABI");
 static_assert(sizeof(PvWindow) == 40, "unexpected window ABI");
 

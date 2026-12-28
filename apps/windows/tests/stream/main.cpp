@@ -1,0 +1,119 @@
+// Optional, off-Windows integration test. Link to the real Rust staticlib.
+#include "../scenes.hpp"
+#include <bitset>
+#include <iostream>
+#include <memory>
+
+namespace pv::test {
+
+class Driver {
+    std::unique_ptr<void, decltype(&pv_close)> core_{pv_open(":memory:"), pv_close};
+    WindowSnapshot& list_;
+    WindowWatch watch_;
+    Time now_ = 0;
+    unsigned reads_ = 0;
+    PvFrame frame_{};
+    std::bitset<actionCount> seen_;
+
+    void refresh() {
+        pv_windows(core_.get(), list_.data(), list_.count());
+        ++reads_;
+    }
+
+public:
+    explicit Driver(WindowSnapshot& list) : list_(list) {
+        check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open v1");
+        pv_bounds(core_.get(), scale.points(work.left), scale.points(work.top),
+                  scale.points(work.right), scale.points(work.bottom));
+        check(!pv_adopt(core_.get(), ""), "adoption");
+        command(Command::Find);
+    }
+    PvFrame step(Time elapsed) {
+        PvFrame f{};
+        check(!pv_step(core_.get(), elapsed, &f), "pv_step");
+        checkFrame(f);
+        seen_.set(f.action - 1);
+        return f;
+    }
+    void tick(Time elapsed) {
+        now_ += elapsed;
+        frame_ = watch_.advance(*this, frame_.action, now_, elapsed, [this] { refresh(); });
+    }
+    void command(Command command) {
+        pv_event(core_.get(), id(command));
+        tick(0);
+    }
+    void replies() {
+        command(Command::Open);
+        for (unsigned i = 0; i < 12; ++i) {
+            char text[512]{};
+            check(pv_reply(core_.get(), i / 4, text, sizeof(text)) > 0, "chat reply");
+            tick(0);
+        }
+        command(Command::Close);
+    }
+    bool complete() const { return seen_.all(); }
+    void drop(double x = dropX, double y = dropY) {
+        pv_drag(core_.get(), x, y);
+        frame_ = step(0);
+        check(frame_.action == 5, "drag");
+        refresh();
+        watch_.sampled(now_);
+        pv_release_2d(core_.get(), 0, 0);
+        tick(0);
+    }
+    std::uint64_t support() const { return pv_support(core_.get()); }
+    unsigned reads() const { return reads_; }
+    Time delay() const { return watch_.delay(now_, frame_.next_ms, support() != 0); }
+    const PvFrame& frame() const { return frame_; }
+    void scene(const wchar_t*, const WindowSnapshot&) const {
+        std::cout << "support=" << support() << " x=" << frame_.x << " y=" << frame_.y << '\n';
+    }
+};
+
+void actions(Driver& driver) {
+    driver.command(Command::Stand);
+    const auto mood = driver.frame().mood;
+    driver.command(Command::Hover);
+    check(driver.frame().action == 17 && driver.frame().mood == mood, "hover");
+    driver.command(Command::Leave);
+    driver.command(Command::Sit);
+    check(driver.frame().action == 15, "front sit");
+    driver.command(Command::Stand);
+    driver.command(Command::Run);
+    check(driver.frame().action == 18, "run");
+    const double x = driver.frame().x;
+    driver.tick(125);
+    check(std::abs(std::abs(driver.frame().x - x) - 25) < 1, "run speed");
+    driver.replies();
+    driver.drop(-500, -720);
+    check(driver.frame().action == 14, "hang");
+    driver.drop(-1000, -460);
+    check(driver.frame().action == 12, "peek");
+    driver.tick(2100);
+    check(driver.frame().action == 13, "climb");
+    driver.command(Command::Find);
+    driver.command(Command::Stand);
+    for (int i = 0; i < 28800; ++i) {
+        driver.tick(125);
+        if (driver.complete()) return;
+    }
+    throw std::runtime_error("incomplete action coverage");
+}
+
+} // namespace pv::test
+
+int main() {
+    try {
+        pv::WindowSnapshot list;
+        pv::test::Driver driver(list);
+        const auto result = pv::test::windows(driver, list);
+        std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
+                  << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
+        pv::test::actions(driver);
+        std::cout << "PASS static core and desktop scenes\n";
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

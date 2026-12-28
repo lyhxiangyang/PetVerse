@@ -7,6 +7,14 @@
 
 namespace pv {
 
+enum class Command : int {
+    Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
+    Hover = 14, Leave, Run,
+    Rename = 20, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
+};
+
+constexpr int id(Command command) { return static_cast<int>(command); }
+
 // Only a single monitor's work area is sent to the core at a time. Both the
 // absolute origin (which may be negative) and the pointer use this same scale.
 struct Scale {

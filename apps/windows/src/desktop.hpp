@@ -49,6 +49,25 @@ public:
         const Time poll = !fresh_ || elapsed >= supportedMs ? 1 : supportedMs - elapsed;
         return next ? std::min(next, poll) : poll;
     }
+
+    // In flight, refresh before crossing a ledge. On a ledge, advance the
+    // existing pose first. Time asleep must not become time spent falling
+    // when the window vanishes. Always read a fresh frame after a snapshot.
+    template<class Session, class Refresh>
+    PvFrame advance(Session& core, unsigned action, Time now, Time delta, Refresh refresh) {
+        if (delta && due(now, action, false)) {
+            refresh();
+            sampled(now);
+        }
+        auto frame = core.step(delta);
+        if (frame.adopted && due(now, frame.action, core.support() != 0)) {
+            refresh();
+            sampled(now);
+            frame = core.step(0);
+        }
+        if (!flying(frame.action) && !core.support()) invalidate();
+        return frame;
+    }
 };
 
 } // namespace pv

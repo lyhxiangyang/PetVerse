@@ -136,29 +136,17 @@ void App::refreshWindows() {
     } else {
         core_.windows(desktopWindows(screen_));
     }
-    windows_.sampled(now());
 }
 
 void App::step(Time delta) {
-    // Refresh before crossing a ledge in flight. On a ledge, advance the
-    // existing pose first: time asleep must not become time spent falling
-    // when the window vanishes. Re-read the frame after applying the change.
-    if (delta && flying(frame_.action) && !suspended_ && windows_.due(now(), frame_.action, false))
-        refreshWindows();
-    frame_ = core_.step(delta);
     lastTick_ = now();
+    frame_ = suspended_ || inMenu_ || gesture_.held() ? core_.step(delta) :
+             windows_.advance(core_, frame_.action, lastTick_, delta, [this] { refreshWindows(); });
     if (!frame_.adopted || suspended_) return;
-    bool supported = core_.support() != 0;
-    if (!inMenu_ && !gesture_.held() && windows_.due(lastTick_, frame_.action, supported)) {
-        refreshWindows();
-        frame_ = core_.step();
-        supported = core_.support() != 0;
-    }
-    if (!supported && !flying(frame_.action)) windows_.invalidate();
     render();
     if (testing_) return;
     KillTimer(pet_, tickTimer);
-    const auto delay = windows_.delay(now(), frame_.next_ms, supported);
+    const auto delay = windows_.delay(now(), frame_.next_ms, core_.support() != 0);
     if (delay && !inMenu_ && (!gesture_.held() || gesture_.dragging()))
         SetTimer(pet_, tickTimer, delay, nullptr);
 }
@@ -277,6 +265,7 @@ void App::release(Point point) {
     if (!testing_ && GetCapture() == pet_) ReleaseCapture();
     if (action == Release::Drop) {
         refreshWindows();
+        windows_.sampled(now());
         core_.release(speed_.release());
     }
     step();
@@ -298,7 +287,10 @@ void App::cancel() {
         if (GetCapture() == pet_) ReleaseCapture();
     }
     if (dragged) {
-        if (!suspended_) refreshWindows();
+        if (!suspended_) {
+            refreshWindows();
+            windows_.sampled(now());
+        }
         core_.cancelDrag();
     }
     if (held) step();

@@ -1,0 +1,133 @@
+#pragma once
+
+#include "../src/desktop.hpp"
+#include "../src/sprite.hpp"
+
+namespace pv::test {
+
+inline void check(bool ok, const char* why) {
+    if (!ok) throw std::runtime_error(why);
+}
+
+inline void checkFrame(const PvFrame& f) {
+    check(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
+              f.tile < starts[f.action], "action/tile mismatch");
+}
+
+// Entirely synthetic physical desktop, including a negative origin at 150%.
+// A second window starts behind the ledge and can later obscure it.
+constexpr Area work{-1500, -1080, 0, 0};
+constexpr Scale scale{144};
+constexpr std::uint64_t ledgeId = 0x100000006ULL;
+constexpr Area ledge{-1290, -540, -255, -72};
+constexpr Area occluder{-1461, -1020, -114, -45};
+constexpr int dropX = -620;
+constexpr int dropY = -650;
+
+struct WindowResults {
+    unsigned flightTicks = 0;
+    unsigned flightSamples = 0;
+    unsigned losses = 0;
+    unsigned floorSamples = 0;
+};
+
+// The same script drives the hidden HWND + DLL and the portable static core.
+// Only the desktop rectangles are simulated. All poses and contact decisions
+// must arrive through the core, with the production WindowWatch scheduler.
+template<class Driver>
+WindowResults windows(Driver& driver, WindowSnapshot& list) {
+    WindowResults result;
+    const auto perched = [&](double x, double top) {
+        const auto f = driver.frame();
+        return driver.support() == ledgeId && std::abs(f.x - x) < .01 &&
+               std::abs(f.y + f.size * 250 / 256 - top) < .01;
+    };
+    const auto normal = [&] {
+        list = {};
+        list.add(ledgeId, ledge, work, scale);
+        list.add(7, occluder, work, scale);
+    };
+    const auto land = [&] {
+        normal();
+        const auto before = driver.reads();
+        driver.drop();
+        check(driver.reads() == before + 1 && flying(driver.frame().action),
+              "mouse-up must refresh before launch");
+        for (unsigned i = 0; !driver.support() && i < 200; ++i) {
+            driver.tick(16);
+            ++result.flightTicks;
+        }
+        result.flightSamples += driver.reads() - before - 1;
+        check(perched(dropX, -360), "window landing, Z order or contact line");
+        driver.tick(400);
+        check(perched(dropX, -360), "lost stationary ledge");
+    };
+    const auto lose = [&](const char* reason) {
+        const auto y = driver.frame().y;
+        driver.tick(200);
+        const auto f = driver.frame();
+        check(!driver.support() && flying(f.action) && f.next_ms && f.y == y, reason);
+        driver.tick(300);
+        check(driver.frame().y > y, "window loss did not advance the fall");
+        ++result.losses;
+    };
+    const auto floor = [&] {
+        driver.tick(2500);
+        check(!driver.support() && driver.frame().y == -96, "floor after ledge loss");
+        const auto before = driver.reads();
+        for (int i = 0; i < 12; ++i) driver.tick(250);
+        result.floorSamples += driver.reads() - before;
+    };
+
+    land();
+    driver.scene(L"window-landing.png", list);
+    driver.command(Command::Sit);
+    const auto pose = driver.frame().action;
+    driver.command(Command::Pause);
+    check(!driver.frame().next_ms && driver.delay() && driver.delay() <= 200,
+          "quiet window must keep support detection");
+    list = {};
+    list.add(ledgeId, {-1170, -585, -135, -117}, work, scale);
+    driver.tick(200);
+    check(perched(-540, -390) && driver.frame().action == pose && driver.frame().paused,
+          "moving a window interrupted the paused pose");
+    driver.scene(L"window-moved.png", list);
+    driver.command(Command::Open);
+    normal();
+    driver.tick(200);
+    check(perched(dropX, -360) && !driver.frame().next_ms, "chat lost support or restarted activity");
+    driver.command(Command::Close);
+    driver.command(Command::Resume);
+    driver.command(Command::Walk);
+    driver.tick(250);
+    check(driver.frame().action == 3 && std::abs(driver.frame().x - dropX) > 10 &&
+              driver.support() == ledgeId, "manual window walk");
+    driver.command(Command::Stand);
+
+    list = {};
+    list.add(ledgeId, {-1290, -540, -1251, -72}, work, scale);
+    lose("shrunken window retained support");
+    floor();
+
+    land();
+    list = {};
+    list.add(7, occluder, work, scale);
+    list.add(ledgeId, ledge, work, scale);
+    lose("higher Z order did not hide the ledge");
+    driver.scene(L"window-occluded.png", list);
+    floor();
+
+    land();
+    driver.command(Command::Pause);
+    list = {}; // Minimized, cloaked, closed or unavailable.
+    lose("missing window left a paused pet suspended");
+    floor();
+    check(!driver.delay() && driver.frame().paused, "quiet ground must not schedule a wakeup");
+    driver.command(Command::Resume);
+    check(result.flightSamples && result.flightSamples * 3 < result.flightTicks,
+          "flight enumeration was missing or too frequent");
+    check(!result.floorSamples, "floor animation performed a desktop scan");
+    return result;
+}
+
+} // namespace pv::test

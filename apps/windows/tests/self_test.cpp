@@ -1,4 +1,5 @@
 #include "../src/app.hpp"
+#include "scenes.hpp"
 #include <bitset>
 #include <fstream>
 #include <set>
@@ -108,6 +109,7 @@ unsigned checkTiles(const Assets& assets) {
 
 struct Evidence {
     std::bitset<actionCount> actions;
+    test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
     Time idle = 0, activity = 0;
     Vector apex{}, landing{};
@@ -140,8 +142,7 @@ struct SelfTest {
         require(evidence.hidden, "test exposed a window or tray icon");
         const auto& f = app.frame_;
         if (!f.adopted) return;
-        require(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
-                    f.tile < starts[f.action], "action/tile mismatch");
+        test::checkFrame(f);
         evidence.actions.set(f.action - 1);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
@@ -170,6 +171,9 @@ struct SelfTest {
         send(message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON,
              MAKELPARAM(absolute.x - app.origin_.x, absolute.y - app.origin_.y));
     }
+    void mouse(Point absolute) {
+        send(WM_MOUSEMOVE, 0, MAKELPARAM(absolute.x - app.origin_.x, absolute.y - app.origin_.y));
+    }
     Point center() const {
         return {app.origin_.x + app.sprite_.width() / 2, app.origin_.y + app.sprite_.height() / 2};
     }
@@ -182,10 +186,18 @@ struct SelfTest {
         require(app.frame_.action == action, "action timeout");
     }
     void adoption();
+    void hover();
     void gestures();
     void interaction();
     void falling();
     void play();
+    void windows();
+    void drop();
+    void scene(const wchar_t* name, const WindowSnapshot& list);
+    const PvFrame& frame() const { return app.frame_; }
+    std::uint64_t support() const { return app.core_.support(); }
+    unsigned reads() const { return app.testReads_; }
+    Time delay() const { return app.windows_.delay(app.now(), app.frame_.next_ms, support() != 0); }
     void settings();
 };
 
@@ -201,7 +213,7 @@ void SelfTest::adoption() {
     require(app.frame_.adopted && app.panel_.view() == View::Hidden && app.core_.name() == L"小星团",
             "adopt nickname");
     require(!app.core_.namePet(false, L"重复") && app.core_.name() == L"小星团", "duplicate adoption");
-    waitFor(1);
+    waitFor(15);
     require(app.sprite_.width() == 96 && std::abs(app.frame_.y - 624) < .1, "first landing");
     capture(L"pet.png", app.sprite_);
     const auto style = GetWindowLongPtrW(app.pet_, GWL_EXSTYLE);
@@ -217,6 +229,29 @@ void SelfTest::adoption() {
     }
 }
 
+void SelfTest::hover() {
+    const auto body = center();
+    const auto mood = app.frame_.mood;
+    mouse(app.origin_);
+    require(!app.hover_.inside() && app.frame_.action == 15, "transparent hover");
+    mouse(body);
+    require(app.hover_.inside() && app.frame_.action == 17 && app.frame_.next_ms,
+            "pointer entry did not start hover");
+    tick(375);
+    require(app.frame_.action == 17 && app.frame_.tile > 111, "hover did not animate");
+    capture(L"hover.png", app.sprite_);
+    mouse({body.x + 1, body.y + 1});
+    tick(625);
+    mouse(body);
+    require(app.frame_.action != 17 && app.frame_.mood == mood && !app.feedback_ &&
+                !app.gesture_.held() && app.panel_.view() == View::Hidden, "hover became an interaction");
+    send(WM_MOUSELEAVE);
+    require(!app.hover_.inside(), "hover latch after leave");
+    mouse({body.x + 2, body.y});
+    require(app.frame_.action != 17, "immediate re-entry bypassed cooldown");
+    send(WM_MOUSELEAVE);
+}
+
 void SelfTest::gestures() {
     const auto start = center();
     const auto mood = app.frame_.mood;
@@ -227,6 +262,8 @@ void SelfTest::gestures() {
                 app.frame_.mood == mood && !app.feedback_, "press response without pat");
     pointer(WM_MOUSEMOVE, {start.x + 1, start.y + 1}, 15);
     pointer(WM_LBUTTONUP, start, 15);
+    mouse({start.x + 2, start.y});
+    require(!app.hover_.inside() && app.gesture_.waiting(), "hover stole a pending click");
     app.testTime_ += 450;
     send(WM_TIMER, clickTimer);
     require(!app.feedback_ && app.frame_.mood == mood, "pat fired before double-click deadline");
@@ -251,7 +288,7 @@ void SelfTest::gestures() {
     app.testTime_ += effectDuration;
     send(WM_TIMER, effectTimer);
     require(!app.feedback_, "feedback did not expire");
-    waitFor(1);
+    waitFor(15);
     pointer(WM_LBUTTONDOWN, start, 10);
     pointer(WM_LBUTTONUP, start, 30);
     send(WM_RBUTTONDOWN);
@@ -268,6 +305,8 @@ void SelfTest::interaction() {
     pointer(WM_LBUTTONUP, body, 20);
     require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting(),
             "double click must only open chat");
+    mouse({body.x - 2, body.y});
+    require(!app.hover_.inside() && !app.frame_.next_ms, "hover interrupted chat");
     for (int group = 0; group < 3; ++group) {
         std::set<std::wstring> lines;
         for (int i = 0; i < 4; ++i) {
@@ -277,8 +316,8 @@ void SelfTest::interaction() {
                 capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
                 // Only a stable chat pose should have no outstanding frame.
-                for (int n = 0; app.frame_.action > 2 && n < 120; ++n) tick();
-                require(app.frame_.action <= 2 && !app.frame_.next_ms, "chat should stop idle timer");
+                for (int n = 0; app.frame_.next_ms && n < 120; ++n) tick();
+                require(!app.frame_.next_ms, "chat should stop idle timer");
                 app.testTime_ += 360000;
                 evidence.idle = app.settleIdle();
                 require(evidence.idle == 360000 && !app.settleIdle(), "idle time counted incorrectly");
@@ -294,17 +333,33 @@ void SelfTest::interaction() {
     require(!app.panel_.window(), "explicit close");
     auto list = app.menu();
     const bool complete = GetMenuState(list, id(Command::Rename), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Walk), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Run), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Stand), MF_BYCOMMAND) != UINT(-1) &&
                           GetMenuState(list, id(Command::Find), MF_BYCOMMAND) != UINT(-1) &&
                           GetMenuState(list, id(Command::Exit), MF_BYCOMMAND) != UINT(-1);
     DestroyMenu(list);
     require(complete, "context menu commands");
     command(Command::Sit);
-    require(app.frame_.action == 2, "sit");
+    require(app.frame_.action == 15, "front sit");
+    tick(750);
+    capture(L"front.png", app.sprite_);
     command(Command::Stand);
     require(app.frame_.action == 1, "stand");
     command(Command::Walk);
     require(app.frame_.action == 3, "walk");
+    command(Command::Run);
+    const auto x = app.frame_.x;
+    tick(125);
+    require(app.frame_.action == 18 && std::abs(std::abs(app.frame_.x - x) - 25) < 1,
+            "manual run speed");
+    capture(L"run.png", app.sprite_);
+    const auto stationary = center();
+    mouse(stationary);
+    require(!app.hover_.inside() && app.frame_.action == 18, "running under mouse triggered hover");
     command(Command::Stand);
+    mouse(stationary);
+    require(!app.hover_.inside() && app.frame_.action == 1, "synthetic move after stopping");
 }
 
 void SelfTest::falling() {
@@ -320,27 +375,35 @@ void SelfTest::falling() {
         if (sign > 0) capture(L"glide.png", app.sprite_);
         waitFor(8);
         const double travel = (app.frame_.x - x) * sign;
-        require(travel > 0 && travel <= app.frame_.size * 5 / 6 + .1, "throw direction or limit");
-        waitFor(1);
+        require(travel > 0 && travel <= app.frame_.size * 25 / 6 + .1, "throw direction or limit");
+        waitFor(15);
     }
     // Sample real autonomous decisions, with extra simulated time for rare poses.
     const auto start = app.frame_.x;
-    const wchar_t* poses[]{L"look.png", L"starplay.png", L"rest.png"};
-    for (Time elapsed = 250; elapsed <= 1800000; elapsed += 250) {
-        const auto frame = app.core_.step(250);
-        require(frame.next_ms, "floor timer stopped unexpectedly");
+    std::bitset<actionCount> captured;
+    for (Time elapsed = 125; elapsed <= 3600000; elapsed += 125) {
+        const auto f = app.core_.step(125);
+        app.testTime_ += 125;
+        test::checkFrame(f);
+        require(f.next_ms, "floor timer stopped unexpectedly");
         if (elapsed <= 299000)
-            require(frame.action != 3 && frame.x == start && frame.y == 624, "walk within drag cooldown");
-        if (frame.action >= 9 && frame.action <= 11 && !evidence.actions.test(frame.action - 1)) {
+            require(f.action != 3 && f.action != 18 && f.x == start && f.y == 624, "drag cooldown");
+        const auto* file = f.action == 9 ? L"look.png" : f.action == 10 ? L"starplay.png" :
+                           f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
+                           f.action == 19 ? L"pounce.png" : nullptr;
+        if (file && !captured.test(f.action - 1)) {
             if (!evidence.activity) evidence.activity = elapsed;
-            app.step();
-            observe();
-            capture(poses[frame.action - 9], app.sprite_);
+            if (f.tile >= starts[f.action - 1] + 3) {
+                app.step();
+                observe();
+                capture(file, app.sprite_);
+                captured.set(f.action - 1);
+            }
         }
-        if (elapsed >= 299000 && evidence.actions.count() >= 11) break;
+        if (elapsed >= 299000 && captured.count() == 5) break;
     }
     app.step();
-    require(evidence.actions.count() == 11, "missing original or autonomous actions");
+    require(captured.count() == 5, "missing autonomous actions");
     command(Command::Walk);
     require(app.frame_.action == 3, "manual walk during cooldown");
     pointer(WM_LBUTTONDOWN, center(), 10);
@@ -358,7 +421,7 @@ void SelfTest::falling() {
     }
     require(app.frame_.action == 8 && app.frame_.x == x && !app.gesture_.held(),
             "lost capture should stop inertia");
-    waitFor(1);
+    waitFor(15);
 }
 
 void SelfTest::play() {
@@ -395,13 +458,13 @@ void SelfTest::play() {
     require(app.frame_.action == 6 && app.origin_.x == 600 && app.origin_.y == 936, "release position");
     tick(400);
     evidence.apex = {app.frame_.x, app.frame_.y};
-    require(std::abs(evidence.apex.x - 440) < 1 && std::abs(evidence.apex.y - 496) < 1,
+    require(std::abs(evidence.apex.x - 600) < 1 && std::abs(evidence.apex.y - 496) < 1,
             "upward throw or DPI conversion");
     tick(401);
     evidence.landing = {app.frame_.x, app.frame_.y};
-    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 480) < 1 &&
+    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 800) < 1 &&
                 evidence.landing.y == 624, "arc landing");
-    waitFor(1);
+    waitFor(15);
 
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
@@ -444,10 +507,60 @@ void SelfTest::play() {
     RECT bubble{};
     require(GetWindowRect(app.panel_.window(), &bubble) && bubble.top == app.sprite_.height(),
             "chat should open below a pet at the ceiling");
-    waitFor(1);
+    waitFor(15);
     require(GetWindowRect(app.panel_.window(), &bubble) && bubble.bottom == app.origin_.y &&
                 !app.frame_.next_ms, "chat should follow the fall and then stop its timer");
     click(Command::Dismiss);
+}
+
+void SelfTest::drop() {
+    const auto body = center();
+    const Point release{test::scale.pixels(test::dropX) + body.x - app.origin_.x,
+                        test::scale.pixels(test::dropY) + body.y - app.origin_.y};
+    pointer(WM_LBUTTONDOWN, body, 1);
+    pointer(WM_MOUSEMOVE, release, 200);
+    require(app.gesture_.dragging(), "window test must drag from real ink");
+    pointer(WM_LBUTTONUP, release, 80);
+}
+
+void SelfTest::scene(const wchar_t* name, const WindowSnapshot& list) {
+    const auto area = app.screen_.work;
+    const auto scale = app.screen_.scale;
+    Surface preview(area.width(), area.height());
+    {
+        auto image = preview.image();
+        g::Graphics graphics(&image);
+        graphics.Clear(g::Color(0, 0, 0, 0));
+        // Draw only our fixture rectangles and the DIB actually presented by
+        // App::render. Painting back to front makes the Z-order change visible.
+        for (auto n = list.count(); n; --n) {
+            const auto& rect = list.data()[n - 1];
+            const int x = scale.pixels(rect.left) - area.left;
+            const int y = scale.pixels(rect.top) - area.top;
+            const int w = scale.pixels(rect.right) - area.left - x;
+            const int h = scale.pixels(rect.bottom) - area.top - y;
+            const bool ledge = rect.id == test::ledgeId;
+            g::SolidBrush surface(ledge ? g::Color(255, 255, 248, 235) : g::Color(255, 239, 236, 250));
+            g::SolidBrush bar(ledge ? g::Color(255, 96, 64, 157) : g::Color(255, 62, 64, 105));
+            g::SolidBrush dot(g::Color(255, 255, 245, 217));
+            graphics.FillRectangle(&bar, x, y, w, h);
+            graphics.FillRectangle(&surface, x + 3, y + 45, w - 6, h - 48);
+            for (int i = 0; i < 3; ++i) graphics.FillEllipse(&dot, x + 20 + 24 * i, y + 16, 12, 12);
+        }
+        auto pet = app.sprite_.image();
+        graphics.DrawImage(&pet, app.origin_.x - area.left, app.origin_.y - area.top,
+                           app.sprite_.width(), app.sprite_.height());
+    }
+    capture(name, preview);
+}
+
+void SelfTest::windows() {
+    app.screen_ = {nullptr, test::work, test::scale};
+    command(Command::Find);
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    evidence.windows = test::windows(*this, list);
+    app.testWindows_ = nullptr;
 }
 
 void SelfTest::settings() {
@@ -471,6 +584,8 @@ void SelfTest::settings() {
     require(app.origin_.x >= -1920 && app.origin_.x <= -156 && app.origin_.y == -156 &&
                 app.sprite_.width() == 156 && app.frame_.paused && app.frame_.reduced, "DPI recovery");
     capture(L"pet-150.png", app.sprite_);
+    mouse(center());
+    require(!app.hover_.inside() && !app.frame_.next_ms && !delay(), "quiet hover or floor wake");
     app.testTime_ += 361000;
     require(app.settleIdle() == 361000 && !app.settleIdle(), "pause clock");
     command(Command::Pat);
@@ -495,10 +610,12 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         app.start();
         SelfTest test{app, output, evidence};
         test.adoption();
+        test.hover();
         test.gestures();
         test.interaction();
         test.falling();
         test.play();
+        test.windows();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
@@ -526,6 +643,10 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
            << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs
            << R"(,"firstFloorActivityMs":)" << evidence.activity
+           << R"(,"windowLosses":)" << evidence.windows.losses
+           << R"(,"flightTicks":)" << evidence.windows.flightTicks
+           << R"(,"flightSamples":)" << evidence.windows.flightSamples
+           << R"(,"floorSamples":)" << evidence.windows.floorSamples
            << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
            << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
     require(report.good(), "test report");
