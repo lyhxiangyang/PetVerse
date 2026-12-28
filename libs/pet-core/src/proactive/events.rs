@@ -116,23 +116,22 @@ impl Session {
                 }
                 r.phase = VERIFIED;
             } else {
-                let mut next = talk.record.clone();
+                // The first visible paint already happened. A busy writer
+                // must not turn it into a new opportunity after unlock.
+                let next = &mut talk.record;
                 next.last_shown_ms = c.unix;
                 next.line_ms[line.id as usize - 1] = c.unix;
                 next.topic_ms[line.topic as usize] = c.unix;
                 if line.when == When::Night {
                     next.last_night_day = Some(c.day())
                 }
-                match self.store.save_proactive(&next) {
-                    Ok(revision) => next.revision = revision,
-                    Err(e) => {
-                        talk.reset(p);
-                        return Err(talk.failure(e));
-                    }
-                }
-                talk.record = next;
                 talk.live_shown = Some(p.now);
                 talk.active = None;
+                talk.dirty = true;
+                if let Err(code) = talk.save(&mut self.store) {
+                    talk.reset(p);
+                    return Err(code);
+                }
                 p.begin_speech();
                 r.phase = SHOWING;
                 r.remaining = if line.invite.is_some() {

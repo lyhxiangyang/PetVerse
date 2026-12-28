@@ -236,7 +236,8 @@ impl Session {
         talk.retry(&mut self.store);
         // Update the wall anchor without advancing a single animation tick.
         let first = talk.clock.is_none();
-        talk.clock = Some(Calendar::new(unix, offset, p.now));
+        let calendar = Calendar::new(unix, offset, p.now);
+        talk.clock = Some(calendar);
         if first
             || p.silent
             || was_silent
@@ -250,7 +251,15 @@ impl Session {
             }
         }
         talk.high_water = talk.high_water.max(unix);
-        if talk.clock.is_some_and(|c| !c.allowed(&talk.record)) {
+        // The nightly quota controls *new* deliveries. It cannot revoke
+        // the very message that just consumed it.
+        if talk
+            .round
+            .is_some_and(|r| !calendar.matches(p.pack.proactive[r.index].when))
+        {
+            talk.cancel(p);
+        }
+        if !calendar.allowed(&talk.record) {
             talk.active = None;
             talk.recent = None;
         }
@@ -331,10 +340,15 @@ impl Session {
         if round.phase >= SHOWING {
             out.remaining_ms = left;
         }
+        let boundary = talk
+            .clock
+            .map_or(1, |c| c.ends_at(line.when).saturating_sub(p.now).max(1))
+            as u32;
         if round.hold != 0 {
-            out.flags |= HELD
+            out.flags |= HELD;
+            out.next_ms = boundary;
         } else {
-            out.next_ms = left.max(1);
+            out.next_ms = left.max(1).min(boundary);
         }
         out
     }

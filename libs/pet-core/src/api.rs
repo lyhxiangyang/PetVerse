@@ -118,7 +118,7 @@ pub(super) unsafe extern "C" fn pv_open_pack(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
+pub(super) unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
     if out.is_null() || ctx.is_null() {
         return INVALID;
     }
@@ -129,7 +129,7 @@ unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
+pub(super) unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
     if ctx.is_null() {
         return INVALID;
     }

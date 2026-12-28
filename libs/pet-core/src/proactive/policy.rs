@@ -47,6 +47,17 @@ impl Calendar {
             When::Settled | When::Break => (8..21).contains(&self.hour()),
         }
     }
+
+    // Absolute awake deadline projected from the latest wall observation.
+    // Even an indefinite reading hold must wake once when this slot ends.
+    pub fn ends_at(self, when: When) -> u64 {
+        let end = match when {
+            When::Morning => 12,
+            When::Evening | When::Settled | When::Break => 21,
+            When::Night => 23,
+        };
+        self.at + (end * i64::from(HOUR) - self.local.rem_euclid(DAY)).max(0) as u64
+    }
 }
 
 impl Proactive {
