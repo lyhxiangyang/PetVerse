@@ -58,6 +58,85 @@ fn fixed_seed(file: &FileDb) {
 }
 
 #[test]
+fn styled_and_legacy_replies_replay_identically_through_restart() {
+    use crate::{pack::BUNDLED, pv_reply, pv_reply_ex};
+    use serde_json::{Value, json};
+
+    let mut plain: Value = serde_json::from_slice(BUNDLED).unwrap();
+    plain.as_object_mut().unwrap().remove("welcomeBubble");
+    for group in plain["replies"].as_object_mut().unwrap().values_mut() {
+        for line in group.as_array_mut().unwrap() {
+            line.as_object_mut().unwrap().remove("bubble");
+        }
+    }
+    let mut styled = plain.clone();
+    styled["welcomeBubble"] = json!("burst");
+    for group in styled["replies"].as_object_mut().unwrap().values_mut() {
+        for (n, line) in group.as_array_mut().unwrap().iter_mut().enumerate() {
+            line["bubble"] = json!(["mist", "ears", "note", "night"][n % 4]);
+        }
+    }
+    let files = [FileDb::new(), FileDb::new()];
+    for file in &files {
+        fixed_seed(file);
+    }
+    // Both sides start from the same synthetic v1 seed and migrate via
+    // the public pack loader. Neither a cursor nor a style is saved.
+    for start in [T, T + FOUR_HOURS] {
+        let a = files[0].open_pack(&serde_json::to_vec(&plain).unwrap());
+        let b = files[1].open_pack(&serde_json::to_vec(&styled).unwrap());
+        unsafe {
+            for ctx in [a, b] {
+                assert_eq!(pv_life_sync(ctx, start, 0, 0), 0);
+                pv_bounds(ctx, 0., 0., 1400., 800.);
+                pv_event(ctx, 11);
+            }
+            for round in 0..8 {
+                for cat in [0, 2, 1] {
+                    let mut old = [0u8; 512];
+                    let mut new = old;
+                    let n = pv_reply(a, cat, old.as_mut_ptr().cast(), 512);
+                    assert!(n > 0);
+                    let buf = new.as_mut_ptr().cast();
+                    let mut style = 99;
+                    assert_eq!(pv_reply_ex(b, cat, buf, 1, &mut style), 0);
+                    assert_eq!(style, 99);
+                    if round == 4 || round == 6 {
+                        assert_eq!(pv_reply(b, cat, buf, 512), n);
+                    } else {
+                        assert_eq!(pv_reply_ex(b, cat, buf, 512, &mut style), n);
+                        assert_eq!(style, [6, 2, 4, 3][round % 4]);
+                    }
+                    assert_eq!(old, new);
+                    for dt in [0, 137, 563] {
+                        assert_eq!(step(a, dt), step(b, dt));
+                    }
+                    assert_eq!(snapshot(a), snapshot(b));
+                }
+            }
+            for ctx in [a, b] {
+                pv_event(ctx, 12);
+            }
+            // Also compare subsequent autonomous draws and the checkpoint.
+            for dt in [3000, 27_591, 121_111] {
+                assert_eq!(step(a, dt), step(b, dt));
+                assert_eq!(snapshot(a), snapshot(b));
+            }
+            for ctx in [a, b] {
+                assert_eq!(pv_life_sync(ctx, start + 180_000, 0, EXIT), 0);
+                pv_close(ctx);
+            }
+        }
+        let saved = files.each_ref().map(|f| {
+            let store = crate::store::Store::open(f.0.to_str().unwrap()).unwrap();
+            store.load_with_life().unwrap().unwrap()
+        });
+        assert_eq!(saved[0], saved[1]);
+        assert_eq!((saved[0].0.mood, saved[0].0.habit), (65, 0));
+    }
+}
+
+#[test]
 fn wake_write_lock_never_reapplies_time_to_new_rewards_or_placements() {
     for reward_first in [false, true] {
         let file = FileDb::new();

@@ -34,6 +34,9 @@ CHECK_LAYOUT(offsetof(PvLifeSnapshot, mood) == 16, "mood");
 CHECK_LAYOUT(offsetof(PvLifeSnapshot, play_habit) == 28, "play habit");
 CHECK_LAYOUT(offsetof(PvLifeSnapshot, flags) == 36, "life flags");
 CHECK_LAYOUT(offsetof(PvLifeSnapshot, reward_left_ms) == 44, "reward cooldown");
+CHECK_LAYOUT(PV_BUBBLE_CLOUD == 1 && PV_BUBBLE_EARS == 2 && PV_BUBBLE_NIGHT == 3 &&
+             PV_BUBBLE_NOTE == 4 && PV_BUBBLE_BURST == 5 && PV_BUBBLE_MIST == 6,
+             "bubble style numbers");
 
 static unsigned char seen[215];
 
@@ -744,6 +747,7 @@ static void test_pack_errors(void) {
     assert(pv_pack_create(bad, 1, NULL, &info, NULL, 0) == PV_PACK_INVALID_ARG);
     assert(pv_pack_create(bad, 1, &pack, NULL, NULL, 0) == PV_PACK_INVALID_ARG);
     assert(!pv_open_pack(":memory:", NULL));
+    assert(!pv_pack_welcome_bubble(NULL));
     assert(!pv_pack_uses_tile(NULL, 0));
     assert(!pv_pack_text(NULL, PV_TEXT_ID, 0, err, sizeof err));
     assert(pv_step_ex(NULL, 0, NULL) < 0 && pv_perform(NULL, 0) < 0);
@@ -810,6 +814,7 @@ static void test_grid(const char *path, uint32_t extended) {
     assert(pv_pack_text(pack, PV_TEXT_ID, 0, text, sizeof text) && !strcmp(text, "test.grid"));
     assert(pv_pack_text(pack, PV_TEXT_DISPLAY_NAME, 0, text, sizeof text) && !strcmp(text, "校验"));
     assert(pv_pack_text(pack, PV_TEXT_WELCOME, 0, text, sizeof text) && !strcmp(text, "测试"));
+    assert(pv_pack_welcome_bubble(pack) == PV_BUBBLE_CLOUD);
     assert(pv_pack_text(pack, PV_TEXT_DEFAULT_NAME, 0, text, sizeof text) && !strcmp(text, "校验"));
     assert(!pv_pack_text(pack, PV_TEXT_ID, 1, text, sizeof text));
     assert(!pv_pack_text(pack, PV_TEXT_MENU_LABEL, 0, text, 6) && !text[0]);
@@ -859,6 +864,13 @@ static void test_grid(const char *path, uint32_t extended) {
     assert((step_ex(s, 0).flags & PV_FLAG_IDLE) && pv_reply(s, 0, text, sizeof text));
     assert(!strcmp(text, extended ? "校验扩展" : "校验基础"));
     test_program(s, extended);
+    /* Both old grids omit the style fields and two reply categories. */
+    uint32_t bubble = 0;
+    assert(pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == PV_BUBBLE_CLOUD);
+    assert(!strcmp(text, extended ? "校验扩展" : "校验基础"));
+    test_program(s, extended);
+    assert(pv_reply_ex(s, 1, text, sizeof text, &bubble) && bubble == PV_BUBBLE_EARS);
+    assert(pv_reply_ex(s, 2, text, sizeof text, &bubble) && bubble == PV_BUBBLE_BURST);
     pv_event(s, 12);
     f = step_ex(s, 0);
     assert(f.base.mood == mood && f.base.facing_left);
@@ -978,6 +990,67 @@ static PvLifeSnapshot status_of(void *s) {
     assert(life.calm_habit + life.play_habit <= 20 && life.mind <= PV_MIND_RESTING);
     assert(life.flags < 16 && life.quiet_left_ms <= 300350 && life.reward_left_ms <= 5000);
     return life;
+}
+
+/* Compare the embedded v1 path with the real external pack. Failures
+ * between valid calls must leave a running gesture and its cursor intact. */
+static void test_bubbles(void) {
+    static const uint32_t styles[3][4] = {{1, 6, 5, 3}, {2, 6, 4, 2}, {5, 4, 5, 3}};
+    PvPackInfo info;
+    PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
+    char version[32], text[512], expected[512];
+    assert(pv_pack_text(pack, PV_TEXT_VERSION, 0, version, sizeof version));
+    const int legacy = !strcmp(version, "0.6.0");
+    assert(pv_pack_welcome_bubble(pack) == PV_BUBBLE_CLOUD);
+    void *s = pv_open_pack(":memory:", pack);
+    void *control = pv_open(":memory:");
+    pv_pack_close(pack);
+    uint32_t bubble = UINT32_MAX;
+    assert(s && control);
+    assert(!pv_reply_ex(NULL, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_adopt(s, "测试") && !pv_adopt(control, "测试"));
+    pv_bounds(s, 0, 0, 1000, 720);
+    pv_bounds(control, 0, 0, 1000, 720);
+    pv_event(s, 13);
+    pv_event(control, 13);
+    pv_event(s, 11);
+    pv_event(control, 11);
+    assert(!pv_life_sync(s, INT64_C(1704067200000), 0, PV_HOST_HIDDEN));
+    assert(!pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_life_sync(s, INT64_C(1704067200000), 0, 0));
+    const PvFrameEx initial = step_ex(s, 0);
+    assert(!pv_reply_ex(s, 0, text, sizeof text, NULL));
+    assert(!pv_reply_ex(s, 0, NULL, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, 0, text, 0, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, UINT32_MAX, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    const PvFrameEx unchanged = step_ex(s, 0);
+    assert(!memcmp(&initial, &unchanged, sizeof initial));
+    for (uint32_t round = 0; round < 8; ++round) {
+        for (uint32_t cat = 0; cat < 3; ++cat) {
+            const uint32_t n = pv_reply(control, cat, expected, sizeof expected);
+            assert(n && n == strlen(expected) && n < sizeof text);
+            const PvFrameEx before = step_ex(s, 0);
+            bubble = UINT32_MAX;
+            assert(!pv_reply_ex(s, cat, text, n, &bubble) && bubble == UINT32_MAX);
+            const PvFrameEx after = step_ex(s, 0);
+            assert(!memcmp(&before, &after, sizeof before));
+            if (round >= 4 && !(round % 2)) {
+                assert(pv_reply(s, cat, text, n + 1) == n);
+            } else {
+                assert(pv_reply_ex(s, cat, text, n + 1, &bubble) == n);
+                assert(bubble == styles[cat][legacy ? 0 : round % 4]);
+            }
+            assert(!memcmp(text, expected, n + 1));
+            const PvFrameEx ref = step_ex(control, 137);
+            const PvFrameEx actual = step_ex(s, 137);
+            assert(!memcmp(&actual, &ref, sizeof ref));
+        }
+    }
+    const PvLifeSnapshot life = status_of(s);
+    assert(life.mood == 65 && !life.calm_habit && !life.play_habit && !life.reward_left_ms);
+    pv_close(control);
+    pv_close(s);
 }
 
 static void test_life(void) {
@@ -1110,6 +1183,7 @@ int main(void) {
     PvFrame f;
     assert(pv_version() == 1);
     test_atlas_helpers();
+    test_bubbles();
     test_life();
     test_unlock();
     test_pack_errors();
@@ -1207,6 +1281,6 @@ int main(void) {
         test_transitions(104, side);
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 + pack API v1 + life API v1 OK (31 functions, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
+    puts("C ABI v1 + pack API v1 + life API v1 OK (33 functions, 6 bubbles, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
     return 0;
 }

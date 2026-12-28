@@ -1,6 +1,6 @@
 # PetVerse 0.7 宿主输入、帧调度与物理契约
 
-[pet_core.h](pet_core.h) 保留 C ABI v1 的 17 个导出函数和 Pack API v1 的 11 个入口，新增 [Life API v1](LIFE.md) 的 3 个入口。启动前核对 `pv_version() == 1`、`pv_pack_api_version() == 1`、`pv_life_api_version() == 1` 和完整符号表。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 72 字节，`PvLifeSnapshot` 为 48 字节。字符串用 UTF-8，调用方拥有参数缓冲，逐会话串行调用，句柄各关闭一次。加载顺序、清单约束和示例见[角色包](PACK.md)。
+[pet_core.h](pet_core.h) 保留 C ABI v1 原有 17 个函数、Pack API v1 原有 11 个入口和 [Life API v1](LIFE.md) 的 3 个入口，另增 2 个气泡入口，共 33 个导出符号。开库前核对 `pv_version() == 1`、`pv_pack_api_version() == 1`、`pv_life_api_version() == 1` 和完整符号表。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 72 字节，`PvLifeSnapshot` 为 48 字节。字符串用 UTF-8，调用方拥有参数缓冲，逐会话串行调用，句柄各关闭一次。加载顺序、清单约束和示例见[角色包](PACK.md)。
 
 ## 从包到帧
 
@@ -9,13 +9,17 @@
 | `pv_pack_create` | 只收原始 JSON 字节及确切长度，成功有不可变包句柄和完整 info，失败句柄为空，info 清零。`atlas_sha256` 和 `portrait_sha256` 按十六进制顺序各输出 32 个原始字节 |
 | `pv_pack_uses_tile` | 编译时汇总所有动作 frames、reduced 和 transitions.path 经 cellMap 映射后的物理格。按物理格查询，有引用返回 1，未用、越界或空指针返回 0。仅有引用的格要求可见主体，未引用格可透明、可跳过缓存 |
 | `pv_pack_text` | 读全局字段传 index=0，读 `MENU_LABEL`、`CLIP_ID` 分别按对应数组从 0 起。成功返回不含 NUL 的字节数，失败返回 0，容量不足不截断 |
+| `pv_pack_welcome_bubble` | 在关闭包句柄前与 `PV_TEXT_WELCOME` 一起读取。返回 1…6 的 [气泡样式](PACK.md#气泡样式)，空指针返回 0。重复查询不影响回复 |
+| `pv_reply_ex` | 类别 0/1/2 对应招呼、撒娇、笑话。成功返回完整 UTF-8 字节数，并将本句样式写入必传且与文本缓冲分离的 `uint32_t *bubble_out`。与 `pv_reply` 共用每个会话、每个类别的一份轮换位置。一次互动只调用其中一个入口 |
 | `pv_open_pack`、`pv_step_ex` | 持有共享 Pack，不再解析。每次只调用一种 step 推进。未领养 `base.adopted=0`，physical 与 clip 取 UINT32_MAX，flags 和 zone_set 均 0，无绘制或触摸 |
 | `base.action`、`clip`、`base.tile`、`physical` | 第一个是兼容标签或 `65536+clip`。clip 是本动作在 actions 数组中的下标，过渡时仍指目标动作。tile 为逻辑号，physical 可直接裁切 `x=(p%columns)×cell, y=(p/columns)×cell`。不依赖连续区间。只按 `base.facing_left` 水平镜像一次 |
 | `flags` | `IDLE/STANDING` 用于停表与站坐菜单。`HELD/AIRBORNE/EDGE` 用于捕获和几何。`HOVER_ELIGIBLE` 表示新进入的模式许可，冷却在核心。`HOVER_PENDING/HOVER_GREETING` 表示候选与问候。`TAPPABLE` 符合探测。`CAN_PERFORM/CAN_WALK/CAN_RUN` 控制菜单。`INVITING/CAN_ACCEPT` 分开标记邀请过程与有效窗口，hit 无这两位。`PAT` 含收势，`TRANSITION` 覆盖姿态衔接和转向。所有标志基于语义，禁止猜 action 或 tile |
 | `pv_perform` | 在合法菜单下标和允许状态执行，否则返回负值且无副作用。Swift `representedObject` 持有索引，Win32 用本地命令 `1000+index`，只认 `[1000,1000+menu_count)`，转义 `&` 并走菜单专用分支，严禁把菜单 ID 强转 `pv_event`。禁止按原名称或编号分支。右键、状态栏/托盘复用菜单 |
 | `pv_event` | 旧 1…16 与 28…31 继续按语义处理，21…26 查 `legacyEvent`，未绑定则忽略。17…20、27、未知编号均无操作。`pv_reply` 仍按三类别。命令返回后取零步，动作完成与奖励均看语义或提交结果 |
 
-`pv_pack_text` 的推荐缓冲为 2048 字节，`pv_name` 和 `pv_reply` 为 512 字节，诊断为 256 字节。成功时字符串长度不计结尾 NUL。缓冲过小不返回部分字符，回复的轮换和动作也不推进。默认名只用于首次空白领养。`pv_pack_close` 释放包句柄，`pv_close` 释放会话。
+`pv_pack_text` 的推荐缓冲为 2048 字节，`pv_name`、`pv_reply` 和 `pv_reply_ex` 为 512 字节，诊断为 256 字节。成功时字符串长度不计结尾 NUL。默认名只用于首次空白领养。`pv_pack_close` 释放包句柄，`pv_close` 释放会话。
+
+回复先替换昵称，再检查文本缓冲能否同时容纳正文和尾零。未领养、宿主静默、空指针、无效类别或容量不足均返回 0，保持样式输出、轮换和动作不变。失败时不要显示缓冲内容。成功时直接使用同次返回值，禁止二次取句、另计轮次或匹配文字。重新开档从各类首句开始。互动状态行仍由 `pv_life_snapshot` 提供。
 
 **时钟**　用单调时间计算增量。每段时间只交给 `pv_step_ex` 或兼容 `pv_step` 一次。零步读当前画面，不消耗时间和随机数。命令之后零步读取首拍，即使物理格未变化也要更新语义、镜像、菜单、输入区和 `next_ms`。`next_ms` 为 0 表示等待下一外部事件。晚到时一次推进实耗毫秒，核心逐个处理语义截止和碰撞。飞行时先刷新窗口再推进，已在窗沿上时先推进再刷新，几何刷新不依赖指针移动。
 
