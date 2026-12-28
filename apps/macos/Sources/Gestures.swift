@@ -17,7 +17,7 @@ struct PetGesture {
     }
 
     enum Result: Equatable {
-        case none, pat, chat, drag(CGPoint), release(CGPoint)
+        case none, touch(PetEvent), chat, drag(CGPoint), release(CGPoint)
     }
 
     private struct Press {
@@ -25,23 +25,26 @@ struct PetGesture {
         let offset: CGPoint
         let limits: Limits
         let isSecond: Bool
+        let touch: PetEvent?
         var dragging = false
         var samples = PointerSamples()
     }
 
     private var press: Press?
-    private(set) var deadline: TimeInterval?
+    private var pending: (deadline: TimeInterval, touch: PetEvent?)?
+    var deadline: TimeInterval? { pending?.deadline }
+    var pendingTouch: PetEvent? { pending?.touch }
     var isDown: Bool { press != nil }
     var dragging: Bool { press?.dragging == true }
 
     mutating func down(at point: CGPoint, origin: CGPoint, time: TimeInterval,
-                       clickCount: Int, limits: Limits) -> Result {
+                       clickCount: Int, limits: Limits, touch: PetEvent? = .pat) -> Result {
         // clickCount accounts for both the system's timing and spatial slop.
-        let second = clickCount >= 2 && deadline.map { time <= $0 } == true
-        let settle: Result = deadline != nil && !second ? .pat : .none
-        deadline = nil
+        let second = clickCount >= 2 && deadline.map { time < $0 } == true
+        let settle: Result = second ? .none : pendingTouch.map(Result.touch) ?? .none
+        pending = nil
         var next = Press(point: point, offset: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
-                         limits: limits, isSecond: second)
+                         limits: limits, isSecond: second, touch: touch)
         next.samples.add(point, time)
         press = next
         return settle
@@ -66,21 +69,25 @@ struct PetGesture {
             return .release(held.samples.velocity)
         }
         if held.isSecond { return .chat }
-        guard time.isFinite else { return .pat }
-        deadline = time + held.limits.doubleClick
+        guard time.isFinite else { return .none }
+        pending = (time + held.limits.doubleClick, held.touch)
         return .none
     }
 
     mutating func settle(at time: TimeInterval) -> Result {
         guard let deadline, time >= deadline else { return .none }
-        self.deadline = nil
-        return .pat
+        defer { pending = nil }
+        return pendingTouch.map(Result.touch) ?? .none
+    }
+
+    mutating func crossedDisplay() {
+        press?.samples.keepLastPoint()
     }
 
     mutating func cancel() -> Bool {
         defer {
             press = nil
-            deadline = nil
+            pending = nil
         }
         return dragging
     }
@@ -90,7 +97,10 @@ struct PetGesture {
 // the pet to the work area. A flick can start or finish against a boundary.
 private struct PointerSamples {
     private var points: [(point: CGPoint, t: TimeInterval)] = []
-    private var lastMotion: TimeInterval?
+
+    mutating func keepLastPoint() {
+        if let last = points.last { points = [last] }
+    }
 
     mutating func add(_ point: CGPoint, _ t: TimeInterval) {
         guard t.isFinite, point.x.isFinite, point.y.isFinite else {
@@ -99,23 +109,31 @@ private struct PointerSamples {
         }
         if let last = points.last {
             if t < last.t || t - last.t > 0.1 + 1e-6 {
-                self = PointerSamples()
-            } else {
-                if hypot(point.x - last.point.x, point.y - last.point.y) >= 0.5 { lastMotion = t }
-                if last.t == t { points.removeLast() }
+                points.removeAll(keepingCapacity: true)
+            } else if last.t == t {
+                points.removeLast()
             }
         }
         points.append((point, t))
-        points.removeAll { t - $0.t > 0.1 + 1e-6 }
+        // 留下 100 毫秒缓冲区前紧邻的一点，稀疏事件也能在窗口边界插值。
+        while points.count > 1 && t - points[1].t > 0.1 + 1e-6 { points.removeFirst() }
     }
 
     var velocity: CGPoint {
-        guard let first = points.first, let last = points.last, let lastMotion,
-              last.t - lastMotion < 0.05 - 1e-6,
-              last.t - first.t >= 0.008 - 1e-6 else { return .zero }
-        let dt = last.t - first.t
-        let v = CGPoint(x: (last.point.x - first.point.x) / dt,
-                        y: (last.point.y - first.point.y) / dt)
+        guard let first = points.first, let last = points.last,
+              last.t - first.t >= 0.008 - 1e-6,
+              let moving = points.lastIndex(where: {
+                  hypot($0.point.x - last.point.x, $0.point.y - last.point.y) >= 0.5
+              }), last.t - points[moving + 1].t < 0.05 - 1e-6 else { return .zero }
+        // 用松手前 48 毫秒的真实二维位移。手势更短时按实际时长，限速交给核心。
+        let start = max(first.t, last.t - 0.048)
+        guard let index = points.lastIndex(where: { $0.t <= start }), index + 1 < points.count else { return .zero }
+        let a = points[index], b = points[index + 1]
+        let t = (start - a.t) / (b.t - a.t)
+        let dx = last.point.x - (a.point.x + (b.point.x - a.point.x) * t)
+        let dy = last.point.y - (a.point.y + (b.point.y - a.point.y) * t)
+        guard hypot(dx, dy) >= 0.5 else { return .zero }
+        let v = CGPoint(x: dx / (last.t - start), y: dy / (last.t - start))
         return v.x.isFinite && v.y.isFinite ? v : .zero
     }
 }

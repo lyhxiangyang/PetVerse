@@ -29,6 +29,15 @@ public:
 
 inline bool flying(unsigned action) { return action == 6 || action == 7; }
 
+// 用按下帧和物理像素中心分区。传入屏幕上的朝向，共享头文件负责镜像。
+// 飞行和贴边姿势仍可拖动，在这些姿势按下的单击不能延迟到落稳后才生效。
+inline std::optional<Command> touchAt(const PvFrame& f, Point local, int side) {
+    if (!f.adopted || f.action == 5 || flying(f.action) || (f.action >= 12 && f.action <= 14) ||
+        local.x < 0 || local.y < 0 || local.x >= side || local.y >= side) return std::nullopt;
+    return static_cast<Command>(pv_touch_event(f.tile, f.facing_left,
+        (local.x + .5) / side, (local.y + .5) / side));
+}
+
 inline Time earlier(Time a, Time b) { return a && b ? std::min(a, b) : a ? a : b; }
 
 // All sources use the same wrap-safe tick clock. An intervening wake for
@@ -64,7 +73,7 @@ inline PointerSample nearby(Point p, Area work, Scale scale, const PvFrame& f) {
         return {};
     const Vector v{scale.points(p.x), scale.points(p.y)};
     const double dx = v.x - (f.x + f.size / 2), dy = v.y - (f.y + f.size / 2);
-    // A confirmed exit re-arms the next visit, without sharing a far position.
+    // 远处只报告已离开，不传递坐标。近处再次挥动无需先离开。
     if (std::hypot(dx, dy) > 3 * f.size * 5 / 6) return {PointerKind::Far, {}};
     return {PointerKind::Nearby, v};
 }

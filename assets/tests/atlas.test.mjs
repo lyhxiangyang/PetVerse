@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import fs, { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { decode, surface, tile } from '../tools/png.mjs'
 import { finalize, render } from '../tools/pack.mjs'
 import { newActions } from '../tools/curiosity.mjs'
+import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
@@ -13,14 +14,14 @@ const sha256 = data => createHash('sha256').update(data).digest('hex')
 const manifest = JSON.parse(read('manifest.json'))
 const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
-const frames = Array.from({ length: 223 }, (_, i) => tile(atlas, i))
+const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('H.starmoon 0.3.0 — native action codes, absolute tiles and playback clocks', () => {
+test('H.starmoon 0.4.0 动作编号、逻辑格和播放时钟', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [1, 'H.starmoon', '0.3.0', 256, 8, 28, 250, 'right', 'alpha'])
+    [2, 'H.starmoon', '0.4.0', 256, 8, 27, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
-    [1, 'idle.stand', 0, 4, 4, true], [2, 'idle.sit', 4, 4, 4, true],
+    [1, 'idle.stand', 0, 4, 4, true], [2, 'touch.swat', 4, 4, 10, false],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
     [5, 'drag.hold', 25, 5, 24, true], [6, 'fall', 30, 4, 24, true],
     [7, 'h.glide', 34, 8, 24, true], [8, 'land', 42, 5, 24, false],
@@ -37,24 +38,40 @@ test('H.starmoon 0.3.0 — native action codes, absolute tiles and playback cloc
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
 })
 
-test('only the three runtime files, checked sRGB RGBA8, one 56 MiB atlas and blank tile 223', () => {
+test('运行时只有三件套，图集为带校验的 54 MiB sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7168, 56 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 6912, 54 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
-  assert(tile(atlas, 223).data.every(b => b === 0))
   const damaged = read('atlas.png')
   damaged[Math.floor(damaged.length / 2)] ^= 1
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('preserve RGBA frames 0–46 from 7a1b95a, 0–94 from 26aee87, 0–134 from 1322faa and 0–150 from 8cee5c8', () => {
-  const pixels = count => Buffer.concat(frames.slice(0, count).map(frame => frame.data))
-  assert.equal(sha256(pixels(47)), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
-  assert.equal(sha256(pixels(95)), '1e5612dcace05b2830d76c931493614bc5a3a51a913a8125cb41724fab96eb47')
-  assert.equal(sha256(pixels(135)), '2d2e58b130c31f91de63dd186036179195bbe561036acb59f67fc80591c6f622')
-  assert.equal(sha256(pixels(151)), '47965e4b0d51e51c673983bb9dbfbc83e0546c9766c19b25d201d8b505234bbd')
+test('223 个逻辑格按顺序复用 7 个末帧，物理格 0–215 无空格、无重复', () => {
+  let next = 0
+  const expected = Array.from({ length: 223 }, (_, i) => {
+    if (i === 46) return 0
+    if ([150, 162, 174, 186, 198, 210].includes(i)) return 94
+    return next++
+  })
+  assert.deepEqual(manifest.cellMap, expected)
+  assert.equal(next, 216)
+  const digests = new Set()
+  for (let i = 0; i < next; ++i) {
+    const { data } = tile(atlas, i)
+    assert(data.some((a, p) => p % 4 === 3 && a === 255))
+    digests.add(sha256(data))
+  }
+  assert.equal(digests.size, next)
+})
+
+test('与 e222d16 相比仅改动 4–7、135–150，其余 203 帧和头像保留完整 RGBA', () => {
+  const pixels = (start, end) => sha256(Buffer.concat(frames.slice(start, end).map(frame => frame.data)))
+  assert.equal(pixels(0, 4), '6d79ae4a4e800263cd3a2616b06ed9fdb0c30bd50cc600825d3038e1b0fc6eda')
+  assert.equal(pixels(8, 135), '07a79c62dc5aa9ab59d23c1049c4450a53748106c2dbe6c385a866b3e3d00087')
+  assert.equal(pixels(151, 223), '4c2ff6f827c28f2996f50c513ae6efbc45207e90f13469153486eca29b46a337')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -146,9 +163,9 @@ test('grounded feet meet y=250, airborne frames clear it, recovery meets idle wi
 
 test('new poses retain a solid 60 px drag target throughout each action', () => {
   // At 96 pt this leaves a stable 22.5 pt square, including the hidden pose.
-  for (const [start, left, top, count = 8] of [[47, 121, 102], [55, 85, 90], [63, 123, 165],
+  for (const [start, left, top, count = 8] of [[4, 100, 135, 4], [47, 121, 102], [55, 85, 90], [63, 123, 165],
     [71, 5, 94], [79, 30, 45], [87, 97, 55], [95, 96, 91], [103, 95, 158],
-    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 95, 127, 16],
+    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 101, 114, 16],
     [151, 95, 143, 12], [163, 95, 142, 12], [175, 92, 150, 12], [187, 92, 162, 12],
     [199, 98, 98, 12], [211, 101, 133, 12]]) {
     for (let i = start; i < start + count; ++i) {
@@ -160,7 +177,8 @@ test('new poses retain a solid 60 px drag target throughout each action', () => 
 })
 
 test('only the intended gold sparkles and toy are detached from the new silhouettes', () => {
-  for (let i = 47; i < frames.length; i++) {
+  for (let i = 4; i < frames.length; i++) {
+    if (i >= 8 && i < 47) continue
     const { data } = frames[i]
     const visible = new Set()
     for (let p = 0; p < 256 * 256; p++) if (data[4*p + 3]) visible.add(p)
@@ -261,8 +279,8 @@ test('front paws track the 80 pt/s walk on the 96 pt stage within one logical po
 
 // Sample opaque color landmarks inside small anatomical regions. This also
 // catches a swapped pose, a mirrored side view, or a lost expression.
-function landmark(index, left, top, right, bottom, match) {
-  const { data } = frames[index]
+function landmark(index, left, top, right, bottom, match, images = frames) {
+  const { data } = images[index]
   let count = 0, sx = 0, sy = 0
   for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) {
     const p = (y * 256 + x) * 4
@@ -334,35 +352,104 @@ test('pounce sends one toy star from the floor to the paws, back down and up aga
   assert(landmark(130, 226, 132, 245, 168, pads).count > 20)
 })
 
-test('chase follows a high target with both paws, cups them, then recovers to the standing drawing', () => {
-  // Cell coordinates only. The build and tests never read a real pointer.
-  const target = { x: 265, y: 44 }
-  const distance = pad => Math.hypot(target.x - pad.x, target.y - pad.y)
-  const pink = (r, g, b) => r > 195 && r - g > 30 && b > 118 && b > g && r - b > 17
-  const forehead = i => landmark(i, 145, 15, 240, 170, gold)
-  assert(forehead(137).y > forehead(135).y + 30, 'lower the head to load the jump')
-  assert(forehead(139).y < forehead(137).y - 70, 'look up on take-off')
-
-  const far = i => landmark(i, 219, 45, 255, 138, pink)
-  const near = i => landmark(i, 173, 102, 207, 166, pink)
-  for (let i = 140; i <= 144; ++i) {
-    assert(near(i).count > 60 && far(i).count > 60, 'two raised paw pads on tile ' + i)
-    if (i > 140) assert(far(i).y < far(i-1).y, 'scoop upwards')
+test('低拨先屈肘，格 6 单爪探到最远，收爪前不接触地面', () => {
+  const pad = i => landmark(i, 202, 196, 255, 248, peach)
+  assert.equal(pad(4).count + pad(7).count, 0)
+  assert(pad(5).count > 200 && pad(6).count > 200)
+  assert(pad(6).x > pad(5).x + 13 && pad(6).y > pad(5).y + 11)
+  for (let i = 4; i <= 7; ++i) {
+    assert(landmark(i, 0, 0, 85, 158, gold).count > 400)
+    assert(landmark(i, 197, 244, 256, 255, () => true).count === 0)
   }
-  assert(distance(far(144)) + 24 < distance(far(140)))
-  assert(distance(near(144)) + 7 < distance(near(140)))
-  const cupped = i => landmark(i, 204, 86, 251, 128, pink).count
-  for (let i = 145; i <= 147; ++i) assert(cupped(i) > 275)
-  assert(cupped(148) < 125, 'retract the paws')
-  for (let i = 135; i <= 150; ++i) {
-    assert(landmark(i, 0, 0, 78, 200, gold).count > 300, 'tail star on tile ' + i)
-    assert.equal(landmark(i, 185, 200, 256, 256, gold).count, 0, 'no toy star')
-    if (i >= 138 && i <= 147) {
-      // The core moves the cell. Keep toes near the baseline during flight.
-      assert(landmark(i, 0, 231, 256, 246, () => true).count > 75)
+})
+
+test('高扑从正坐转头，压低蓄力，向前腾跃，双爪捞合，落稳为正坐', () => {
+  // 局部坐标只跟踪姿势。水平前移和在新落点坐稳由核心计算。
+  const forehead = i => landmark(i, 98, 10, 235, 175, gold)
+  assert(forehead(137).y > forehead(135).y + 65)
+  assert(forehead(140).y < forehead(137).y - 70)
+  const far = i => landmark(i, 204, 45, 253, 113, peach)
+  const near = i => landmark(i, 115, 105, 166, 149, peach)
+  for (let i = 142; i <= 144; ++i) {
+    assert(near(i).count > 300 && far(i).count > 225)
+    if (i > 142) assert(far(i).y < far(i - 1).y && near(i).y < near(i - 1).y)
+  }
+  const cupped = i => landmark(i, 187, 66, 253, 127, peach).count
+  assert(cupped(145) > 420 && cupped(146) < 125)
+  for (let i = 136; i <= 148; ++i) {
+    assert(landmark(i, 0, 0, 102, 205, gold).count > 400)
+    assert.equal(landmark(i, 185, 200, 256, 256, gold).count, 0)
+    if (i >= 138 && i <= 147) assert(landmark(i, 0, 231, 256, 246, () => true).count > 75)
+  }
+  for (const i of [135, 149]) {
+    const feet = im => im.data.subarray(194 * 256 * 4)
+    assert(feet(frames[i]).equals(feet(frames[95])))
+  }
+  assert(frames[150].data.equals(frames[95].data))
+})
+
+for (const size of [96, 104]) {
+  test(size + ' 点下低拨肉垫探出，高扑双爪伸向右上，起落衔接正坐', () => {
+    // 按源图区域的实际覆盖率重新采样，所得小图放在 256 格的左上角。
+    const small = {}
+    const indices = [4, 5, 6, 7, ...Array.from({ length: 16 }, (_, i) => 135 + i)]
+    for (const i of [...indices, 95]) small[i] = cut(frames[i], [0, 0, 256, 256], size / 256, 0, 0)
+    assert.equal(new Set(indices.map(i => sha256(small[i].data))).size, indices.length)
+    const sample = (i, box, match) =>
+      landmark(i, ...box.map(v => Math.round(v * size / 256)), match, small)
+    const pad = i => sample(i, [202, 196, 255, 248], peach)
+    assert.equal(pad(4).count + pad(7).count, 0)
+    assert(pad(5).count >= 30 && pad(6).count >= 30)
+    assert(pad(6).x > pad(5).x + 5 && pad(6).y > pad(5).y + 5)
+    // 沿近侧眼睛检查视线。轻拨时瞳孔偏右，转头和腾跃时又明显上抬。
+    for (const [i, eye] of [[6, [153, 160, 195, 193]], [135, [107, 86, 144, 112]], [142, [148, 87, 180, 112]]]) {
+      const pupil = sample(i, eye, (r, g, b) => r < 75 && g < 52 && b < 74)
+      const white = sample(i, eye, (r, g, b) => r > 194 && g > 151 && b > 128 && r >= b && r - g < 58 && g >= b - 4)
+      assert(pupil.count >= 12 && white.count >= 15 && pupil.x > white.x + 1)
+      if (i !== 6) assert(pupil.y < white.y - 2)
+    }
+    const crown = i => sample(i, [98, 10, 235, 175], gold)
+    assert(crown(137).y > crown(135).y + 25 && crown(140).y < crown(137).y - 27)
+    const far = i => sample(i, [204, 45, 253, 113], peach)
+    const near = i => sample(i, [115, 105, 166, 149], peach)
+    // 画面上方的假想目标。捞到最高点后才向内合拢。
+    const distance = p => Math.hypot(.82 * size - p.x, -3 - p.y)
+    for (let i = 142; i <= 144; ++i) {
+      assert(near(i).count >= 40 && far(i).count >= 30 && far(i).x > near(i).x + 24)
+    }
+    assert(distance(far(144)) < distance(far(142)) - 3)
+    assert(distance(near(144)) < distance(near(142)) - 1)
+    assert(far(145).count > 40 && far(146).count < 20)
+    const center = i => sample(i, [0, 0, 256, 256], () => true).x
+    let last = center(95)
+    for (let i = 135; i <= 150; ++i) {
+      // 在格内检查横向跳变。核心从每次起跳的位置施加向前位移。
+      const cx = center(i)
+      assert(Math.abs(cx - last) < (i === 135 || i === 150 ? 1.5 : 6), '重心突变 ' + i)
+      last = cx
+    }
+    for (const i of indices) {
+      const seated = i === 135 || i >= 149
+      const tail = seated ? [185, 211, 222, 251] : [0, 0, 102, 205]
+      assert(sample(i, tail, gold).count > 40, '尾星缺失 ' + i)
+      if (i < 147 || seated) assert(sample(i, [103, 55, 235, 191], amber).count >= 8, '眼睛缺失 ' + i)
+    }
+  })
+}
+
+test('按清单采样轻拨和高扑，60 Hz 下间歇跳过一次刷新仍能按序取到每一格', () => {
+  // 合成时钟。三个起始相位都跳过每三次刷新中的一次，最长间隔 33.4 ms。
+  for (const { start, count, fps } of [manifest.actions[1], manifest.actions[19]]) {
+    const expected = manifest.cellMap.slice(start, start + count)
+    for (let phase = 0; phase < 3; ++phase) {
+      const played = new Set()
+      for (let tick = 0; tick * fps < 60 * count; ++tick) {
+        if (tick % 3 === phase) continue
+        played.add(manifest.cellMap[start + Math.floor(tick * fps / 60)])
+      }
+      assert.deepEqual([...played], expected)
     }
   }
-  assert(frames[150].data.equals(frames[0].data))
 })
 
 // Sample the same anatomical landmarks on the presets used for reduced motion.
@@ -435,8 +522,7 @@ test('sneeze tips up, snaps forward, sprays gold across the chest, then stares',
 })
 
 test('only the two short bursts change colors and neither adds a single hit pixel', () => {
-  const source = decode(readFileSync(new URL('../source/poses.png', import.meta.url)))
-  const front = newActions(source)
+  const front = newActions()
   const unlit = performances(front[0], front[5], false)
   const changed = []
   for (const [offset, frame] of unlit.entries()) {
@@ -469,8 +555,20 @@ test('distinct motion within each action, stable held head and a full wingbeat',
   assert(tips[0] + 70 < tips[4] && tips[4] > tips[6] && tips[6] > tips[7])
 })
 
-test('the normalized source and rig reproduce every runtime pixel offline', () => {
+test('离线重建复现完整映射和每一像素，所有分层稿都被读取并有来源说明', t => {
+  const reads = t.mock.method(fs, 'readFileSync')
   const rebuilt = render()
+  reads.mock.restore()
+  const source = new URL('../source/', import.meta.url)
+  const loaded = new Set()
+  for (const { arguments: [url] } of reads.mock.calls) {
+    assert(url.href.startsWith(source.href), '重建只能读取源图')
+    loaded.add(url.href.slice(source.href.length))
+  }
+  assert.deepEqual(readdirSync(source).sort(), ['prompts.md', ...loaded].sort())
+  const notes = readFileSync(new URL('prompts.md', source), 'utf8')
+  for (const name of loaded) assert(notes.includes('](' + name + ')'), '缺少源图记录 ' + name)
+  assert.deepEqual(rebuilt.cellMap, manifest.cellMap)
   // Compare uncompressed bytes because different zlib builds can encode differently.
   assert(rebuilt.atlas.data.equals(atlas.data), 'atlas needs repacking')
   assert(rebuilt.portrait.data.equals(portrait.data), 'portrait needs repacking')

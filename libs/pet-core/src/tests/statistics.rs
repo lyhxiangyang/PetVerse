@@ -151,17 +151,84 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
         let b = body(f64::from(size));
         for sign in [-1., 1.] {
             let mut distances = Vec::new();
-            for (vx, vy) in [(3., -3.), (4., -3.), (4., -5.), (7., -8.), (8., -8.)] {
+            // 原始速度（B/s）、解析着地时刻（ms，向上取整）和实际横移（B）。
+            for (vx, vy, ms, expected) in [
+                (3., -3., 353, 0.845454545454546),
+                (4., -3., 353, 1.127272727272727),
+                (4., -5., 611, 1.82075263395543),
+                (7., -8., 886, 3.220006486925891),
+                (8., -8., 886, 3.606777464630901),
+            ] {
                 p.drag(450., AREA.floor(f64::from(size)));
                 p.release_2d(vx * sign * b, vy * b);
-                let f = step(&mut p, 1_500);
+                let mut elapsed = 0;
+                let f = loop {
+                    let sample = step(&mut p, 1);
+                    elapsed += 1;
+                    assert!(elapsed <= 1_500);
+                    if sample.action == 8 {
+                        break sample;
+                    }
+                };
                 let distance = sign * (f.x - 450.) / b;
-                let expected = (vx * 0.8 * -vy / 10.).min(5.);
+                assert_eq!(elapsed, ms);
                 assert!((distance - expected).abs() < 1e-9);
                 distances.push(distance);
             }
             assert!(distances.windows(2).all(|w| w[0] < w[1]));
             println!("{size}pt, sign={sign}: diagonal ranges {distances:.2?} bodies");
+        }
+    }
+}
+
+#[test]
+fn diagonal_speed_ladder_strictly_increases_rise_range_and_airtime() {
+    for size in [96, 104] {
+        for sign in [-1., 1.] {
+            for y in [AREA.floor(f64::from(size)), 250.] {
+                let mut p = pet(5);
+                p.preferences(Preferences {
+                    size,
+                    ..p.profile.prefs
+                });
+                let mut previous = (0., 0., 0);
+                for speed in [320., 480., 640., 800., 1_100., 1_600., 2_400., 3_500.] {
+                    p.drag(450., y);
+                    p.release_2d(sign * speed, -speed);
+                    let mut min_y = y;
+                    let mut glide = None;
+                    let mut dx = 0.;
+                    let mut last_speed = 800.;
+                    let mut t = 0;
+                    loop {
+                        let f = step(&mut p, 1);
+                        t += 1;
+                        assert!(t <= 5_000);
+                        let range = sign * (f.x - 450.);
+                        let current = (range - dx) * 1_000.;
+                        assert!((0.0..=last_speed + 1e-8).contains(&current));
+                        last_speed = current;
+                        dx = range;
+                        if f.action == 8 {
+                            break;
+                        }
+                        min_y = min_y.min(f.y);
+                        if f.action == 7 {
+                            glide.get_or_insert(t);
+                        }
+                    }
+                    let rise = y - min_y;
+                    assert!(rise > previous.0 && dx > previous.1 && t > previous.2);
+                    assert!(dx <= 5. * body(f64::from(size)));
+                    previous = (rise, dx, t);
+                    if size == 96 && sign > 0. {
+                        println!(
+                            "y={y} 甩速 {speed} 展翼 {} ms 上升 {rise:.2} 横移 {dx:.2} 落地 {t} ms",
+                            glide.unwrap()
+                        );
+                    }
+                }
+            }
         }
     }
 }

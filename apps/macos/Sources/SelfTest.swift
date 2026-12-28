@@ -44,11 +44,16 @@ final class SelfTest {
         try test.testWindowFilter()
         try test.testWindows(native: false)
         try test.testGeometryAndInput()
+        try test.testVelocity()
         try test.testQuietTime()
+        try test.testManifest(in: temp)
         try test.testSprites()
         try test.testProfile(storage)
-        try test.testChase()
+        try test.testTouches()
+        try test.testGlide()
         try test.testPerformances()
+        try test.testChase()
+        try test.testQuietChase()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -105,6 +110,16 @@ final class SelfTest {
         }
         var gesture = PetGesture()
         let normal = PetGesture.Limits.system()
+        for margin: TimeInterval in [0, 0.001] {
+            _ = gesture.down(at: .zero, origin: .zero, time: 0, clickCount: 1, limits: normal, touch: .touchFace)
+            _ = gesture.up(at: .zero, time: 0.01)
+            let next = try require(gesture.deadline, "第一次单击没有保存期限") + margin
+            let first = gesture.down(at: .zero, origin: .zero, time: next, clickCount: 2,
+                                     limits: normal, touch: .touchPaw)
+            _ = gesture.up(at: .zero, time: next + 0.01)
+            try expect(first == .touch(.touchFace) && gesture.settle(at: next + 5) == .touch(.touchPaw),
+                       "第二次按下覆盖了已超时单击的分区")
+        }
         var trials = 0
         for interval in [normal.doubleClick, max(1.25, normal.doubleClick + 0.25)] {
             let limits = PetGesture.Limits(doubleClick: interval, movement: normal.movement)
@@ -122,8 +137,8 @@ final class SelfTest {
             }
         }
         let cases: [(CGFloat, CGFloat, TimeInterval, TimeInterval, CGFloat, CGFloat)] = [
-            (12, -70, 0.08, 0.02, 120, -700), (60, 70, 0.08, 0.02, 600, 700),
-            (-60, -70, 0.08, 0.02, -600, -700), (0, -70, 0.08, 0.02, 0, -700),
+            (12, -70, 0.08, 0.02, 87.5, -510.4167), (60, 70, 0.08, 0.02, 437.5, 510.4167),
+            (-60, -70, 0.08, 0.02, -437.5, -510.4167), (0, -70, 0.08, 0.02, 0, -510.4167),
             (30, -70, 0.04, 0.05, 0, 0), (12, -70, 0.004, 0.003, 0, 0),
             (12, -70, 0.005, 0.003, 1500, -8750), (45, 60, 0.04, -0.01, 0, 0),
             (45, 60, 0.04, .nan, 0, 0), (45, 60, 0, 0, 0, 0)
@@ -135,7 +150,7 @@ final class SelfTest {
             guard case .release(let speed) = gesture.up(at: point, time: travel + hold) else {
                 throw PetError.test("拖动未释放")
             }
-            try expect(abs(speed.x - vx) < 0.01 && abs(speed.y - vy) < 0.01, "近 100 毫秒的释放速度错误")
+            try expect(abs(speed.x - vx) < 0.01 && abs(speed.y - vy) < 0.01, "末段插值释放速度错误")
             try expect(gesture.up(at: point, time: 1) == .none && gesture.settle(at: 5) == .none,
                        "重复释放或拖动后误点")
         }
@@ -349,6 +364,7 @@ extension SelfTest {
     private func testInteraction(_ app: DesktopController) throws {
         let engine = app.engine
         func center() -> CGPoint { CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY) }
+        app.trigger(.stand)
         let mood = engine.frame.mood
         try mouse(.leftMouseDown, app, at: center())
         try expect(app.pet.pressed && engine.frame.mood == mood, "按下没有即时反馈或提前写入情绪")
@@ -380,12 +396,14 @@ extension SelfTest {
                    !bubble.view.subviews.contains(where: { ($0 as? NSTextField)?.isEditable == true }),
                    "互动按钮或输入方式错误")
         try export(bubble.view, "interaction")
-        var replyCounts: [Int] = []
+        var replyCounts: [Int] = [], seatedReplies = 0
         for (index, button) in bubble.view.choices.enumerated() {
             var replies = Set<String>()
             for n in 0..<4 {
                 button.performClick(nil)
                 try observe(engine.frame)
+                try expect([4, 15].contains(engine.frame.action), "对话切换到意外动作")
+                if engine.frame.action == 15 { seatedReplies += 1 }
                 let text = bubble.view.message
                 try expect(!text.isEmpty && text != InteractionView.welcome, "互动无回应")
                 replies.insert(text)
@@ -421,6 +439,8 @@ extension SelfTest {
         try mouse(.rightMouseDown, app, at: center())
         try expect(engine.frame.idle && app.gesture.deadline == nil, "右键误触抚摸")
         facts["unique_replies_per_button"] = replyCounts
+        try expect(seatedReplies == 7, "对话没有统一使用正坐")
+        facts["seated_replies"] = seatedReplies
         facts["interaction_cycles"] = cycles
     }
 
@@ -526,14 +546,38 @@ extension SelfTest {
         try mouse(.leftMouseUp, app, at: CGPoint(x: start.x + 48, y: start.y - 48), after: 0.075)
         try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
                    "释放位置没有包含最后一次位移")
-        try advance(400)
-        try expect(abs(engine.frame.x - 600) < 1 && abs(engine.frame.y - floor + 128) < 1,
+        // 按落地事件停止采样。保留上抛高度、水平上限，同时量出顶点后的滑翔速度。
+        let body = engine.frame.size * 5 / 6
+        var apex = engine.frame
+        var flightMS = 0, glideMS = 0
+        var lastSpeed: Double = 0
+        var descent: CGFloat = 0
+        while engine.frame.flying && flightMS < 5000 {
+            let prior = engine.frame
+            try advance(4)
+            flightMS += 4
+            let frame = engine.frame
+            if frame.y < apex.y { apex = frame }
+            try expect(frame.x >= prior.x && frame.x <= 400 + 5 * body, "斜甩反向或越过五身位")
+            if prior.action == 7 && frame.action == 7 && frame.y > prior.y {
+                glideMS += 4
+                descent += frame.y - prior.y
+                lastSpeed = (frame.y - prior.y) * 250
+            }
+        }
+        let speed = descent * 1000 / (body * CGFloat(max(1, glideMS)))
+        try expect(abs(apex.x - 531.072) < 1 && abs(apex.y - floor + 81.92) < 1,
                    "斜上甩未到达弧线顶点")
-        facts["arc_apex"] = [engine.frame.x, engine.frame.y]
-        try advance(401)
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 800) < 1 && engine.frame.y == floor,
-                   "斜甩落点错误")
+        try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body && abs(lastSpeed - 176) < 1,
+                   "顶点后没有展翼慢滑")
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 688.5422) < 1 && engine.frame.y == floor,
+                   "斜甩横向滑行距离或落点错误")
+        facts["arc_apex"] = [apex.x, apex.y]
+        facts["arc_flight_ms"] = flightMS
+        facts["glide_bodies_per_second"] = speed
+        facts["glide_final_pt_per_second"] = lastSpeed
         facts["arc_landing"] = [engine.frame.x, engine.frame.y]
+        let landedX = engine.frame.x
         try settle(engine)
 
         // Separate autonomous choices from the single manual interruption.
@@ -548,9 +592,9 @@ extension SelfTest {
             }
             try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
             let frame = engine.frame
-            try expect(![17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
+            try expect(![2, 17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
             if i <= 2392 {
-                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - 800) < 1 &&
+                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - landedX) < 1 &&
                            frame.y == floor, "落稳后自行移动")
             }
             if (22...26).contains(frame.action) && !(washAt..<washAt + 12).contains(i) {
@@ -583,7 +627,7 @@ extension SelfTest {
         let high = try grab(450, 90)
         try mouse(.leftMouseUp, app, at: CGPoint(x: high.x - 48, y: high.y + 48), after: 0.075)
         try advance(100)
-        try expect(engine.frame.x < 402 && engine.frame.y > 198, "向左下甩时丢失垂直速度")
+        try expect(engine.frame.x < 402 && engine.frame.y > 185, "向左下甩时丢失垂直速度")
         try drop(400, area.minY + 5)
         try advance(125)
         try expect(engine.frame.action == 14 && engine.frame.y == area.minY, "轻放未挂顶")

@@ -64,7 +64,7 @@ public:
 };
 
 struct Assets {
-    std::vector<Pixel> atlas;
+    Atlas atlas;
     std::unique_ptr<g::Bitmap> portrait;
     HICON icon = nullptr;
     explicit Assets(const fs::path& folder);

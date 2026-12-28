@@ -1,7 +1,6 @@
 import { band, bend, cut, cycle, glint, ground, ramp, sheet, turn } from './layers.mjs'
 import { copy, surface } from './png.mjs'
 import { over, place, stitch } from './motion.mjs'
-import { chase } from './chase.mjs'
 
 function frontKeys() {
   const poses = sheet('front.png', 1312, 1199)
@@ -168,7 +167,7 @@ function pounce({ crouch, up, catch: tuck, flat, star }, i) {
   return out
 }
 
-export function newActions(source) {
+export function newActions() {
   const front = expressions(frontKeys())
   const sprint = runKeys()
   const leap = pounceKeys()
@@ -177,7 +176,6 @@ export function newActions(source) {
     ...cycle(i => loaf(front, i)),
     ...cycle(i => hover(front, i)),
     ...cycle(i => run(sprint, i)),
-    ...cycle(i => pounce(leap, i)),
-    ...chase(source, leap.crouch, leap.up)
+    ...cycle(i => pounce(leap, i))
   ]
 }

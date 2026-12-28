@@ -37,14 +37,17 @@ try {
 }
 
 $report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
-$previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-150',
+$previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename', 'help', 'pet-150',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
-              'front', 'loaf', 'hover', 'run', 'pounce', 'chase',
+              'front', 'loaf', 'hover', 'run', 'pounce', 'swat', 'chase', 'chase-landing',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.chaseTiles -ne 16 -or
-    $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
+    $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 216 -or $report.chaseTiles -ne 16 -or
+    $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or $report.waveResponses -lt 28 -or
+    $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
+    $report.throws.Count -ne 5 -or $report.spreadMs -le 0 -or $report.tossMs -le ($report.spreadMs + 500) -or
+    [math]::Abs($report.glideSpeed - 176) -gt 1 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
     $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or

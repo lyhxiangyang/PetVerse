@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 namespace pv {
 
@@ -11,6 +12,7 @@ enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
     Hover = 14, Leave, Run,
     HighFive = 21, Wash, Yawn, Roll, Flutter, Sneeze,
+    Face = 28, Belly, Wings, Paws,
     // Native panel and tray commands must never overlap public core events.
     Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
 };
@@ -92,17 +94,26 @@ public:
         if (point.x != last.x || point.y != last.y) lastMotion_ = time;
         if (time == samples_.back().time) samples_.back().point = point;
         else samples_.push_back({time, point});
-        while (time - samples_.front().time > 100) samples_.pop_front();
+        // 保留跨过 100 ms 边界的插值端点，低频鼠标也能取到完整的末段。
+        while (samples_.size() > 2 && time - samples_[1].time >= 100) samples_.pop_front();
     }
     Vector release() const {
         if (samples_.size() < 2) return {};
-        const auto& first = samples_.front();
         const auto& last = samples_.back();
-        const Time dt = last.time - first.time;
-        // A fast drag ending in a stationary hold must fall straight down.
-        if (dt < 8 || last.time - lastMotion_ >= 50) return {};
-        const Vector v{(last.point.x - first.point.x) * 1000.0 / dt,
-                       (last.point.y - first.point.y) * 1000.0 / dt};
+        const auto span = std::min<Time>(48, last.time - samples_.front().time);
+        if (span < 8 || last.time - lastMotion_ >= 50) return {};
+
+        // 和 macOS 一样，按消息时间在松手前 48 ms 处插值。只传逻辑点/秒，
+        // 两轴共用同一个时间窗，方向、速度和轨迹限幅由共享核心统一处理。
+        auto i = samples_.size() - 1;
+        while (i > 1 && last.time - samples_[i - 1].time < span) --i;
+        const auto& a = samples_[i - 1];
+        const auto& b = samples_[i];
+        const double t = double(last.time - a.time - span) / (b.time - a.time);
+        const double dx = last.point.x - (a.point.x + (b.point.x - a.point.x) * t);
+        const double dy = last.point.y - (a.point.y + (b.point.y - a.point.y) * t);
+        if (std::hypot(dx, dy) < .5) return {};
+        const Vector v{dx * 1000 / span, dy * 1000 / span};
         return std::isfinite(v.x) && std::isfinite(v.y) ? v : Vector{};
     }
 };
@@ -153,6 +164,7 @@ class Gesture {
     Point origin_{};
     Time began_ = 0;
     Limits limits_{};
+    std::optional<Command> touch_;
 
 public:
     bool held() const { return held_; }
@@ -162,18 +174,21 @@ public:
 
     // There is no CS_DBLCLKS dependency. The second press reserves the first
     // click, but only its release opens chat. Dragging cancels the whole pair.
-    bool down(Point p, Time now, Limits limits) {
+    std::optional<Command> down(Point p, Time now, Limits limits,
+                                std::optional<Command> touch = Command::Pat) {
         second_ = waiting_ && now - began_ <= limits_.doubleMs &&
                   std::abs(p.x - origin_.x) <= limits_.doubleX &&
                   std::abs(p.y - origin_.y) <= limits_.doubleY;
-        const bool commitPrevious = waiting_ && !second_;
+        // 先取出上次独立单击的分区。下一次按下可能发生在计时器消息之前。
+        const auto previous = waiting_ && !second_ ? touch_ : std::nullopt;
+        touch_ = touch;
         waiting_ = false;
         held_ = true;
         dragging_ = false;
         origin_ = p;
         began_ = now;
         limits_ = limits;
-        return commitPrevious;
+        return previous;
     }
     bool move(Point p) {
         if (held_ && (std::abs(p.x - origin_.x) >= limits_.dragX ||
@@ -197,10 +212,10 @@ public:
         const auto age = now - began_;
         return age <= limits_.doubleMs ? limits_.doubleMs - age + 1 : 0;
     }
-    bool flush(Time now) {
-        if (!waiting_ || delay(now)) return false;
+    std::optional<Command> flush(Time now) {
+        if (!waiting_ || delay(now)) return std::nullopt;
         waiting_ = false;
-        return true;
+        return touch_;
     }
 };
 

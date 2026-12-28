@@ -89,8 +89,8 @@ unsigned checkTiles(const Assets& assets) {
     unsigned checked = 0;
     std::vector<Pixel> tile(96 * 96), reflected(96 * 96);
     for (unsigned i = 0; i < tileCount; ++i) {
-        rasterize(assets.atlas.data(), i, tile.data(), 96, false, false);
-        rasterize(assets.atlas.data(), i, reflected.data(), 96, true, false);
+        rasterize(assets.atlas, i, tile.data(), 96, false, false);
+        rasterize(assets.atlas, i, reflected.data(), 96, true, false);
         int ink = 0, clear = 0;
         for (int y = 0; y < 96; ++y) for (int x = 0; x < 96; ++x) {
             const auto& p = tile[y * 96 + x];
@@ -106,13 +106,29 @@ unsigned checkTiles(const Assets& assets) {
             require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
                     "pointer visibility probe missed the body");
         }
+        if (i >= 95 && i <= 118) {
+            PvFrame pose{};
+            pose.adopted = 1;
+            pose.tile = i;
+            pose.action = i < 103 ? 15 : i < 111 ? 16 : 17;
+            for (const auto size : {96, 104, 144, 156}) {
+                std::vector<Pixel> body(size * size);
+                for (const bool left : {false, true}) {
+                    pose.facing_left = left;
+                    rasterize(assets.atlas, i, body.data(), size, left, false);
+                    const auto testZone = [&](test::Touch point) {
+                        const auto p = point.local(size, left);
+                        require(hasInk(body.data(), size, p.x, p.y) && touchAt(pose, p, size) == point.event,
+                                "mapped touch zone missed ink");
+                    };
+                    if (pose.action == 16) for (const auto& point : test::loaf) testZone(point);
+                    else for (const auto& point : test::front) testZone(point);
+                }
+            }
+        }
         ++checked;
     }
-    for (int y = (rows - 1) * cell; y < rows * cell; ++y) {
-        const auto* blank = assets.atlas.data() + (y * columns + columns - 1) * cell;
-        require(std::all_of(blank, blank + cell, [](Pixel px) { return px.a == 0; }),
-                "reserved final tile is not transparent");
-    }
+    require(assets.atlas.bytes() < physicalTiles * cell * cell * sizeof(Pixel), "atlas cache size");
     return checked;
 }
 
@@ -120,9 +136,10 @@ struct Evidence {
     std::bitset<actionCount> actions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
-    unsigned chaseTiles = 0, performanceTiles = 0;
+    test::Play play;
+    unsigned performanceTiles = 0, touches = 0;
     Time idle = 0, activity = 0;
-    Vector apex{}, landing{};
+    test::Trajectories paths{};
     bool hidden = true;
 };
 
@@ -211,6 +228,8 @@ struct SelfTest {
     void adoption();
     void hover();
     void gestures();
+    void zones();
+    void cursor(Point p, int code, bool hand);
     void interaction();
     void falling();
     void play();
@@ -221,16 +240,18 @@ struct SelfTest {
     void perform(const test::Show& show);
     void highFive();
     void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
+    void image(const wchar_t* file) { capture(file, app.sprite_); }
+    void toss(int x, int y, int dx, int dy, Time ms);
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
     std::uint64_t support() const { return app.core_.support(); }
+    bool handActive() const { return app.handActive_; }
     unsigned reads() const { return app.testReads_; }
     Time delay() const { return app.nextWake(app.now()); }
     Time pointerWake() const { return app.pointer_.remaining(app.now()); }
     unsigned samples() const { return app.testSamples_; }
     void target(Point point) { app.testPointer_ = point; }
-    void chaseImage() { capture(L"chase.png", app.sprite_); }
     void settings();
 };
 
@@ -288,7 +309,7 @@ void SelfTest::hover() {
 }
 
 void SelfTest::gestures() {
-    const auto start = center();
+    const Point start{center().x, app.origin_.y + app.sprite_.height() / 4};
     const auto mood = app.frame_.mood;
     const auto* pixels = app.sprite_.pixels();
     std::vector<Pixel> old(pixels, pixels + 96 * 96);
@@ -332,6 +353,135 @@ void SelfTest::gestures() {
     require(!app.feedback_ && !app.gesture_.waiting(), "context menu fired pat");
 }
 
+void SelfTest::cursor(Point p, int code, bool hand) {
+    target(p);
+    require(send(WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == code, "cursor hit test");
+    const auto result = send(WM_SETCURSOR, reinterpret_cast<WPARAM>(app.pet_), MAKELPARAM(code, WM_MOUSEMOVE));
+    require(app.handActive_ == hand && (result == TRUE) == hand && (!hand || app.tracking_),
+            "WM_SETCURSOR disagreed with visible ink");
+}
+
+void SelfTest::zones() {
+    require(!GetClassLongPtrW(app.pet_, GCLP_HCURSOR) && app.hand_, "pet class forced a cursor");
+    for (const int size : {96, 104}) {
+        app.screen_ = size == 96 ? Monitor{nullptr, {-1000, -720, 0, 0}, {96}} :
+                                  Monitor{nullptr, test::work, test::scale};
+        command(size == 96 ? Command::Small : Command::Large);
+        command(Command::Find);
+        for (bool left : {false, true}) {
+            // 两侧轻放后再拖回中间，朝向来自核心，不改写测试帧。
+            drop(left ? -size : -1000, -400);
+            require(frame().action == 12 && frame().facing_left == unsigned(left), "touch orientation");
+            drop(-540, -size);
+            waitFor(15);
+            const int side = app.screen_.scale.pixels(size);
+            require(app.sprite_.width() == side && frame().facing_left == unsigned(left), "touch size");
+            cursor(app.origin_, HTTRANSPARENT, false);
+            pointer(WM_LBUTTONDOWN, app.origin_, 1);
+            require(!app.gesture_.held(), "captured transparent down");
+            for (const auto& zone : test::front) {
+                command(Command::Sit);
+                const auto local = zone.local(side, left);
+                const Point p{app.origin_.x + local.x, app.origin_.y + local.y};
+                cursor(p, HTCLIENT, true);
+                cursor(p, HTCLIENT, true);
+                const auto mood = frame().mood;
+                pointer(WM_LBUTTONDOWN, p, 1);
+                pointer(WM_LBUTTONUP, {p.x + 1, p.y - 1}, 10);
+                tick(250);
+                mouse(center());
+                app.testTime_ += 240;
+                send(WM_TIMER, clickTimer);
+                require(app.gesture_.waiting() && frame().action == 15 && frame().mood == mood,
+                        "zone fired before click deadline");
+                ++app.testTime_;
+                send(WM_TIMER, clickTimer);
+                require(!app.gesture_.waiting() && frame().action == zone.action &&
+                            app.feedback_ == (zone.event == Command::Pat), "wrong press zone or heart");
+                ++evidence.touches;
+                send(WM_MOUSELEAVE);
+                require(!app.handActive_ && !app.tracking_, "hand retained on leave");
+                if (app.feedback_) {
+                    app.testTime_ += effectDuration;
+                    send(WM_TIMER, effectTimer);
+                }
+            }
+        }
+    }
+
+    command(Command::Sit);
+    const auto face = center();
+    const Point belly{face.x, app.origin_.y + app.sprite_.height() * 2 / 3};
+    cursor(face, HTCLIENT, true);
+    app.testCovered_ = true;
+    cursor(face, HTCLIENT, false);
+    app.testCovered_ = false;
+    cursor(face, HTCLIENT, true);
+    app.beginMenu();
+    require(!app.handActive_, "hand in menu");
+    cursor(face, HTCLIENT, false);
+    app.endMenu(0);
+    for (const UINT message : {WM_KILLFOCUS, WM_ACTIVATEAPP, WM_CANCELMODE, WM_CAPTURECHANGED}) {
+        cursor(face, HTCLIENT, true);
+        pointer(WM_LBUTTONDOWN, face, 1);
+        if (message != WM_CAPTURECHANGED) pointer(WM_LBUTTONUP, face, 10);
+        send(message);
+        app.testTime_ += 510;
+        send(WM_TIMER, clickTimer);
+        require(!app.handActive_ && !app.gesture_.held() && !app.gesture_.waiting() &&
+                    frame().action == 15, "interrupted zone click");
+    }
+    pointer(WM_LBUTTONDOWN, face, 1);
+    pointer(WM_MOUSEMOVE, {test::work.left - 1, face.y}, 20);
+    pointer(WM_LBUTTONUP, face, 1);
+    require(!app.gesture_.waiting() && !app.gesture_.held() && frame().action == 15,
+            "off-screen pointer committed a touch");
+
+    // 第二次按下正好在首击期限之后，先派发原肚皮事件，再独立处理鼻脸。
+    pointer(WM_LBUTTONDOWN, belly, 1);
+    pointer(WM_LBUTTONUP, belly, 10);
+    pointer(WM_LBUTTONDOWN, face, 491);
+    require(frame().action == 24 && app.gesture_.held(), "late second press replaced belly click");
+    pointer(WM_LBUTTONUP, face, 10);
+    app.testTime_ += 491;
+    send(WM_TIMER, clickTimer);
+    require(frame().action == 26 && !app.feedback_, "second face click was lost");
+
+    // 按下时为抬头的下巴，松开时越过肚皮分界。计时结束时已重新坐好。
+    tick(6100);
+    command(Command::Sit);
+    const Point chin{center().x, app.origin_.y + static_cast<int>(app.sprite_.width() * .54) - 1};
+    mouse(chin);
+    tick(875);
+    require(frame().action == 17, "missing hover before chin click");
+    pointer(WM_LBUTTONDOWN, chin, 1);
+    pointer(WM_LBUTTONUP, {chin.x, chin.y + 2}, 10);
+    tick(490);
+    require(frame().action == 15 && app.gesture_.waiting(), "pose did not change during pending touch");
+    ++app.testTime_;
+    send(WM_TIMER, clickTimer);
+    require(frame().action == 26 && !app.feedback_, "touch used release point or later pose");
+
+    command(Command::Pause);
+    command(Command::Reduce);
+    command(Command::Sit);
+    const auto paw = test::front[5].local(app.sprite_.width(), frame().facing_left != 0);
+    const Point p{app.origin_.x + paw.x, app.origin_.y + paw.y};
+    cursor(p, HTCLIENT, true);
+    pointer(WM_LBUTTONDOWN, p, 1);
+    pointer(WM_LBUTTONUP, p, 10);
+    app.testTime_ += 491;
+    send(WM_TIMER, clickTimer);
+    require(frame().tile == 6 && !app.feedback_ && !pointerWake(), "reduced paw click");
+    tick(400);
+    require(frame().paused && frame().reduced && frame().action == 15 && !delay(), "quiet after swat");
+    send(WM_MOUSELEAVE);
+    app.testPointer_.reset();
+    command(Command::Small);
+    command(Command::Normal);
+    command(Command::Resume);
+}
+
 void SelfTest::interaction() {
     const auto body = center();
     pointer(WM_LBUTTONDOWN, body, 10);
@@ -347,6 +497,7 @@ void SelfTest::interaction() {
         for (int i = 0; i < 4; ++i) {
             click(static_cast<Command>(id(Command::Greet) + group));
             lines.insert(app.panel_.text());
+            require(frame().action == 15 || frame().action == 4, "unexpected chat gesture");
             if (!i && !group) {
                 capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
@@ -496,25 +647,11 @@ void SelfTest::play() {
         pointer(WM_LBUTTONUP, point, 80);
     };
 
-    // The final displacement is present only in WM_LBUTTONUP. The pointer
-    // moves 72 physical pixels each way in 75 ms, or (+640,-640) points/s.
-    const auto start = grab(352, 672);
-    pointer(WM_LBUTTONUP, {start.x + 72, start.y - 72}, 75);
-    require(app.frame_.action == 6 && app.origin_.x == 600 && app.origin_.y == 936, "release position");
-    tick(400);
-    evidence.apex = {app.frame_.x, app.frame_.y};
-    require(std::abs(evidence.apex.x - 600) < 1 && std::abs(evidence.apex.y - 496) < 1,
-            "upward throw or DPI conversion");
-    tick(401);
-    evidence.landing = {app.frame_.x, app.frame_.y};
-    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 800) < 1 &&
-                evidence.landing.y == 624, "arc landing");
-    waitFor(15);
-
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
-    require(app.frame_.x < 402 && app.frame_.y > 198, "downward throw lost vertical speed");
+    require(std::abs(app.frame_.x - 361.04) < 1 && std::abs(app.frame_.y - 197.2) < 1,
+            "downward throw lost vertical speed");
     dropAt(400, 6);
     tick(125);
     require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
@@ -558,10 +695,24 @@ void SelfTest::play() {
     click(Command::Dismiss);
 }
 
+void SelfTest::toss(int x, int y, int dx, int dy, Time ms) {
+    // 只在松手消息中带入最后一段位移。150% 缩放时 72 像素 / 75 ms 为 640 点/秒。
+    const Point start{center().x, app.origin_.y + app.sprite_.height() / 4};
+    const Point end{app.screen_.scale.pixels(x) + start.x - app.origin_.x,
+                    app.screen_.scale.pixels(y) + start.y - app.origin_.y};
+    cursor(start, HTCLIENT, true);
+    pointer(WM_LBUTTONDOWN, start, 1);
+    pointer(WM_MOUSEMOVE, {end.x - dx, end.y - dy}, 200);
+    require(app.gesture_.dragging() && !app.handActive_, "flick retained hand cursor");
+    pointer(WM_LBUTTONUP, end, ms);
+    require(!app.gesture_.held() && !app.gesture_.waiting() && !app.handActive_, "flick became click");
+    app.testPointer_.reset();
+}
+
 void SelfTest::drop(int x, int y) {
     const auto body = grip();
-    const Point release{test::scale.pixels(x) + body.x - app.origin_.x,
-                        test::scale.pixels(y) + body.y - app.origin_.y};
+    const Point release{app.screen_.scale.pixels(x) + body.x - app.origin_.x,
+                        app.screen_.scale.pixels(y) + body.y - app.origin_.y};
     pointer(WM_LBUTTONDOWN, body, 1);
     pointer(WM_MOUSEMOVE, release, 200);
     require(app.gesture_.dragging(), "window test must drag from real ink");
@@ -618,6 +769,7 @@ void SelfTest::windows() {
     command(Command::Find);
     WindowSnapshot list;
     app.testWindows_ = &list;
+    evidence.paths = test::flights(*this, list);
     evidence.windows = test::windows(*this, list);
     app.testWindows_ = nullptr;
 }
@@ -646,6 +798,15 @@ void SelfTest::ledgeHighFive() {
     app.testTime_ += 100;
     send(WM_TIMER, clickTimer);
     require(frame().tile == 157 && !app.feedback_, "ledge high-five did not complete");
+    command(Command::Sit);
+    const auto body = center();
+    pointer(WM_LBUTTONDOWN, body, 1);
+    pointer(WM_LBUTTONUP, body, 10);
+    list = {};
+    app.testTime_ += 491;
+    send(WM_TIMER, clickTimer);
+    require(!support() && !app.gesture_.waiting() && !app.feedback_ && flying(frame().action),
+            "lost window committed a pending zone touch");
     command(Command::Find);
     app.testWindows_ = nullptr;
 }
@@ -688,7 +849,10 @@ void SelfTest::chase() {
     require(!delay() && samples() == initial + 1, "pointer during suspend");
     send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
 
-    evidence.chaseTiles = test::chase(*this);
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    evidence.play = test::chase(*this, list);
+    app.testWindows_ = nullptr;
     const auto before = samples();
     tick(250);
     const auto point = grip();
@@ -871,6 +1035,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.chase();
         test.performances();
         test.ledgeHighFive();
+        test.zones();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
@@ -887,13 +1052,20 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     {
         App app(core, assets, true);
         app.start();
-        SelfTest{app, output, evidence}.click(Command::Adopt);
+        SelfTest test{app, output, evidence};
+        test.click(Command::Adopt);
         require(core.name() == L"星月", "blank adoption should use default name");
+        test.cursor(test.grip(), HTCLIENT, true);
+        test.send(WM_CLOSE);
+        require(!test.handActive(), "closed window retained hand cursor");
     }
     core.close();
     std::ofstream report(output / L"report.json");
+    const auto& arc = evidence.paths.front();
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
-           << R"(,"tiles":)" << checked << R"(,"actions":)" << evidence.actions.count()
+           << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
+           << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
+           << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
            << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs
@@ -902,10 +1074,24 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"flightTicks":)" << evidence.windows.flightTicks
            << R"(,"flightSamples":)" << evidence.windows.flightSamples
            << R"(,"floorSamples":)" << evidence.windows.floorSamples
-           << R"(,"chaseTiles":)" << evidence.chaseTiles
+           << R"(,"chaseTiles":)" << evidence.play.leaps.count()
+           << R"(,"swatTiles":)" << evidence.play.swats.count()
+           << R"(,"playRounds":)" << evidence.play.rounds
+           << R"(,"waveResponses":)" << evidence.play.waves
+           << R"(,"zoneTouches":)" << evidence.touches
            << R"(,"performanceTiles":)" << evidence.performanceTiles
-           << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
-           << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
+           << R"(,"spreadMs":)" << arc.spread << R"(,"tossMs":)" << arc.duration
+           << R"(,"glideSpeed":)" << arc.descent
+           << R"(,"arcApex":[)" << arc.apex.x << ',' << arc.apex.y
+           << R"(],"arcLanding":[)" << arc.landing.x << ',' << arc.landing.y << ']'
+           << R"(,"throws":[)";
+    for (std::size_t i = 0; i < evidence.paths.size(); ++i) {
+        const auto& path = evidence.paths[i];
+        if (i) report << ',';
+        report << R"({"speed":)" << test::flicks[i].speed << R"(,"rise":)" << 624 - path.apex.y
+               << R"(,"travel":)" << path.landing.x - 400 << R"(,"duration":)" << path.duration << '}';
+    }
+    report << "]}" << std::endl;
     require(report.good(), "test report");
 }
 

@@ -19,6 +19,7 @@ enum PetEvent: UInt32 {
     case pointerEnter, pointerLeave, run
     // Event codes 17...20 are reserved, independently of the sprite IDs.
     case highFive = 21, wash, stretch, roll, flutter, sneeze
+    case touchFace = 28, touchBelly, touchWing, touchPaw
 }
 
 enum ReplyKind: UInt32, CaseIterable {
@@ -36,7 +37,7 @@ enum ReplyKind: UInt32, CaseIterable {
 extension PvFrame {
     var rect: CGRect { CGRect(x: x, y: y, width: size, height: size) }
     var hasPet: Bool { adopted != 0 }
-    var idle: Bool { action == 1 || action == 2 || action == 15 || action == 16 }
+    var idle: Bool { action == 1 || action == 15 || action == 16 }
     var flying: Bool { action == 6 || action == 7 }
     var awaitingHighFive: Bool { action == 21 && tile == 156 }
 }

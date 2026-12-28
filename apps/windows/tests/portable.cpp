@@ -123,15 +123,23 @@ void checkPortable() {
             check(gesture.move({-15, 90}) && gesture.up() == Release::Drop &&
                       gesture.up() == Release::None && !gesture.waiting(),
                   "drag/double-click exclusion");
-            gesture.down({-20, 80}, t + 2 * ms + 120, limits);
+            gesture.down({-20, 80}, t + 2 * ms + 120, limits, Command::Belly);
             gesture.up();
-            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits), "separate tap distance");
+            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits, Command::Face) == Command::Belly,
+                  "separate tap distance");
+            gesture.up();
+            check(gesture.down({-30, 80}, t + 3 * ms + 151, limits, Command::Paws) == Command::Face,
+                  "late second press lost first zone");
+            gesture.up();
+            check(gesture.flush(t + 4 * ms + 152) == Command::Paws, "second zone overwritten");
+            gesture.down({10, 20}, t + 4 * ms + 160, limits, Command::Wings);
             gesture.cancel();
             check(!gesture.held() && !gesture.waiting(), "capture loss");
         }
     }
 
     Velocity speed;
+    const auto close = [](double actual, double expected) { return std::abs(actual - expected) < 1e-7; };
     const auto stopped = [&] { return speed.release().x == 0 && speed.release().y == 0; };
     for (int sign : {-1, 1}) {
         speed.reset(5, {100, 0});
@@ -141,7 +149,7 @@ void checkPortable() {
         speed.add(210, {});
         speed.add(240, {sign * 15.0, -sign * 18.0});
         speed.add(260, {sign * 25.0, -sign * 30.0});
-        check(speed.release().x == sign * 500 && speed.release().y == -sign * 600, "fast throw");
+        check(close(speed.release().x, sign * 500) && close(speed.release().y, -sign * 600), "fast throw");
         speed.add(310, {sign * 25.0, -sign * 30.0});
         check(stopped(), "stopped throw");
         speed.add(500, {sign * 100.0, 100});
@@ -151,27 +159,97 @@ void checkPortable() {
         check(stopped(), "undersampled throw");
         speed.reset(600, {});
         speed.add(700, {0, sign * 34.0});
-        check(speed.release().x == 0 && speed.release().y == sign * 340, "vertical velocity");
+        check(speed.release().x == 0 && close(speed.release().y, sign * 340), "vertical velocity");
         speed.add(699, {300, 300});
         check(stopped(), "reversed sample clock");
     }
     const Scale scale{144};
     speed.reset(0xffffffe0U, {scale.points(-150), scale.points(-90)});
     speed.add(0x12U, {scale.points(-102), scale.points(-138)});
-    check(speed.release().x == 640 && speed.release().y == -640, "DPI and clock wrap");
+    check(close(speed.release().x, 640) && close(speed.release().y, -640), "DPI and clock wrap");
     speed.add(0x22U, {0, std::numeric_limits<double>::infinity()});
     check(stopped(), "non-finite sample");
 
-    std::vector<Pixel> atlas(columns * rows * cell * cell, Pixel{255, 0, 255, 255});
-    for (int y = 0; y < cell; ++y) {
-        auto* row = atlas.data() + (((rows - 1) * cell + y) * columns + columns - 2) * cell;
-        std::fill_n(row, cell / 2, Pixel{});
-        std::fill_n(row + cell / 2, cell / 2, Pixel{9, 17, 110, 110});
+    speed.reset(0, {});
+    speed.add(40, {40, 0});
+    speed.add(60, {80, 0});
+    check(close(speed.release().x, 68 / .048), "48 ms interpolation at x=12");
+    for (const auto target : {Vector{240, -115}, Vector{1800, -300}}) {
+        speed.reset(0, {});
+        speed.add(20, {target.x * .020, target.y * .020});
+        check(close(speed.release().x, target.x) && close(speed.release().y, target.y),
+              "short 20 ms flick or shallow release angle");
+    }
+    speed.reset(0, {});
+    speed.add(8, {.3, -.3});
+    check(stopped(), "subpixel jitter");
+    speed.add(8, {.5, 0});
+    check(close(speed.release().x, 62.5), "timestamp merge at noise threshold");
+    speed.add(109, {150, 90});
+    check(stopped(), "forgot to drop stale motion");
+    for (const int sign : {-1, 1}) {
+        speed.reset(0, {});
+        speed.add(52, {sign * 100., -sign * 52.});
+        speed.add(100, {sign * 106., -sign * 55.});
+        const auto slow = speed.release();
+        speed.reset(0, {});
+        speed.add(52, {sign * 6., -sign * 3.});
+        speed.add(100, {sign * 106., -sign * 55.});
+        const auto fast = speed.release();
+        check(close(slow.x, sign * 125) && close(slow.y, -sign * 62.5) &&
+                  std::abs(fast.x) > std::abs(slow.x) * 10 && std::abs(fast.y) > 1000,
+              "release ignored acceleration or clipped velocity");
+        speed.reset(0, {});
+        speed.add(40, {sign * 100., -sign * 60.});
+        speed.add(88, {sign * 52., -sign * 36.});
+        check(close(speed.release().x, -sign * 1000) && close(speed.release().y, sign * 500),
+              "turnaround kept earlier direction");
+    }
+    for (const auto rate : {640., 800., 1100., 2100.}) {
+        for (const Time period : {1U, 4U, 8U, 16U, 20U, 33U, 50U, 70U, 100U}) {
+            speed.reset(epoch, {-765, -350});
+            for (Time t = period; t < 205; t += period)
+                speed.add(epoch + t, {-765 + rate * t / 1000, -350 - rate * t / 1000});
+            speed.add(epoch + 205, {-765 + rate * .205, -350 - rate * .205});
+            check(close(speed.release().x, rate) && close(speed.release().y, -rate),
+                  "frequency-dependent velocity or missing interpolation endpoint");
+        }
+    }
+
+    Atlas atlas;
+    {
+        std::vector<Pixel> pixels(columns * rows * cell * cell);
+        for (unsigned i = 0; i < physicalTiles; ++i) {
+            auto* mark = pixels.data() + ((i / columns) * cell * columns + i % columns) * cell;
+            *mark = {static_cast<std::uint8_t>(i), 0, 0, 255};
+        }
+        for (int y = 0; y < cell; ++y) {
+            auto* line = pixels.data() + (((rows - 1) * cell + y) * columns + columns - 1) * cell;
+            std::fill_n(line, cell / 2, Pixel{});
+            std::fill_n(line + cell / 2, cell / 2, Pixel{9, 17, 110, 110});
+        }
+        atlas.decode(pixels.data(), columns * cell);
+    }
+    unsigned occupied = 0;
+    for (unsigned i = 0; i < tileCount; ++i) {
+        const auto expected = i == 46 ? 0 : i >= 150 && i <= 210 && (i - 150) % 12 == 0 ? 94 : occupied++;
+        check(pv_physical_tile(i) == expected && !atlas[i].pixels.empty(), "logical tile mapping");
+        if (i + 1 < tileCount) check(atlas[i].pixels.front().b == expected, "decoded physical tile");
+    }
+    check(occupied == physicalTiles && &atlas[46] == &atlas[0] && &atlas[150] == &atlas[95] &&
+              atlas.bytes() < 1024 * 1024, "duplicated cells or untrimmed cache");
+    for (const auto invalid : {tileCount, UINT32_MAX}) {
+        check(pv_physical_tile(invalid) == UINT32_MAX, "invalid map index");
+        Pixel out[64]{};
+        bool rejected = false;
+        try { rasterize(atlas, invalid, out, 8, false, false); }
+        catch (const std::out_of_range&) { rejected = true; }
+        check(rejected, "out-of-range tile was read");
     }
     for (const int size : {96, 104, 120, 144, 156, 191, 208, 312}) {
         std::vector<Pixel> right(size * size), left(size * size);
-        rasterize(atlas.data(), tileCount - 1, right.data(), size, false, false);
-        rasterize(atlas.data(), tileCount - 1, left.data(), size, true, false);
+        rasterize(atlas, tileCount - 1, right.data(), size, false, false);
+        rasterize(atlas, tileCount - 1, left.data(), size, true, false);
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
                 const auto& pixel = right[y * size + x];
@@ -183,11 +261,9 @@ void checkPortable() {
         }
         check(!hasInk(right.data(), size, 0, 0) && hasInk(right.data(), size, size - 1, size - 1) &&
                   !hasInk(right.data(), size, size, -1), "transparent hit");
-        rasterize(atlas.data(), tileCount - 1, left.data(), size, false, true);
+        rasterize(atlas, tileCount - 1, left.data(), size, false, true);
         check(!hasInk(left.data(), size, size - 1, 0) && hasInk(left.data(), size, size - 1, size - 1),
               "press keeps feet anchored");
-        rasterize(atlas.data(), tileCount, left.data(), size, false, false);
-        check(left.front().a == 255, "unknown tile fallback");
     }
 }
 

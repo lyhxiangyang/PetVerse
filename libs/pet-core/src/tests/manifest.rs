@@ -4,7 +4,7 @@ use std::path::Path;
 
 const ACTIONS: [Action; 26] = [
     Action::Stand,
-    Action::Sit,
+    Action::Swat,
     Action::Walk,
     Action::Pat,
     Action::Hold,
@@ -32,12 +32,27 @@ const ACTIONS: [Action; 26] = [
 ];
 
 fn validate(manifest: &Value) {
-    assert_eq!(manifest["schema"], 1);
+    assert_eq!(manifest["schema"], 2);
     assert_eq!(manifest["id"], "H.starmoon");
     assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(manifest["cell"], 256);
     assert_eq!(manifest["columns"], 8);
-    assert_eq!(manifest["rows"], 28);
+    assert_eq!(manifest["rows"], 27);
+    let cells = manifest["cellMap"].as_array().unwrap();
+    assert_eq!(cells.len(), 223);
+    let mut physical = 0;
+    for (tile, cell) in cells.iter().enumerate() {
+        let expected = match tile {
+            46 => 0,
+            150 | 162 | 174 | 186 | 198 | 210 => 94,
+            _ => {
+                physical += 1;
+                physical - 1
+            }
+        };
+        assert_eq!(cell.as_u64(), Some(expected), "cellMap[{tile}]");
+    }
+    assert_eq!(physical, 216);
     assert_eq!(manifest["baseline"], 250);
     assert_eq!(manifest["facing"], "right");
     assert_eq!(manifest["hit"], "alpha");
@@ -55,7 +70,8 @@ fn validate(manifest: &Value) {
             entry["loop"],
             !matches!(
                 action,
-                Action::Pat
+                Action::Swat
+                    | Action::Pat
                     | Action::Land
                     | Action::Look
                     | Action::StarPlay
@@ -83,7 +99,7 @@ fn validate(manifest: &Value) {
 fn contract_matches_reference() {
     let spec = [
         ("idle.stand", 0, 4, 4, true),
-        ("idle.sit", 4, 4, 4, true),
+        ("touch.swat", 4, 4, 10, false),
         ("walk.edge", 8, 10, 24, true),
         ("touch.pat", 18, 7, 24, false),
         ("drag.hold", 25, 5, 24, true),
@@ -112,9 +128,15 @@ fn contract_matches_reference() {
     let actions: Vec<_> = spec.iter().enumerate().map(|(i, (id, start, count, fps, looping))|
         json!({"code": i+1, "id": id, "start": start, "count": count, "fps": fps, "loop": looping})
     ).collect();
+    let mut cells = (0..216).collect::<Vec<_>>();
+    cells.insert(46, 0);
+    for tile in (150..=210).step_by(12) {
+        cells.insert(tile, 94);
+    }
     validate(
-        &json!({"schema":1,"id":"H.starmoon","version":"0.3.0","cell":256,
-        "columns":8,"rows":28,"baseline":250,"facing":"right","hit":"alpha","actions":actions}),
+        &json!({"schema":2,"id":"H.starmoon","version":"0.4.0","cell":256,
+        "columns":8,"rows":27,"cellMap":cells,"baseline":250,"facing":"right",
+        "hit":"alpha","actions":actions}),
     );
 }
 

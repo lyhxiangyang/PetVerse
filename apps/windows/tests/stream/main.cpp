@@ -60,6 +60,7 @@ public:
             char text[512]{};
             check(pv_reply(core_.get(), i / 4, text, sizeof(text)) > 0, "chat reply");
             tick(0);
+            check(frame_.action == 15 || frame_.action == 4, "unexpected chat gesture");
         }
         command(Command::Close);
     }
@@ -74,6 +75,23 @@ public:
         pv_release_2d(core_.get(), 0, 0);
         tick(0);
     }
+    void toss(int x, int y, int dx, int dy, Time ms) {
+        pointer_.clear(*this, frame_);
+        Velocity speed;
+        const Vector from{x - scale.points(dx), y - scale.points(dy)};
+        speed.reset(now_, from);
+        pv_drag(core_.get(), from.x, from.y);
+        frame_ = step(0);
+        now_ += ms;
+        speed.add(now_, {double(x), double(y)});
+        pv_drag(core_.get(), x, y);
+        refresh();
+        watch_.sampled(now_);
+        const auto velocity = speed.release();
+        pv_release_2d(core_.get(), velocity.x, velocity.y);
+        tick(0);
+    }
+    void image(const wchar_t*) const { std::cout << "Sprite tile " << frame_.tile << '\n'; }
     std::uint64_t support() const { return pv_support(core_.get()); }
     unsigned reads() const { return reads_; }
     void pointer(PointerSample p) {
@@ -83,7 +101,6 @@ public:
     Time pointerWake() const { return pointer_.remaining(now_); }
     void target(Point p) { target_ = p; }
     unsigned samples() const { return samples_; }
-    void chaseImage() const { std::cout << "Chase tile " << frame_.tile << '\n'; }
     void perform(const Show& show) { command(show.command); }
     void highFive() { command(Command::Pat); }
     void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
@@ -95,6 +112,37 @@ public:
         std::cout << "support=" << support() << " x=" << frame_.x << " y=" << frame_.y << '\n';
     }
 };
+
+void touches(Driver& driver) {
+    unsigned clicks = 0;
+    for (const auto size : {96, 104}) {
+        driver.command(size == 96 ? Command::Small : Command::Large);
+        driver.command(Command::Find);
+        for (const auto left : {false, true}) {
+            driver.drop(left ? -size : -1000, -400);
+            driver.drop(-540, -size);
+            driver.tick(350);
+            for (const auto& zone : front) {
+                driver.command(Command::Sit);
+                const auto f = driver.frame();
+                const int side = scale.pixels(f.size);
+                const auto p = zone.local(side, left);
+                Gesture gesture;
+                check(f.facing_left == unsigned(left) &&
+                          !gesture.down(p, 0, {500, 3, 3, 6, 6}, touchAt(f, p, side)) &&
+                          gesture.up() == Release::Pending && !gesture.flush(500), "premature zone press");
+                const auto event = gesture.flush(501);
+                check(event == zone.event, "zone press did not use local coordinates");
+                driver.command(*event);
+                check(driver.frame().action == zone.action, "wrong zone action");
+                ++clicks;
+            }
+        }
+    }
+    driver.command(Command::Small);
+    driver.command(Command::Find);
+    std::cout << clicks << " zone clicks" << std::endl;
+}
 
 void actions(Driver& driver) {
     driver.command(Command::Stand);
@@ -132,10 +180,20 @@ int main() {
     try {
         pv::WindowSnapshot list;
         pv::test::Driver driver(list);
+        pv::test::touches(driver);
+        const auto paths = pv::test::flights(driver, list);
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            const auto& arc = paths[i];
+            std::cout << pv::test::flicks[i].speed << " pt/s, apex " << arc.apex.x << ',' << arc.apex.y
+                      << " at " << arc.spread << " ms, glide speed=" << arc.descent << ", landing "
+                      << arc.landing.x << ',' << arc.landing.y << " at " << arc.duration << " ms" << std::endl;
+        }
         const auto result = pv::test::windows(driver, list);
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
-        pv::test::chase(driver);
+        const auto play = pv::test::chase(driver, list);
+        std::cout << play.waves << " wave responses, " << play.rounds << " rounds, swat tiles=" << play.swats.count()
+                  << ", chase tiles=" << play.leaps.count() << std::endl;
         driver.tick(667);
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);

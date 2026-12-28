@@ -91,7 +91,15 @@ extension SelfTest {
             }
         }
         func sample(_ region: CGRect) -> [PvWindow] {
-            native ? WindowSnapshot.current(in: region, fixtures: ids) : simulated
+            guard native else { return simulated }
+            // 默认只枚举本进程当前空间的窗口，按层叠顺序逐个读取两个夹具的矩形。
+            var rows: [NSDictionary] = []
+            for number in NSWindow.windowNumbers(options: []) ?? [] where ids.contains(number.uint32Value) {
+                if let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, number.uint32Value) as? [NSDictionary] {
+                    rows.append(contentsOf: info)
+                }
+            }
+            return WindowSnapshot.select(rows, in: region, fixtures: ids) { _ in false }
         }
         arrange(original)
         let first = try require(sample(area).first, "未采集到承托夹具")
@@ -232,6 +240,18 @@ extension SelfTest {
         try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "失去承托后仍结算击掌")
         arrange(original)
         try drop(onto: try require(sample(area).first, "重置夹具失败"), gentle: true)
+        app.trigger(.sit)
+        let nose = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
+        try mouse(.leftMouseDown, app, at: nose)
+        try mouse(.leftMouseUp, app, at: nose)
+        try expect(app.gesture.pendingTouch == .touchFace, "窗沿上的待定分区没有保存")
+        arrange(original, covered: true)
+        let deadline = try require(app.gesture.deadline, "窗沿上的待定单击期限缺失")
+        app.settleClick(at: deadline)
+        try expectFall()
+        try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "窗沿失效后仍有待定分区单击")
+        arrange(original)
+        try drop(onto: try require(sample(area).first, "恢复轻放夹具失败"), gentle: true)
         app.trigger(.pause)
         try expect(engine.frame.next_ms == 0 && app.nextWake != nil, "暂停时没有维护承托")
         if let base {
@@ -248,7 +268,7 @@ extension SelfTest {
         try expect(app.nextWake == nil && !app.ticking && !NSApp.isActive, "地面停表或焦点检查失败")
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
         facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "pending-highfive",
-                                 "shrink", "gentle", "performance", "close"]
+                                 "pending-touch", "shrink", "gentle", "performance", "close"]
             + (native ? ["orderOut", "runLoop"] : ["new-window-in-flight", "display-change"])
     }
 

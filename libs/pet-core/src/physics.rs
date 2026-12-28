@@ -24,7 +24,7 @@ impl Bounds {
     }
 }
 
-pub(crate) const SPREAD_MS: u64 = 167;
+const SPREAD_MS: u64 = 167;
 
 /// Round forward to a tick. A fractional display origin can turn an exact
 /// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
@@ -51,16 +51,106 @@ pub(crate) fn body(size: f64) -> f64 {
 
 #[derive(Clone, Copy, Debug)]
 enum Path {
-    Drop {
-        body: f64,
-        vx: f64,
-    },
-    Toss {
-        dx: f64,
-        vy: f64,
-        gravity: f64,
-        time: f64,
-    },
+    Drop { body: f64, vx: f64, glide: bool },
+    Toss(Toss),
+}
+
+// 甩出后以身位、秒计算。纵向按展翼时刻分段，窗沿求交和画面使用同一条曲线。
+#[derive(Clone, Copy, Debug)]
+struct Toss {
+    body: f64,
+    vx: f64,
+    vy: f64,
+    spread: f64,
+    reach: f64,
+}
+
+impl Toss {
+    const GRAVITY: f64 = 20.;
+    const TERMINAL: f64 = 2.2;
+    const RAMP: f64 = 0.2;
+    // 快甩时两轴共用同一比例。先除后乘，即使传入最大有限 double 也不溢出。
+    fn velocity(vx: f64, vy: f64, body: f64) -> (f64, f64) {
+        let peak = vx.abs().max(vy.abs());
+        let s = peak / body;
+        if s <= 4. {
+            return (vx / body, vy / body);
+        }
+        let m = 4. + 6. * ((s - 4.) / (s + 2.));
+        (vx / peak * m, vy / peak * m)
+    }
+
+    fn free_fall(self, t: f64) -> f64 {
+        t * (self.vy + 0.5 * Self::GRAVITY * t)
+    }
+
+    fn spread_speed(self) -> f64 {
+        (self.vy + Self::GRAVITY * self.spread).max(0.)
+    }
+
+    fn dy(self, t: f64) -> f64 {
+        if t <= self.spread {
+            return self.free_fall(t);
+        }
+        // 在最高点从静止慢慢加速；向下甩时则从原速度逐渐减速。
+        let elapsed = t - self.spread;
+        let ramp = elapsed.min(Self::RAMP);
+        self.free_fall(self.spread)
+            + Self::TERMINAL * elapsed
+            + (self.spread_speed() - Self::TERMINAL) * ramp * (1. - 0.5 * ramp / Self::RAMP)
+    }
+
+    fn descent(self, dy: f64) -> Option<f64> {
+        let apex = (-self.vy / Self::GRAVITY).max(0.);
+        let distance = dy - self.free_fall(apex);
+        if distance < -1e-12 {
+            return None;
+        }
+        if distance.abs() <= 1e-12 {
+            return Some(apex);
+        }
+        if !self.spread.is_finite() || dy <= self.free_fall(self.spread) {
+            let v = self.vy.max(0.);
+            let speed = (v * v + 2. * Self::GRAVITY * distance.max(0.)).sqrt();
+            return Some(apex + (speed - v) / Self::GRAVITY);
+        }
+        let remaining = dy - self.free_fall(self.spread);
+        let v = self.spread_speed();
+        let ramp = 0.5 * (v + Self::TERMINAL) * Self::RAMP;
+        let elapsed = if remaining >= ramp {
+            Self::RAMP + (remaining - ramp) / Self::TERMINAL
+        } else {
+            let a = (Self::TERMINAL - v) / Self::RAMP;
+            2. * remaining / (v + (v * v + 2. * a * remaining).sqrt())
+        };
+        Some(self.spread + elapsed)
+    }
+
+    // 前半程保持初速，之后平顺刹停在本次甩动的最大距离。屏幕宽度不改变出手速度。
+    fn dx(self, t: f64) -> f64 {
+        if self.reach == 0. {
+            return 0.;
+        }
+        let travel = self.vx.abs() * t;
+        let coast = 0.5 * self.reach;
+        if travel <= coast {
+            return self.vx * t;
+        }
+        let left = (1.5 * self.reach - travel).max(0.);
+        self.vx.signum() * (self.reach - 0.5 * (left / self.reach) * left)
+    }
+
+    fn wall_time(self, distance: f64) -> Option<f64> {
+        if self.vx == 0. || distance > self.reach {
+            return None;
+        }
+        let travel = if distance <= 0.5 * self.reach {
+            distance
+        } else {
+            1.5 * self.reach - (2. * self.reach * (self.reach - distance)).sqrt()
+        };
+        Some(travel / self.vx.abs())
+    }
 }
 
 /// Sample from the release point and elapsed time. Neither the arc nor its
@@ -68,8 +158,9 @@ enum Path {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Flight {
     pub manual: bool,
-    pub glide: bool,
     pub duration_ms: u64,
+    pub wall: Option<f64>,
+    end: f64,
     start: (f64, f64),
     path: Path,
 }
@@ -83,48 +174,71 @@ impl Flight {
         } else {
             0.
         };
+        let end = drop_time(height / body, glide);
         Self {
             start,
             manual,
-            glide,
-            duration_ms: crossing_ms(drop_time(height / body, glide)),
-            path: Path::Drop { body, vx },
+            end,
+            wall: None,
+            duration_ms: crossing_ms(end),
+            path: Path::Drop { body, vx, glide },
         }
     }
 
     pub fn toss((x, y): (f64, f64), size: f64, area: Bounds, vx: f64, vy: f64) -> Self {
         let body = body(size);
-        let height = area.floor(size) - y;
-        let gravity = 20. * body;
-        // Fit the apex to available headroom before launch. Clamping a free
-        // arc at render time would make the pet stick to the ceiling.
-        let vy = vy.max(-(2. * gravity * (y - area.top)).sqrt());
-        let rise = vy.min(0.).powi(2) / (2. * gravity);
-        let time = ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity;
-        // Spread the available distance over the full arc, even near a wall.
-        // This keeps horizontal speed constant right up to contact.
-        let reach = 5. * body;
-        let dx = (vx * 0.8 * time)
-            .clamp(-reach, reach)
-            .clamp(area.left - x, area.end(size) - x);
+        let height = (area.floor(size) - y) / body;
+        let (vx, vy) = Toss::velocity(vx, vy, body);
+        let u = vx.abs() / 10.;
+        let reach = 5. * (u + 0.5 * u * (1. - u));
+        // 上方空间不够就降低起跳速度，避免在天花板平移。
+        let vy = vy.max(-(2. * Toss::GRAVITY * (y - area.top) / body).sqrt());
+        let spread = if vy < 0. {
+            -vy / Toss::GRAVITY
+        } else if height > 1.5 {
+            SPREAD_MS as f64 / 1_000.
+        } else {
+            f64::INFINITY
+        };
+        let toss = Toss {
+            body,
+            vx: 0.8 * vx,
+            vy,
+            spread,
+            reach,
+        };
+        let mut end = toss.descent(height).unwrap_or_default();
+        let edge = if vx < 0. { area.left } else { area.end(size) };
+        let mut wall = None;
+        if let Some(t) = toss.wall_time((edge - x).abs() / body).filter(|&t| t < end) {
+            // 下降时若连一步的余高都没有，就沿边保持原来的垂直速度直到落地。
+            if vy + Toss::GRAVITY * t < 0. || height - toss.dy(t) >= 0.5 {
+                wall = Some(edge);
+                end = t;
+            }
+        }
         Self {
             start: (x, y),
             manual: true,
-            glide: height + rise > 1.5 * body,
-            duration_ms: crossing_ms(time),
-            path: Path::Toss {
-                dx,
-                vy,
-                gravity,
-                time,
-            },
+            end,
+            wall,
+            duration_ms: crossing_ms(end),
+            path: Path::Toss(toss),
+        }
+    }
+
+    pub fn glide_at(self) -> u64 {
+        match self.path {
+            Path::Drop { glide: true, .. } => SPREAD_MS,
+            Path::Toss(toss) if toss.spread.is_finite() => crossing_ms(toss.spread),
+            _ => u64::MAX,
         }
     }
 
     pub fn horizontal(self) -> f64 {
         match self.path {
             Path::Drop { vx, .. } => vx,
-            Path::Toss { dx, .. } => dx,
+            Path::Toss(toss) => toss.vx * toss.body,
         }
     }
 
@@ -133,23 +247,22 @@ impl Flight {
     pub fn descent(self, y: f64) -> Option<f64> {
         let height = y - self.start.1;
         let t = match self.path {
-            Path::Drop { body, .. } => drop_time(height / body, self.glide),
-            Path::Toss { vy, gravity, .. } => {
-                ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity
-            }
+            Path::Drop { body, glide, .. } => drop_time(height / body, glide),
+            Path::Toss(toss) => toss.descent(height / toss.body)?,
         };
-        (t >= 0.).then_some(t)
+        // 先按真实交点排序，再量化到毫秒。同一毫秒内撞墙之后的窗沿不能抢先。
+        (t >= 0. && t <= self.end).then_some(t)
     }
 
     pub fn position(self, ms: u64) -> (f64, f64) {
-        self.at(ms as f64 / 1_000.)
+        self.at((ms as f64 / 1_000.).min(self.end))
     }
 
     pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
-            Path::Drop { body, vx } => {
+            Path::Drop { body, vx, glide } => {
                 let drift = seconds.min(0.25);
-                let t = if self.glide {
+                let t = if glide {
                     seconds.min(SPREAD_MS as f64 / 1_000.)
                 } else {
                     seconds
@@ -159,18 +272,7 @@ impl Flight {
                     body * (10. * t * t + 2.4 * (seconds - t)),
                 )
             }
-            Path::Toss {
-                dx,
-                vy,
-                gravity,
-                time,
-            } => {
-                let t = seconds.min(time);
-                (
-                    if time > 0. { dx * (t / time) } else { 0. },
-                    t * (vy + 0.5 * gravity * t),
-                )
-            }
+            Path::Toss(toss) => (toss.body * toss.dx(seconds), toss.body * toss.dy(seconds)),
         };
         (self.start.0 + dx, self.start.1 + dy)
     }

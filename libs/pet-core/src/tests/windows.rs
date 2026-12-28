@@ -73,13 +73,12 @@ fn eight_point_tolerance_is_only_for_a_direct_gentle_placement() {
 
 #[test]
 fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
-    // From the floor, y=528 at t=.2 and .6. x=200 on ascent, 400 on
-    // descent. The lower window comes first in z order.
-    let top = 528. + foot(96.);
+    // 上升穿过第一扇窄窗，展翼后在 600 ms 到达第二扇。更低的窗在最前方。
+    let top = 573.76 + foot(96.);
     let windows = [
         window(42, 50., top + 50., 950.),
-        window(7, 200., top, 300.),
-        window(8, 400., top, 500.),
+        window(7, 145., top, 245.),
+        window(8, 330., top, 430.),
     ];
     for interval in [1, 13, 42, 166, 599] {
         let mut p = pet(8);
@@ -94,7 +93,7 @@ fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
             assert_eq!(p.support(), 0);
         }
         assert_eq!(step(&mut p, 1).action, 8);
-        assert_on(&p, 8, 400., top);
+        assert_on(&p, 8, 330.90983050847456, top);
     }
     let mut p = pet(8);
     p.windows(&windows[..2]);
@@ -124,6 +123,49 @@ fn crossing_beats_z_order_but_a_nearer_window_can_hide_the_body_or_the_feet() {
         drop_at(&mut p, x, 20.);
         p.advance(4_000);
         assert_eq!(p.support(), expected, "{above:?} at {x}");
+    }
+}
+
+#[test]
+fn a_visible_ledge_must_beat_the_wall_even_inside_one_millisecond() {
+    // 700.4 ms 撞墙，前后各 0.2 ms 的窗沿都会量化到 701 ms。
+    let wall_t = 0.7004;
+    let range = |t: f64| 80. * (3.776 - (5.664 - 5.12 * t).powi(2) / 7.552);
+    let height = |t: f64| 218.08 + 176. * (t - 0.42);
+    for right in [false, true] {
+        let edge = if right { 904. } else { 0. };
+        let sign = if right { 1. } else { -1. };
+        let x = edge - sign * range(wall_t);
+        let ledge = |t| window(20, -20., height(t) + foot(96.), 1_020.);
+        let before = ledge(0.7002);
+        let after = ledge(0.7006);
+        let blocker = window(40, edge + 24., 150., edge + 50.);
+        for (windows, caught) in [
+            (vec![before], true),
+            (vec![after], false),
+            (vec![before, blocker], true),
+            (vec![blocker, before], false),
+            (vec![], false),
+        ] {
+            let mut p = pet(27);
+            p.windows(&[before]);
+            p.drag(x, 300.);
+            p.release_2d(640. * sign, -640.);
+            p.advance(600);
+            p.windows(&windows);
+            assert_eq!(step(&mut p, 100).action, 7);
+            let f = step(&mut p, 1);
+            if caught {
+                assert_eq!(f.action, 8);
+                assert_on(&p, 20, x + sign * range(0.7002), before.top);
+            } else {
+                assert_eq!(
+                    (f.action, f.x, f.facing_left, p.support()),
+                    (13, edge, right.into(), 0)
+                );
+                assert!((f.y - height(wall_t)).abs() < 1e-8);
+            }
+        }
     }
 }
 
@@ -381,10 +423,10 @@ fn fractional_desktops_keep_the_first_crossing_at_the_same_instant() {
             let b = crate::physics::body(size);
             let x = area.left + 111. / scale;
             let y = area.floor(size);
-            let landing_x = x + 3.75 * b;
-            let top = y - 1.2 * b + foot(size);
+            let landing_x = x + 2.886372881355932 * b;
+            let top = y - 0.628 * b + foot(size);
             let back = window(6, landing_x - 5., top, landing_x + size + 5.);
-            let partly_covering = window(9, area.left, top - 37., landing_x - 8.);
+            let partly_covering = window(9, area.left, top - 45., landing_x - 8.);
             p.windows(&[partly_covering, back]);
             p.drag(x, y);
             p.release_2d(8. * b, -8. * b);

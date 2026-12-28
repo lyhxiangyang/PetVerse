@@ -1,13 +1,14 @@
 #include <winver.h>
 
 1 24 "PetVerse.manifest"
+2 10 "starmoon.bin"
 #ifdef PV_HAS_ICON
 1 ICON "PetVerse.ico"
 #endif
 
 1 VERSIONINFO
- FILEVERSION 0,3,0,0
- PRODUCTVERSION 0,3,0,0
+ FILEVERSION 0,4,0,4
+ PRODUCTVERSION 0,4,0,4
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -16,11 +17,11 @@ BEGIN
         BLOCK "080404B0"
         BEGIN
             VALUE "FileDescription", "PetVerse\0"
-            VALUE "FileVersion", "0.3.0\0"
+            VALUE "FileVersion", "0.4.0\0"
             VALUE "InternalName", "PetVerse\0"
             VALUE "OriginalFilename", "PetVerse.exe\0"
             VALUE "ProductName", "PetVerse\0"
-            VALUE "ProductVersion", "0.3.0\0"
+            VALUE "ProductVersion", "0.4.0\0"
         END
     END
     BLOCK "VarFileInfo"
