@@ -609,7 +609,8 @@ final class DesktopController: NSObject, PetInput {
         interruptReunion()
         closeInteraction()
         profile?.panel.orderOut(nil)
-        let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548)
+        let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548,
+                               availableWidth: floor(area.width - 12))
         let window = ActionPanel(view: view, title: mode == .help ? "手势帮助" : view.confirm.title, movable: true)
         profile = Surface(panel: window, view: view)
         center(window, in: area)

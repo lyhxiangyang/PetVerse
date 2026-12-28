@@ -109,7 +109,7 @@ extension NSView {
 
 final class PetButton: NSButton {
     enum Style {
-        case primary, close, choice(ReplyKind)
+        case primary(ProfileCard.Mode), close, choice(ReplyKind)
     }
 
     let style: Style
@@ -165,11 +165,7 @@ final class PetButton: NSButton {
             if contrast || hot { path.pen(ink.text, 1.2) }
             Ink.symbol("xmark", size: isHighlighted ? 10 : 12, weight: .bold,
                        in: bounds, color: hot ? ink.top : ink.text)
-        case .primary:
-            let rect = bounds.insetBy(dx: 1, dy: 1)
-            let shape = NSBezierPath.rounded(rect, 15)
-            shape.paint(hovered ? NSColor(hex: 0x794ABF) : NSColor(hex: 0x62389F))
-            drawLabel(in: rect, size: 16, color: .white)
+        case .primary(let mode): drawAction(mode, contrast: contrast)
         case .choice(let kind): drawChoice(kind, contrast: contrast)
         }
     }
