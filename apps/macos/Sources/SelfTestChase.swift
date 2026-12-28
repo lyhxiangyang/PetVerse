@@ -67,7 +67,7 @@ extension SelfTest {
             func blocked(_ reason: String) throws {
                 let before = reads
                 if app.nextWake != nil { try tick() }
-                try expect(reads == before && engine.frame.action != 20, reason)
+                try expect(reads == before && ![2, 20].contains(engine.frame.action), reason)
             }
             if left {
                 // A still, nearby pointer must back off; entering the pet's
@@ -125,62 +125,84 @@ extension SelfTest {
                 app.cancelGesture()
                 app.trigger(.recover)
             }
-            let start = time
-            let before = reads
-            let windowsBefore = windowReads
-            try sample(target(direction * 264, -32), after: 180)
+            let start = time, before = reads, windowsBefore = windowReads
+            func playing() -> Bool { [2, 20].contains(engine.frame.action) }
+            func finishPlay(_ code: UInt32) throws {
+                let launched = time, samples = reads
+                var seen = Set<UInt32>()
+                var reach = 0.0, rise = 0.0
+                for _ in 0..<80 where engine.frame.action == code {
+                    let frame = engine.frame
+                    seen.insert(frame.tile)
+                    try sampleLiveTile(app, rendered: true)
+                    if code == 20 && frame.tile <= 137 { try expect(frame.rect == origin, "蓄力阶段提前移动") }
+                    reach = max(reach, direction * (frame.x - origin.minX))
+                    rise = max(rise, origin.minY - frame.y)
+                    try expect(app.pet.facingLeft == left && engine.pointerDelay == 0, "逗玩期间镜像或观察状态错误")
+                    try tick()
+                }
+                let ms = Int(((time - launched) * 1000).rounded())
+                if code == 20 {
+                    try expect(reach > 30 && rise > 30 && seen == Set(135...150) && ms == 667,
+                               "高处追逐的时长、运动方向或逐帧覆盖不正确")
+                    facts["chase_duration_ms"] = ms
+                } else {
+                    try expect(reach < origin.width / 4 && rise < 1 && seen == Set(4...7) && ms == 400,
+                               "低处轻拨有跳跃、漏帧或时长错误")
+                    facts["swat_duration_ms"] = ms
+                }
+                try expect(engine.frame.rect == origin && engine.frame.idle && reads == samples &&
+                           engine.frame.mood == mood && app.interaction == nil, "逗玩未归位、额外读取指针或触发了交互")
+                try expect(left ? engine.support == 0 : engine.support == ledge.id, "逗玩后丢失了承托")
+            }
+            func wave(high: Bool) throws {
+                let began = time
+                let center: CGFloat = high ? -68 : 14
+                for delta: CGFloat in [0, 10, -4, 8, -6, 8] where !playing() {
+                    try sample(target(direction * 110, center + delta))
+                }
+                try expect(engine.frame.action == (high ? 20 : 2) && time - began < 1,
+                           high ? "高处来回晃动没有追逐" : "低处来回晃动没有轻拨")
+            }
+            try sample(target(direction * 264, -64), after: 180)
             try expect(engine.frame.tile == 95, "首个远点提前改变姿态")
             try tick()
             try expect(abs(time - start - 0.25) < 0.0001 && reads == before + 1 &&
                        engine.frame.tile == 96, "指针观察延迟了 250 毫秒换帧")
-            try sample(target(direction * 192, -32), after: 110)
-            for dx: CGFloat in [166, 144, 124] {
-                try sample(target(direction * dx, -32), after: 60)
+            try sample(target(direction * 184, -64), after: 110)
+            for dx: CGFloat in [160, 136, 112] where !playing() {
+                try sample(target(direction * dx, -64), after: 60)
             }
             try expect(engine.frame.action == 20 && engine.frame.tile == 135 &&
-                       engine.frame.facing_left == (left ? 1 : 0) && reads == before + 5,
-                       "靠近没有触发正确方向的蓄力首帧")
-            let launched = time
-            var jumped = false
-            var seen = Set<UInt32>()
-            for _ in 0..<80 where engine.frame.action == 20 {
-                let frame = engine.frame
-                seen.insert(frame.tile)
-                try sampleLiveTile(app, rendered: true)
-                if frame.tile <= 137 { try expect(frame.rect == origin, "蓄力阶段提前移动") }
-                if direction * (frame.x - origin.minX) > 30 && frame.y < origin.minY - 30 { jumped = true }
-                try expect(app.pet.facingLeft == left && engine.pointerDelay == 0, "追逐期间镜像或观察状态错误")
-                try tick()
-            }
-            try expect(jumped && seen == Set(135...150) && abs(time - launched - 0.667) < 0.0001,
-                       "追逐时长、运动方向或逐帧覆盖不正确")
-            facts["chase_duration_ms"] = Int(((time - launched) * 1000).rounded())
+                       engine.frame.facing_left == (left ? 1 : 0), "靠近没有触发正确方向的蓄力首帧")
             facts["chase_input_reads"] = reads - before
-            try expect(engine.frame.rect == origin && engine.frame.idle && reads == before + 5 &&
-                       engine.frame.mood == mood && app.interaction == nil, "追逐未归位、额外读取指针或触发了交互")
-            try expect(left ? windowReads == windowsBefore :
-                       (engine.support == ledge.id && windowReads - windowsBefore == 4),
+            try finishPlay(20)
+            try expect(left ? windowReads == windowsBefore : (4...5).contains(windowReads - windowsBefore),
                        "追逐期间漏查承托或额外枚举窗口")
-            location = target(-450, -20)
-            for _ in 0..<80 where time - launched < 6 { try tick() }
-            try expect(reads == before + 5 && time - launched >= 6, "冷却期仍在采样")
-            app.trigger(.sit)
+
+            // 不移远、不重置宠物，落稳后直接轻晃。随后静止、跨屏和快速掠过都必须清空候选。
+            try wave(high: false)
+            try finishPlay(2)
+            try wave(high: true)
+            try finishPlay(20)
+            for _ in 0..<10 {
+                try sample(target(direction * 110, 16))
+                try expect(!playing(), "静止时再次发起追逐")
+            }
+            try expect(engine.pointerDelay == 180, "追逐后静止未降频")
+            try wave(high: false)
+            try finishPlay(2)
+            try sample(nil)
+            try sample(CGPoint(x: 100, y: 100))
+            for dx: CGFloat in [210, 96, -90, -208, -450] {
+                try sample(target(direction * dx, -24))
+                try expect(!playing(), "无效、跨屏或快速掠过时误触")
+            }
+            try wave(high: true)
             if !left {
-                // No valid exit. An unavailable point and an observation on
-                // another screen must not allow another near-only gesture.
-                try sample(nil)
-                try sample(CGPoint(x: 100, y: 100))
-                for dy: CGFloat in [-12, -36, -58] { try sample(target(-120, dy)) }
-                try expect(engine.frame.action != 20, "无效或跨屏样本冒充离远")
+                try finishPlay(20)
                 continue
             }
-            // The very first sample after cooldown is far away. This must
-            // re-arm the gesture even when the host has no pending point.
-            try sample(target(-450, -20))
-            try sample(target(-120, -12), after: 180)
-            try sample(target(-120, -36), after: 60)
-            try sample(target(-120, -58), after: 60)
-            try expect(engine.frame.action == 20, "同屏离远后直接回到近处没有重新触发")
             for _ in 0..<32 where engine.frame.tile < 143 { try tick() }
             let box = desktop.flip(app.panel.frame)
             let grip = try require((12..<88).first { row in
@@ -196,7 +218,7 @@ extension SelfTest {
             try mouse(.leftMouseUp, app, at: moved, after: 0.1)
             try expect(engine.frame.flying && app.gesture.deadline == nil, "追逐中拖放后残留点击")
         }
-        facts["chase_cases"] = ["near", "stationary", "left-96", "right-104-window", "cooldown", "same-screen-exit",
+        facts["chase_cases"] = ["near", "stationary", "left-96", "right-104-window", "repeat", "low", "high", "fast-pass", "same-screen-exit",
                                 "invalid", "sleep", "button", "menu", "chat", "hover", "double-click", "drag"]
     }
 }

@@ -40,7 +40,7 @@ extension SelfTest {
         let frame = app.engine.frame
         try observe(frame)
         let pixels = Int((frame.size * app.panel.backingScaleFactor).rounded())
-        try expect(app.pet.sprite === art.sprite(tile: Int(frame.tile), pixels: pixels) &&
+        try expect(app.pet.tile == frame.tile && app.pet.sprite === art.sprite(tile: Int(frame.tile), pixels: pixels) &&
                    app.pet.facingLeft == (frame.facing_left != 0), "实际绘制与引擎帧不一致")
         return try capture(app.pet)
     }
@@ -49,12 +49,12 @@ extension SelfTest {
         let frame = app.engine.frame
         let tile = Int(frame.tile)
         guard liveTiles[tile] == nil else { return }
-        try expect((15...20).contains(frame.action), "新动作意外中断")
+        try expect(frame.action == 2 || (15...20).contains(frame.action), "新动作意外中断")
         if !rendered { app.render() }
         let image = try capturePose(app)
         liveTiles[tile] = try require(image.cgImage, "实际动作绘制失败")
         let clip = Artwork.clips[Int(frame.action) - 1]
-        let pose = frame.action == 20 ? 8 : 3
+        let pose = frame.action == 20 ? 8 : (frame.action == 2 ? 2 : 3)
         if tile == clip.tiles.lowerBound + pose { try write(image, clip.id) }
     }
 
@@ -84,6 +84,7 @@ extension SelfTest {
     }
 
     func exportLiveTiles() throws {
+        try exportGrid(liveTiles, 4..<8, columns: 4, name: "swat")
         try exportGrid(liveTiles, 95..<151, columns: 8, name: "live-actions")
         try exportGrid(performanceTiles, 151..<223, columns: 12, name: "performances")
         facts["live_tiles"] = liveTiles.keys.sorted()
@@ -136,13 +137,16 @@ extension SelfTest {
         unknown.action = 99
         unknown.tile = 222
         try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
-        try expect(art.sprite(tile: 223, pixels: 96) == nil, "空白图格不可用于动画")
+        try expect(art.sprite(tile: 223, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
+                   pv_physical_tile(223) == .max, "越界逻辑格未被拒绝")
         try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
-        let lastCell = try require(art.sourceCell(223), "图集末格缺失")
-        let padding = try require(Sprite(tile: lastCell, side: 256), "图集末格解码失败")
-        try expect((0..<256).allSatisfy { y in
-            (0..<256).allSatisfy { padding.alpha(column: $0, row: y) == 0 }
-        }, "图集末格不是完全透明的")
+        let physical = Set((0..<Artwork.tileCount).map { pv_physical_tile(UInt32($0)) })
+        try expect(physical == Set(0..<216) && pv_physical_tile(95) == 94, "图集映射缺格或错位")
+        for tile in [46, 150, 162, 174, 186, 198, 210] {
+            let first = tile == 46 ? 0 : 95
+            let sprite = try require(art.sprite(tile: first, pixels: 192), "缺少复用格")
+            try expect(art.sprite(tile: tile, pixels: 192) === sprite, "收势 \(tile) 没有复用原图和命中数据")
+        }
         let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
@@ -190,6 +194,7 @@ extension SelfTest {
         try write(sheet, "actions")
         try expect(checked.count == 223, "图集帧数错误")
         facts["atlas_frames"] = checked.count
+        facts["physical_tiles"] = physical.count
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]
     }
@@ -253,10 +258,10 @@ extension SelfTest {
         let scale = upper.backingScaleFactor
         var transparent = 0
         var opaque = 0
-        let poses = [0, 114, 156, 193].flatMap { [($0, false), ($0, true)] }
+        let poses = [0, 46, 95, 114, 150, 156, 193].flatMap { [($0, false), ($0, true)] }
         for (tile, left) in poses {
             let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
-            pet.display(sprite: sprite, left: left)
+            pet.display(sprite: sprite, tile: UInt32(tile), left: left)
             upper.display()
             if !upper.isVisible { upper.orderFrontRegardless() }
             CATransaction.flush()
@@ -282,7 +287,7 @@ extension SelfTest {
         for tile in 0..<Artwork.tileCount {
             let retina = try require(art.sprite(tile: tile, pixels: 192), "2x 图块缺失")
             for left in [false, true] {
-                pet.display(sprite: retina, left: left)
+                pet.display(sprite: retina, tile: UInt32(tile), left: left)
                 let image = try capture(pet)
                 let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
                 var mismatch = 0

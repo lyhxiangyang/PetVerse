@@ -45,12 +45,17 @@ final class Artwork {
         }
         let id, version, facing, hit: String
         let schema, cell, columns, rows, baseline: Int
+        let cellMap: [Int]
         let actions: [Action]
 
         @MainActor func validate() throws {
-            guard schema == 1, id == "H.starmoon", version == "0.3.0",
+            guard schema == 2, id == "H.starmoon", version == "0.4.0",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 28, baseline == 250,
+                  cell == 256, columns == 8, rows == 27, baseline == 250,
+                  cellMap.count == Artwork.tileCount,
+                  cellMap.enumerated().allSatisfy({ tile, physical in
+                      (0..<(columns * rows)).contains(physical) && physical == pv_physical_tile(UInt32(tile))
+                  }),
                   actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
@@ -64,7 +69,7 @@ final class Artwork {
     }
 
     static let clips: [(id: String, tiles: Range<Int>, fps: Int, loop: Bool)] = [
-        ("idle.stand", 0..<4, 4, true), ("idle.sit", 4..<8, 4, true),
+        ("idle.stand", 0..<4, 4, true), ("touch.swat", 4..<8, 10, false),
         ("walk.edge", 8..<18, 24, true), ("touch.pat", 18..<25, 24, false),
         ("drag.hold", 25..<30, 24, true), ("fall", 30..<34, 24, true),
         ("h.glide", 34..<42, 24, true), ("land", 42..<47, 24, false),
@@ -81,7 +86,9 @@ final class Artwork {
     static let tileCount = clips.last!.tiles.upperBound
     let portrait: NSImage
     private let atlas: CGImage
+    private let cellMap: [Int]
     private var sprites: [Int: Sprite] = [:]
+    private var cacheOrder: [Int] = []
     private var pixelSide = 0
 
     init(directory: URL) throws {
@@ -90,6 +97,7 @@ final class Artwork {
             throw PetError.invalidArt
         }
         try manifest.validate()
+        cellMap = manifest.cellMap
         func source(_ file: String) -> CGImageSource? {
             CGImageSourceCreateWithURL(directory.appendingPathComponent(file) as CFURL, nil)
         }
@@ -100,7 +108,8 @@ final class Artwork {
               let properties = CGImageSourceCopyPropertiesAtIndex(atlasFile, 0, nil) as? [CFString: Any],
               properties[kCGImagePropertyPixelWidth] as? Int == manifest.cell * manifest.columns,
               properties[kCGImagePropertyPixelHeight] as? Int == manifest.cell * manifest.rows,
-              let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0, nil),
+              let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0,
+                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
               sheet.width == manifest.cell * manifest.columns, sheet.height == manifest.cell * manifest.rows,
               let portraitFile = source("portrait.png"),
               let photo = CGImageSourceCreateThumbnailAtIndex(portraitFile, 0, thumbnail as CFDictionary) else {
@@ -121,20 +130,22 @@ final class Artwork {
         return Int(frame.tile)
     }
 
-    func sourceCell(_ tile: Int) -> CGImage? {
-        let rect = CGRect(x: (tile % 8) * 256, y: (tile / 8) * 256, width: 256, height: 256)
-        return atlas.cropping(to: rect)
-    }
-
     func sprite(tile: Int, pixels: Int) -> Sprite? {
-        guard (0..<Self.tileCount).contains(tile), (1...512).contains(pixels) else { return nil }
+        guard cellMap.indices.contains(tile), (1...512).contains(pixels) else { return nil }
         if pixelSide != pixels {
             sprites.removeAll(keepingCapacity: true)
+            cacheOrder.removeAll(keepingCapacity: true)
             pixelSide = pixels
         }
-        if let cached = sprites[tile] { return cached }
-        guard let cell = sourceCell(tile), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
-        sprites[tile] = sprite
+        // 逻辑帧共用收势。绘制和命中使用同一份物理格，缩放后的像素最多缓存 4 MiB。
+        let index = cellMap[tile]
+        if let cached = sprites[index] { return cached }
+        let rect = CGRect(x: (index % 8) * 256, y: (index / 8) * 256, width: 256, height: 256)
+        guard let cell = atlas.cropping(to: rect), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
+        let limit = min(24, 4 * 1024 * 1024 / (pixels * pixels * 4))
+        if cacheOrder.count >= limit { sprites.removeValue(forKey: cacheOrder.removeFirst()) }
+        cacheOrder.append(index)
+        sprites[index] = sprite
         return sprite
     }
 }

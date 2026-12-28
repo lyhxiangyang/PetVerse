@@ -28,10 +28,12 @@ scratch="$(mktemp -d "$PWD/dist/mac/.build.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 bundle="$scratch/PetVerse.app"
 resources="$bundle/Contents/Resources"
-mkdir -p "$resources" "$bundle/Contents/MacOS"
+mkdir -p "$resources/starmoon" "$bundle/Contents/MacOS"
 cp apps/macos/Info.plist "$bundle/Contents/Info.plist"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-/usr/bin/ditto --norsrc --noextattr --noacl "$assets" "$resources/starmoon"
+for file in atlas.png manifest.json portrait.png; do
+  /usr/bin/ditto --norsrc --noextattr --noacl "$assets/$file" "$resources/starmoon/$file"
+done
 
 # Omit debug paths to static library objects before signing the executable.
 xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization -Xlinker -S \

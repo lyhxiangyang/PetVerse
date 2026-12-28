@@ -51,6 +51,7 @@ final class PetView: NSView {
     weak var input: PetInput?
     var onDraw: (() -> Void)?
     private(set) var sprite: Sprite?
+    private(set) var tile: UInt32 = 0
     private(set) var facingLeft = false
     var awaitingHighFive = false {
         didSet {
@@ -67,9 +68,12 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("坐着或趴下时，在身旁晃动鼠标会伸爪轻跃。移过身体会抬头，停留片刻可能举爪。举爪时单击或按下按钮回应击掌。平时单击抚摸，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以击掌、洗脸、伸懒腰、打滚、扇翅膀或打星星喷嚏。")
+        setAccessibilityHelp("小手出现时，点头耳可抚摸。正坐、趴下或抬头时，点鼻脸会打星星喷嚏，点肚子会打滚，点翅膀会扑翅，点爪子会轻拨。坐着或趴下时在身旁来回晃动鼠标，低处轻拨，高处跃起。悬停片刻可能举爪，此时单击或按下按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以点播动作。")
+        // activeAlways 不能与 cursorUpdate 组合。非激活时使用本地进入、移动和离开事件。
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
                                                             .mouseMoved, .mouseEnteredAndExited],
+                                       owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .inVisibleRect, .cursorUpdate],
                                        owner: self, userInfo: nil))
     }
 
@@ -82,7 +86,8 @@ final class PetView: NSView {
         return true
     }
 
-    func display(sprite: Sprite, left: Bool) {
+    func display(sprite: Sprite, tile: UInt32, left: Bool) {
+        self.tile = tile
         guard sprite !== self.sprite || left != facingLeft else { return }
         self.sprite = sprite
         facingLeft = left
@@ -119,6 +124,14 @@ final class PetView: NSView {
         sprite?.contains(local, in: bounds, left: facingLeft) == true
     }
 
+    /// 按下时锁定正在显示的逻辑帧。AppKit 原点在左下，左右镜像只在共享函数内做一次。
+    func touch(at local: CGPoint) -> PetEvent? {
+        guard containsBody(local) else { return nil }
+        let u = (local.x - bounds.minX) / bounds.width
+        let v = min(CGFloat(1).nextDown, (bounds.maxY - local.y) / bounds.height)
+        return PetEvent(rawValue: pv_touch_event(tile, facingLeft ? 1 : 0, u, v))
+    }
+
     private func track(_ event: NSEvent) {
         guard let window else { return }
         input?.petMouse(event, at: window.convertPoint(toScreen: event.locationInWindow))
@@ -126,6 +139,8 @@ final class PetView: NSView {
 
     // Entering the rectangular tracking area can be caused by the pet walking
     // under a stationary pointer. Only mouse movement can initiate a greeting.
+    override func mouseEntered(with event: NSEvent) { track(event) }
+    override func cursorUpdate(with event: NSEvent) { track(event) }
     override func mouseMoved(with event: NSEvent) { track(event) }
     override func mouseExited(with event: NSEvent) { track(event) }
     override func mouseDown(with event: NSEvent) {

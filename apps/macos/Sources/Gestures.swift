@@ -17,7 +17,7 @@ struct PetGesture {
     }
 
     enum Result: Equatable {
-        case none, pat, chat, drag(CGPoint), release(CGPoint)
+        case none, touch(PetEvent), chat, drag(CGPoint), release(CGPoint)
     }
 
     private struct Press {
@@ -25,23 +25,26 @@ struct PetGesture {
         let offset: CGPoint
         let limits: Limits
         let isSecond: Bool
+        let touch: PetEvent?
         var dragging = false
         var samples = PointerSamples()
     }
 
     private var press: Press?
-    private(set) var deadline: TimeInterval?
+    private var pending: (deadline: TimeInterval, touch: PetEvent?)?
+    var deadline: TimeInterval? { pending?.deadline }
+    var pendingTouch: PetEvent? { pending?.touch }
     var isDown: Bool { press != nil }
     var dragging: Bool { press?.dragging == true }
 
     mutating func down(at point: CGPoint, origin: CGPoint, time: TimeInterval,
-                       clickCount: Int, limits: Limits) -> Result {
+                       clickCount: Int, limits: Limits, touch: PetEvent? = .pat) -> Result {
         // clickCount accounts for both the system's timing and spatial slop.
         let second = clickCount >= 2 && deadline.map { time <= $0 } == true
-        let settle: Result = deadline != nil && !second ? .pat : .none
-        deadline = nil
+        let settle: Result = second ? .none : pendingTouch.map(Result.touch) ?? .none
+        pending = nil
         var next = Press(point: point, offset: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
-                         limits: limits, isSecond: second)
+                         limits: limits, isSecond: second, touch: touch)
         next.samples.add(point, time)
         press = next
         return settle
@@ -66,21 +69,21 @@ struct PetGesture {
             return .release(held.samples.velocity)
         }
         if held.isSecond { return .chat }
-        guard time.isFinite else { return .pat }
-        deadline = time + held.limits.doubleClick
+        guard time.isFinite else { return .none }
+        pending = (time + held.limits.doubleClick, held.touch)
         return .none
     }
 
     mutating func settle(at time: TimeInterval) -> Result {
         guard let deadline, time >= deadline else { return .none }
-        self.deadline = nil
-        return .pat
+        defer { pending = nil }
+        return pendingTouch.map(Result.touch) ?? .none
     }
 
     mutating func cancel() -> Bool {
         defer {
             press = nil
-            deadline = nil
+            pending = nil
         }
         return dragging
     }

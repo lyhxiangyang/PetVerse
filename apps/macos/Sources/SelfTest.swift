@@ -349,6 +349,7 @@ extension SelfTest {
     private func testInteraction(_ app: DesktopController) throws {
         let engine = app.engine
         func center() -> CGPoint { CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY) }
+        app.trigger(.stand)
         let mood = engine.frame.mood
         try mouse(.leftMouseDown, app, at: center())
         try expect(app.pet.pressed && engine.frame.mood == mood, "按下没有即时反馈或提前写入情绪")
@@ -380,12 +381,14 @@ extension SelfTest {
                    !bubble.view.subviews.contains(where: { ($0 as? NSTextField)?.isEditable == true }),
                    "互动按钮或输入方式错误")
         try export(bubble.view, "interaction")
-        var replyCounts: [Int] = []
+        var replyCounts: [Int] = [], seatedReplies = 0
         for (index, button) in bubble.view.choices.enumerated() {
             var replies = Set<String>()
             for n in 0..<4 {
                 button.performClick(nil)
                 try observe(engine.frame)
+                try expect([4, 15].contains(engine.frame.action), "对话切换到意外动作")
+                if engine.frame.action == 15 { seatedReplies += 1 }
                 let text = bubble.view.message
                 try expect(!text.isEmpty && text != InteractionView.welcome, "互动无回应")
                 replies.insert(text)
@@ -421,6 +424,8 @@ extension SelfTest {
         try mouse(.rightMouseDown, app, at: center())
         try expect(engine.frame.idle && app.gesture.deadline == nil, "右键误触抚摸")
         facts["unique_replies_per_button"] = replyCounts
+        try expect(seatedReplies == 7, "对话没有统一使用正坐")
+        facts["seated_replies"] = seatedReplies
         facts["interaction_cycles"] = cycles
     }
 
@@ -526,14 +531,35 @@ extension SelfTest {
         try mouse(.leftMouseUp, app, at: CGPoint(x: start.x + 48, y: start.y - 48), after: 0.075)
         try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
                    "释放位置没有包含最后一次位移")
-        try advance(400)
-        try expect(abs(engine.frame.x - 600) < 1 && abs(engine.frame.y - floor + 128) < 1,
+        // 按落地事件停止采样。保留上抛高度、水平上限，同时量出顶点后的滑翔速度。
+        let body = engine.frame.size * 5 / 6
+        var apex = engine.frame
+        var flightMS = 0, glideMS = 0
+        var descent: CGFloat = 0
+        while engine.frame.flying && flightMS < 5000 {
+            let prior = engine.frame
+            try advance(10)
+            flightMS += 10
+            let frame = engine.frame
+            if frame.y < apex.y { apex = frame }
+            try expect(frame.x >= prior.x && frame.x <= 400 + 5 * body, "斜甩反向或越过五身位")
+            if prior.action == 7 && frame.action == 7 && frame.y > prior.y {
+                glideMS += 10
+                descent += frame.y - prior.y
+            }
+        }
+        let speed = descent * 1000 / (body * CGFloat(max(1, glideMS)))
+        try expect(apex.x > 400 && apex.x < engine.frame.x && abs(apex.y - floor + 128) < 1,
                    "斜上甩未到达弧线顶点")
-        facts["arc_apex"] = [engine.frame.x, engine.frame.y]
-        try advance(401)
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 800) < 1 && engine.frame.y == floor,
-                   "斜甩落点错误")
+        try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body,
+                   "顶点后没有展翼慢滑")
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 400 - 5 * body) < 1 && engine.frame.y == floor,
+                   "斜甩没有滑到五身位落稳")
+        facts["arc_apex"] = [apex.x, apex.y]
+        facts["arc_flight_ms"] = flightMS
+        facts["glide_bodies_per_second"] = speed
         facts["arc_landing"] = [engine.frame.x, engine.frame.y]
+        let landedX = engine.frame.x
         try settle(engine)
 
         // Separate autonomous choices from the single manual interruption.
@@ -548,9 +574,9 @@ extension SelfTest {
             }
             try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
             let frame = engine.frame
-            try expect(![17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
+            try expect(![2, 17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
             if i <= 2392 {
-                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - 800) < 1 &&
+                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - landedX) < 1 &&
                            frame.y == floor, "落稳后自行移动")
             }
             if (22...26).contains(frame.action) && !(washAt..<washAt + 12).contains(i) {
