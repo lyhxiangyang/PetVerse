@@ -43,25 +43,36 @@ enum BubbleStyle: String, CaseIterable {
         }
     }
 
-    /// A named face can be absent, or installed without the glyphs in a nickname.
-    /// Leave system fallback to AppKit for mixed scripts and emoji.
-    func font(for text: String, size: CGFloat, compact: Bool = false) -> NSFont {
-        let faces: [String]
+    /// Use exact PostScript names. Family names can also match optional assets.
+    private var faces: [String] {
         switch self {
-        case .cloud: faces = ["STYuanti-SC-Bold", "Yuanti SC"]
-        case .ears:  faces = ["Wawati SC", "HanziPen SC", "Yuanti SC Bold"]
-        case .night: faces = ["Kaiti SC Bold", "STKaiti", "Songti SC Bold"]
-        case .note:  faces = ["Hannotate SC", "HanziPen SC", "Kaiti SC"]
-        case .burst: faces = ["PingFangSC-Semibold", "Yuanti SC Bold"]
-        case .mist:  faces = ["PingFangSC-Medium", "Hiragino Sans GB"]
+        case .cloud: ["STYuanti-SC-Bold", "STYuanti-SC-Regular"]
+        case .ears:  ["DFWaWaSC-W5", "HanziPenSC-W3", "STYuanti-SC-Bold"]
+        case .night: ["STKaitiSC-Bold", "STKaiti", "STSongti-SC-Bold"]
+        case .note:  ["HannotateSC-W5", "HanziPenSC-W3", "STKaitiSC-Regular"]
+        case .burst: ["PingFangSC-Semibold", "STYuanti-SC-Bold"]
+        case .mist:  ["PingFangSC-Medium", "HiraginoSansGB-W3"]
         }
+    }
+
+    // Keep only our candidates from the process's registered font list.
+    private static let localFaces = Set(allCases.flatMap(\.faces))
+        .intersection(CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? [])
+
+    func font(for text: String, size: CGFloat, compact: Bool = false) -> NSFont {
+        // Initialize the AppKit font bridge before returning a CTFont as NSFont.
+        let fallback = NSFont.systemFont(ofSize: size, weight: .medium)
         let chars = Array(text.utf16)
         var glyphs = [CGGlyph](repeating: 0, count: chars.count)
-        for face in (compact ? [] : faces) + ["PingFangSC-Medium"] {
-            if let font = NSFont(name: face, size: size),
-               CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) { return font }
+        let candidates = compact ? ["PingFangSC-Medium"] : faces + (self == .mist ? [] : ["PingFangSC-Medium"])
+        for face in candidates where Self.localFaces.contains(face) {
+            let font = CTFontCreateWithNameAndOptions(face as CFString, size, nil,
+                                                      [.preventAutoActivation, .preventAutoDownload])
+            // Core Text can return a substitute even when an exact face is unavailable.
+            if CTFontCopyPostScriptName(font) as String == face,
+               CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) { return font as NSFont }
         }
-        return .systemFont(ofSize: size, weight: .medium)
+        return fallback
     }
 
     var pointSize: CGFloat {
