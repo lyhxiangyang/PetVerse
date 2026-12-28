@@ -296,3 +296,191 @@ fn continuous_low_and_high_horizontal_play_can_run_pounce_and_reverse() {
         }
     }
 }
+
+const LOWER: PvWindow = PvWindow {
+    id: 82,
+    left: 36.,
+    top: 540.,
+    right: 964.,
+    bottom: 680.,
+};
+
+fn edge(size: u32, d: f64, inset: f64) -> PvWindow {
+    let s = f64::from(size);
+    let x = 400. + s * 0.5 + inset * d * body(s);
+    PvWindow {
+        id: 81,
+        left: if d < 0. { x } else { 120. },
+        right: if d > 0. { x } else { 840. },
+        top: 300.,
+        bottom: 480.,
+    }
+}
+
+#[test]
+fn a_miss_reaches_out_instead_of_fold_then_reopen_and_never_sits_in_air() {
+    let mut cases = 0;
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            for below in [false, true] {
+                for distance in [1.45, 1.9, 2.75, 3.2] {
+                    for inset in [0.5, 0.6] {
+                        for lower in [false, true] {
+                            let w = edge(size, d, inset);
+                            let mut p = placed(size, &[w]);
+                            let a = p.frame();
+                            let mut f = wave(&mut p, d * distance, below, 60);
+                            assert_eq!((f.action, f.tile, p.support()), (20, 135, 81));
+                            if lower {
+                                p.windows(&[LOWER, w]);
+                            }
+                            let mut last = a;
+                            let mut t = 0;
+                            let mut frames = vec![];
+                            let mut calls = 0;
+                            while f.action != 8 {
+                                assert!(matches!(f.action, 20 | 6 | 7));
+                                assert_eq!(p.support(), if t < 125 { 81 } else { 0 });
+                                assert!(f.y + f.size <= AREA.bottom);
+                                assert!(d * (f.x - last.x) >= -1e-8);
+                                assert!(
+                                    distance * body(a.size) - d * (f.x - a.x)
+                                        >= 0.66 * body(a.size) - 1e-8
+                                );
+                                if t >= 125 {
+                                    assert!((1..=16).contains(&f.next_ms));
+                                }
+                                if (334..=709).contains(&t) && last.tile != f.tile {
+                                    frames.push((t, f.tile));
+                                }
+                                if t < 709 {
+                                    calls += 1;
+                                }
+                                if t >= 391 {
+                                    assert!(f.y >= last.y);
+                                }
+                                if (150..=540).contains(&t) {
+                                    assert!(f.y < a.y);
+                                }
+                                t += f.next_ms;
+                                last = f;
+                                f = step(&mut p, f.next_ms);
+                                assert!(t < 4_000);
+                            }
+                            assert_eq!(
+                                frames,
+                                [
+                                    (334, 143),
+                                    (404, 144),
+                                    (473, 145),
+                                    (542, 235),
+                                    (584, 236),
+                                    (626, 237),
+                                    (667, 238),
+                                    (709, 34)
+                                ]
+                            );
+                            assert!(calls <= 50);
+                            assert_eq!(p.support(), if lower { 82 } else { 0 });
+                            assert_eq!(
+                                f.y,
+                                if lower {
+                                    540. - foot(a.size)
+                                } else {
+                                    AREA.floor(a.size)
+                                }
+                            );
+                            assert_eq!(step(&mut p, 350).action, 15);
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{cases} edge cases reached the floor or lower window");
+}
+
+#[test]
+fn an_actual_same_height_or_higher_ledge_catches_before_the_floor() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            for top in [230., 300.] {
+                let w = edge(size, d, 0.5);
+                let mut p = placed(size, &[w]);
+                let a = p.frame();
+                wave(&mut p, d * 3.2, false, 60);
+                let apex = step(&mut p, 375);
+                let neighbor = PvWindow {
+                    id: 83,
+                    top,
+                    ..LOWER
+                };
+                p.windows(&[neighbor, w, LOWER]);
+                assert_eq!((p.frame().x, p.frame().y), (apex.x, apex.y));
+                let mut f = apex;
+                let mut t = 375;
+                while f.action == 20 {
+                    t += f.next_ms;
+                    f = step(&mut p, f.next_ms);
+                    assert!(f.tile < 235);
+                }
+                assert_eq!((f.action, p.support(), f.y), (8, 83, top - foot(a.size)));
+                if top == 300. {
+                    assert_eq!(t, 625);
+                } else {
+                    assert!((375..625).contains(&t));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_outward_draw_detaches_and_uses_only_future_downward_crossings() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            let w = edge(size, d, 0.6);
+            let mut expected = None;
+            for tick in [1, 8, 16, 33, 60, 144, 1_000, 4_000] {
+                let mut p = placed(size, &[w]);
+                let a = p.frame();
+                for dx in [1.45, 2.10, 2.75] {
+                    feed(&mut p, a, 60, d * dx, 0.02);
+                }
+                assert_eq!(p.frame().action, 20);
+                let mut t = 0;
+                let mut frames = vec![];
+                for end in [125, 240, 375, 541, 542, 625, 709, 950, 1280, 2300, 2950] {
+                    while t < end {
+                        let dt = tick.min(end - t);
+                        step(&mut p, dt);
+                        t += dt;
+                    }
+                    let f = p.frame();
+                    frames.push((f, p.support()));
+                    match t {
+                        125 => p.windows(&[]),
+                        240 => p.windows(&[PvWindow {
+                            left: w.left + 15.,
+                            right: w.right - 15.,
+                            top: 370.,
+                            ..w
+                        }]),
+                        375 => p.windows(&[w, LOWER]),
+                        709 => p.windows(&[PvWindow { top: 304., ..LOWER }]),
+                        950 => p.windows(&[PvWindow { top: 340., ..w }, LOWER]),
+                        _ => (),
+                    }
+                    assert_eq!(step(&mut p, 0), f);
+                    if t <= 1_280 {
+                        assert_eq!(p.support(), 0);
+                    }
+                }
+                assert_eq!(p.support(), 82);
+                assert_eq!(p.frame().y, 540. - foot(a.size));
+                assert_eq!(expected.get_or_insert_with(|| frames.clone()), &frames);
+            }
+        }
+    }
+}

@@ -1,6 +1,6 @@
 use crate::PvFrame;
 use crate::action::{Action, HighFive};
-use crate::physics::{Bounds, Climb, Flight, Trip, body};
+use crate::physics::{Bounds, Climb, Flight, LEDGE_MS, MISS_MS, Trip, body};
 use crate::pointer::{Play, Pointer, TAKEOFF_MS};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
@@ -550,7 +550,7 @@ impl Pet {
                     | Mode::Travel { manual: false, .. }
                     | Mode::Idle(_)
                     | Mode::Play(_)
-            ) || matches!(self.mode, Mode::Air(f, _) if f.is_leap() && self.now - self.since < 417))
+            ) || matches!(self.mode, Mode::Air(f, _) if f.is_leap() && self.now - self.since < MISS_MS))
             && self.area.right - self.area.left >= self.size()
             && self.area.bottom - self.area.top >= self.size()
         {
@@ -984,11 +984,21 @@ impl Pet {
             Mode::Air(f, hit) if f.is_leap() => {
                 let until = hit.map_or(f.duration_ms, |c| c.ms);
                 let next = (until - age).min(16) as u32;
-                if age < 417 || until <= 500 {
+                if until <= LEDGE_MS || age < 209 {
                     age += TAKEOFF_MS;
                     (Action::Chase, next.min(Action::Chase.next_tile_ms(age)))
+                } else if age < MISS_MS {
+                    // 只在确定扑空时延长伸爪三拍。省去闭眼收腿的 146、147，
+                    // 仍用原来的位移时钟。每次直接唤醒到下一格或位移截止。
+                    let (tile, end) = match age {
+                        ..279 => (143, 279),
+                        279..348 => (144, 348),
+                        _ => (145, MISS_MS),
+                    };
+                    special_tile = Some(tile);
+                    (Action::Chase, next.min((end - age) as u32))
                 } else {
-                    age -= 417;
+                    age -= MISS_MS;
                     special_tile = Some(235 + (age * 24 / 1_000) as u32);
                     (Action::Fall, next.min(Action::Fall.next_tile_ms(age)))
                 }

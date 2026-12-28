@@ -25,6 +25,9 @@ impl Bounds {
 }
 
 const SPREAD_MS: u64 = 167;
+// 追扑的前三格蓄力完成后，飞行时钟从零开始。
+pub(crate) const MISS_MS: u64 = 417;
+pub(crate) const LEDGE_MS: u64 = 500;
 
 /// Round forward to a tick. A fractional display origin can turn an exact
 /// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
@@ -295,7 +298,7 @@ impl Flight {
 
     pub fn glide_at(self) -> u64 {
         match self.path {
-            Path::Leap(_) => 417 + SPREAD_MS,
+            Path::Leap(_) => MISS_MS + SPREAD_MS,
             Path::Drop { glide: true, .. } => SPREAD_MS,
             Path::Toss(toss) if toss.spread.is_finite() => crossing_ms(toss.spread),
             _ => u64::MAX,
