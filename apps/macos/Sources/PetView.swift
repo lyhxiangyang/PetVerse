@@ -6,6 +6,16 @@ final class PetPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    // A non-key panel can discard mouseMoved before it reaches its responder.
+    // This panel has a single content view, and never forwards through a hole.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .mouseMoved, let pet = contentView as? PetView {
+            pet.mouseMoved(with: event)
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
     init(view: NSView, passive: Bool = false) {
         super.init(contentRect: view.bounds, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -50,7 +60,10 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("单击摸摸头，双击互动，按住拖动。斜上甩出弧线，贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
+        setAccessibilityHelp("移过身体会抬头，单击摸摸头，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
+                                                            .mouseMoved, .mouseEnteredAndExited],
+                                       owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -92,7 +105,11 @@ final class PetView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        return sprite?.contains(local, in: bounds, left: facingLeft) == true ? self : nil
+        return containsBody(local) ? self : nil
+    }
+
+    func containsBody(_ local: CGPoint) -> Bool {
+        sprite?.contains(local, in: bounds, left: facingLeft) == true
     }
 
     private func track(_ event: NSEvent) {
@@ -100,6 +117,10 @@ final class PetView: NSView {
         input?.petMouse(event, at: window.convertPoint(toScreen: event.locationInWindow))
     }
 
+    // Entering the rectangular tracking area can be caused by the pet walking
+    // under a stationary pointer. Only mouse movement can initiate a greeting.
+    override func mouseMoved(with event: NSEvent) { track(event) }
+    override func mouseExited(with event: NSEvent) { track(event) }
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
             input?.showContextMenu(event)

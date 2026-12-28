@@ -22,6 +22,7 @@ final class DesktopController: NSObject, PetInput {
     private(set) var interaction: Surface<InteractionView>?
     private(set) var profile: Surface<ProfileCard>?
     private(set) var gesture = PetGesture()
+    private(set) var hoverPoint: CGPoint?
     private var menuBar: NSStatusItem?
     private var tick: Timer?
     private var singleClick: Timer?
@@ -52,6 +53,7 @@ final class DesktopController: NSObject, PetInput {
         desktop = testDesktop ?? .current()
         super.init()
         pet.input = self
+        panel.acceptsMouseMovedEvents = true
         pet.setAccessibilityLabel(engine.name)
         if let smoke {
             pet.onDraw = { smoke.draws += 1 }
@@ -143,6 +145,12 @@ final class DesktopController: NSObject, PetInput {
             if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
             pet.display(sprite: sprite, left: state.facing_left != 0)
         }
+        // A moving panel or a new silhouette can leave the pointer without
+        // receiving a mouseExited. Never initiate a hover from a render.
+        if let hoverPoint {
+            let point = offscreen ? panel.convertPoint(fromScreen: hoverPoint) : panel.mouseLocationOutsideOfEventStream
+            if !pet.containsBody(pet.convert(point, from: nil)) { endHover() }
+        }
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
@@ -216,11 +224,35 @@ final class DesktopController: NSObject, PetInput {
 
     // MARK: Gestures
 
+    private func endHover() {
+        guard hoverPoint != nil else { return }
+        hoverPoint = nil
+        engine.send(.pointerLeave)
+    }
+
+    private func mouseMoved(to screenPoint: CGPoint) {
+        let local = pet.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+        guard !gesture.isDown, gesture.deadline == nil, interaction == nil, profile == nil,
+              engine.frame.paused == 0, engine.frame.reduced == 0, pet.containsBody(local) else {
+            endHover()
+            return
+        }
+        let entering = hoverPoint == nil
+        hoverPoint = screenPoint
+        guard entering else { return }
+        let previous = engine.frame.action
+        engine.send(.pointerEnter)
+        if engine.frame.action != previous { render() }
+    }
+
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint) {
         guard !dormant, engine.frame.hasPet else { return }
         let point = desktop.flip(screenPoint)
         switch event.type {
+        case .mouseMoved: mouseMoved(to: screenPoint)
+        case .mouseExited: endHover()
         case .leftMouseDown:
+            endHover()
             if gesture.isDown { cancelGesture() }
             singleClick?.invalidate()
             singleClick = nil
@@ -284,6 +316,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func cancelGesture() {
+        endHover()
         captureCheck?.invalidate()
         captureCheck = nil
         releaseFlash?.invalidate()
@@ -342,6 +375,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func trigger(_ event: PetEvent) {
+        endHover()
         if event == .recover {
             closeInteraction()
             updateDisplays(offscreen ? desktop : .current(), recover: true)
@@ -487,6 +521,7 @@ final class DesktopController: NSObject, PetInput {
         if canAnimate {
             startClock()
         } else {
+            endHover()
             stopClock()
             feedback.stop()
         }

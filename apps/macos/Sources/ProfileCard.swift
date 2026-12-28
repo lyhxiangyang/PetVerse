@@ -4,14 +4,14 @@ import AppKit
 final class ProfileCard: NSView, NSTextFieldDelegate {
     enum Mode { case adopt, rename, help }
     private static let gestures = [
-        ("heart", "单击抚摸", "轻点一下，摸摸我的脑袋。"),
+        ("heart", "单击抚摸", "移近时我会抬头，轻点就能摸摸我。"),
         ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
         ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "拖高松手会展翅，斜上甩能画弧线。"),
-        ("ellipsis.circle", "右键菜单", "改名、调大小，或暂停自主活动。")
+        ("ellipsis.circle", "右键菜单", "让我走几步、小跑几步，或暂停活动。")
     ]
     private static let helpRows = gestures + [
         ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
-        ("moon.stars", "落在底边", "我会张望、拨星星，也会歇一会儿。")
+        ("macwindow", "窗口上沿", "从上方松手，我会落在露出的窗沿上。")
     ]
     let mode: Mode
     let nameField = NSTextField()

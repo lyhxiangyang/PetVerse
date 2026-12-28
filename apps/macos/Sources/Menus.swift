@@ -53,7 +53,8 @@ extension DesktopController: NSMenuDelegate {
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right")
             item("摸摸头", .event(.pat), symbol: "heart")
             item("走几步", .event(.walk), symbol: "pawprint")
-            if state.action == 2 {
+            item("小跑几步", .event(.run), symbol: "figure.run")
+            if state.idle && state.action != 1 {
                 item("站起来", .event(.stand), symbol: "arrow.up")
             } else {
                 item("坐下", .event(.sit), symbol: "arrow.down")
