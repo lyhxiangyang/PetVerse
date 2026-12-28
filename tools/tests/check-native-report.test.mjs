@@ -571,4 +571,5 @@ test('Windows 不接受缺少升级证据、降级的演出计数或不匹配的
   assert.throws(() => check({ upgraded: false, wine: true }), /upgraded/);
   writeFileSync(join(dir, 'extra.png'), png);
   assert.throws(check, /root PNG count/);
+  assert.throws(() => check({ upgraded: false }), /root PNG count/);
 });

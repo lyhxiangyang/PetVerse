@@ -466,7 +466,7 @@ export function checkDefault(file, mac) {
     });
   } else {
     fields(r, {
-      passed: true, abi: 1, hidden: true, upgraded: true, reopens: 3, actions: s.codes.length,
+      passed: true, abi: 1, hidden: true, reopens: 3, actions: s.codes.length,
       tiles: s.actionFrames.length, swatTiles: s.swats.length, performanceTiles: s.shows.length,
       replies: s.replies.reduce((a, b) => a + b), panels: 5, clockTestMs: 360000, pngs: winPreviews.length,
       zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
@@ -479,6 +479,9 @@ export function checkDefault(file, mac) {
   checkPreviews(directory, mac ? macPreviews : winPreviews);
   if (!mac) assert.equal(pngNames(directory).size, r.pngs, 'Windows root PNG count');
   checkProactiveImages(join(directory, 'proactive'), mac, s.proactive, manual);
+  // Check the native SQLite migration last so a compatible host that lacks
+  // it still exercises all other gates on its original, unmodified report.
+  if (!mac) assert.equal(r.upgraded, true, 'upgraded');
 }
 
 const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
