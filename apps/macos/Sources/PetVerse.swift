@@ -87,16 +87,17 @@ enum PetVerse {
     @MainActor static func main() {
         let args = CommandLine.arguments
         let app = NSApplication.shared
-        if args.contains("--self-test") {
+        let windowsOnly = args.contains("--self-test-windows")
+        if args.contains("--self-test") || windowsOnly {
             // This route never constructs the delegate or evaluates the user's
             // Application Support URL, including on failure.
             _ = app.setActivationPolicy(.prohibited)
             app.finishLaunching()
-            let output = args.count == 3 && args[1] == "--self-test"
+            let output = args.count == 3 && ["--self-test", "--self-test-windows"].contains(args[1])
                 ? URL(fileURLWithPath: args[2], isDirectory: true)
                 : FileManager.default.temporaryDirectory.appendingPathComponent("PetVerse-preview-\(UUID())")
             do {
-                try SelfTest.run(output: output)
+                try SelfTest.run(output: output, windowsOnly: windowsOnly)
                 return
             } catch {
                 FileHandle.standardError.write(Data("PetVerse 自测失败：\(error.localizedDescription)\n".utf8))

@@ -45,6 +45,36 @@ extension SelfTest {
         try write(canvas, "interaction-with-pet")
     }
 
+    /// A schematic of the simulated ledges with the actual rendered pose.
+    func exportWindow(_ pet: PetView, frame: PvFrame, windows: [PvWindow], reference: CGRect, name: String) throws {
+        let animal = try require(capture(pet).cgImage, "窗口场景桌宠绘制失败")
+        let canvas = try bitmap(CGSize(width: 600, height: 360))
+        let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "窗口场景预览失败")
+        let cg = context.cgContext
+        func local(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX - reference.minX + 54, y: 210 - (rect.maxY - reference.minY),
+                   width: rect.width, height: rect.height)
+        }
+        cg.setFillColor(NSColor(hex: 0xF1ECFA).cgColor)
+        cg.fill(CGRect(origin: .zero, size: canvas.size))
+        for (index, window) in windows.reversed().enumerated() {
+            let rect = local(CGRect(x: window.left, y: window.top, width: window.right - window.left,
+                                    height: window.bottom - window.top))
+            let outline = CGPath(roundedRect: rect, cornerWidth: 12, cornerHeight: 12, transform: nil)
+            cg.addPath(outline)
+            cg.setFillColor(NSColor(hex: index == 0 ? 0xFFFDF7 : 0xEEEFFA).cgColor)
+            cg.setStrokeColor(NSColor(hex: 0x9283B4).cgColor)
+            cg.drawPath(using: .fillStroke)
+            for (i, color) in [0xDE797E, 0xF4BA59, 0x6EBE99].enumerated() {
+                cg.setFillColor(NSColor(hex: color).cgColor)
+                cg.fillEllipse(in: CGRect(x: rect.minX + 15 + CGFloat(i * 18), y: rect.maxY - 22,
+                                          width: 10, height: 10))
+            }
+        }
+        cg.draw(animal, in: local(frame.rect))
+        try write(canvas, name)
+    }
+
     func testSprites() throws {
         var unknown = PvFrame()
         unknown.action = 99

@@ -14,6 +14,9 @@ final class DesktopController: NSObject, PetInput {
     let feedback = Feedback()
     let offscreen: Bool
     private let smoke: SmokeProbe?
+    private let readWindows: (CGRect) -> [PvWindow]
+    private var lastSnapshot: TimeInterval?
+    private var trackingUntil: TimeInterval = 0
     private(set) var desktop: Desktop
     private(set) var display: Desktop.Display?
     private(set) var interaction: Surface<InteractionView>?
@@ -31,15 +34,21 @@ final class DesktopController: NSObject, PetInput {
     private var stopped = false
     private var dormant: Bool { sleeping || inactiveSession || stopped || display == nil }
     var ticking: Bool { tick?.isValid == true }
-    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private var now: TimeInterval { engine.uptime() }
 
     /// The test harness supplies a synthetic desktop and never presents a surface.
-    init(engine: Engine, art: Artwork, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil) {
+    init(engine: Engine, art: Artwork, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
+         testWindows: ((CGRect) -> [PvWindow])? = nil) {
         self.engine = engine
         self.art = art
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
+        if offscreen || smoke != nil {
+            readWindows = testWindows ?? { _ in [] }
+        } else {
+            readWindows = { WindowSnapshot.current(in: $0) }
+        }
         desktop = testDesktop ?? .current()
         super.init()
         pet.input = self
@@ -94,6 +103,8 @@ final class DesktopController: NSObject, PetInput {
         if engine.frame.hasPet && (recover || (previous != nil && previous != next.id)) {
             engine.send(.recover)
         }
+        // A Space or display change can invalidate a support while next_ms is 0.
+        lastSnapshot = nil
         if let profile {
             let frame = profile.panel.frame
             if !desktop.displays.contains(where: { $0.usable.contains(frame) }) {
@@ -103,10 +114,15 @@ final class DesktopController: NSObject, PetInput {
         render()
     }
 
-    /// Render only changed pose/scale/position. The core alone decides whether
-    /// another wakeup is needed. Retain an existing animation timer during drags.
+    /// Render only changed pose/scale/position. Retain the animation timer during drags.
     func render(keepClock: Bool = false) {
         guard !dormant, engine.frame.hasPet else { stopClock(); return }
+        if windowInterval != nil {
+            if lastSnapshot == nil { refreshWindows() }
+        } else {
+            lastSnapshot = nil
+            trackingUntil = 0
+        }
         let state = engine.frame
         var target = desktop.flip(state.rect)
         if smoke?.active == true {
@@ -143,12 +159,34 @@ final class DesktopController: NSObject, PetInput {
 
     private var canAnimate: Bool { smoke?.active == true || panel.occlusionState.contains(.visible) }
 
+    // Share one wakeup with animation. Flat ground adds no timer. While riding
+    // a window, briefly sample faster after it actually moved under the pet.
+    private var windowInterval: TimeInterval? {
+        if engine.frame.flying { return 0.1 }
+        guard engine.support != 0 else { return nil }
+        return now < trackingUntil ? 0.1 : 0.25
+    }
+
+    private func refreshWindows() {
+        guard !dormant, let display else { return }
+        let previous = engine.frame.rect
+        engine.windows(readWindows(desktop.flip(display.usable)))
+        lastSnapshot = now
+        if engine.support != 0 && previous != engine.frame.rect { trackingUntil = now + 0.5 }
+    }
+
+    var nextWake: TimeInterval? {
+        guard !dormant, engine.frame.hasPet, !gesture.isDown || gesture.dragging else { return nil }
+        let animation = engine.frame.next_ms == 0 ? nil : Double(engine.frame.next_ms) / 1000
+        guard let interval = windowInterval, let lastSnapshot else { return animation }
+        let remaining = max(0.001, lastSnapshot + interval - now)
+        return min(animation ?? remaining, remaining)
+    }
+
     private func startClock() {
         stopClock()
-        guard !offscreen, !dormant, engine.frame.hasPet, engine.frame.next_ms > 0,
-              !gesture.isDown || gesture.dragging, canAnimate else { return }
         lastStep = now
-        let interval = Double(engine.frame.next_ms) / 1000
+        guard !offscreen, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: nil, repeats: false)
         timer.tolerance = interval >= 0.2 ? 0.015 : 0.001
@@ -160,8 +198,19 @@ final class DesktopController: NSObject, PetInput {
         tick = nil
         guard !dormant, canAnimate else { return }
         smoke?.advances += 1
+        advanceFrame()
+    }
+
+    func advanceFrame() {
+        guard nextWake != nil else { return }
         let dt = max(0, min((now - lastStep) * 1000, Double(UInt32.max)))
-        engine.step(UInt32(dt.rounded()))
+        // Update airborne obstacles before crossing the ledge. On a support,
+        // advance the old pose first so a newly triggered fall starts at t=0.
+        let due = windowInterval.map { now + 0.0005 >= (lastSnapshot ?? 0) + $0 } ?? false
+        let airborne = engine.frame.flying
+        if due && airborne { refreshWindows() }
+        if engine.frame.next_ms > 0 { engine.step(UInt32(dt.rounded())) }
+        if due && !airborne { refreshWindows() }
         render()
     }
 
@@ -228,6 +277,7 @@ final class DesktopController: NSObject, PetInput {
             engine.drag(to: origin)
             render(keepClock: continuing)
         case .release(let velocity):
+            refreshWindows()
             engine.release(velocity: velocity)
             render()
         }
@@ -243,6 +293,7 @@ final class DesktopController: NSObject, PetInput {
         pet.pressed = false
         let wasDown = gesture.isDown
         if gesture.cancel() {
+            refreshWindows()
             engine.cancelDrag()
             render()
         } else if wasDown {

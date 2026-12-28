@@ -42,7 +42,7 @@ extension PvFrame {
 @MainActor
 final class Engine {
     private let handle: UnsafeMutableRawPointer
-    private let uptime: () -> TimeInterval
+    let uptime: () -> TimeInterval
     private var stationarySince: TimeInterval?
     private(set) var frame = PvFrame()
 

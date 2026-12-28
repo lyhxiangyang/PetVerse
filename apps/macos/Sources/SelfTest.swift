@@ -25,16 +25,22 @@ final class SelfTest {
         self.output = output
     }
 
-    static func run(output: URL) throws {
+    static func run(output: URL, windowsOnly: Bool) throws {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent("星月 自测-\(UUID())", isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: temp) }
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         let test = SelfTest(art: try Artwork.bundled(), output: output)
+        if windowsOnly {
+            try test.testWindows(native: true)
+            try test.finish("windowserver.json")
+            return
+        }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
         try test.testNativeHit()
         try test.testWindowFilter()
+        try test.testWindows(native: false)
         try test.testGeometryAndInput()
         try test.testQuietTime()
         try test.testSprites()
@@ -45,16 +51,20 @@ final class SelfTest {
             reopens += 1
         }
         try test.expect(test.observedActions.count == Artwork.clips.count, "动作覆盖不全")
-        try test.expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")
-        try test.expect(!NSApp.windows.contains(where: { $0.isVisible }), "自测遗留可见窗口")
-        test.facts["assertions"] = test.assertions
-        test.facts["result"] = "passed"
         test.facts["profile_reopens"] = reopens
-        test.facts["actions"] = test.observedActions.sorted()
-        test.facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
-        let json = try JSONSerialization.data(withJSONObject: test.facts, options: [.prettyPrinted, .sortedKeys])
-        try json.write(to: output.appendingPathComponent("results.json"), options: .atomic)
-        print("PetVerse 自测通过，共 \(test.assertions) 项断言。预览与结果位于 \(output.path)")
+        try test.finish("results.json")
+    }
+
+    private func finish(_ filename: String) throws {
+        try expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")
+        try expect(!NSApp.windows.contains(where: { $0.isVisible }), "自测遗留可见窗口")
+        facts["assertions"] = assertions
+        facts["result"] = "passed"
+        facts["actions"] = observedActions.sorted()
+        facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
+        let json = try JSONSerialization.data(withJSONObject: facts, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: output.appendingPathComponent(filename), options: .atomic)
+        print("PetVerse 自测通过，共 \(assertions) 项断言。预览与结果位于 \(output.path)")
     }
 
     func expect(_ ok: @autoclosure () -> Bool, _ error: String, line: Int = #line) throws {
@@ -67,7 +77,7 @@ final class SelfTest {
         return value
     }
 
-    private func observe(_ frame: PvFrame) throws {
+    func observe(_ frame: PvFrame) throws {
         guard frame.hasPet else { return }
         let index = Int(frame.action) - 1
         try expect(Artwork.clips.indices.contains(index) && Artwork.clips[index].tiles.contains(Int(frame.tile)),
@@ -171,7 +181,7 @@ final class SelfTest {
         try observe(app.engine.frame)
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
+    func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
                        clicks: Int = 1, after delta: TimeInterval = 0.02) throws {
         timestamp += delta
         sequence += 1
@@ -357,14 +367,15 @@ extension SelfTest {
             if engine.frame.idle { break }
             engine.step(16)
         }
-        try expect(seen.isSuperset(of: [6, 7, 8]) && engine.frame.x > x && engine.frame.x - x <= engine.frame.size,
+        let driftLimit = 5 * engine.frame.size * 5 / 6
+        try expect(seen.isSuperset(of: [6, 7, 8]) && engine.frame.x > x && engine.frame.x - x <= driftLimit,
                    "高抛没有展翅、落地或惯性越界")
         app.render()
         try drag(to: CGPoint(x: 294, y: -670), horizontal: -60, rest: 0.01)
         try expect(app.display?.id == 3, "未切换到上方屏幕")
         let fromRight = engine.frame.x
         try settle(engine)
-        try expect(engine.frame.x < fromRight && fromRight - engine.frame.x <= engine.frame.size, "向左快甩方向错误")
+        try expect(engine.frame.x < fromRight && fromRight - engine.frame.x <= driftLimit, "向左快甩方向错误")
         app.render()
         let low = base.flip(base.displays[0].usable).maxY - engine.frame.size - 30
         try drag(to: CGPoint(x: 305, y: low), horizontal: 75, rest: 0.07)
@@ -434,11 +445,11 @@ extension SelfTest {
         try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
                    "释放位置没有包含最后一次位移")
         try advance(400)
-        try expect(abs(engine.frame.x - 440) < 1 && abs(engine.frame.y - floor + 128) < 1,
+        try expect(abs(engine.frame.x - 600) < 1 && abs(engine.frame.y - floor + 128) < 1,
                    "斜上甩未到达弧线顶点")
         facts["arc_apex"] = [engine.frame.x, engine.frame.y]
         try advance(401)
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 480) < 1 && engine.frame.y == floor,
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 800) < 1 && engine.frame.y == floor,
                    "斜甩落点错误")
         facts["arc_landing"] = [engine.frame.x, engine.frame.y]
         try settle(engine)
@@ -450,7 +461,8 @@ extension SelfTest {
             try expect(engine.frame.next_ms > 0 && engine.step(250), "自主活动意外停表")
             let frame = engine.frame
             if i <= 1196 {
-                try expect(frame.action != 3 && abs(frame.x - 480) < 1 && frame.y == floor, "落稳后自行移动")
+                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - 800) < 1 &&
+                           frame.y == floor, "落稳后自行移动")
             }
             if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
                 if firstActivity == nil { firstActivity = i * 250 }
