@@ -113,7 +113,7 @@ function series(values, targets, tolerance, field) {
   targets.forEach((target, i) => near(values[i], target, tolerance, `${field}[${i}]`));
 }
 
-function checkLife(life) {
+function checkLife(life, mac) {
   assert.ok(life && typeof life === 'object' && !Array.isArray(life), 'expected a life object');
   fields(life, {
     api: 1, bytes: 48, days: [1, 90, 91, 365, 366, 366], phases: [1, 1, 2, 2, 3, 3],
@@ -122,6 +122,23 @@ function checkLife(life) {
     resumed: true, long_name_fits: true,
   }, 'life.');
   near(life.reunion_dx, 0, 1e-6, 'life.reunion_dx');
+  // The hosts drive these scenarios with injected clocks and local test events.
+  if (mac) {
+    fields(life, {
+      unlock_reunions: {
+        wakeFirst: true, unlockFirst: true, deadline: true, late: false, longLock: false, lockOnly: false,
+        shortSleep: false, rollback: false, darkUnlock: false, hidden: false, hideAfterWake: false,
+        fullscreen: false, fullscreenOnUnlock: false, noDisplay: false, paused: false, reduced: false,
+        sleepAgain: false, writeFailure: false,
+      },
+      reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
+      display_sleep_reunions: [false, false, true],
+    }, 'life.');
+  } else {
+    fields(life, {
+      locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
+    }, 'life.');
+  }
 }
 
 function checkGlide(r, mac) {
@@ -177,7 +194,7 @@ export function checkDefault(file, mac) {
     physical_tiles: s.used.length, transition_tiles: s.transitions.length, transition_seen: s.transitions,
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
-  checkLife(r.life);
+  checkLife(r.life, mac);
   checkGlide(r, mac);
   if (mac) {
     fields(r, {
