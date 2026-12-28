@@ -1382,8 +1382,8 @@ void SelfTest::bubbles() {
             if (longName && dpi == 192) {
                 app.testCalendar_.unixMs = 253402300799999LL;
                 click(Command::Joke);
-                const Monitor small{nullptr, {0, 0, 360, 480}, scale};
-                panel.position(small, {256, 0}, 104);
+                const Monitor compactMonitor{nullptr, {0, 0, 360, 480}, scale};
+                panel.position(compactMonitor, {256, 0}, 104);
                 require(life().days >= 1000000 && panel.below_ && panel.statusFits_ &&
                         panel.status_.find(L"喜欢被摸摸") != std::wstring::npos &&
                         !panel.nameFits_ && GetWindowRect(panel.window(), &card) &&
