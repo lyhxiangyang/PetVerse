@@ -36,7 +36,7 @@ extension SelfTest {
 
     /// No tile selection here. The running core chooses a pose, the controller
     /// renders it, and the test retains the first actual drawing of each tile.
-    private func capturePose(_ app: DesktopController) throws -> NSBitmapImageRep {
+    func capturePose(_ app: DesktopController) throws -> NSBitmapImageRep {
         let frame = app.engine.frame
         try observe(frame)
         let pixels = Int((frame.size * app.panel.backingScaleFactor).rounded())
@@ -47,8 +47,9 @@ extension SelfTest {
 
     func sampleLiveTile(_ app: DesktopController, rendered: Bool = false) throws {
         let frame = app.engine.frame
+        try observe(frame)
         let tile = Int(frame.tile)
-        guard liveTiles[tile] == nil else { return }
+        guard !Artwork.transitionTiles.contains(tile), liveTiles[tile] == nil else { return }
         try expect(frame.action == 2 || (15...20).contains(frame.action), "新动作意外中断")
         if !rendered { app.render() }
         let image = try capturePose(app)
@@ -60,8 +61,9 @@ extension SelfTest {
 
     func samplePerformance(_ app: DesktopController) throws {
         let frame = app.engine.frame
+        try observe(frame)
         let tile = Int(frame.tile)
-        guard performanceTiles[tile] == nil else { return }
+        guard !Artwork.transitionTiles.contains(tile), performanceTiles[tile] == nil else { return }
         try expect((21...26).contains(frame.action) && frame.size == 96, "表演中断或尺寸不对")
         let image = try capturePose(app)
         performanceTiles[tile] = try require(image.cgImage, "无法导出表演姿势")
@@ -141,13 +143,24 @@ extension SelfTest {
         let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
         let manifest = try require(try JSONSerialization.jsonObject(with: data) as? [String: Any], "缺少 manifest")
         let original = try require(manifest["cellMap"] as? [Int], "缺少物理格映射")
+        let transitions = try require(manifest["transitions"] as? [[String: Any]], "缺少过渡定义")
         var wrong = original
         wrong.swapAt(95, 96)
-        let errors: [(String, Any)] = [
-            ("schema", 1), ("rows", 28), ("cellMap", Array(original.dropLast())),
-            ("cellMap", wrong), ("cellMap", [216] + original.dropFirst()),
-            ("cellMap", [-1] + original.dropFirst()), ("cellMap", NSNull())
+        var swapped = original
+        swapped.swapAt(223, 230)
+        var errors: [(String, Any)] = [
+            ("schema", 1), ("version", "0.4.0"), ("rows", 27), ("cellMap", Array(original.dropLast())),
+            ("cellMap", wrong), ("cellMap", swapped), ("cellMap", [224] + original.dropFirst()),
+            ("cellMap", [-1] + original.dropFirst()), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", Array(transitions.reversed()))
         ]
+        for key in ["id", "start", "count", "fps"] {
+            for i in transitions.indices {
+                var changed = transitions
+                changed[i][key] = key == "id" ? "未知" : 0
+                errors.append(("transitions", changed))
+            }
+        }
         for (key, value) in errors {
             var broken = manifest
             broken[key] = value
@@ -162,15 +175,30 @@ extension SelfTest {
     }
 
     func testSprites() throws {
-        var unknown = PvFrame()
-        unknown.action = 99
-        unknown.tile = 222
-        try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
-        try expect(art.sprite(tile: 223, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
-                   pv_physical_tile(223) == .max, "越界逻辑格未被拒绝")
+        var frame = PvFrame()
+        frame.next_ms = 42
+        for action in 0...27 {
+            frame.action = UInt32(action)
+            for tile in 0...231 {
+                frame.tile = UInt32(tile)
+                let valid = (1...26).contains(action) &&
+                    (Artwork.clips[action - 1].tiles.contains(tile) || (223...230).contains(tile))
+                try expect(Artwork.tile(for: frame) == (valid ? tile : nil), "动作 \(action) 错误地接受或拒绝了格 \(tile)")
+            }
+        }
+        frame.action = 15
+        frame.tile = 223
+        frame.reduced = 1
+        try expect(Artwork.tile(for: frame) == nil, "减弱动效仍显示了过渡格")
+        frame.reduced = 0
+        frame.next_ms = 0
+        try expect(Artwork.tile(for: frame) == nil, "停在了过渡格")
+        try expect(art.sprite(tile: 231, pixels: 96) == nil && art.sprite(tile: -1, pixels: 96) == nil &&
+                   pv_physical_tile(231) == .max, "越界逻辑格未被拒绝")
         try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
         let physical = Set((0..<Artwork.tileCount).map { pv_physical_tile(UInt32($0)) })
-        try expect(physical == Set(0..<216) && pv_physical_tile(95) == 94, "图集映射缺格或错位")
+        try expect(physical == Set(0..<224) && pv_physical_tile(95) == 94 &&
+                   (223...230).map { pv_physical_tile($0) } == Array(216...223), "图集映射缺格或错位")
         for tile in [46, 150, 162, 174, 186, 198, 210] {
             let first = tile == 46 ? 0 : 95
             let sprite = try require(art.sprite(tile: first, pixels: 192), "缺少复用格")
@@ -221,8 +249,11 @@ extension SelfTest {
             }
         }
         try write(sheet, "actions")
-        try expect(checked.count == 223, "图集帧数错误")
-        facts["atlas_frames"] = checked.count
+        let actions = checked.subtracting(Artwork.transitionTiles)
+        let transitions = checked.intersection(Artwork.transitionTiles)
+        try expect(actions == Set(0..<223) && transitions == Set(223...230), "图集动作格或过渡格缺失")
+        facts["atlas_frames"] = actions.count
+        facts["transition_tiles"] = transitions.count
         facts["physical_tiles"] = physical.count
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]
@@ -276,7 +307,7 @@ extension SelfTest {
         // inserting the sprite. No hit on the sprite itself is ever retried.
         CATransaction.flush()
         let deadline = ProcessInfo.processInfo.systemUptime + 2
-        let points = samples.flatMap { $0 }
+        let points = samples.flatMap { $0 } + samples.map { CGPoint(x: $0[1].x, y: $0[1].y - 16) }
         while !points.allSatisfy({ target($0) == lower.windowNumber }) {
             guard ProcessInfo.processInfo.systemUptime < deadline else {
                 throw PetError.test("WindowServer 未能建立自有测试层，尚未开始透明命中检测")
@@ -287,7 +318,7 @@ extension SelfTest {
         let scale = upper.backingScaleFactor
         var transparent = 0
         var opaque = 0
-        let poses = [0, 46, 95, 114, 150, 156, 193].flatMap { [($0, false), ($0, true)] }
+        let poses = ([0, 46, 95, 114, 150, 156, 193] + Artwork.transitionTiles).flatMap { [($0, false), ($0, true)] }
         for (tile, left) in poses {
             let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
             pet.display(sprite: sprite, tile: UInt32(tile), left: left)
@@ -296,8 +327,9 @@ extension SelfTest {
             CATransaction.flush()
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.16))
             for (i, pair) in samples.enumerated() {
-                for (index, point) in pair.enumerated() {
+                for (index, sample) in pair.enumerated() {
                     let body = index == 1
+                    let point = body && (223...226).contains(tile) ? CGPoint(x: sample.x, y: sample.y - 16) : sample
                     try expect((pet.hitTest(point) === pet) == body, "自有视图逐像素命中错误")
                     let actual = target(point)
                     let owner = actual == upper.windowNumber ? "桌宠" : (actual == lower.windowNumber ?
@@ -331,6 +363,8 @@ extension SelfTest {
                                                         y: CGFloat(size) - (CGFloat(row) + 0.5) / CGFloat(scale))
                                     let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
                                     if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
+                                    if Artwork.transitionTiles.contains(tile) &&
+                                        pet.touch(at: point) != (drawn ? .pat : nil) { mismatch += 1 }
                                     compared += 1
                                 }
                             }

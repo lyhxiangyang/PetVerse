@@ -90,8 +90,7 @@ final class SelfTest {
 
     func observe(_ frame: PvFrame) throws {
         guard frame.hasPet else { return }
-        let index = Int(frame.action) - 1
-        try expect(Artwork.clips.indices.contains(index) && Artwork.clips[index].tiles.contains(Int(frame.tile)),
+        try expect(Artwork.tile(for: frame) == Int(frame.tile),
                    "动作 \(frame.action) 和图块 \(frame.tile) 不匹配")
         observedActions.insert(frame.action)
     }

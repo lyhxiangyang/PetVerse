@@ -83,7 +83,8 @@ final class Engine {
         var newFrame = PvFrame()
         guard pv_step(handle, milliseconds, &newFrame) == 0,
               newFrame.x.isFinite, newFrame.y.isFinite, newFrame.size.isFinite,
-              !newFrame.hasPet || newFrame.size == 96 || newFrame.size == 104 else {
+              !newFrame.hasPet || ((newFrame.size == 96 || newFrame.size == 104) &&
+                                   Artwork.tile(for: newFrame) != nil) else {
             frame.next_ms = 0
             return false
         }
