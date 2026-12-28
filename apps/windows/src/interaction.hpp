@@ -12,7 +12,8 @@ enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
     Hover = 14, Leave, Run,
     // Native panel and tray commands must never overlap public core events.
-    Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
+    Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke,
+    Speak, IdleTime, Goodnight, Mute, Examples
 };
 
 constexpr int id(Command command) { return static_cast<int>(command); }

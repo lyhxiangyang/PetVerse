@@ -118,7 +118,7 @@ pub(super) unsafe extern "C" fn pv_open_pack(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
+pub(super) unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
     if out.is_null() || ctx.is_null() {
         return INVALID;
     }
@@ -129,7 +129,7 @@ unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
+pub(super) unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
     if ctx.is_null() {
         return INVALID;
     }
@@ -138,6 +138,7 @@ unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
             return INVALID;
         }
         if s.pet.as_mut().is_some_and(|p| p.perform(index as usize)) {
+            s.contact(false);
             0
         } else {
             REJECTED
@@ -153,7 +154,24 @@ pub(super) struct Ticket {
     touch: Touch,
 }
 
+// Shared namespace prevents a speech receipt from ever being a touch.
+pub(super) fn next_token() -> Option<u64> {
+    static SERIAL: AtomicU64 = AtomicU64::new(0x1_0001_0000);
+    SERIAL
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        .ok()
+}
+
 impl Session {
+    pub(super) fn pending_touch(&self) -> bool {
+        self.pet.as_ref().is_some_and(|p| {
+            self.tickets
+                .iter()
+                .flatten()
+                .any(|t| t.revision == p.revision && t.support == p.support())
+        })
+    }
+
     fn take_ticket(&mut self, token: u64) -> Option<Ticket> {
         self.tickets
             .iter_mut()
@@ -198,10 +216,7 @@ impl Session {
             Touch::Accept,
         );
         // Keep even the first ticket outside legacy command and menu ranges.
-        static SERIAL: AtomicU64 = AtomicU64::new(0x1_0001_0000);
-        let token = SERIAL
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            .ok()?;
+        let token = next_token()?;
         *slot = Some(Ticket {
             token,
             touch,
@@ -212,6 +227,7 @@ impl Session {
         // The native leave event, if sent immediately afterward, is idempotent.
         pet.hover(false);
         pet.cancel_reunion();
+        self.check_speech();
         Some(token)
     }
 }
@@ -251,6 +267,7 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
             return REJECTED;
         };
         s.reward(matches!(t.touch, Touch::Accept(_)));
+        s.contact(true);
         i32::from(pat)
     })
 }

@@ -10,6 +10,7 @@ import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
 import './grid.test.mjs'
 import './pack-info.mjs'
+import './proactive.test.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))
@@ -111,9 +112,9 @@ test('正面与趴卧按动作分区，爪部轻拨，原地扑星仍在自主�
   assert.deepEqual(autonomy.filter(a => a.returnPose === 'previous'), autonomy.slice(0, 4))
 })
 
-test('星月 0.7 保留九项自主节目的精力变化，重逢只复用短时单次动作', () => {
+test('星月 0.8 保留九项自主节目的精力变化，重逢只复用短时单次动作', () => {
   const { version, help, actions, events, autonomy, reunion } = manifest
-  assert.equal(version, '0.7.0')
+  assert.equal(version, '0.8.0')
   assert.match(help, /双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。/)
   assert.deepEqual(autonomy.map(a => [a.category, a.energyDelta ?? 0]), [
     ['idle', 0], ['play', -12], ['rest', 20], ['play', -12], ['idle', 0],
@@ -132,6 +133,10 @@ test('星月 0.7 保留九项自主节目的精力变化，重逢只复用短时
 test('原有三组十二句保留文字、昵称占位、轮换顺序和对应手势', () => {
   assert.equal(manifest.welcome, '你来啦！我刚好攒了一尾巴的故事。')
   const { greet, affection, joke } = manifest.replies
+  assert.deepEqual(Object.keys(manifest.replies).sort(), ['affection', 'greet', 'joke'])
+  for (const reply of [...greet, ...affection, ...joke]) {
+    assert.deepEqual(Object.keys(reply).sort(), ['bubble', 'gesture', 'text'])
+  }
   assert.ok(greet[0].text.includes('{name}'))
   const pat = 'touch.pat', sit = 'pose.sit'
   assert.deepEqual([greet, affection, joke].map(group => group.map(r => r.gesture)),

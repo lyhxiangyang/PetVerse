@@ -86,6 +86,10 @@ std::optional<Monitor> App::monitorAt(Point point) const {
 void App::refreshVisibility() {
     if (visibility_.sleeping() || !pet_) return;
     if (visibility_.noScreen || visibility_.fullscreen != fullscreen()) sync(false, visibility_);
+    else if (speechEnabled_ && !speechBusy_ && (prompt_.ticket() || speechBlocked_)) {
+        serviceSpeech(false, true);
+        schedule();
+    }
 }
 
 void App::setSource(bool Visibility::*source, bool on) {
@@ -104,6 +108,7 @@ void App::settleBoundary() {
 }
 
 void App::sync(bool find, Visibility target) {
+    withdrawSpeech();
     syncing_ = false;
     const auto before = visibility_;
     if (!target.sleeping()) {
@@ -167,12 +172,19 @@ void App::sync(bool find, Visibility target) {
     if (!frame_.adopted && !panel_.window()) show(View::Adoption);
     else if (before.hidden() && !testing_ && panel_.window())
         ShowWindow(panel_.window(), SW_SHOWNOACTIVATE);
+    if (speechEnabled_) {
+        updateSpeech(true);
+        schedule();
+    }
 }
 
 void App::saveExit() {
     if (exitSaved_) return;
     try {
         if (!exitStarted_) {
+            withdrawSpeech();
+            timer_ = {};
+            if (pet_ && !testing_) KillTimer(pet_, tickTimer);
             settleBoundary();
             core_.cancel(gesture_.cancel());
             exitStarted_ = true;

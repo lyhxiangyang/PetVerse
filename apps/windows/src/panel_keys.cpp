@@ -75,7 +75,7 @@ void pictogram(g::Graphics& c, int index, float x, float y, Tint ink) {
 }
 } // namespace
 
-Tint drawKey(g::Graphics& c, unsigned theme, int index, float w, float h, Key key) {
+Tint drawKey(g::Graphics& c, unsigned theme, int index, float w, float h, Key key, bool invitation) {
     const auto f = finish(theme, index, key.active);
     const bool comic = theme == PV_BUBBLE_BURST;
     const bool velvet = theme == PV_BUBBLE_NIGHT;
@@ -116,7 +116,11 @@ Tint drawKey(g::Graphics& c, unsigned theme, int index, float w, float h, Key ke
         stroke(c, trim, 0xffffff, 3);
         stroke(c, trim, 0x202150, 1.5f);
     }
-    pictogram(c, index, w / 2 - 27, h / 2 - 1, f.label);
+    if (invitation && !key.active) {
+        for (const float x : {16.f, 21.f, 26.f}) dot(c, x, h / 2 - 1, 1.6f, 1.6f, f.label);
+    } else if (invitation) {
+        pictogram(c, theme == PV_BUBBLE_EARS ? 1 : 0, 22, h / 2 - 1, f.label);
+    } else pictogram(c, index, w / 2 - 27, h / 2 - 1, f.label);
     if (key.active || key.hover) {
         const auto mark = key.active ? 6.f : 4.f;
         if (theme == PV_BUBBLE_EARS) {

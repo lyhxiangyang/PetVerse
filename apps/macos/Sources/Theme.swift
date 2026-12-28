@@ -110,16 +110,20 @@ extension NSView {
 final class PetButton: NSButton {
     enum Style {
         case primary(ProfileCard.Mode), close, choice(ReplyKind)
+        case invitation(affirmative: Bool), nextExample
     }
 
     let style: Style
     var actionHandler: (() -> Void)?
+    var onReaderFocus: ((Bool) -> Void)?
+    var highContrast: Bool?
     var chosen = false {
         didSet { needsDisplay = true; setAccessibilityValue(chosen ? "已选择" : nil) }
     }
     private var hoverArea: NSTrackingArea?
     var skin: BubbleStyle = .cloud { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
+    private(set) var drawn = false
     private(set) var hovered = false {
         didSet { needsDisplay = true }
     }
@@ -140,6 +144,11 @@ final class PetButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     @objc private func invoke() { actionHandler?() }
 
+    override func setAccessibilityFocused(_ focused: Bool) {
+        super.setAccessibilityFocused(focused)
+        onReaderFocus?(focused)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
@@ -155,7 +164,8 @@ final class PetButton: NSButton {
     override func drawFocusRingMask() { buttonShape(in: bounds.insetBy(dx: 1, dy: 2)).fill() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        defer { drawn = true }
+        let contrast = highContrast ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         switch style {
         case .close:
             let ink = skin.colors
@@ -167,6 +177,14 @@ final class PetButton: NSButton {
                        in: bounds, color: hot ? ink.top : ink.text)
         case .primary(let mode): drawAction(mode, contrast: contrast)
         case .choice(let kind): drawChoice(kind, contrast: contrast)
+        case .invitation(let yes): drawInvitation(affirmative: yes, contrast: contrast)
+        case .nextExample:
+            let ink = skin.colors
+            let hot = hovered || isHighlighted
+            let box = NSBezierPath.rounded(bounds.insetBy(dx: 1, dy: 1), 10)
+            box.paint(hot ? ink.accent : ink.top)
+            box.pen(ink.accent, 1)
+            drawLabel(in: bounds, size: 12, color: hot ? ink.bottom : ink.accent)
         }
     }
 

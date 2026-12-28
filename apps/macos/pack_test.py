@@ -27,6 +27,8 @@ def check_replay(output, upgraded):
     check(result["hold_tile"] == (7 if upgraded else 0), "拖动回退或新格")
     check(result["ledge_error_pt"] <= 1e-6 and result["ledge_error_104_pt"] <= 1e-6, "窗沿脚底")
     check(result["menu"] == (["闪烁", "变色"] if upgraded else ["闪烁"]), "菜单")
+    check(result["proactive_available"] is False and result["proactive_wake"] == 0
+          and result["proactive_options"] == 0, "无主动字段的旧包必须静默")
     check(result["menu_first_clips"] == (["blink", "flash"] if upgraded else ["blink"]), "菜单分派")
     check(result["samples_ms"] == [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400], "时钟")
     expected = ([6] * 4 + [1] * 4 + [8] * 2 + [6] * 4 + [0] if upgraded

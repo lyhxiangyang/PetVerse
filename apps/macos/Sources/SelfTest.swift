@@ -48,6 +48,7 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
+        try test.testProactive(in: temp)
         try test.testManifest(in: temp)
         try test.testWindowFilter()
         try test.testWindows(native: false)

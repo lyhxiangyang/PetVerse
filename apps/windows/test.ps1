@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.7.0' -or $version.ProductVersion -ne '0.7.0' -or
-    $version.FilePrivatePart -ne 9 -or $version.ProductPrivatePart -ne 9) {
+if ($version.FileVersion -ne '0.8.0' -or $version.ProductVersion -ne '0.8.0' -or
+    $version.FilePrivatePart -ne 10 -or $version.ProductPrivatePart -ne 10) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -98,6 +98,18 @@ if ($bubbles.welcome -ne 1 -or $bubbles.replies.Count -ne 3 -or
 foreach ($font in $bubbles.theme_fonts) {
     if ([string]::IsNullOrWhiteSpace($font)) { throw 'Missing dialogue typeface.' }
 }
+$speech = $report.proactive
+foreach ($field in 'default_off', 'preview_clean', 'focus_kept', 'manual_untouched', 'paused_reading',
+                   'interrupted', 'cooldown_reopened', 'reply_once', 'signals_revoked', 'hidden_clean') {
+    if ($speech.$field -isnot [bool] -or -not $speech.$field) { throw "Missing proactive check $field." }
+}
+if ($speech.variants -ne 6 -or $speech.lines -ne 36 -or $speech.invitations -ne 16 -or
+    $speech.disabled_idle_reads -ne 0 -or $speech.idle_reads -lt 2 -or
+    ($speech.durations_ms -join ',') -ne '6000,15000' -or
+    ($speech.unanswered -join ',') -ne '1,1,2,0' -or
+    ($speech.intervals_ms -join ',') -ne '3600000,10800000,3600000') {
+    throw 'Incomplete speech delivery, consent or timing evidence.'
+}
 function Assert-PanelImage {
     param([string] $Name, [int] $Width, [int] $Height, [switch] $Bounded)
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$Name.png"))
@@ -115,6 +127,29 @@ foreach ($style in 'cloud', 'ears', 'night', 'note', 'burst', 'mist') {
     Assert-PanelImage "bubbles/dark/$style" 808 558
     Assert-PanelImage "bubbles/compact/$style" 330 344 -Bounded
     Assert-PanelImage "bubbles/right/$style" 330 344 -Bounded
+    $height = if ($style -in 'ears', 'note', 'burst') { 180 } else { 136 }
+    Assert-PanelImage "proactive/$style" 640 (2 * $height)
+    Assert-PanelImage "proactive/dark/$style" 704 (2 * $height + 64)
+    foreach ($dpi in 96, 144, 192) {
+        Assert-PanelImage "proactive/compact/$style-$dpi" (320 * $dpi / 96) ($height * $dpi / 96)
+        Assert-PanelImage "proactive/scales/$style-$dpi" (320 * $dpi / 96) ($height * $dpi / 96)
+    }
+}
+Assert-PanelImage 'proactive/accept' 320 136
+Assert-PanelImage 'proactive/preview' 320 206
+$bundled = Get-Content -LiteralPath "$root/dist/win/starmoon/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$lines = $bundled.proactive.lines
+$invitations = @($lines | Where-Object { $_.PSObject.Properties['invite'] })
+if ($lines.Count -ne $speech.lines -or $invitations.Count -ne $speech.invitations -or
+    @(Get-ChildItem -LiteralPath "$output/proactive/lines" -Filter '*.png' -File).Count -ne
+        ($lines.Count + $invitations.Count)) { throw 'Incorrect speech PNG count.' }
+foreach ($line in $lines) {
+    if ($line.PSObject.Properties['invite']) {
+        Assert-PanelImage "proactive/lines/$($line.id)" 640 360
+        Assert-PanelImage "proactive/lines/$($line.id)-yes" 640 272
+    } else {
+        Assert-PanelImage "proactive/lines/$($line.id)" 640 272
+    }
 }
 Assert-PanelImage 'bubbles/narrow' 360 376 -Bounded
 Assert-PanelImage 'bubbles/lines/welcome' 744 494
@@ -191,6 +226,7 @@ try {
         $reduced = (@($still) * 14 + @(0)) -join ','
         if (-not $result.passed -or $result.id -cne 'test.grid' -or $result.default_name -cne '校验' -or
             $result.welcome_bubble -ne 1 -or $result.greet_bubble -ne 1 -or
+            $result.proactive_available -ne $false -or $result.speech_queries -ne 0 -or
             $result.hold_tile -ne $hold -or $result.cell -ne 128 -or $result.columns -ne 3 -or $result.rows -ne $rows -or $result.baseline -ne 112 -or
             ($result.menu -join ',') -cne $labels -or ($result.samples_ms -join ',') -cne $times -or
             $result.menu_clip -cne $clip -or $result.face_clip -cne $clip -or $result.zone_clip -cne $zone -or

@@ -48,10 +48,18 @@ pub(super) struct Host {
     mask: u32,
     unlock: Unlock,
     last_attempt: u64,
-    save_pending: bool,
+    pub(super) save_pending: bool,
 }
 
 impl Host {
+    pub fn asleep(&self) -> bool {
+        self.mask & ASLEEP != 0
+    }
+
+    pub fn exited(&self) -> bool {
+        self.mask == EXIT
+    }
+
     pub fn silent(&self) -> bool {
         self.mask != 0
     }
@@ -199,7 +207,17 @@ pub(super) unsafe extern "C" fn pv_life_sync(ctx: Handle, ms: i64, offset: i32, 
     if ctx.is_null() {
         return INVALID;
     }
-    with_session(ctx, INTERNAL, |s| s.sync(ms, offset, mask))
+    with_session(ctx, INTERNAL, |s| {
+        let silent = s.host.silent();
+        let rollback = s.host.clock.is_some_and(|(last, _)| ms < last);
+        let status = s.sync(ms, offset, mask);
+        if matches!(status, 0 | STORAGE) {
+            s.speech_sync(silent, rollback);
+        } else if status == INVALID {
+            s.invalidate_speech_clock();
+        }
+        status
+    })
 }
 
 #[unsafe(no_mangle)]

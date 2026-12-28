@@ -2,7 +2,7 @@ import AppKit
 
 /// Only explicitly opened surfaces can take keyboard input. Keep the underlying
 /// application active and give focus back on dismissal.
-final class ActionPanel: NSPanel {
+class ActionPanel: NSPanel {
     var onDismiss: (() -> Void)?
     var onQuit: (() -> Void)?
     var onResign: (() -> Void)?

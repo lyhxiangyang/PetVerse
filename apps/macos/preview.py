@@ -17,12 +17,12 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.7.0", "9")
+CURRENT = ("0.8.0", "10")
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
-                   ("0.7.0", "8"), CURRENT}
+                   ("0.7.0", "8"), ("0.7.0", "9"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -207,6 +207,22 @@ def default_run_self_test(app_path: Path) -> None:
                               ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
             if type(report.get(key)) is not int or report[key] != expected:
                 raise PreviewError(f"隔离自测的 {key} 不符合预期。")
+        pro = report.get("proactive")
+        if not isinstance(pro, dict):
+            raise PreviewError("隔离自测缺少 proactive 报告。")
+        for key, expected in (("variants", 6), ("lines", 36), ("invitations", 16), ("disabled_idle_reads", 0)):
+            if type(pro.get(key)) is not int or pro[key] != expected:
+                raise PreviewError(f"隔离自测的 proactive.{key} 不符合预期。")
+        if type(pro.get("idle_reads")) is not int or pro["idle_reads"] <= 0:
+            raise PreviewError("隔离自测的 proactive.idle_reads 缺少正向校准。")
+        for key in ("default_off", "preview_clean", "focus_kept", "manual_untouched", "paused_reading",
+                    "interrupted", "cooldown_reopened", "reply_once", "signals_revoked", "hidden_clean"):
+            if pro.get(key) is not True:
+                raise PreviewError(f"隔离自测的 proactive.{key} 不符合预期。")
+        for key, expected in (("durations_ms", [6000, 15000]), ("unanswered", [1, 1, 2, 0]),
+                              ("intervals_ms", [3600000, 10800000, 3600000])):
+            if pro.get(key) != expected or any(type(v) is not int for v in pro[key]):
+                raise PreviewError(f"隔离自测的 proactive.{key} 不符合预期。")
         life = report.get("life")
         if not isinstance(life, dict):
             raise PreviewError("隔离自测缺少 life 报告。")

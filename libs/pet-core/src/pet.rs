@@ -3,6 +3,7 @@
 mod display;
 mod input;
 mod life;
+mod proactive;
 
 use crate::action::{Event, Invitation, Join, Key};
 use crate::pack::Pack;
@@ -35,6 +36,7 @@ enum Origin {
     Manual,
     Touch,
     Reply,
+    Proactive,
 }
 
 #[derive(Clone, Copy)]
@@ -79,8 +81,8 @@ pub(crate) struct Pet {
     y: f64,
     mode: Mode,
     transition: Transition,
-    now: u64,
-    since: u64,
+    pub(super) now: u64,
+    pub(super) since: u64,
     routine: Routine,
     last_accrual: u64,
     pub last_decision: u64,
@@ -93,7 +95,8 @@ pub(crate) struct Pet {
     pending: Option<PendingHover>,
     pub revision: u64,
     pub pack: Arc<Pack>,
-    chat: bool,
+    pub(super) chat: bool,
+    speaking: bool,
 }
 
 impl Pet {
@@ -151,6 +154,7 @@ impl Pet {
             pending: None,
             revision: 0,
             chat: false,
+            speaking: false,
         };
         pet.routine.refresh_mind(pet.profile.mood);
         if let Some(area) = bounds {
@@ -566,7 +570,10 @@ impl Pet {
         if (before.paused != prefs.paused || before.reduced != prefs.reduced)
             && matches!(
                 self.mode,
-                Mode::Show(_, Origin::Manual | Origin::Touch | Origin::Reply) | Mode::HighFive(_)
+                Mode::Show(
+                    _,
+                    Origin::Manual | Origin::Touch | Origin::Reply | Origin::Proactive
+                ) | Mode::HighFive(_)
             )
         {
             self.rest();
@@ -721,6 +728,7 @@ impl Pet {
 
     fn deadline(&self) -> u64 {
         match self.mode {
+            Mode::Still(_) if self.speaking => u64::MAX,
             Mode::Still(_) if self.autonomous() => self
                 .reunion_at
                 .filter(|_| self.area.valid())

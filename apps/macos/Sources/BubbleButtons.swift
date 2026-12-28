@@ -39,6 +39,40 @@ extension PetButton {
         }
     }
 
+    func drawInvitation(affirmative: Bool, contrast: Bool) {
+        let (top, bottom, edge, label) = colors(for: .greet, selected: affirmative)
+        let depth: CGFloat = skin == .note ? 1.5 : 2.5
+        let key = bounds.insetBy(dx: 2, dy: 3).offsetBy(dx: 0, dy: isHighlighted ? depth/2 : -depth/2)
+        let face = buttonShape(in: key)
+        if !isHighlighted {
+            buttonShape(in: key.offsetBy(dx: 0, dy: depth)).paint(edge)
+        }
+        face.wash(top, bottom)
+        face.pen(contrast || hovered ? skin.colors.text : edge, hovered ? 2.2 : 1.4)
+        if skin == .ears || skin == .night {
+            buttonShape(in: key.insetBy(dx: 3, dy: 3)).pen(label.withAlphaComponent(0.55), 0.9,
+                                                           dash: skin == .ears ? [2,3] : [])
+        }
+        let width = (title as NSString).size(withAttributes: [.font: Self.invitationFont]).width
+        let decorated = affirmative && width + 40 <= key.width
+        if decorated {
+            let center = CGPoint(x: key.midX - width / 2 - 5, y: key.midY)
+            switch skin {
+            case .ears:
+                Ink.symbol("heart.fill", size: 13,
+                           in: CGRect(x:center.x-8,y:center.y-8,width:16,height:16), color: label)
+            case .burst: Ornament.star(center.x, center.y, radius: 7)
+            default:
+                Ink.sparkle(center, 6, color: label)
+                Ink.sparkle(CGPoint(x:center.x-5, y:center.y-5), 2.5, color: label)
+            }
+        }
+        drawLabel(in: key.offsetBy(dx: decorated ? 10 : 0, dy: 0),
+                  size: Self.invitationFont.pointSize, color: label)
+    }
+
+    static var invitationFont: NSFont { .systemFont(ofSize: 14, weight: .semibold) }
+
     func drawChoice(_ kind: ReplyKind, contrast: Bool) {
         let active = chosen || isHighlighted
         let (top, bottom, edge, label) = colors(for: kind, selected: active)

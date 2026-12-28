@@ -1,4 +1,5 @@
 #include "../src/desktop.hpp"
+#include "../src/proactive.hpp"
 #include "../src/sprite.hpp"
 #include "../src/status.hpp"
 
@@ -15,6 +16,49 @@ void checkPortable() {
         if (!ok) throw std::runtime_error(reason);
     };
     const Area desktop{-2400, -1080, -480, 0};
+    PvProactiveState pendingSave{};
+    check(!speechPending(pendingSave), "false write warning");
+    pendingSave.flags = PV_PRO_DIRTY;
+    check(std::wstring(speechPending(pendingSave)) == L"记录待保存，暂不主动说话", "wrong record warning");
+    pendingSave.saved_options = PV_PRO_ON;
+    check(std::wstring(speechPending(pendingSave)) == L"本次已停，设置待保存", "wrong settings warning");
+    check(idleBand(20000, 1) == PV_PRO_ACTIVE && idleBand(20000, 0) == PV_PRO_PAUSE &&
+          idleBand(90000, 0) == PV_PRO_PAUSE && idleBand(90001, 0) == PV_PRO_AWAY &&
+          idleBand(101, 102) == PV_PRO_BAD_SAMPLE && idleBand(20, 20u - 20000u) == PV_PRO_PAUSE,
+          "idle permission thresholds, invalid clock or tick wrap");
+    for (unsigned flags = 0; flags < 8; ++flags) {
+        for (unsigned options = 0; options < 16; ++options) {
+            PvProactiveState pro{};
+            pro.flags = flags;
+            pro.options = options;
+            for (unsigned op = PV_PRO_ENV; op <= PV_PRO_CANCEL; ++op)
+                for (unsigned gate = PV_PRO_UNKNOWN; gate <= PV_PRO_UNAVAILABLE; ++gate)
+                    check(needsIdle(pro, op, gate) == ((options == 3 || options == 7) &&
+                          flags == 5 && (op == 2 || op == 3) && gate >= 2),
+                          "idle read outside a viable, authorized poll / verify");
+        }
+    }
+    for (const auto dpi : {96u, 144u, 192u}) {
+        const Scale unit{dpi};
+        for (const auto size : {96, 104}) {
+            const int side = unit.pixels(size);
+            for (const bool preview : {true, false}) for (const bool asking : {true, false}) {
+                const auto above = promptLayout(desktop, unit, {desktop.right - side, -side}, side, preview, asking);
+                const auto below = promptLayout(desktop, unit, {desktop.left, desktop.top}, side, preview, asking);
+                check(above && below && !above->place.below && below->place.below &&
+                      above->place.origin.y + unit.pixels(above->height()) == -side &&
+                      above->place.origin.x + unit.pixels(above->width) == desktop.right &&
+                      below->place.origin.y == desktop.top + side && below->place.origin.x == desktop.left &&
+                      below->physical(PromptLayout::body).top == unit.pixels(66) &&
+                      above->place.tailX == unit.pixels(above->width) - side / 2 &&
+                      below->place.tailX == side / 2, "speech anchor crossed monitors");
+            }
+        }
+    }
+    check(!promptLayout({0, 0, 319, 500}, {96}, {0, 0}, 96, false, false) &&
+          !promptLayout({0, 0, 640, 551}, {192}, {0, 0}, 192, false, true) &&
+          !promptLayout({0, 0, 500, 300}, {96}, {0, 110}, 96, false, false),
+          "speech overlapped pet or escaped a small display");
     PvLifeSnapshot life{};
     check(statusLine(life).empty(), "made up status before adoption");
     life.days = 1;

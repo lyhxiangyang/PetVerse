@@ -7,6 +7,7 @@ mod life;
 mod pack;
 mod pet;
 mod physics;
+mod proactive;
 mod routine;
 mod store;
 #[cfg(test)]
@@ -61,6 +62,7 @@ struct Session {
     area: Option<Bounds>,
     pending_windows: Windows,
     host: life::Host,
+    proactive: proactive::Proactive,
 }
 
 impl Session {
@@ -77,7 +79,9 @@ impl Session {
             .load_with_life()
             .ok()?
             .map(|(p, life)| Pet::restore(p, life, None, false, pack.clone()));
+        let proactive = proactive::Proactive::load(&store, pet.as_ref());
         Some(Self {
+            proactive,
             store,
             pet,
             area: None,
@@ -89,11 +93,16 @@ impl Session {
     }
 
     fn step(&mut self, ms: u32) -> PvFrameEx {
-        if let Some(pet) = &mut self.pet {
-            pet.advance(ms);
-            if ms != 0 && !pet.silent {
-                self.host.checkpoint(pet, &mut self.store);
+        if ms != 0 {
+            if let Some(pet) = &mut self.pet {
+                pet.advance(ms);
+                if !pet.silent {
+                    self.host.checkpoint(pet, &mut self.store);
+                }
             }
+            self.check_speech();
+        }
+        if let Some(pet) = &self.pet {
             pet.display()
         } else {
             PvFrameEx {
@@ -140,10 +149,15 @@ impl Session {
                 if accepted {
                     pet.interrupt();
                     self.reward(hit);
+                    self.contact(true);
                 }
             }
             2..=4 => {
-                pet.gesture([Event::Walk, Event::Front, Event::Stand][kind as usize - 2]);
+                if pet.gesture([Event::Walk, Event::Front, Event::Stand][kind as usize - 2])
+                    && kind == 2
+                {
+                    self.contact(false);
+                }
             }
             5..=10 => {
                 let mut prefs = pet.profile.prefs;
@@ -154,19 +168,30 @@ impl Session {
                 }
                 if prefs != pet.profile.prefs && self.store.set_preferences(prefs) {
                     pet.preferences(prefs);
+                    if matches!(kind, 5 | 6) {
+                        self.proactive.reset(pet);
+                    }
                 }
             }
-            11 | 12 => pet.chat(kind == 11),
+            11 | 12 if pet.chat != (kind == 11) => {
+                pet.chat(kind == 11);
+                self.contact(kind == 11);
+            }
             13 => pet.recover(),
             14 | 15 => pet.hover(kind == 14),
             16 => {
-                pet.gesture(Event::Run);
+                if pet.gesture(Event::Run) {
+                    self.contact(false);
+                }
             }
             21..=26 => {
-                pet.legacy(kind);
+                if pet.legacy(kind) {
+                    self.contact(false);
+                }
             }
             _ => (),
         }
+        self.check_speech();
     }
 }
 
@@ -249,6 +274,8 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
             Windows::new(s.pack.info),
         ));
         s.pet = Some(pet);
+        s.proactive = proactive::Proactive::load(&s.store, s.pet.as_ref());
+        s.speech_sync(false, false);
         0
     })
 }
@@ -288,7 +315,8 @@ unsafe extern "C" fn pv_bounds(ctx: Handle, left: f64, top: f64, right: f64, bot
         if area.valid() {
             s.area = Some(area);
             if let Some(p) = &mut s.pet {
-                p.bounds(area)
+                p.bounds(area);
+                s.check_speech();
             }
         }
     })
@@ -306,6 +334,7 @@ unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u3
         };
         if let Some(p) = &mut s.pet {
             p.windows(snapshot);
+            s.check_speech();
         } else {
             s.pending_windows.update(snapshot);
         }
@@ -329,7 +358,8 @@ extern "C" fn pv_pointer_delay(_ctx: Handle) -> u32 {
 unsafe extern "C" fn pv_drag(ctx: Handle, x: f64, y: f64) {
     with_session(ctx, (), |s| {
         if let Some(p) = &mut s.pet {
-            p.drag(x, y)
+            p.drag(x, y);
+            s.check_speech();
         }
     })
 }
@@ -390,6 +420,11 @@ unsafe extern "C" fn pv_reply_ex(
             pet.replies[index] = (pet.replies[index] + 1) % variants.len();
             pet.reply(line.motion);
             unsafe { bubble_out.write(line.bubble as u32) };
+            if pet.chat {
+                s.contact(true);
+            } else {
+                s.check_speech();
+            }
         }
         bytes
     })

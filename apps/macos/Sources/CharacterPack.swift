@@ -50,6 +50,11 @@ final class CharacterPack {
 
     init(_ directory: PackDirectory) throws {
         guard pv_version() == 1, pv_pack_api_version() == PV_PACK_API_VERSION,
+              pv_proactive_api_version() == PV_PROACTIVE_API_VERSION,
+              MemoryLayout<PvProactiveInput>.size == 32, MemoryLayout<PvProactiveState>.size == 56,
+              MemoryLayout<PvProactiveInput>.offset(of: \.idle) == 24,
+              MemoryLayout<PvProactiveState>.offset(of: \.interval_ms) == 48,
+              MemoryLayout<PvProactiveExample>.size == 12,
               pv_life_api_version() == PV_LIFE_API_VERSION, MemoryLayout<PvLifeSnapshot>.size == 48,
               MemoryLayout<PvLifeSnapshot>.offset(of: \.mood) == 16,
               MemoryLayout<PvLifeSnapshot>.offset(of: \.flags) == 36,

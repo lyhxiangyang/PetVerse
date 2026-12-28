@@ -21,7 +21,7 @@ bool shellClass(HWND window) {
     return false;
 }
 
-bool normalWindow(HWND window, const Exclusions& list, DWORD& pid) {
+bool normalWindow(HWND window, const Exclusions& list, DWORD& pid, bool* reliable = nullptr) {
     if (window == list.desktop || window == list.shell ||
         !GetWindowThreadProcessId(window, &pid) || !pid || pid == list.self ||
         !IsWindowVisible(window) || IsIconic(window)) return false;
@@ -30,7 +30,9 @@ bool normalWindow(HWND window, const Exclusions& list, DWORD& pid) {
     if ((style & WS_CHILD) || (extra & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
         (!(extra & WS_EX_APPWINDOW) && GetWindow(window, GW_OWNER)) || shellClass(window)) return false;
     DWORD cloaked = 0;
-    return FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) || !cloaked;
+    const bool known = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)));
+    if (reliable) *reliable = known;
+    return !known || !cloaked;
 }
 
 struct Enumeration {
@@ -60,15 +62,20 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
 
 Foreground foregroundWindow(const Monitor& screen) {
     const auto window = GetForegroundWindow();
+    if (!window) return {};
+    const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+    if (!monitor) return {};
+    if (monitor != screen.id || window == GetShellWindow() || window == GetDesktopWindow())
+        return {{}, false, false, false, true};
     DWORD pid = 0;
     RECT visible{};
-    if (!window || MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != screen.id ||
-        !normalWindow(window, {}, pid) ||
+    bool reliable = false;
+    if (!normalWindow(window, {}, pid, &reliable) ||
         FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
         return {};
     const auto style = GetWindowLongPtrW(window, GWL_STYLE);
-    if (!style) return {};
-    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE};
+    if (!style || visible.right <= visible.left || visible.bottom <= visible.top) return {};
+    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE, reliable};
 }
 
 WindowSnapshot desktopWindows(const Monitor& screen) {

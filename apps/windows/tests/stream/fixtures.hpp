@@ -83,6 +83,12 @@ inline void fixture(const Pack& pack, bool expanded) {
         check(session && !step(0).adopted, "fixture pre-adoption");
         pv_bounds(session.get(), 0, 0, 1000, 720);
         check(!pv_adopt(session.get(), ""), "fixture adoption");
+        PvProactiveState quiet{};
+        PvProactiveExample example{};
+        check(!pv_proactive_state(session.get(), &quiet) && !(quiet.flags & PV_PRO_AVAILABLE) &&
+              !quiet.options && !quiet.next_ms &&
+              pv_proactive_preview(session.get(), PV_BUBBLE_NOTE, 0, &example) == PV_PACK_REJECTED &&
+              pv_proactive_set(session.get(), PV_PRO_ON) != PV_PACK_OK, "silent legacy grid");
         pv_event(session.get(), id(Command::Find));
         const auto f = step(0);
         check(snapshotOf(session.get()).mood == f.mood, "grid status");

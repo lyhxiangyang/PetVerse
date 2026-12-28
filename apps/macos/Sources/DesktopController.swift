@@ -15,8 +15,31 @@ final class DesktopController: NSObject, PetInput {
     let offscreen: Bool
     private let smoke: SmokeProbe?
     private let readWindows: (CGRect) -> [PvWindow]
-    private let readCoverage: (CGRect) -> [PvWindow]
+    private let coverage: (CGRect) -> WindowSnapshot.Result
+    private func readCoverage(_ area: CGRect) -> [PvWindow] { coverage(area).windows }
+    private let signals: ProactiveSignals
+    let presentProactive: (ProactivePanel) -> Void
+    lazy var proactive = ProactiveSession(app: self, signals: signals)
+
+    var busy: Bool {
+        dormant || interaction != nil || profile != nil || trackingMenu ||
+        gesture.isDown || gesture.deadline != nil || !engine.frame.hasPet
+    }
+
+    func proactiveGate() -> UInt32 {
+        guard let display else { return PV_PRO_UNKNOWN }
+        let result = desktop.gate(on: display, snapshot: coverage(desktop.flip(display.frame)))
+        if result == PV_PRO_BLOCKED && !fullScreen {
+            fullScreen = true
+            reconcileVisibility()
+        }
+        return result
+    }
     private var trackingMenu = false
+    private var menuAction: (() -> Void)?
+    func afterMenu(_ action: @escaping () -> Void) {
+        if trackingMenu { menuAction = action } else { action() }
+    }
     private var animationDeadline: TimeInterval?
     private var lastSnapshot: TimeInterval?
     private var trackingUntil: TimeInterval = 0
@@ -63,6 +86,9 @@ final class DesktopController: NSObject, PetInput {
 
     /// The test harness supplies a synthetic desktop and never presents a surface.
     init(engine: Engine, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
+         testSignals: ProactiveSignals? = nil,
+         testPresenter: ((ProactivePanel) -> Void)? = nil,
+         testSnapshot: ((CGRect) -> WindowSnapshot.Result)? = nil,
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil) {
         self.engine = engine
@@ -70,12 +96,20 @@ final class DesktopController: NSObject, PetInput {
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
-        if offscreen || smoke != nil {
+        // Presentation is independent of access to live observations. A temporary
+        // pack may show a user-requested example with all signal sources inert.
+        if offscreen || smoke != nil { presentProactive = testPresenter ?? { _ in } }
+        else { presentProactive = { $0.present() } }
+        if offscreen || smoke != nil || !engine.persistent {
+            signals = testSignals ?? ProactiveSignals()
             readWindows = testWindows ?? { _ in [] }
-            readCoverage = testCoverage ?? { _ in [] }
+            coverage = testSnapshot ?? { WindowSnapshot.Result(windows: testCoverage?($0) ?? [], reliable: true) }
         } else {
+            signals = .system
             readWindows = { WindowSnapshot.current(in: $0) }
-            readCoverage = readWindows
+            coverage = { WindowSnapshot.query(in: $0) }
+        }
+        if !offscreen && smoke == nil {
             onHandChange = { show in
                 if show {
                     NSCursor.pointingHand.set()
@@ -107,10 +141,12 @@ final class DesktopController: NSObject, PetInput {
             observeEnvironment()
         }
         updateDisplays(desktop, recover: recover)
+        proactive.start()
     }
 
     func stop() {
         guard !stopped else { return }
+        proactive.dismiss()
         stopped = true
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -124,6 +160,7 @@ final class DesktopController: NSObject, PetInput {
 
     func updateDisplays(_ replacement: Desktop, recover: Bool = false) {
         guard !stopped else { return }
+        proactive.dismiss()
         let previous = display?.id
         let wanted = recover ? nil : previous
         var next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
@@ -158,6 +195,7 @@ final class DesktopController: NSObject, PetInput {
             }
         }
         render()
+        proactive.environmentChanged()
     }
 
     /// Render only changed pose/scale/position. Retain the animation timer during drags.
@@ -205,6 +243,7 @@ final class DesktopController: NSObject, PetInput {
         }
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
+        proactive.checkAnchor()
         if !keepClock || !ticking { startClock(advancedAt: advancedAt) }
     }
 
@@ -253,6 +292,7 @@ final class DesktopController: NSObject, PetInput {
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
         }
+        if let talk = proactive.deadline { deadline = min(deadline, talk) }
         return deadline.isFinite ? max(0.001, deadline - now) : nil
     }
 
@@ -267,6 +307,14 @@ final class DesktopController: NSObject, PetInput {
             let next = lastStep + Double(engine.frame.next_ms) / 1000
             animationDeadline = min(animationDeadline ?? .infinity, next)
         }
+        scheduleWake()
+    }
+
+    // Reading, menus and preview pages can change the earliest deadline
+    // without starting a new animation interval.
+    func scheduleWake() {
+        stopClock()
+        proactive.schedule(from: engine.stationarySince ?? lastStep)
         guard !offscreen, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: nil, repeats: false)
@@ -283,9 +331,10 @@ final class DesktopController: NSObject, PetInput {
         advanceFrame()
     }
 
-    func advanceFrame() {
+    func advanceFrame(allowDelivery: Bool = true) {
         guard nextWake != nil else { return }
         let time = now
+        let talkDue = time + 0.0005 >= (proactive.deadline ?? .infinity)
         let prior = engine.frame
         let dt = Engine.elapsed(from: lastStep, to: time)
         // Update airborne obstacles before crossing the ledge. On a support,
@@ -296,11 +345,28 @@ final class DesktopController: NSObject, PetInput {
         if engine.frame.next_ms > 0 && !poseFrozen {
             guard engine.step(dt) else { stopClock(); return }
         }
+        if talkDue && prior.next_ms == 0 { engine.settleIdle() }
         if due && !before { refreshWindows() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
         render(advancedAt: time)
+        if talkDue && allowDelivery { proactive.service() }
+    }
+
+    // The same monotonic axis is used even when reduced motion has stopped
+    // the normal animation timer. Never infer elapsed time from wall time.
+    @discardableResult
+    func settleProactive(sync: Bool = true) -> Bool {
+        guard !dormant, !poseFrozen else { return false }
+        let time = now
+        if engine.stationarySince != nil { engine.settleIdle() }
+        else if time > lastStep {
+            guard engine.step(Engine.elapsed(from: lastStep, to: time)) else { return false }
+        }
+        lastStep = time
+        if engine.support != 0 { refreshWindows() }
+        return !sync || engine.sync(hostFlags)
     }
 
     private func resetPointer() {
@@ -311,8 +377,14 @@ final class DesktopController: NSObject, PetInput {
     func trackMenu(_ open: Bool) {
         trackingMenu = open
         if open {
+            proactive.dismiss()
             cancelGesture()
             interruptReunion()
+        }
+        if proactive.active { scheduleWake() }
+        if !open, let action = menuAction {
+            menuAction = nil
+            action()
         }
     }
 
@@ -360,7 +432,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func mouseMoved(to screenPoint: CGPoint) {
-        guard hoverPoint != screenPoint, !gesture.isDown, gesture.deadline == nil,
+        guard proactive.view == nil, hoverPoint != screenPoint, !gesture.isDown, gesture.deadline == nil,
               interaction == nil, profile == nil, !trackingMenu, !occluded else { return }
         let hit = pet.containsBody(localPoint(screenPoint))
         if hit, hoverPoint != nil {
@@ -370,7 +442,7 @@ final class DesktopController: NSObject, PetInput {
         if !hit && hoverPoint == nil { return }
         // Settle the previous pose at the event time. The first 200 ms do
         // not change the pose, but they can shorten the very next deadline.
-        if now > lastStep { advanceFrame() }
+        if now > lastStep { advanceFrame(allowDelivery: false) }
         if hit, handVisible, engine.frame.has(PV_FLAG_HOVER_ELIGIBLE),
            pet.containsBody(localPoint(screenPoint)) {
             hoverPoint = screenPoint
@@ -388,6 +460,12 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         let point = desktop.flip(screenPoint)
+        let hadHand = handVisible
+        defer {
+            // With reduced motion the body still receives hits, but the core
+            // has no dwell animation to wake us when the pointer moves away.
+            if proactive.active && hadHand != handVisible { scheduleWake() }
+        }
         switch event.type {
         case .mouseEntered, .cursorUpdate: updateHand(at: screenPoint)
         case .mouseMoved:
@@ -396,7 +474,7 @@ final class DesktopController: NSObject, PetInput {
         case .mouseExited:
             updateHand(at: nil)
             if hoverPoint != nil {
-                if now > lastStep { advanceFrame() }
+                if now > lastStep { advanceFrame(allowDelivery: false) }
                 endHover()
                 render(advancedAt: now)
             }
@@ -406,6 +484,7 @@ final class DesktopController: NSObject, PetInput {
             // Snapshot the displayed pixels before leaving hover or changing time.
             // Even a press without a single-click ticket may start a drag.
             let touch = pet.touch(at: local, engine: engine)
+            proactive.dismiss()
             endHover()
             if gesture.isDown { cancelGesture() }
             singleClick?.invalidate()
@@ -478,6 +557,8 @@ final class DesktopController: NSObject, PetInput {
     }
 
     @objc func cancelGesture() {
+        let waiting = handVisible || hoverPoint != nil || gesture.deadline != nil
+        defer { if proactive.active && waiting { scheduleWake() } }
         resetPointer()
         captureCheck?.invalidate()
         captureCheck = nil
@@ -539,6 +620,7 @@ final class DesktopController: NSObject, PetInput {
             if gesture.deadline == nil { render(); return }
         }
         if case .touch(let ticket) = gesture.settle(at: time) { commit(ticket) }
+        else if proactive.active { scheduleWake() }
     }
 
     private func commit(_ ticket: TouchTicket) {
@@ -550,6 +632,7 @@ final class DesktopController: NSObject, PetInput {
     func performMenuItem(_ index: UInt32) {
         guard !dormant else { return }
         endHover()
+        proactive.dismiss()
         lastPerformance = engine.perform(index) ? index : nil
         render()
     }
@@ -557,6 +640,7 @@ final class DesktopController: NSObject, PetInput {
     func trigger(_ event: PetEvent) {
         guard !stopped else { return }
         endHover()
+        proactive.dismiss()
         if event == .recover {
             closeInteraction()
             updateDisplays(offscreen ? desktop : .current(), recover: true)
@@ -571,6 +655,7 @@ final class DesktopController: NSObject, PetInput {
         let highFive = engine.frame.awaitingHighFive
         engine.send(event)
         render()
+        if event == .resume && proactive.active { proactive.environmentChanged() }
         if event == .pat && !highFive && engine.frame.has(PV_FLAG_PAT) { sparkle(heart: true) }
     }
 
@@ -600,6 +685,7 @@ final class DesktopController: NSObject, PetInput {
 
     func showProfile(_ mode: ProfileCard.Mode) {
         guard !dormant else { return }
+        proactive.dismiss()
         if let profile, profile.view.mode == mode {
             if !offscreen { profile.panel.makeKeyAndOrderFront(nil) }
             return
@@ -634,6 +720,7 @@ final class DesktopController: NSObject, PetInput {
     private func dismissProfile() {
         profile?.panel.orderOut(nil)
         profile = nil
+        if proactive.active { scheduleWake() }
         if !engine.frame.hasPet { quit() }
     }
 
@@ -643,6 +730,7 @@ final class DesktopController: NSObject, PetInput {
             if !offscreen { profile.panel.makeKeyAndOrderFront(nil) }
             return
         }
+        proactive.dismiss()
         engine.settleIdle()
         engine.sync(hostFlags)
         if let interaction {
@@ -721,6 +809,13 @@ final class DesktopController: NSObject, PetInput {
             system.addObserver(self, selector: #selector(environmentChanged(_:)), name: name, object: nil)
         }
         let workspace = NSWorkspace.shared.notificationCenter
+        if engine.persistent {
+            for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+                system.addObserver(self, selector: #selector(clockChanged), name: name, object: nil)
+            }
+            workspace.addObserver(self, selector: #selector(readerChanged),
+                                  name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        }
         workspace.addObserver(self, selector: #selector(cancelGesture),
                               name: NSWorkspace.didActivateApplicationNotification, object: nil)
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
@@ -735,15 +830,23 @@ final class DesktopController: NSObject, PetInput {
         }
     }
 
+    @objc private func readerChanged() { proactive.updateReading() }
+    @objc private func clockChanged() { proactive.environmentChanged() }
+
     @objc private func refreshDisplays() { updateDisplays(offscreen ? desktop : .current()) }
 
-    @objc private func backingChanged() { render(keepClock: true) }
+    @objc private func backingChanged() {
+        proactive.dismiss()
+        render(keepClock: true)
+        if proactive.active { scheduleWake() }
+    }
 
     @objc private func visibilityChanged() {
         // Our own orderOut is not a second reason to stay asleep. An externally
         // occluded panel stays ordered so AppKit can tell us when it reappears.
         guard panel.isVisible, !unavailable, display != nil, !fullScreen else { return }
         updateVisibility(canAnimate)
+        if canAnimate { proactive.environmentChanged() }
     }
 
     func updateVisibility(_ visible: Bool) {
@@ -762,7 +865,7 @@ final class DesktopController: NSObject, PetInput {
     @objc func checkCoverage() {
         guard !stopped, !unavailable, let display else { return }
         let covered = desktop.covered(display, windows: readCoverage)
-        guard covered != fullScreen else { return }
+        guard covered != fullScreen else { proactive.environmentChanged(); return }
         if covered {
             fullScreen = true
             reconcileVisibility()
@@ -780,6 +883,7 @@ final class DesktopController: NSObject, PetInput {
     /// animation time. The next visible frame revalidates bounds and support.
     private func changeHost(to flags: UInt32) {
         guard engine.hostFlags != flags else { return }
+        proactive.dismiss()
         if engine.hostFlags == 0 {
             if engine.frame.next_ms == 0 {
                 engine.settleIdle()

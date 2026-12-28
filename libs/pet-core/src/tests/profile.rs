@@ -1,4 +1,5 @@
 mod lifecycle;
+mod proactive;
 
 use crate::{physics::Bounds, store::nickname, *};
 use rusqlite::Connection;

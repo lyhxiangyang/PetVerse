@@ -104,6 +104,7 @@ test('A、B 同一标识，所有格均可达，菜单、触摸、拖动、自�
     assert.deepEqual([pack.facing, pack.hit], ['right', 'alpha'])
     assert(!('cellMap' in pack))
     assert(!('welcomeBubble' in pack))
+    assert(!('proactive' in pack))
     assert.deepEqual(actions, expanded ? [sit, blink, tap, flash, hold] : [sit, blink, tap])
     assert.deepEqual(new Set(Object.values(events)), new Set(actions.map(a => a.id)))
     assert.deepEqual(new Set(actions.flatMap(a => a.frames)), new Set(Array.from({ length: 3 * rows }, (_, i) => i)))
@@ -161,7 +162,7 @@ test('网格的帧表与双端逐拍取样时刻一致，含减弱动效和表�
   }
 })
 
-test('重建更新图像摘要和可选映射，保留作者新写的行为和版本', t => {
+test('重建仅更新摘要和可选映射，保留作者的版本、重排顺序与主动交流条目', t => {
   const root = temporaryDirectory(t)
   writeGrids(root)
   const dir = pathToFileURL(join(root, 'a') + '/')
@@ -176,9 +177,16 @@ test('重建更新图像摘要和可选映射，保留作者新写的行为和�
   authored.welcomeBubble = 'note'
   authored.replies.greet[0].bubble = 'night'
   authored.replies.greet.unshift({ ...authored.replies.greet[0], bubble: 'mist' })
+  // 同一句可用于不同话题和样式。只给一款示例，编号稀疏且用到最后一槽。
+  const proactive = { version: 1, lines: [
+    { id: 'B64', topic: 'daily', bubble: 'note', when: 'settled', minDay: 1, text: '试试看？',
+      example: true, invite: { accept: '试试', later: '稍后', reply: '变了。', clip: 'fade' } },
+    { id: 'B37', topic: 'surprise', bubble: 'cloud', when: 'morning', minDay: 91, text: '试试看？',
+      invite: { accept: '看看', later: '下次吧', reply: '闪一下。', clip: 'tap' } }
+  ] }
   const read = name => readFileSync(new URL(name, dir))
   const images = { atlas: decode(read('atlas.png')), portrait: decode(read('portrait.png')) }
-  for (const cellMap of [undefined, [0, 1, 2, 3, 4, 5]]) {
+  function rebuild(cellMap) {
     writeFileSync(path, JSON.stringify({ ...authored, sha256: {} }))
     writeImages(dir, { ...images, cellMap })
     const first = readFileSync(path)
@@ -190,4 +198,12 @@ test('重建更新图像摘要和可选映射，保留作者新写的行为和�
     writeImages(dir, { ...images, cellMap })
     assert(readFileSync(path).equals(first))
   }
+  rebuild()
+  authored.proactive = proactive
+  rebuild()
+  authored.actions.reverse()
+  authored.proactive.lines.reverse()
+  rebuild([0, 1, 2, 3, 4, 5])
+  delete authored.proactive
+  rebuild([0, 1, 2, 3, 4, 5])
 })

@@ -1,3 +1,5 @@
+mod proactive;
+
 use super::*;
 use std::path::PathBuf;
 

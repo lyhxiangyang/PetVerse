@@ -1,9 +1,29 @@
 import AppKit
 
+private final class SpeechLabel: NSTextField {
+    // NSTextField otherwise reports the visual line breaks as part of the
+    // value, even after setAccessibilityValue. Keep the source text intact.
+    private(set) var drawn = false
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawn = true
+    }
+
+    var original: String?
+    override func accessibilityValue() -> String? { original ?? super.accessibilityValue() }
+    var onFocus: ((Bool) -> Void)?
+    override func setAccessibilityFocused(_ focused: Bool) {
+        super.setAccessibilityFocused(focused)
+        onFocus?(focused)
+    }
+}
+
 /// Plain text is retained for accessibility. A line break inserted here does
 /// not change the pack response, the reply cursor, or the selected voice.
 final class Speech: NSScrollView {
-    private let label = NSTextField(wrappingLabelWithString: "")
+    private let label = SpeechLabel(wrappingLabelWithString: "")
+    var onReaderFocus: ((Bool) -> Void)? { didSet { label.onFocus = onReaderFocus } }
+    var drawn: Bool { label.drawn }
     private(set) var fontName = ""
     private(set) var contentFits = false
     private(set) var lineText = ""
@@ -67,7 +87,7 @@ final class Speech: NSScrollView {
             label.preferredMaxLayoutWidth = contentSize.width
             label.frame = CGRect(x: 0, y: 0, width: contentSize.width, height: ceil(label.intrinsicContentSize.height) + 2)
             label.toolTip = text
-            label.setAccessibilityValue(text)
+            label.original = text
             label.scrollToVisible(NSRect(x: 0, y: label.isFlipped ? 0 : label.bounds.maxY-1, width: 1, height: 1))
             break
         }

@@ -41,6 +41,8 @@ struct PackReplay {
     double ledgeError = 0;
     unsigned holdTile = PV_PACK_NONE;
     unsigned welcomeBubble = 0, greetBubble = 0;
+    bool proactiveAvailable = false;
+    unsigned speechQueries = 0;
 
     void start(App& app) {
         app.start();
@@ -81,6 +83,31 @@ struct PackReplay {
         start(app);
         painted(app);
         name = core.name();
+        const auto state = core.proactive();
+        proactiveAvailable = (state.flags & PV_PRO_AVAILABLE) != 0;
+        require(!state.options && !state.next_ms && !app.speech_.active(), "external pack armed speech");
+        app.command(Command::Speak);
+        app.command(Command::IdleTime);
+        app.command(Command::Goodnight);
+        SendMessageW(app.pet_, WM_SETFOCUS, 0, 0);
+        if (!proactiveAvailable) {
+            app.command(Command::Examples);
+            require(!app.prompt_.window() && !core.example(PV_BUBBLE_NOTE).line_id,
+                    "unconfigured pack exposed a speech example");
+        } else {
+            for (const auto theme : exampleOrder) {
+                const auto entry = core.example(theme);
+                if (!entry.line_id) continue;
+                app.command(Command::Examples);
+                require(app.prompt_.preview() && app.prompt_.entry().line_id == entry.line_id,
+                        "external pack preview selected another line");
+                SendMessageW(app.prompt_.window(), WM_CLOSE, 0, 0);
+                break;
+            }
+        }
+        speechQueries = app.testSignals_.gates + app.testSignals_.reads + app.testSignals_.readers;
+        require(!speechQueries && !core.proactive().options && !app.speech_.active() && !app.safety_.active(),
+                "external pack obtained consent or inspected activity");
         faceHit = body(app, at(app, .43, .42));
         cornerClear = !body(app, app.origin_);
         app.beginMenu();
@@ -191,6 +218,8 @@ struct PackReplay {
             << R"(,"default_name":)" << std::quoted(utf8(name))
             << R"(,"welcome_bubble":)" << welcomeBubble
             << R"(,"greet_bubble":)" << greetBubble
+            << R"(,"proactive_available":)" << proactiveAvailable
+            << R"(,"speech_queries":)" << speechQueries
             << R"(,"cell":)" << info.cell << R"(,"columns":)" << info.columns
             << R"(,"rows":)" << info.rows << R"(,"baseline":)" << info.baseline
             << R"(,"menu":[)";

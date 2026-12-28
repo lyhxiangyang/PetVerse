@@ -1,6 +1,6 @@
 #pragma once
 
-#include "panel.hpp"
+#include "prompt.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -22,11 +22,32 @@ constexpr Time effectDuration = 490;
 class App {
     friend struct SelfTest;
     friend struct PackReplay;
+    friend struct PromptTest;
+    friend class Prompt;
     Core& core_;
     Assets& assets_;
     const bool testing_;
     const bool preview_;
     Panel panel_;
+    Prompt prompt_;
+    Deadline speech_;
+    Deadline safety_;
+    bool speechEnabled_ = false;
+    bool speechBusy_ = false;
+    bool speechBlocked_ = false;
+    const wchar_t* speechSaveFailure_ = nullptr;
+    Ticket scheduledTicket_ = 0;
+    bool scheduledHold_ = false;
+    Point speechAnchor_{};
+    unsigned previewIndex_ = 0;
+    struct SyntheticSignals {
+        HRESULT result = S_OK;
+        QUERY_USER_NOTIFICATION_STATE notifications = QUNS_ACCEPTS_NOTIFICATIONS;
+        bool unlocked = true, sessionKnown = true, display = true;
+        bool reading = false, sampleValid = true;
+        Time idleMs = 30000;
+        unsigned gates = 0, reads = 0, readers = 0;
+    } testSignals_;
     HWND pet_ = nullptr;
     HWND effect_ = nullptr;
     Surface sprite_;
@@ -51,7 +72,7 @@ class App {
     unsigned testReads_ = 0;
     std::optional<Point> testPointer_;
     bool testCovered_ = false;
-    Foreground testForeground_{};
+    Foreground testForeground_{{}, false, false, false, true};
     Calendar testCalendar_{1704067200000LL, 480};
     double grabX_ = 0;
     double grabY_ = 0;
@@ -98,6 +119,19 @@ class App {
     Time nextWake(Time current) const;
     void schedule();
     void serviceTimer();
+    void speechMenu(HMENU settings) const;
+    void changeSpeech(Command command);
+    void showExample(bool next);
+    bool canPresent() const;
+    unsigned notificationGate();
+    unsigned sampleIdle();
+    bool screenReader();
+    void updateSpeech(bool refreshGate = false);
+    void withdrawSpeech();
+    void serviceSpeech(bool due, bool recheck);
+    void promptAction(Ticket token, PromptAction action, std::optional<Point> released = {});
+    bool decision(PvProactiveState& state, unsigned op);
+    void deliver(PvProactiveState state);
     Time settleIdle();
     void feedback();
     void stopFeedback();
