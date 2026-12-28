@@ -6,7 +6,10 @@ const MAX_GAP: u8 = 12;
 
 pub(crate) struct Routine {
     rng: u64,
+    // pose 记实际落座姿势。原计划的周期仍决定习惯加时和精力，
+    // 避免表演的收势改变下一次走跑或活动抽选。
     pub pose: Action,
+    planned_pose: Action,
     pose_at: u64,
     play_at: u64,
     move_at: u64,
@@ -21,6 +24,7 @@ impl Routine {
         Self {
             rng: seed,
             pose: Action::Front,
+            planned_pose: Action::Front,
             pose_at: u64::MAX,
             play_at: u64::MAX,
             move_at: u64::MAX,
@@ -50,6 +54,11 @@ impl Routine {
 
     pub fn set_pose(&mut self, pose: Action, now: u64, habit: u32) {
         self.pose = pose;
+        self.schedule_pose(pose, now, habit);
+    }
+
+    fn schedule_pose(&mut self, pose: Action, now: u64, habit: u32) {
+        self.planned_pose = pose;
         let extra = if pose == Action::Front {
             u64::from(habit) * 250
         } else {
@@ -60,12 +69,17 @@ impl Routine {
 
     pub fn rest(&mut self, now: u64) {
         if !matches!(self.pose, Action::Front | Action::Loaf) {
-            self.pose = Action::Front;
+            self.face_front();
         }
         // Avoid queuing back-to-back antics or a split-second resting pose.
         self.pose_at = self.pose_at.max(now + 3_000);
         self.play_at = self.play_at.max(now + 2_000);
         self.move_at = self.move_at.max(now + 2_000);
+    }
+
+    pub fn face_front(&mut self) {
+        self.pose = Action::Front;
+        self.planned_pose = Action::Front;
     }
 
     pub fn next(&self) -> u64 {
@@ -87,14 +101,18 @@ impl Routine {
             self.play_at = now + 14_000 + u64::from(self.random(6_001));
             return self.activity(profile.mood);
         }
-        let pose = if self.pose == Action::Front {
-            Action::Loaf
-        } else {
-            Action::Front
+        let alternate = |pose| {
+            if pose == Action::Front {
+                Action::Loaf
+            } else {
+                Action::Front
+            }
         };
-        self.energy = (self.energy + if pose == Action::Loaf { 12 } else { 4 }).min(100);
-        self.set_pose(pose, now, profile.habit);
-        pose
+        let planned = alternate(self.planned_pose);
+        self.energy = (self.energy + if planned == Action::Loaf { 12 } else { 4 }).min(100);
+        self.schedule_pose(planned, now, profile.habit);
+        self.pose = alternate(self.pose);
+        self.pose
     }
 
     fn activity(&mut self, mood: u32) -> Action {

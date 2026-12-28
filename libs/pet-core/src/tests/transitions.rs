@@ -376,3 +376,115 @@ fn activities_meet_their_drawn_pose_without_standing_up_before_a_crouch() {
         }
     }
 }
+
+#[test]
+fn landing_is_side_on_until_the_turn_and_interruptions_use_its_live_pose() {
+    for age in [0, 41, 125, 167, 182, 183, 238, 314] {
+        for action in [Action::Pat, Action::Walk, Action::Run] {
+            let mut p = placed(96, true, 440., false);
+            p.drag(440., 624.);
+            p.release(0.);
+            let landing = step(&mut p, age);
+            if age == 125 {
+                assert_eq!((landing.tile, landing.next_ms), (45, 58));
+            }
+            p.gesture(action);
+            let f = step(&mut p, 0);
+            assert_eq!(f.action, action as u32);
+            if age < 183 {
+                assert!(matches!(f.tile, 18 | 8 | 119 | 120 | 122..=124));
+            } else {
+                assert_eq!(f.tile, landing.tile);
+            }
+        }
+    }
+}
+
+#[test]
+fn manual_pats_finish_inside_seven_hundred_ms_before_sleeping() {
+    for chat in [false, true] {
+        for reduced in [false, true] {
+            let mut p = pet(12);
+            p.preferences(Preferences {
+                paused: !chat,
+                reduced,
+                ..p.profile.prefs
+            });
+            p.chat(chat);
+            assert!(p.pat());
+            let f = step(&mut p, 615);
+            assert_eq!(f.tile, if reduced { 21 } else { 24 });
+            let stopped = if reduced {
+                assert_eq!(step(&mut p, 84).tile, 21);
+                step(&mut p, 1)
+            } else {
+                assert_eq!(f.next_ms, 1);
+                step(&mut p, 1);
+                series(&mut p, 4, &[230, 229, 228, 227], &[21; 4])
+            };
+            assert_eq!((stopped.action, stopped.tile, stopped.next_ms), (15, 95, 0));
+            assert_eq!(stopped, step(&mut p, 100_000));
+        }
+    }
+}
+
+#[test]
+fn a_show_ending_front_changes_the_next_pose_without_rescheduling_it() {
+    use crate::routine::Routine;
+    let mut profile = pet(123).profile;
+    profile.habit = 20;
+    for seed in 0..32 {
+        let mut reference = Routine::new(seed);
+        let mut performed = Routine::new(seed);
+        for r in [&mut reference, &mut performed] {
+            r.set_pose(Action::Loaf, 0, profile.habit);
+            r.rest(1_500);
+        }
+        performed.pose = Action::Front;
+        for _ in 0..32 {
+            let now = reference.next();
+            assert_eq!(performed.next(), now);
+            let previous = performed.pose;
+            reference.decide(now, &profile);
+            assert_ne!(performed.decide(now, &profile), previous);
+        }
+    }
+}
+
+#[test]
+fn a_suddenly_blocked_ledge_uses_only_the_exit_half_of_the_turn() {
+    for size in [96, 104] {
+        for action in [Action::Walk, Action::Run] {
+            let mut p = placed(size, true, 450., true);
+            p.gesture(action);
+            let before = step(&mut p, 300);
+            assert_eq!(before.facing_left, 1);
+            let block = PvWindow {
+                id: 51,
+                left: 0.,
+                top: 340.,
+                right: before.x + f64::from(size) / 12.,
+                bottom: 450.,
+            };
+            let tick = if action == Action::Run { 16 } else { 21 };
+            for t in 0..3 * tick {
+                p.windows(&[
+                    block,
+                    PvWindow {
+                        right: LEDGE.right + f64::from(t % 2),
+                        ..LEDGE
+                    },
+                ]);
+                let f = step(&mut p, 0);
+                assert_eq!(
+                    (f.action, f.tile, f.facing_left),
+                    (action as u32, 228 + t / tick, 0)
+                );
+                assert!((1..=16).contains(&f.next_ms));
+                p.advance(1);
+            }
+            let f = p.frame();
+            assert!(f.x > before.x && f.tile < 223 && !matches!(f.tile, 121 | 125 | 126));
+        }
+    }
+}

@@ -9,6 +9,8 @@ use crate::windows::{Contact, PvWindow, Support, Windows};
 
 const LAND_MS: u64 = 350;
 const LAND_TURN_MS: u64 = LAND_MS - 167;
+const PAT_MS: u64 = 700;
+const PAT_RETURN_MS: u64 = 84;
 const QUIET_MS: u64 = 300_000;
 const HOVER_COOLDOWN_MS: u64 = 6_000;
 const INVITE_COOLDOWN_MS: u64 = 45_000;
@@ -27,6 +29,7 @@ enum Mode {
         gait: Gait,
     },
     Pat,
+    PatReturn,
     Held,
     Air(Flight, Option<Contact>),
     Land,
@@ -47,7 +50,7 @@ impl Mode {
     fn pose(self) -> Pose {
         match self {
             Self::Still(action) | Self::Idle(action) | Self::Perform(action) => Pose::of(action),
-            Self::Travel { .. } | Self::Pat => Pose::Side,
+            Self::Travel { .. } | Self::Pat | Self::Land => Pose::Side,
             Self::Play(play) => Pose::of(play.action),
             _ => Pose::Front,
         }
@@ -251,7 +254,7 @@ impl Pet {
             },
             Mode::Perform(Action::Wash | Action::Yawn) if self.autonomous() => (2, 24),
             // 悬停从趴卧起身完整经过四格，84 ms 内抬头，首个动作格仍有 41 ms。
-            Mode::Hover { .. } => (4, 48),
+            Mode::Hover { .. } | Mode::PatReturn => (4, 48),
             Mode::Pat => (2, 48),
             // 拖起、飞行、攀爬、分区、逗玩和击掌直接使用本动作的第一格。
             _ => return Transition::default(),
@@ -274,12 +277,14 @@ impl Pet {
     fn rest(&mut self) {
         self.routine.rest(self.now);
         // 正坐收势与交互都留在正坐。自主计划的姿势和下一次决策时刻仍然独立。
-        let pose = match self.mode {
+        if !matches!(
+            self.mode,
             Mode::Idle(Action::Look | Action::StarPlay | Action::Rest | Action::Pounce)
-            | Mode::Travel { manual: false, .. } => self.routine.pose,
-            _ => Action::Front,
-        };
-        self.set_mode(Mode::Still(pose));
+                | Mode::Travel { manual: false, .. }
+        ) {
+            self.routine.pose = Action::Front;
+        }
+        self.set_mode(Mode::Still(self.routine.pose));
     }
 
     fn clamp(&mut self) {
@@ -697,6 +702,11 @@ impl Pet {
                 } if old == action && self.left == left => {
                     (self.transition, gait.current(action, self.now, prior))
                 }
+                // 遮挡突然迫使它转向，已没有进弯距离，只接出弯的三拍。
+                Mode::Travel { .. } if self.left != left && !self.profile.prefs.reduced => (
+                    Transition::default(),
+                    Gait::after_turn(action, self.now, trip),
+                ),
                 _ => {
                     let entry = self.start_step(action, left);
                     (entry, Gait::new(action, entry.end().max(self.now), trip))
@@ -746,6 +756,16 @@ impl Pet {
         }
     }
 
+    fn pat_deadline(&self) -> u64 {
+        let end = self.since + PAT_MS;
+        let returning = end - PAT_RETURN_MS;
+        if !self.autonomous() && !self.profile.prefs.reduced && self.now < returning {
+            returning
+        } else {
+            end
+        }
+    }
+
     // The clock runs through pause/chat. Hard constraints only gate choices.
     // Advance from boundary to boundary without simulating missed render frames.
     pub fn advance(&mut self, elapsed_ms: u32) {
@@ -754,7 +774,8 @@ impl Pet {
             let boundary = match self.mode {
                 Mode::Still(_) if self.autonomous() => self.routine.next().max(self.now),
                 Mode::Still(_) | Mode::Held => u64::MAX,
-                Mode::Pat => self.since + 700,
+                Mode::Pat => self.pat_deadline(),
+                Mode::PatReturn => self.since + PAT_RETURN_MS,
                 Mode::Land => self.since + LAND_MS,
                 Mode::Travel { trip, .. } => trip.until,
                 Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
@@ -827,17 +848,19 @@ impl Pet {
                     if next == boundary {
                         if play.action == Action::Chase {
                             // 末格 150 与正坐 95 同画。只改姿势，保留安静期和原有决策时钟。
-                            self.routine.pose = Action::Front;
+                            self.routine.face_front();
                         }
                         self.rest();
                         self.pointer.resume(self.now, play);
                     }
                 }
+                Mode::Pat if next == boundary && age < PAT_MS => self.set_mode(Mode::PatReturn),
                 Mode::Idle(_)
                 | Mode::Perform(_)
                 | Mode::HighFive(_)
                 | Mode::Hover { .. }
                 | Mode::Pat
+                | Mode::PatReturn
                     if next == boundary =>
                 {
                     self.rest()
@@ -877,8 +900,15 @@ impl Pet {
             }
             Mode::Pat => (
                 Action::Pat,
-                Action::Pat.next_tile_ms(age).min((700 - age) as u32),
+                Action::Pat
+                    .next_tile_ms(age)
+                    .min((self.pat_deadline() - self.now) as u32),
             ),
+            Mode::PatReturn => {
+                // 中途开关减弱动效时也不重播摸头的第一拍。
+                special_tile = Some(Action::Pat.tile(0, true));
+                (Action::Pat, (PAT_RETURN_MS - age).min(42) as u32)
+            }
             Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
             Mode::Air(f, _) if age >= f.glide_at() => {
                 age -= f.glide_at();
@@ -891,9 +921,11 @@ impl Pet {
                     42
                 } else if age < LAND_TURN_MS {
                     special_tile = Some(42 + (age * 24 / 1_000).min(3) as u32);
-                    Action::Land
-                        .next_tile_ms(age)
-                        .min((LAND_TURN_MS - age) as u32)
+                    if age < 125 {
+                        Action::Land.next_tile_ms(age)
+                    } else {
+                        (LAND_TURN_MS - age) as u32
+                    }
                 } else {
                     42
                 };

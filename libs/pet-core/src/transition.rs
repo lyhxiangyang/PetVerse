@@ -140,6 +140,10 @@ impl Gait {
         Self::leg(action, start, end)
     }
 
+    pub fn after_turn(action: Action, now: u64, trip: Trip) -> Self {
+        Self::new(action, now + 3 * Self::tick(action), trip)
+    }
+
     fn leg(action: Action, start: u64, end: u64) -> Self {
         // 小跑从 0 数起的 2、6、7 拍腾空。选取一拍支撑爪起步，末两拍
         // 连续触地，即便宿主错过最后一个极短的尾拍也能踏稳。
