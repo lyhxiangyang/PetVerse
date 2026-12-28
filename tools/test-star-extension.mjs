@@ -56,6 +56,7 @@ try {
     const original = stage === 'original';
     const expected = {
       passed: true, id: 'H.starmoon', default_name: '星月', alpha_hit: true, corner_passthrough: true,
+      welcome_bubble: original ? 1 : 3, greet_bubble: original ? 1 : 4,
       menu: m.manual.map(item => item.label), samples_ms: samples,
       menu_clip: action.id, end_clip: action.id, menu_tiles: menuTiles,
       reduced_tiles: samples.map(() => m.cellMap[action.reduced]),
@@ -71,11 +72,12 @@ try {
   m.events['custom.wave'] = wave.id;
   m.zones.front.push({ event: 'custom.wave', rect: [0.29, 0.66, 0.35, 0.76] });
   m.manual.push({ label: '挥挥爪', event: 'custom.wave' });
-  m.replies.greet[0] = { text: '{name}向你挥挥爪。', event: 'custom.wave' };
+  m.welcomeBubble = 'night';
+  m.replies.greet[0] = { text: '{name}向你挥挥爪。', event: 'custom.wave', bubble: 'note' };
   m.autonomy.push({ event: 'custom.wave', base: 10 });
   writeFileSync(manifest, JSON.stringify(m));
   replay('wave', wave);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
-console.log(`PASS  星月菜单 6 → 7，「挥挥爪」菜单与点区 ${samples.length} 次采样一致，减弱动效与脸部喷嚏通过，程序和两张 PNG 摘要不变。`);
+console.log(`PASS  星月菜单 6 → 7，「挥挥爪」菜单与点区 ${samples.length} 次采样一致，欢迎语和首句问候改用星夜和便笺，减弱动效与脸部喷嚏通过，程序和两张 PNG 摘要不变。`);

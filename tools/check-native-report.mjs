@@ -11,6 +11,7 @@ const reduced = action => action.reduced ?? action.frames[0];
 const frames = actions => unique(actions.flatMap(a => [...a.frames, reduced(a)]));
 // PV_BUBBLE_* values start at 1. The evidence file names use the manifest names.
 const bubbleNames = ['cloud', 'ears', 'night', 'note', 'burst', 'mist'];
+const replyGroups = ['greet', 'affection', 'joke'];
 
 function fields(actual, expected, prefix = '') {
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, prefix + key);
@@ -100,7 +101,7 @@ function starmoon() {
   const pounce = autonomy.find(a => a.id === 'h.pounce');
   assert.equal(pounce?.legacyAction, 19);
   assert.deepEqual(live.map(a => a.legacyAction), [2, 15, 16, 17, 18]);
-  const groups = ['greet', 'affection', 'joke'].map(group => m.replies[group]);
+  const groups = replyGroups.map(group => m.replies[group]);
   const replies = groups.map(group => group.length);
   assert.deepEqual(replies, [4, 4, 4]);
   const bubbles = {
@@ -199,7 +200,7 @@ function checkPreviews(directory, names) {
 
 // Compare at the same relative positions across DPI settings. Discard RGB
 // outside the silhouette so transparent padding cannot make copies distinct.
-function sampleBubble(file) {
+function sampleBubble(file, lines) {
   const { data, width, height } = readPreview(file);
   const columns = 96, rows = 64;
   assert.ok(width >= columns && height >= rows, `${file}: too small for a full bubble`);
@@ -219,19 +220,22 @@ function sampleBubble(file) {
     }
   }
   const coverage = count / (columns * rows);
-  assert.ok(coverage >= 0.25 && coverage <= 0.995, `${file}: missing bubble silhouette`);
+  assert.ok(coverage >= 0.25 && (lines || coverage <= 0.995), `${file}: missing bubble silhouette`);
   // Look for contrast inside the artwork, independently of the transparent margin.
   assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat bubble interior`);
-  return pixels;
+  return { pixels, width, height };
 }
 
-function checkBubbles(directory, actual, expected) {
-  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a bubbles object');
-  fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
+function checkBubbleImages(directory, names, { lines }) {
   const seen = new Map();
-  for (const name of bubbleNames) {
-    const file = join(directory, 'bubbles', name + '.png');
-    const pixels = sampleBubble(file);
+  let size;
+  for (const name of names) {
+    const file = join(directory, name + '.png');
+    const { pixels, width, height } = sampleBubble(file, lines);
+    if (lines) {
+      size ??= [width, height];
+      assert.deepEqual([width, height], size, `${file}: inconsistent line dimensions`);
+    }
     for (const [other, previous] of seen) {
       let outline = 0, changed = 0;
       for (let i = 0; i < pixels.length; i += 4) {
@@ -241,13 +245,23 @@ function checkBubbles(directory, actual, expected) {
         } else if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]),
           Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) changed++;
       }
-      // A recolor or a few changed pixels cannot stand in for a separate shape.
+      // Lines can share a theme, in which case only the text may differ.
+      // A recolor or a few changed pixels cannot stand in for a separate theme.
       const total = pixels.length / 4;
-      assert.ok(outline / total >= 0.005 && changed / total >= 0.02,
+      assert.ok(lines ? changed / total >= 0.001 : outline / total >= 0.005 && changed / total >= 0.02,
         `${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
     }
     seen.set(name, pixels);
   }
+}
+
+function checkBubbles(directory, actual, expected) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a bubbles object');
+  fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
+  const names = ['welcome', ...replyGroups.flatMap((group, i) =>
+    expected.replies[i].map((_, j) => `${group}-${j + 1}`))];
+  checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
+  checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
 }
 
 export function checkDefault(file, mac) {
@@ -343,7 +357,7 @@ function checkGridImage(file, color) {
   }
 }
 
-function checkGrid(stage, mac) {
+export function checkGrid(stage, mac, directory = join('dist/pack-test', stage)) {
   const grid = pack(`assets/tests/fixtures/grid-${stage}.json`);
   const { m, event, manual, physical } = grid;
   const expanded = stage === 'b';
@@ -367,13 +381,12 @@ function checkGrid(stage, mac) {
   assert.equal(face, menu);
   assert.equal(zone.id, expanded ? 'flash' : 'tap');
   assert.equal(physical(hold.frames[0]), expanded ? 7 : 0);
-  const directory = join('dist/pack-test', stage);
   const r = readReport(join(directory, 'report.json'));
   fields(r, {
     passed: true, id: m.id, default_name: m.defaultName, cell: m.cell, columns: m.columns, rows: m.rows,
     baseline: m.baseline, menu: labels, samples_ms: samples, menu_clip: menu.id, face_clip: face.id,
     zone_clip: zone.id, end_clip: sit.id, alpha_hit: true, corner_passthrough: true,
-    hold_tile: physical(hold.frames[0]),
+    hold_tile: physical(hold.frames[0]), welcome_bubble: 1, greet_bubble: 1,
   });
   if (mac) fields(r, { version: m.version, menu_first_clips: ids, reduced_clip: menu.id });
   for (const key of mac ? ['ledge_error_pt', 'ledge_error_104_pt'] : ['ledge_error_pt']) {

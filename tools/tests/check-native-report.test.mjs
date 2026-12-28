@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
-import { checkDefault } from '../check-native-report.mjs';
+import { checkDefault, checkGrid } from '../check-native-report.mjs';
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 const commonLife = {
@@ -91,6 +91,20 @@ function bubbleImage(index, scale = 1, color = colors[index]) {
   return image;
 }
 const bubblePngs = styles.map((_, i) => encode(bubbleImage(i)));
+const lineNames = ['welcome', ...['greet', 'affection', 'joke'].flatMap(group =>
+  [1, 2, 3, 4].map(n => `${group}-${n}`))];
+// Move a gap in the ink for every line, including ones with identical outlines.
+function lineImage(i) {
+  const style = [bubbles.welcome, ...bubbles.replies.flat()][i] - 1;
+  const image = bubbleImage(style);
+  for (let y = 40; y < 48; y++) {
+    for (let x = 33 + i * 4; x < 36 + i * 4; x++) {
+      image.data.writeUInt32BE(colors[style], 4 * (y * image.width + x));
+    }
+  }
+  return image;
+}
+const linePngs = lineNames.map((_, i) => encode(lineImage(i)));
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -102,15 +116,17 @@ function fixture(t, mac) {
   for (const name of (mac ? macImages : winImages).trim().split(/\s+/)) {
     writeFileSync(join(dir, name + '.png'), png);
   }
-  mkdirSync(join(dir, 'bubbles'));
+  mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
+  const lineFile = name => join(dir, 'bubbles', 'lines', name + '.png');
+  lineNames.forEach((name, i) => writeFileSync(lineFile(name), linePngs[i]));
   const check = (changes = {}) => {
     writeFileSync(file, JSON.stringify({ ...(mac ? macReport : winReport), ...changes }));
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png, bubbleFile };
+  return { check, dir, png, bubbleFile, lineFile };
 }
 
 test('星月与根包、锁文件均为 0.7.0', () => {
@@ -120,6 +136,41 @@ test('星月与根包、锁文件均为 0.7.0', () => {
     assert.equal(item.version, '0.7.0');
   }
 });
+
+for (const stage of ['a', 'b']) {
+  test(`旧网格 ${stage} 的欢迎语和首句问候都应回退到奶油云`, t => {
+    const dir = mkdtempSync(join(tmpdir(), 'petverse-grid-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const expanded = stage === 'b';
+    const clip = expanded ? 'flash' : 'blink';
+    const tiles = expanded ? [6, 6, 6, 6, 1, 1, 1, 1, 8, 8, 6, 6, 6, 6, 0] :
+      [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
+    const report = {
+      passed: true, id: 'test.grid', default_name: '校验', cell: 128, columns: 3, rows: expanded ? 3 : 2,
+      baseline: 112, menu: expanded ? ['闪烁', '变色'] : ['闪烁'], welcome_bubble: 1, greet_bubble: 1,
+      samples_ms: [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400],
+      menu_clip: clip, face_clip: clip, zone_clip: expanded ? clip : 'tap', end_clip: 'sit',
+      hold_tile: expanded ? 7 : 0, alpha_hit: true, corner_passthrough: true, ledge_error_pt: 0,
+      menu_tiles: tiles, face_tiles: tiles, reduced_tiles: [...Array(14).fill(expanded ? 8 : 5), 0],
+      zone_tiles: expanded ? tiles : [3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 0, 0],
+    };
+    const image = surface(96, 96);
+    for (let y = 12; y < 84; y++) {
+      for (let x = 18; x < 78; x++) image.data.writeUInt32BE(expanded ? 0x638feeff : 0xff7751ff, 4 * (96 * y + x));
+    }
+    for (const file of ['menu.png', 'face.png']) writeFileSync(join(dir, file), encode(image));
+    const check = changes => {
+      writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...report, ...changes }));
+      checkGrid(stage, false, dir);
+    };
+    check();
+    for (const key of ['welcome_bubble', 'greet_bubble']) {
+      for (const value of [undefined, 0, 2, '1', true]) {
+        assert.throws(() => check({ [key]: value }), new RegExp(key));
+      }
+    }
+  });
+}
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   test(name + ' 气泡实报须按顺序匹配欢迎语和十二句回复，布局结果须为布尔真值', t => {
@@ -187,6 +238,44 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     }
     writeFileSync(bubbleFile('ears'), encode(bubbleImage(1, 2)));
     check();
+  });
+
+  test(name + ' 十三张逐句图须齐全、非空且等宽等高', t => {
+    const { check, lineFile } = fixture(t, mac);
+    for (const [i, line] of lineNames.entries()) {
+      rmSync(lineFile(line));
+      assert.throws(check, new RegExp(line + '\\.png'));
+      writeFileSync(lineFile(line), linePngs[i]);
+    }
+    const file = lineFile('joke-4');
+    const blank = surface(128, 96);
+    const transparent = encode(blank);
+    blank.data.fill(255);
+    for (const image of [Buffer.alloc(0), linePngs[12].subarray(0, -1), transparent, encode(blank)]) {
+      writeFileSync(file, image);
+      assert.throws(check, /joke-4\.png/);
+    }
+    for (const [width, height] of [[129, 96], [128, 97]]) {
+      const resized = surface(width, height);
+      lineImage(12).data.copy(resized.data);
+      writeFileSync(file, encode(resized));
+      assert.throws(check, /joke-4\.png: inconsistent line dimensions/);
+    }
+  });
+
+  test(name + ' 逐句图允许同款轮廓，逐对拒绝重复内容和微小改动', t => {
+    const { check, lineFile } = fixture(t, mac);
+    for (const [i, line] of lineNames.entries()) {
+      for (let j = 0; j < i; j++) {
+        writeFileSync(lineFile(line), linePngs[j]);
+        assert.throws(check, new RegExp(line + '\\.png too similar to ' + lineNames[j] + '\\.png'));
+      }
+      writeFileSync(lineFile(line), linePngs[i]);
+    }
+    const copy = lineImage(0);
+    copy.data.writeUInt32BE(0xff0000ff, 4 * (42 * copy.width + 46));
+    writeFileSync(lineFile('greet-1'), encode(copy, { filtered: true }));
+    assert.throws(check, /greet-1\.png too similar to welcome\.png/);
   });
 
   test(name + ' 标准报告要求完整的 life，允许附加字段和边界内的横移误差', t => {

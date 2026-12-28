@@ -74,7 +74,11 @@ node --test assets/tests/atlas.test.mjs
 
 两端默认报告中的 `bubbles` 记录实际取到的 `welcome` 和 `replies`。六种气泡按 `cloud`、`ears`、`night`、`note`、`burst`、`mist` 依次编号 1 到 6。星月的欢迎语编号为 1，三组回复依次为 `[[1,6,5,3],[2,6,4,2],[5,4,5,3]]`。按钮位置稳定（`buttons_stable`）和长句能完整显示（`long_text_fits`）都须为布尔真值。
 
-默认报告旁的 `bubbles/` 保存六张完整预览，文件名分别为 `cloud.png`、`ears.png`、`night.png`、`note.png`、`burst.png` 和 `mist.png`。校验器以 96 × 64 个相对位置抽样，检查可见面积、内部明暗变化和透明轮廓。六张图两两比较时，轮廓差异至少占采样点的 0.5%，连同明显变色的点合计至少占 2%。还需检查窄屏或翻转尾巴、暗背景的附加预览，核对字体、长句换行和按钮状态。
+默认报告旁的 `bubbles/` 保存六张完整预览，文件名分别为 `cloud.png`、`ears.png`、`night.png`、`note.png`、`burst.png` 和 `mist.png`。校验器以 96 × 64 个相对位置抽样，检查可见面积、内部明暗变化和透明轮廓。六张图两两比较时，轮廓差异至少占采样点的 0.5%，连同明显变色的点合计至少占 2%。
+
+`bubbles/lines/` 保存欢迎语 `welcome.png` 和三组逐句图 `greet-1.png` 到 `greet-4.png`、`affection-1.png` 到 `affection-4.png`、`joke-1.png` 到 `joke-4.png`。同一端的 13 张图须等宽等高、各有内容。同款气泡可以复用轮廓，每两张图至少有 0.1% 的采样点出现明显变化。还需人工复核台词、字体、长句换行、按钮状态，以及各端提供的窄屏或翻转尾巴和暗背景附图。
+
+`--self-test-pack` 的报告用 `welcome_bubble` 和 `greet_bubble` 记录欢迎语和首句问候的实际编号。两组旧网格都省略了样式，两项应各为 1。[星月扩展测试](../tools/test-star-extension.mjs) 先核对原包的 1 和 1，再在临时副本里把欢迎语改为 `night`、首句问候改为 `note`，核对返回的 3 和 4，并验证程序和两张原图的摘要不变。
 
 ## 取帧与命中
 
