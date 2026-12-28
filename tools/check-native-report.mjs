@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -9,8 +10,8 @@ const unique = values => [...new Set(values)].sort((a, b) => a - b);
 const reduced = action => action.reduced ?? action.frames[0];
 const frames = actions => unique(actions.flatMap(a => [...a.frames, reduced(a)]));
 
-function fields(actual, expected) {
-  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, key);
+function fields(actual, expected, prefix = '') {
+  for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, prefix + key);
 }
 
 function readReport(file) {
@@ -62,9 +63,12 @@ function pack(file) {
 function starmoon() {
   const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
   fields(m, {
-    id: 'H.starmoon', version: '0.6.0', displayName: '星月龙猫', defaultName: '星月',
+    id: 'H.starmoon', version: '0.7.0', displayName: '星月龙猫', defaultName: '星月',
     cell: 256, columns: 11, rows: 19, baseline: 250, facing: 'right', hit: 'alpha',
+    reunion: { calm: 'idle.yawn', play: 'h.flutter' },
   });
+  assert.deepEqual(m.autonomy.map(a => a.category),
+    ['idle', 'play', 'rest', 'play', 'idle', 'rest', 'play', 'play', 'idle'], 'autonomy categories');
   const codes = unique(m.actions.map(a => a.legacyAction));
   assert.deepEqual(codes, [...range(1, 20), ...range(21, 27)]);
   assert.deepEqual(m.actions.map(a => a.legacyAction), codes.flatMap(code => code === 21 ? [21, 21] : [code]));
@@ -109,6 +113,17 @@ function series(values, targets, tolerance, field) {
   targets.forEach((target, i) => near(values[i], target, tolerance, `${field}[${i}]`));
 }
 
+function checkLife(life) {
+  assert.ok(life && typeof life === 'object' && !Array.isArray(life), 'expected a life object');
+  fields(life, {
+    api: 1, bytes: 48, days: [1, 90, 91, 365, 366, 366], phases: [1, 1, 2, 2, 3, 3],
+    reunion_count: 1, silent_next_ms: 0, hidden_reunion_count: 0,
+    other_screen_visible: true, maximized_visible: true, current_fullscreen_hidden: true,
+    resumed: true, long_name_fits: true,
+  }, 'life.');
+  near(life.reunion_dx, 0, 1e-6, 'life.reunion_dx');
+}
+
 function checkGlide(r, mac) {
   // Unobstructed release at y=250, H=720, vx=±640 and vy=-640, right/left at each size.
   series(r.glide_tail_pt, [35.72233, 35.72233, 38.62977, 38.62977], 0.001, 'glide_tail_pt');
@@ -129,18 +144,23 @@ function checkGlide(r, mac) {
 const macPreviews = `
   actions adoption adoption-dark edge.climb edge.hang edge.peek-left edge.peek-right h.flutter h.pounce
   h.sneeze h.starplay help help-compact idle.front idle.loaf idle.look idle.rest idle.wash idle.yawn
-  interaction interaction-dark interaction-reply interaction-with-pet live-actions performances pet pet-pat
+  interaction interaction-dark interaction-reply interaction-with-pet life live-actions performances pet pet-pat
   play.roll rename run.edge swat touch.highfive touch.hover touch.swat transitions window-follow window-glide
   window-landing window-occluded window-run window-walk`.trim().split(/\s+/);
 const winPreviews = `
-  adoption pet pat chat glide wall-catch rename help pet-150 look starplay rest peek-left peek-right climb
+  adoption pet pat chat life glide wall-catch rename help pet-150 look starplay rest peek-left peek-right climb
   hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
   window-occluded transitions`.trim().split(/\s+/);
 
 function checkPreviews(directory, names) {
   for (const name of names) {
     const file = join(directory, name + '.png');
-    const { data } = decode(readFileSync(file), false);
+    let data;
+    try {
+      data = decode(readFileSync(file), false).data;
+    } catch (error) {
+      throw new Error(`${file}: ${error.message}`, { cause: error });
+    }
     // Screen-sized sheets may be opaque. Every preview needs more than a flat background.
     const first = data.readUInt32BE(0);
     let i = 0;
@@ -149,16 +169,15 @@ function checkPreviews(directory, names) {
   }
 }
 
-function checkDefault(mac) {
+export function checkDefault(file, mac) {
   const s = starmoon();
-  const files = mac ? ['dist/mac-selftest/results.json'] : globSync('dist/windows-test/*/report.json');
-  assert.equal(files.length, 1, 'expected a single native report');
-  const directory = dirname(files[0]);
-  const r = readReport(files[0]);
+  const directory = dirname(file);
+  const r = readReport(file);
   fields(r, {
     physical_tiles: s.used.length, transition_tiles: s.transitions.length, transition_seen: s.transitions,
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
+  checkLife(r.life);
   checkGlide(r, mac);
   if (mac) {
     fields(r, {
@@ -184,7 +203,7 @@ function checkDefault(mac) {
     fields(r, {
       passed: true, abi: 1, hidden: true, upgraded: true, reopens: 3, actions: s.codes.length,
       tiles: s.actionFrames.length, swatTiles: s.swats.length, performanceTiles: s.shows.length,
-      replies: s.replies.reduce((a, b) => a + b), panels: 4, clockTestMs: 360000, pngs: winPreviews.length,
+      replies: s.replies.reduce((a, b) => a + b), panels: 5, clockTestMs: 360000, pngs: winPreviews.length,
       zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
     });
     assert.ok(Number.isInteger(r.autonomousShows) && r.autonomousShows >= 15, 'autonomousShows');
@@ -193,6 +212,10 @@ function checkDefault(mac) {
       r.flightSamples > 0 && r.flightSamples * 3 < r.flightTicks, 'flightSamples');
   }
   checkPreviews(directory, mac ? macPreviews : winPreviews);
+  if (!mac) {
+    const pngs = readdirSync(directory, { withFileTypes: true }).filter(f => f.isFile() && /\.png$/i.test(f.name));
+    assert.equal(pngs.length, r.pngs, 'Windows root PNG count');
+  }
 }
 
 const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
@@ -300,8 +323,13 @@ function checkGrid(stage, mac) {
   }
 }
 
-assert.ok(['darwin', 'win32'].includes(process.platform), 'expected a native desktop host');
-const mac = process.platform === 'darwin';
-checkDefault(mac);
-checkGrid('a', mac);
-checkGrid('b', mac);
+// Node 22.12 predates import.meta.main.
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
+  assert.ok(['darwin', 'win32'].includes(process.platform), 'expected a native desktop host');
+  const mac = process.platform === 'darwin';
+  const files = mac ? ['dist/mac-selftest/results.json'] : globSync('dist/windows-test/*/report.json');
+  assert.equal(files.length, 1, 'expected a single native report');
+  checkDefault(files[0], mac);
+  checkGrid('a', mac);
+  checkGrid('b', mac);
+}
