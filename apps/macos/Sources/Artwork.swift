@@ -97,6 +97,9 @@ final class Artwork {
                                           kCGImageSourceThumbnailMaxPixelSize: 600,
                                           kCGImageSourceShouldCacheImmediately: true]
         guard let atlasFile = source("atlas.png"),
+              let properties = CGImageSourceCopyPropertiesAtIndex(atlasFile, 0, nil) as? [CFString: Any],
+              properties[kCGImagePropertyPixelWidth] as? Int == manifest.cell * manifest.columns,
+              properties[kCGImagePropertyPixelHeight] as? Int == manifest.cell * manifest.rows,
               let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0, nil),
               sheet.width == manifest.cell * manifest.columns, sheet.height == manifest.cell * manifest.rows,
               let portraitFile = source("portrait.png"),
@@ -118,6 +121,11 @@ final class Artwork {
         return Int(frame.tile)
     }
 
+    func sourceCell(_ tile: Int) -> CGImage? {
+        let rect = CGRect(x: (tile % 8) * 256, y: (tile / 8) * 256, width: 256, height: 256)
+        return atlas.cropping(to: rect)
+    }
+
     func sprite(tile: Int, pixels: Int) -> Sprite? {
         guard (0..<Self.tileCount).contains(tile), (1...512).contains(pixels) else { return nil }
         if pixelSide != pixels {
@@ -125,8 +133,7 @@ final class Artwork {
             pixelSide = pixels
         }
         if let cached = sprites[tile] { return cached }
-        let rect = CGRect(x: (tile % 8) * 256, y: (tile / 8) * 256, width: 256, height: 256)
-        guard let cell = atlas.cropping(to: rect), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
+        guard let cell = sourceCell(tile), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
         sprites[tile] = sprite
         return sprite
     }

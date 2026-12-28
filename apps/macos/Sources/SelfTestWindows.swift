@@ -219,8 +219,17 @@ extension SelfTest {
 
         arrange(original)
         try drop(onto: try require(sample(area).first, "恢复夹具失败"), appearingDuringFlight: !native)
+        app.trigger(.highFive)
+        for _ in 0..<12 where !engine.frame.awaitingHighFive { try tick() }
+        try expect(engine.frame.awaitingHighFive && engine.support == baseID, "窗沿上没有举爪")
+        let body = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
+        let mood = engine.frame.mood
+        try mouse(.leftMouseDown, app, at: body)
+        try mouse(.leftMouseUp, app, at: body)
+        try expect(app.gesture.deadline != nil && app.nextWake != nil, "等待击掌时停止了窗沿检测")
         arrange(CGRect(origin: original.origin, size: CGSize(width: 92, height: original.height)))
         try expectFall()
+        try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "失去承托后仍结算击掌")
         arrange(original)
         try drop(onto: try require(sample(area).first, "重置夹具失败"), gentle: true)
         app.trigger(.pause)
@@ -238,8 +247,8 @@ extension SelfTest {
         try expectFall()
         try expect(app.nextWake == nil && !app.ticking && !NSApp.isActive, "地面停表或焦点检查失败")
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
-        facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "shrink", "gentle",
-                                 "performance", "close"]
+        facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "pending-highfive",
+                                 "shrink", "gentle", "performance", "close"]
             + (native ? ["orderOut", "runLoop"] : ["new-window-in-flight", "display-change"])
     }
 

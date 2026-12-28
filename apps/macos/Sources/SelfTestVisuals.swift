@@ -138,6 +138,11 @@ extension SelfTest {
         try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
         try expect(art.sprite(tile: 223, pixels: 96) == nil, "空白图格不可用于动画")
         try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
+        let lastCell = try require(art.sourceCell(223), "图集末格缺失")
+        let padding = try require(Sprite(tile: lastCell, side: 256), "图集末格解码失败")
+        try expect((0..<256).allSatisfy { y in
+            (0..<256).allSatisfy { padding.alpha(column: $0, row: y) == 0 }
+        }, "图集末格不是完全透明的")
         let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
@@ -248,7 +253,8 @@ extension SelfTest {
         let scale = upper.backingScaleFactor
         var transparent = 0
         var opaque = 0
-        for (tile, left) in [(0, false), (0, true), (114, false), (114, true)] {
+        let poses = [0, 114, 156, 193].flatMap { [($0, false), ($0, true)] }
+        for (tile, left) in poses {
             let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
             pet.display(sprite: sprite, left: left)
             upper.display()
