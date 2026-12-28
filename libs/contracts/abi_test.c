@@ -391,7 +391,7 @@ static void test_chase(void *s) {
         ms += f.next_ms;
         f = read_frame(s, f.next_ms);
     }
-    assert(fabs(start.x - min_x - 47.2) < 1e-8);
+    assert(fabs(start.x - min_x - 61.6) < 1e-8);
     assert(f.action == 15 && f.x == min_x && f.y == start.y && pv_pointer_delay(s) == 60);
     /* 连续近处轻晃，无离远报文。低位原地伸爪，朝向按最新目标决定。 */
     const int low[] = {120, 108, 96};
@@ -411,7 +411,7 @@ static void test_chase(void *s) {
         pv_pointer(s, min_x + 48 - 120, start.y + 48 + wave[i], 1);
     }
     assert(read_frame(s, 0).action == 20);
-    assert(fabs(min_x - read_frame(s, 667).x - 43.2) < 1e-8);
+    assert(fabs(min_x - read_frame(s, 667).x - 57.6) < 1e-8);
 }
 
 /* The same point samples and blank windows as the native reports. */

@@ -755,3 +755,32 @@ fn a_new_landing_without_a_manual_placement_has_a_short_rest_then_walks() {
         }
     }
 }
+
+#[test]
+fn near_sides_blend_into_the_long_leap_on_both_first_and_repeat_attempts() {
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            let b = body(f64::from(size));
+            let mut prior = [(0., 0.); 2];
+            for i in 0..=100 {
+                let distance = 1.45 + 0.005 * f64::from(i);
+                let mut p = placed(size, &[]);
+                for last in &mut prior {
+                    let a = p.frame();
+                    assert_eq!(wave(&mut p, d * distance, false, 60).action, 20);
+                    let height = (a.y - step(&mut p, 375).y) / b;
+                    let end = step(&mut p, 292);
+                    let reach = d * (end.x - a.x) / b;
+                    let gap = 0.96 - 0.18 * ((distance - 1.) / 0.5).clamp(0., 1.);
+                    assert!((reach - (distance - gap)).abs() < 1e-8);
+                    if i > 0 {
+                        assert!(reach > last.0 && reach - last.0 <= 0.007);
+                        assert!((height - last.1).abs() < 0.012);
+                    }
+                    *last = (reach, height);
+                    p.advance(180);
+                }
+            }
+        }
+    }
+}

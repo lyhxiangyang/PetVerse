@@ -271,32 +271,40 @@ impl Play {
         let jump = outside
             || distance >= 2.5
             || eager
-            || (high && !(rhythm.jumps >= 2 && dy > -0.60 && (0.8..1.65).contains(&distance)));
+            || (high && !(rhythm.jumps >= 2 && dy > -0.60 && (0.8..1.5).contains(&distance)));
         let scale = if rhythm.jumps % 2 == 0 { 1. } else { 0.88 };
         let mut rise = (0.44 - 0.42 * dy).clamp(0.33, 0.94) * scale;
-        let mut reach;
-        if run {
-            reach = (distance - 0.78).min(1.25);
-            rise = 0.;
-        } else if outside || distance >= 1.9 {
-            let gap = if outside { SAFETY } else { 0.78 };
-            reach = (distance - gap).clamp(0., 2.8);
-            rise = (0.46 + 0.32 * reach - 0.28 * dy.min(0.)).clamp(0.52, 1.65);
+        // 常规高位侧扑在 1 至 1.5 B 间逐渐减小留爪距离。
+        // 连扑的节拍只改变高度，不能缩短相同目标的横向落点。
+        let mut reach = if run {
+            (distance - 0.78).min(1.25)
+        } else if outside {
+            (distance - SAFETY).clamp(0., 2.8)
+        } else if overhead && distance < 1.9 {
+            distance * 0.52 * scale
+        } else if !high && distance < 1.65 {
+            (distance - 1.02).max(0.)
         } else {
-            reach = distance * 0.52 * scale;
-            if !overhead {
-                let gap = if eager && !high {
-                    1.02
-                } else if eager {
-                    0.90
-                } else {
-                    0.96
-                };
-                reach = reach.min((distance - gap).max(0.));
-            }
+            let gap = 0.96 - 0.18 * ((distance - 1.) / 0.5).clamp(0., 1.);
+            (distance - gap).clamp(0., 2.8)
+        };
+        if run {
+            rise = 0.;
+        } else {
+            let far = (0.46 + 0.32 * reach - 0.28 * dy.min(0.)).clamp(0.52, 1.65);
+            let t = if outside {
+                1.
+            } else {
+                ((distance - 1.55) / 0.35).clamp(0., 1.)
+            };
+            rise += (far - rise) * t * t * (3. - 2. * t);
         }
         if overhead {
             rise = rise.min((-dy - SAFETY).max(0.));
+            if dy > -1. {
+                // 抵近后原地向上够，避免同侧短摆被追成反向。
+                reach = reach.min((distance - SAFETY).max(0.));
+            }
             if reach < 0.05 {
                 reach = 0.;
             }

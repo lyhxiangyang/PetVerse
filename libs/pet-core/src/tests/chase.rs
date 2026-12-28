@@ -84,12 +84,12 @@ fn mirrored_reaches_use_all_tiles_and_plant_without_reversing_or_covering_the_po
                 assert!((0.0..=0.85).contains(&reach));
                 assert!(reach >= peak, "水平倒退 {ms} ms");
                 peak = peak.max(reach);
-                assert!((pointer_x - f.x - 0.5 * f.size).abs() >= 0.96 * b - 1e-9);
+                assert!((pointer_x - f.x - 0.5 * f.size).abs() >= 0.78 * b - 1e-9);
                 if ms <= 125 {
                     assert_eq!((f.x, f.y), (start.x, start.y));
                 }
                 if ms >= 583 {
-                    assert!((reach - 0.59).abs() < 1e-9);
+                    assert!((reach - 0.77).abs() < 1e-9);
                 }
                 if ms >= 625 {
                     assert_eq!(f.y, start.y);
@@ -101,7 +101,7 @@ fn mirrored_reaches_use_all_tiles_and_plant_without_reversing_or_covering_the_po
                 }
                 last = f;
             }
-            assert!(peak >= 0.55);
+            assert!(peak >= 0.75);
             let rest = step(&mut p, 1);
             assert_eq!(
                 (rest.x, rest.y, rest.action, rest.facing_left),
@@ -683,7 +683,7 @@ fn live_window_updates_during_takeoff_and_after_planting_apply_each_delta_once()
     }
     moving.windows(&[LEDGE]);
     let landing = moving.frame();
-    assert!((landing.x - 447.2).abs() < 1e-9);
+    assert!((landing.x - 461.6).abs() < 1e-9);
     assert_eq!(step(&mut moving, 1_500).x, landing.x);
 }
 
@@ -807,7 +807,7 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
     let mut elapsed = 5_000;
     let mut chases = 1;
     let mut loaf = false;
-    let mut expected_x = initial.x - 43.2;
+    let mut expected_x = initial.x - 57.6;
     while elapsed < 300_000 {
         let f = p.frame();
         assert_eq!(
@@ -829,7 +829,7 @@ fn repeated_play_preserves_the_manual_quiet_period_and_pat_clock() {
             assert_eq!(p.frame().action, 20);
             chases += 1;
             loaf |= f.action == 16;
-            expected_x += sign * 43.2;
+            expected_x += sign * 57.6;
             p.advance(667 + 480);
             elapsed += 1_267;
         } else {
