@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 namespace pv {
 
@@ -11,6 +12,7 @@ enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
     Hover = 14, Leave, Run,
     HighFive = 21, Wash, Yawn, Roll, Flutter, Sneeze,
+    Face = 28, Belly, Wings, Paws,
     // Native panel and tray commands must never overlap public core events.
     Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
 };
@@ -153,6 +155,7 @@ class Gesture {
     Point origin_{};
     Time began_ = 0;
     Limits limits_{};
+    std::optional<Command> touch_;
 
 public:
     bool held() const { return held_; }
@@ -162,18 +165,21 @@ public:
 
     // There is no CS_DBLCLKS dependency. The second press reserves the first
     // click, but only its release opens chat. Dragging cancels the whole pair.
-    bool down(Point p, Time now, Limits limits) {
+    std::optional<Command> down(Point p, Time now, Limits limits,
+                                std::optional<Command> touch = Command::Pat) {
         second_ = waiting_ && now - began_ <= limits_.doubleMs &&
                   std::abs(p.x - origin_.x) <= limits_.doubleX &&
                   std::abs(p.y - origin_.y) <= limits_.doubleY;
-        const bool commitPrevious = waiting_ && !second_;
+        // 先取出上次独立单击的分区。下一次按下可能发生在计时器消息之前。
+        const auto previous = waiting_ && !second_ ? touch_ : std::nullopt;
+        touch_ = touch;
         waiting_ = false;
         held_ = true;
         dragging_ = false;
         origin_ = p;
         began_ = now;
         limits_ = limits;
-        return commitPrevious;
+        return previous;
     }
     bool move(Point p) {
         if (held_ && (std::abs(p.x - origin_.x) >= limits_.dragX ||
@@ -197,10 +203,10 @@ public:
         const auto age = now - began_;
         return age <= limits_.doubleMs ? limits_.doubleMs - age + 1 : 0;
     }
-    bool flush(Time now) {
-        if (!waiting_ || delay(now)) return false;
+    std::optional<Command> flush(Time now) {
+        if (!waiting_ || delay(now)) return std::nullopt;
         waiting_ = false;
-        return true;
+        return touch_;
     }
 };
 

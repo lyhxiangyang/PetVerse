@@ -44,7 +44,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-
               'window-landing', 'window-moved', 'window-occluded')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 216 -or $report.chaseTiles -ne 16 -or
-    $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
+    $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
     $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or

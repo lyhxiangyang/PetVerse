@@ -123,9 +123,16 @@ void checkPortable() {
             check(gesture.move({-15, 90}) && gesture.up() == Release::Drop &&
                       gesture.up() == Release::None && !gesture.waiting(),
                   "drag/double-click exclusion");
-            gesture.down({-20, 80}, t + 2 * ms + 120, limits);
+            gesture.down({-20, 80}, t + 2 * ms + 120, limits, Command::Belly);
             gesture.up();
-            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits), "separate tap distance");
+            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits, Command::Face) == Command::Belly,
+                  "separate tap distance");
+            gesture.up();
+            check(gesture.down({-30, 80}, t + 3 * ms + 151, limits, Command::Paws) == Command::Face,
+                  "late second press lost first zone");
+            gesture.up();
+            check(gesture.flush(t + 4 * ms + 152) == Command::Paws, "second zone overwritten");
+            gesture.down({10, 20}, t + 4 * ms + 160, limits, Command::Wings);
             gesture.cancel();
             check(!gesture.held() && !gesture.waiting(), "capture loss");
         }

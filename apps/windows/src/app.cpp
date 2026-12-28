@@ -39,13 +39,14 @@ bool mouseDown() {
 bool canHover(unsigned action) {
     // The core distinguishes a short autonomous activity from the same
     // performance requested by the user. Moving poses never enter by themselves.
-    return action == 1 || action == 2 || (action >= 9 && action <= 11) ||
+    return action == 1 || (action >= 9 && action <= 11) ||
            action == 15 || action == 16 || action == 19 || (action >= 22 && action <= 26);
 }
 } // namespace
 
 App::~App() {
     quitting_ = true;
+    setHand(false);
     panel_.close();
     tray(false);
     if (effect_) DestroyWindow(effect_);
@@ -60,7 +61,8 @@ void App::start() {
     wc.cbSize = sizeof(wc);
     wc.hInstance = instance;
     wc.lpszClassName = petClass;
-    wc.hCursor = LoadCursorW(nullptr, IDC_HAND);
+    // 让 WM_SETCURSOR 根据正在显示的像素决定。透明处交给下面的窗口。
+    wc.hCursor = nullptr;
     wc.hIcon = assets_.icon;
     wc.lpfnWndProc = procedure;
     require(RegisterClassExW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "pet class");
@@ -110,8 +112,11 @@ void App::sync(bool find) {
         const int half = sprite_.width() / 2;
         const auto previous = screen_.id;
         const auto dpi = screen_.scale.dpi;
-        screen_ = find || !frame_.adopted ? monitorAt() :
-                  monitorAt({origin_.x + half, origin_.y + half});
+        if (find || !frame_.adopted) screen_ = monitorAt();
+        else if (!gesture_.dragging()) screen_ = monitorAt({origin_.x + half, origin_.y + half});
+        if (MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id) {
+            if (const auto windowDpi = GetDpiForWindow(pet_)) screen_.scale.dpi = windowDpi;
+        }
         if (gesture_.held() && dpi != screen_.scale.dpi) speed_ = {};
         if (previous != screen_.id && !gesture_.held()) find = true;
     }
@@ -158,6 +163,10 @@ void App::render() {
         SetWindowPos(pet_, nullptr, point.x, point.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
     }
     origin_ = point;
+    if (handActive_ && dispatched_) {
+        const auto pos = dispatched_->pt;
+        if (!hit({static_cast<int>(pos.x), static_cast<int>(pos.y)})) setHand(false);
+    }
     if (moved && panel_.view() == View::Chat) panel_.follow(screen_, point, side);
     if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
 }
@@ -229,9 +238,15 @@ void App::step(bool advance) {
     const Time delta = advance && !pendingHighFive() ? current - lastTick_ : 0;
     lastTick_ = current;
     const auto before = frame_;
+    const auto ledge = gesture_.waiting() ? core_.support() : 0;
     frame_ = suspended_ || inMenu_ || gesture_.held() ? core_.step(delta) :
              windows_.advance(core_, frame_.action, current, delta, [this] { refreshWindows(); });
     if (!frame_.adopted || suspended_) return;
+    if (ledge && ledge != core_.support()) {
+        // 窗沿被挡住或消失。收回待判定的单击，避免落地后补一次触摸。
+        gesture_.cancel();
+        if (!testing_) KillTimer(pet_, clickTimer);
+    }
     if (before.x != frame_.x || before.y != frame_.y || before.size != frame_.size) clearPointer();
     const bool allowed = !syncing_ && !inMenu_ && !gesture_.held() && !gesture_.waiting() &&
                          !hover_.inside() && !feedback_ && panel_.view() == View::Hidden &&
@@ -265,15 +280,60 @@ void App::feedback() {
     if (!testing_ && !IsWindowVisible(effect_)) ShowWindow(effect_, SW_SHOWNOACTIVATE);
 }
 
-void App::pat() {
+void App::touch(Command event) {
     settleIdle();
-    core_.event(Command::Pat);
+    stopFeedback();
+    core_.event(event);
     step();
-    if (frame_.reduced || frame_.action == 21) return; // The high-five draws its own stars.
+    if (event != Command::Pat || frame_.reduced || frame_.action != 4) return;
     effectStart_ = now();
     feedback_ = true;
     feedback();
     if (!testing_) SetTimer(pet_, effectTimer, 24, nullptr);
+}
+
+void App::resolveClick() {
+    if (!testing_) KillTimer(pet_, clickTimer);
+    if (!gesture_.waiting()) return;
+    const auto delay = gesture_.delay(now());
+    if (delay) {
+        if (!testing_) require(SetTimer(pet_, clickTimer, delay, nullptr) != 0, "click timer");
+        return;
+    }
+    // 确认时窗沿可能刚刚失效，不能等到下一轮 200 ms 检查。
+    if (core_.support()) {
+        windows_.invalidate();
+        step(true);
+    }
+    if (const auto event = gesture_.flush(now())) touch(*event);
+    else step();
+}
+
+bool App::trackLeave() {
+    if (tracking_) return true;
+    TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, pet_, 0};
+    tracking_ = testing_ || TrackMouseEvent(&tracking) != FALSE;
+    return tracking_;
+}
+
+bool App::cursorHit() const {
+    if (!frame_.adopted || inMenu_ || suspended_ || gesture_.dragging()) return false;
+    if (testing_) return !testCovered_ && testPointer_ && hit(*testPointer_);
+    // 仅处理本窗收到的光标消息。非激活窗口也可命中，浮层遮挡后不接管光标。
+    POINT p{};
+    return GetCursorPos(&p) && WindowFromPoint(p) == pet_ &&
+           hit({static_cast<int>(p.x), static_cast<int>(p.y)});
+}
+
+void App::setHand(bool active) {
+    // 只改变本输入队列的光标。其他控件已经换好光标时不可覆盖它。
+    if (!testing_ && hand_) {
+        if (active && GetCursor() != hand_) previousCursor_ = SetCursor(hand_);
+        if (!active && handActive_ && GetCursor() == hand_)
+            SetCursor(previousCursor_ ? previousCursor_ : LoadCursorW(nullptr, IDC_ARROW));
+    }
+    if (!active) previousCursor_ = nullptr;
+    handActive_ = active;
 }
 
 bool App::hit(Point point) const {
@@ -296,6 +356,7 @@ void App::hover(Point point, WPARAM buttons) {
         return;
     }
     if (!hit(point)) {
+        setHand(false);
         leaveHover(true);
         return;
     }
@@ -306,8 +367,7 @@ void App::hover(Point point, WPARAM buttons) {
     }
     if (!hover_.enter(point)) return;
     clearPointer();
-    TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, pet_, 0};
-    if (!testing_ && !TrackMouseEvent(&tracking)) {
+    if (!trackLeave()) {
         hover_.leave();
         return;
     }
@@ -319,31 +379,53 @@ void App::hover(Point point, WPARAM buttons) {
 }
 
 void App::press(Point point) {
-    clearPointer();
     if (inMenu_ || suspended_ || !frame_.adopted || gesture_.held() || !hit(point)) return;
+    const auto event = touchAt(frame_, {point.x - origin_.x, point.y - origin_.y}, sprite_.width());
+    clearPointer();
     leaveHover();
     hover_.ignore(point);
-    if (frame_.action == 21) step(true);
-    else settleIdle();
+    // 以用户看到的举爪帧判定。按下时不推进到下一帧，避免提前点击变成击掌。
+    settleIdle();
     if (!testing_) KillTimer(pet_, clickTimer);
+    if (gesture_.waiting() && core_.support()) {
+        windows_.invalidate();
+        step(true);
+        if (!core_.support()) return;
+    }
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
-    if (gesture_.down(point, eventTime(), limits)) pat();
+    const auto time = eventTime();
+    const auto previous = gesture_.down(point, time, limits, event);
     grabX_ = screen_.scale.points(point.x - origin_.x);
     grabY_ = screen_.scale.points(point.y - origin_.y);
-    speed_.reset(eventTime(), {screen_.scale.points(point.x), screen_.scale.points(point.y)});
-    if (!testing_) SetCapture(pet_);
-    step();
+    speed_.reset(time, {screen_.scale.points(point.x), screen_.scale.points(point.y)});
+    if (!testing_) {
+        SetCapture(pet_);
+        if (GetCapture() != pet_) {
+            cancel();
+            return;
+        }
+    }
+    if (previous) touch(*previous);
+    else step();
 }
 
 void App::move(Point point) {
     if (!gesture_.held()) return;
+    const auto area = screen_.work;
+    const bool outside = point.x < area.left || point.x >= area.right ||
+                         point.y < area.top || point.y >= area.bottom;
+    if (outside && (testing_ || !MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONULL))) {
+        cancel();
+        return;
+    }
     const bool wasDragging = gesture_.dragging();
     if (gesture_.move(point) && !wasDragging) {
+        setHand(false);
         stopFeedback();
         if (panel_.view() == View::Chat) dismiss();
     }
     const auto dpi = screen_.scale.dpi;
-    if (gesture_.dragging() && !testing_ &&
+    if (gesture_.dragging() && !testing_ && outside &&
         MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
         screen_ = monitorAt(point);
         core_.bounds(screen_);
@@ -358,11 +440,19 @@ void App::move(Point point) {
     step(wasDragging);
 }
 
+void App::releaseCapture() {
+    if (testing_ || GetCapture() != pet_) return;
+    releasing_ = true;
+    ReleaseCapture(); // WM_CAPTURECHANGED 同步送达，正常松手不能撤销刚排队的单击。
+    releasing_ = false;
+}
+
 void App::release(Point point) {
     if (!gesture_.held()) return;
     move(point);
+    if (!gesture_.held()) return;
     const auto action = gesture_.up();
-    if (!testing_ && GetCapture() == pet_) ReleaseCapture();
+    releaseCapture();
     if (action == Release::Drop) {
         refreshWindows();
         windows_.sampled(now());
@@ -370,23 +460,18 @@ void App::release(Point point) {
     }
     step();
     if (action == Release::Chat) command(Command::Open);
-    if (action == Release::Pending && !testing_) {
-        const auto delay = gesture_.delay(now());
-        if (delay) SetTimer(pet_, clickTimer, delay, nullptr);
-        else if (gesture_.flush(now())) pat();
-    }
+    if (action == Release::Pending && !testing_) resolveClick();
 }
 
 void App::cancel() {
+    setHand(false);
     clearPointer();
     leaveHover();
     const bool dragged = gesture_.dragging();
-    const bool held = gesture_.held();
+    const bool interrupted = gesture_.held() || gesture_.waiting();
     gesture_.cancel();
-    if (!testing_) {
-        KillTimer(pet_, clickTimer);
-        if (GetCapture() == pet_) ReleaseCapture();
-    }
+    if (!testing_) KillTimer(pet_, clickTimer);
+    releaseCapture();
     if (dragged) {
         if (!suspended_) {
             refreshWindows();
@@ -394,7 +479,7 @@ void App::cancel() {
         }
         core_.cancelDrag();
     }
-    if (held) step();
+    if (interrupted) step();
 }
 
 void App::show(View view) {
@@ -421,6 +506,7 @@ void App::dismiss() {
 }
 
 void App::quit() {
+    setHand(false);
     quitting_ = true;
     if (!testing_) PostQuitMessage(0);
 }
@@ -486,7 +572,7 @@ void App::command(Command code) {
         return;
     case Command::Pat:
         dismiss();
-        pat();
+        touch(Command::Pat);
         return;
     default:
         if (performance(code) || code == Command::Run ||
@@ -519,7 +605,7 @@ HMENU App::menu() const {
                 "append menu item");
     };
     item(list, Command::Open, L"本地互动(&C)\t双击");
-    item(list, Command::Pat, L"摸摸头(&P)\t单击");
+    item(list, Command::Pat, L"摸摸头(&P)\t点头耳");
     item(list, Command::Walk, L"沿边走几步(&W)");
     item(list, Command::Run, L"小跑几步(&R)");
     item(shows.get(), Command::HighFive, L"击掌");
@@ -634,6 +720,12 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         tray(true);
         return 0;
     }
+    const auto pointerPosition = [&] {
+        // WM_MOUSEMOVE 与松手之间分层窗口本身可能移动，用消息生成时的屏幕坐标。
+        if (dispatched_ && dispatched_->hwnd == window && dispatched_->message == message)
+            return Point{static_cast<int>(dispatched_->pt.x), static_cast<int>(dispatched_->pt.y)};
+        return clientToScreen(window, lp);
+    };
     switch (message) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
@@ -642,31 +734,40 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         ScreenToClient(window, &p);
         return hasInk(sprite_.pixels(), sprite_.width(), p.x, p.y) ? HTCLIENT : HTTRANSPARENT;
     }
+    case WM_SETCURSOR: {
+        const bool body = reinterpret_cast<HWND>(wp) == window && LOWORD(lp) == HTCLIENT &&
+                          cursorHit() && trackLeave();
+        setHand(body);
+        return body ? TRUE : FALSE;
+    }
     case WM_LBUTTONDOWN:
-        press(clientToScreen(window, lp));
+        press(pointerPosition());
         return 0;
     case WM_MOUSEMOVE:
-        if (gesture_.held()) move(clientToScreen(window, lp));
-        else hover(clientToScreen(window, lp), wp);
+        if (!gesture_.held()) hover(pointerPosition(), wp);
+        else if (wp & MK_LBUTTON) move(pointerPosition());
+        else cancel();
         return 0;
     case WM_MOUSELEAVE:
+        tracking_ = false;
+        setHand(false);
         leaveHover(true);
         return 0;
     case WM_LBUTTONUP:
-        release(clientToScreen(window, lp));
+        release(pointerPosition());
         return 0;
-    case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
-    case WM_KILLFOCUS:
-        clearPointer();
-        leaveHover();
-        if (gesture_.held()) cancel();
+        if (!releasing_) cancel();
         break;
     case WM_ACTIVATEAPP:
+        if (!wp) cancel();
+        else clearPointer();
+        break;
+    case WM_CANCELMODE:
+    case WM_KILLFOCUS:
     case WM_MBUTTONDOWN:
     case WM_XBUTTONDOWN:
-        clearPointer();
-        leaveHover();
+        cancel();
         break;
     case WM_RBUTTONDOWN:
         cancel();
@@ -680,9 +781,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (suspended_ || inMenu_) return 0;
         if (wp == clickTimer) {
-            if (!testing_) KillTimer(window, clickTimer);
-            if (gesture_.flush(now())) pat();
-            else if (!testing_ && gesture_.waiting()) SetTimer(window, clickTimer, gesture_.delay(now()), nullptr);
+            resolveClick();
         } else if (wp == effectTimer) {
             feedback();
         } else if (wp == tickTimer && (!gesture_.held() || gesture_.dragging())) {
@@ -690,8 +789,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             step(true);
         }
         return 0;
-    case WM_DPICHANGED:
     case WM_DISPLAYCHANGE:
+        if (pet_) cancel();
+        [[fallthrough]];
+    case WM_DPICHANGED:
     case WM_SETTINGCHANGE:
         if (!testing_ && pet_ && !syncing_) {
             clearPointer();

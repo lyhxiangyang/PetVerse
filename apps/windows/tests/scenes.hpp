@@ -15,6 +15,25 @@ inline void checkFrame(const PvFrame& f) {
               f.tile < starts[f.action], "action/tile mismatch");
 }
 
+struct Touch {
+    double u, v;
+    Command event;
+    unsigned action;
+    Point local(int side, bool left) const {
+        const auto x = static_cast<int>(u * side);
+        return {left ? side - 1 - x : x, static_cast<int>(v * side)};
+    }
+};
+
+constexpr Touch front[]{
+    {.5, .25, Command::Pat, 4}, {.5, .45, Command::Face, 26}, {.5, .65, Command::Belly, 24},
+    {.26, .59, Command::Wings, 25}, {.73, .59, Command::Wings, 25}, {.35, .85, Command::Paws, 2}
+};
+constexpr Touch loaf[]{
+    {.5, .65, Command::Face, 26}, {.20, .80, Command::Wings, 25}, {.76, .71, Command::Wings, 25},
+    {.36, .89, Command::Paws, 2}, {.50, .89, Command::Paws, 2}
+};
+
 // Entirely synthetic physical desktop, including a negative origin at 150%.
 // A second window starts behind the ledge and can later obscure it.
 constexpr Area work{-1500, -1080, 0, 0};
