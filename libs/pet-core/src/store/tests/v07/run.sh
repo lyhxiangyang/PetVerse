@@ -2,7 +2,7 @@
 # Run from a local checkout. No network, application launch, or installed profile.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-legacy=9038394f695011912b3ea223f8d13510df5078ec
+legacy=ea03f3b20d2b04370c81d3e5ea81f5bb5598b894
 candidate=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 manifest=${2:-assets/starmoon/manifest.json}
 src="$PWD/libs/pet-core/src"

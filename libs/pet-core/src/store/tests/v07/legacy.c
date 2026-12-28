@@ -1,4 +1,4 @@
-/* Linked only against 9038394. Exercise its bundled pack and public ABI. */
+/* Linked only against ea03f3b. Exercise its bundled pack and public ABI. */
 #include "pet_core.h"
 #include <assert.h>
 #include <string.h>
