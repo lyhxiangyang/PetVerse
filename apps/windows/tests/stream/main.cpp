@@ -88,14 +88,32 @@ public:
         tick(0);
     }
     void replies() {
+        constexpr unsigned expected[]{PV_BUBBLE_CLOUD, PV_BUBBLE_MIST, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT,
+            PV_BUBBLE_EARS, PV_BUBBLE_MIST, PV_BUBBLE_NOTE, PV_BUBBLE_EARS,
+            PV_BUBBLE_BURST, PV_BUBBLE_NOTE, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT};
+        check(pv_pack_welcome_bubble(pack_.handle.get()) == PV_BUBBLE_CLOUD, "bundled welcome");
         command(Command::Open);
-        for (unsigned i = 0; i < 12; ++i) {
-            char text[512]{};
-            check(pv_reply(core_.get(), i / 4, text, sizeof(text)) > 0, "chat reply");
+        char text[512]{};
+        std::array<std::string, 12> lines{};
+        uint32_t theme = 0;
+        for (unsigned i = 0; i < std::size(expected); ++i) {
+            theme = 77;
+            check(!pv_reply_ex(core_.get(), i / 4, text, 1, &theme) && theme == 77 &&
+                  !pv_reply_ex(core_.get(), i / 4, text, sizeof(text), nullptr), "invalid reply outputs");
+            const auto bytes = pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
+            check(bytes && bytes < sizeof(text) && text[bytes] == 0 && theme == expected[i],
+                  "chat reply, theme or cursor after rejected call");
+            lines[i] = text;
             tick(0);
             check(frame_.action == 15 || frame_.action == 4, "unexpected chat gesture");
         }
+        for (unsigned i = 0; i < lines.size(); ++i) {
+            const auto count = i % 2 == 0 ? pv_reply(core_.get(), i / 4, text, sizeof(text)) :
+                pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
+            check(count && lines[i] == text && (!(i % 2) || theme == expected[i]), "shared legacy cursor");
+        }
         command(Command::Close);
+        std::cout << "PASS real welcome and 12 reply themes, failure atomicity and shared legacy cursor\n";
     }
     bool complete() const { return seen_.all(); }
     void drop(double x = dropX, double y = dropY) {

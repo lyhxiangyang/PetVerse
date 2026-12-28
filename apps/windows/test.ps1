@@ -84,6 +84,48 @@ if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,
     -not $life.long_name_fits) {
     throw 'Incomplete Life API, calendar, visibility or reunion evidence.'
 }
+$bubbles = $report.bubbles
+if ($bubbles.welcome -ne 1 -or $bubbles.replies.Count -ne 3 -or
+    ($bubbles.replies[0] -join ',') -cne '1,6,5,3' -or
+    ($bubbles.replies[1] -join ',') -cne '2,6,4,2' -or
+    ($bubbles.replies[2] -join ',') -cne '5,4,5,3' -or
+    -not $bubbles.buttons_stable -or -not $bubbles.long_text_fits -or
+    $bubbles.outlines -ne 6 -or $bubbles.theme_fonts.Count -ne 6 -or
+    -not $bubbles.keyboard_reply -or $bubbles.composition_checks -ne 6 -or
+    $bubbles.form_scales -ne 9 -or -not $bubbles.long_help_scroll) {
+    throw 'Incomplete dialogue, native keyboard or form evidence.'
+}
+foreach ($font in $bubbles.theme_fonts) {
+    if ([string]::IsNullOrWhiteSpace($font)) { throw 'Missing dialogue typeface.' }
+}
+function Assert-PanelImage {
+    param([string] $Name, [int] $Width, [int] $Height, [switch] $Bounded)
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$Name.png"))
+    if ($bytes.Length -lt 512 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+        $bytes[24] -ne 8 -or $bytes[25] -ne 6) { throw "Invalid RGBA image $Name.png" }
+    $w = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 16))
+    $h = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 20))
+    if ($w -le 0 -or $h -le 0 -or $w -gt $Width -or $h -gt $Height -or
+        (-not $Bounded -and ($w -ne $Width -or $h -ne $Height))) {
+        throw "Unexpected dimensions for $Name.png"
+    }
+}
+foreach ($style in 'cloud', 'ears', 'night', 'note', 'burst', 'mist') {
+    Assert-PanelImage "bubbles/$style" 744 494
+    Assert-PanelImage "bubbles/dark/$style" 808 558
+    Assert-PanelImage "bubbles/compact/$style" 330 344 -Bounded
+    Assert-PanelImage "bubbles/right/$style" 330 344 -Bounded
+}
+Assert-PanelImage 'bubbles/narrow' 360 376 -Bounded
+Assert-PanelImage 'bubbles/lines/welcome' 744 494
+foreach ($group in 'greet', 'affection', 'joke') {
+    foreach ($n in 1..4) { Assert-PanelImage "bubbles/lines/$group-$n" 744 494 }
+}
+foreach ($dpi in 96, 144, 192) {
+    Assert-PanelImage "forms/adoption-$dpi" (416 * $dpi / 96) ([math]::Floor(523 * $dpi / 96 + 0.5))
+    Assert-PanelImage "forms/rename-$dpi" (416 * $dpi / 96) (280 * $dpi / 96)
+    Assert-PanelImage "forms/help-$dpi" (524 * $dpi / 96) (426 * $dpi / 96)
+}
 foreach ($name in 'scales/short-96', 'scales/short-144', 'scales/short-192', 'scales/long-96',
                   'scales/long-144', 'life', 'scales/small') {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
@@ -148,6 +190,7 @@ try {
         $still = if ($expanded) { 8 } else { 5 }
         $reduced = (@($still) * 14 + @(0)) -join ','
         if (-not $result.passed -or $result.id -cne 'test.grid' -or $result.default_name -cne '校验' -or
+            $result.welcome_bubble -ne 1 -or $result.greet_bubble -ne 1 -or
             $result.hold_tile -ne $hold -or $result.cell -ne 128 -or $result.columns -ne 3 -or $result.rows -ne $rows -or $result.baseline -ne 112 -or
             ($result.menu -join ',') -cne $labels -or ($result.samples_ms -join ',') -cne $times -or
             $result.menu_clip -cne $clip -or $result.face_clip -cne $clip -or $result.zone_clip -cne $zone -or
@@ -181,6 +224,16 @@ try {
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
     $escaped = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
     if ($escaped.menu[0] -cne $data.manual[0].label) { throw 'Menu accelerator escaped incorrectly.' }
+    Add-Member -InputObject $data -MemberType NoteProperty -Name welcomeBubble -Value 'night' -Force
+    Add-Member -InputObject ($data.replies.greet[0]) -MemberType NoteProperty -Name bubble -Value 'mist' -Force
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch '仅改样式'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
+    $restyled = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($escaped.welcome_bubble -ne 1 -or $escaped.greet_bubble -ne 1 -or
+        $restyled.welcome_bubble -ne 3 -or $restyled.greet_bubble -ne 6) {
+        throw 'Changing only the dialogue styles did not reach the native panels.'
+    }
     $data.manual = @()
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch 'empty'

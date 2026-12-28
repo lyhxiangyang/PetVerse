@@ -149,6 +149,11 @@ inline void fixture(const Pack& pack, bool expanded) {
     check(pv_reply(session.get(), 0, reply, sizeof(reply)) > 0 && step(0).mood == mood &&
           std::string(reply) == (expanded ? "校验扩展" : "校验基础"), "grid reply or reward");
     verify(expanded ? "flash" : "blink", expanded ? flash : blink);
+    const std::string legacy(reply);
+    uint32_t theme = 0;
+    check(pv_pack_welcome_bubble(pack.handle.get()) == PV_BUBBLE_CLOUD &&
+          pv_reply_ex(session.get(), 0, reply, sizeof(reply), &theme) > 0 &&
+          theme == PV_BUBBLE_CLOUD && legacy == reply, "implicit grid bubble or changed reply");
     sit();
     const PvWindow ledge{7, 40, 360, 920, 600};
     pv_windows(session.get(), &ledge, 1);
