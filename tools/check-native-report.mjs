@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
-const { schema, version, cell, columns, rows, actions, transitions, cellMap } = read('assets/starmoon/manifest.json');
-assert.deepEqual([schema, version, cell, columns, rows], [2, '0.4.1', 256, 8, 28]);
+const { schema, id, version, cell, columns, rows, actions, transitions, cellMap } = read('assets/starmoon/manifest.json');
+assert.deepEqual([schema, id, version, cell, columns, rows], [2, 'H.starmoon', '0.4.1', 256, 8, 28]);
 assert.ok(Array.isArray(actions) && actions.length === 26);
-const frames = actions.reduce((sum, action) => sum + action.count, 0);
-assert.equal(frames, 223);
+// 动作格与过渡格分开计数。即使总数一致，也不能移动动作之间的分界。
+const starts = [0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103,
+  111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223];
+for (const [i, action] of actions.entries()) {
+  assert.deepEqual([action.code, action.start, action.count], [i + 1, starts[i], starts[i + 1] - starts[i]]);
+}
+const frames = starts.at(-1);
 assert.deepEqual(transitions, [
   { id: 'settle', start: 223, count: 4, fps: 24 },
   { id: 'turn', start: 227, count: 4, fps: 24 },
@@ -44,8 +49,5 @@ if (process.platform === 'win32') {
   assert.equal(report.profile_reopens, 3);
   assert.equal(report.visible_windows_at_exit, 0);
   checkAtlas(report, report.atlas_frames);
-  // Older macOS reports include the frame count but no list of action codes.
-  if ('actions' in report) {
-    assert.deepEqual(report.actions, actions.map(a => a.code).sort((a, b) => a - b));
-  }
+  if ('actions' in report) assert.deepEqual(report.actions, actions.map(a => a.code));
 }
