@@ -41,7 +41,7 @@ void App::start() {
     if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
     else if (const auto screen = screenNear({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
-    visibility_.fullscreen = fullscreen();
+    visibility_.fullscreen = !visibility_.noScreen && fullscreen();
     core_.sync(calendar(), visibility_.mask());
     if (!visibility_.noScreen) core_.bounds(screen_);
     if (preview_ && !visibility_.hidden()) adoptPreview();

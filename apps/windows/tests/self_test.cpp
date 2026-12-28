@@ -1275,6 +1275,13 @@ void SelfTest::bubbles() {
     fs::create_directories(variants);
     for (const bool longName : {false, true}) {
         if (longName) {
+            command(Command::Pause);
+            for (int i = 0; i < 3; ++i) {
+                command(Command::Pat);
+                tick(5000);
+            }
+            command(Command::Resume);
+            require(life().calm_habit == 3, "missing learned phrase");
             command(Command::Rename);
             SetWindowTextW(panel.edit(), L"住在星河尽头最喜欢收集月光和橘子糖的小小星月团子");
             click(Command::Save);
@@ -1322,6 +1329,7 @@ void SelfTest::bubbles() {
                 const Monitor small{nullptr, {0, 0, 360, 480}, scale};
                 panel.position(small, {256, 0}, 104);
                 require(life().days >= 1000000 && panel.below_ && panel.statusFits_ &&
+                        panel.status_.find(L"喜欢被摸摸") != std::wstring::npos &&
                         !panel.nameFits_ && GetWindowRect(panel.window(), &card) &&
                         card.top == 104 && card.bottom <= 480 && card.right <= 360 &&
                         card.left + panel.tailX_ == 308, "small-screen chat layout");

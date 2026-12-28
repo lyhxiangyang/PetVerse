@@ -42,7 +42,8 @@ class Panel {
     int cardTop() const { return below_ ? bubbleTail : 0; }
     int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
     bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
-               int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER) const;
+               int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
+               int minimumPoints = 0) const;
     void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
     void background();
     void button(HWND control, HDC target, UINT state);

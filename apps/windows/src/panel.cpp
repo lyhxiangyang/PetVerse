@@ -130,7 +130,7 @@ void hero(g::Graphics& graphics, g::Bitmap& portrait, float center, float top, f
 } // namespace
 
 bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int height, int points,
-                  COLORREF color, int weight, UINT align) const {
+                  COLORREF color, int weight, UINT align, int minimumPoints) const {
     auto face = font(px(points), weight);
     const auto old = SelectObject(dc, face);
     SetBkMode(dc, TRANSPARENT);
@@ -144,9 +144,19 @@ bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int
         rect.top += std::max(0L, (rect.bottom - measured.bottom) / 2);
     } else {
         flags |= DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-        SIZE extent{};
-        fits = GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent) &&
-               extent.cx <= rect.right - rect.left && extent.cy <= rect.bottom - rect.top;
+        const auto fitsLine = [&] {
+            SIZE extent{};
+            return GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent) &&
+                   extent.cx <= rect.right - rect.left && extent.cy <= rect.bottom - rect.top;
+        };
+        fits = fitsLine();
+        while (!fits && minimumPoints && points > minimumPoints) {
+            SelectObject(dc, old);
+            DeleteObject(face);
+            face = font(px(--points), weight);
+            SelectObject(dc, face);
+            fits = fitsLine();
+        }
     }
     DrawTextW(dc, text.c_str(), -1, &rect, flags);
     SelectObject(dc, old);
@@ -225,7 +235,7 @@ void Panel::background() {
         nameFits_ = label(dc, name_, 75, top + 12, 193, 25, 17, ink, FW_BOLD, DT_LEFT);
         label(dc, L"本地互动", 75, top + 37, 196, 21, 13, muted, FW_NORMAL, DT_LEFT);
         statusFits_ = !status_.empty() &&
-            label(dc, status_, 26, top + 64, 320, 29, 14, purple, FW_SEMIBOLD);
+            label(dc, status_, 26, top + 64, 320, 29, 14, purple, FW_SEMIBOLD, DT_CENTER, 11);
         paragraph(dc, text_, 20, top + 96, 332, 72, 16);
     } else {
         label(dc, assets_.displayName, 109, 20, 244, 35, 22, ink, FW_BOLD, DT_LEFT);
