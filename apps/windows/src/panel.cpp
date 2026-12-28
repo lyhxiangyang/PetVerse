@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "panel_art.hpp"
 
 namespace pv {
 namespace {
@@ -13,42 +14,6 @@ constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"�
 constexpr std::array<const wchar_t*, 4> gestures{
     L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单"};
 constexpr int helpFooter = 390;
-
-HFONT makeFont(const wchar_t* family, int pixels, int weight) {
-    return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                       OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                       DEFAULT_PITCH | FF_DONTCARE, family);
-}
-
-HFONT font(int pixels, int weight) {
-    // CreateFont can silently substitute a Latin-only family. Check the actual
-    // glyphs once, using only locally installed fonts and an offscreen DC.
-    static const wchar_t* family = [] {
-        constexpr wchar_t probe[] = L"伙伴领养昵称关闭互动";
-        WORD glyphs[std::size(probe) - 1]{};
-        const auto dc = CreateCompatibleDC(nullptr);
-        const wchar_t* found = L"Microsoft YaHei UI";
-        for (auto candidate : {L"Microsoft YaHei UI", L"Microsoft YaHei", L"DengXian",
-                               L"SimHei", L"SimSun", L"Noto Sans CJK SC", L"Source Han Sans SC",
-                               L"PingFang SC", L"Heiti SC", L"Arial Unicode MS"}) {
-            auto face = makeFont(candidate, 16, FW_NORMAL);
-            if (!face) continue;
-            auto old = SelectObject(dc, face);
-            const auto n = GetGlyphIndicesW(dc, probe, static_cast<int>(std::size(glyphs)), glyphs,
-                                             GGI_MARK_NONEXISTING_GLYPHS);
-            SelectObject(dc, old);
-            DeleteObject(face);
-            if (n == std::size(glyphs) && std::all_of(std::begin(glyphs), std::end(glyphs),
-                                                      [](WORD g) { return g && g != 0xffff; })) {
-                found = candidate;
-                break;
-            }
-        }
-        DeleteDC(dc);
-        return found;
-    }();
-    return makeFont(family, pixels, weight);
-}
 
 void rounded(g::Graphics& graphics, float x, float y, float w, float h, float radius,
              g::Color fill, g::Color stroke = g::Color(0, 0, 0, 0), float line = 1.f) {
@@ -129,41 +94,6 @@ void hero(g::Graphics& graphics, g::Bitmap& portrait, float center, float top, f
 
 } // namespace
 
-bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int height, int points,
-                  COLORREF color, int weight, UINT align, int minimumPoints) const {
-    auto face = font(px(points), weight);
-    const auto old = SelectObject(dc, face);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, color);
-    RECT rect{px(x), px(y), px(x + width), px(y + height)};
-    UINT flags = DT_NOPREFIX | align;
-    bool fits = true;
-    if (align & DT_WORDBREAK) {
-        RECT measured = rect;
-        DrawTextW(dc, text.c_str(), -1, &measured, flags | DT_CALCRECT);
-        rect.top += std::max(0L, (rect.bottom - measured.bottom) / 2);
-    } else {
-        flags |= DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-        const auto fitsLine = [&] {
-            SIZE extent{};
-            return GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent) &&
-                   extent.cx <= rect.right - rect.left && extent.cy <= rect.bottom - rect.top;
-        };
-        fits = fitsLine();
-        while (!fits && minimumPoints && points > minimumPoints) {
-            SelectObject(dc, old);
-            DeleteObject(face);
-            face = font(px(--points), weight);
-            SelectObject(dc, face);
-            fits = fitsLine();
-        }
-    }
-    DrawTextW(dc, text.c_str(), -1, &rect, flags);
-    SelectObject(dc, old);
-    DeleteObject(face);
-    return fits;
-}
-
 void Panel::background() {
     HDC dc = background_.dc();
     const bool adopt = view_ == View::Adoption;
@@ -192,23 +122,8 @@ void Panel::background() {
             }
         } else if (view_ == View::Chat) {
             graphics.TranslateTransform(0.f, static_cast<float>(top));
-            const auto cream = g::Color(255, 255, 251, 240);
-            const auto edge = g::Color(255, 235, 193, 125);
-            rounded(graphics, 1, 1, bubbleWidth - 2, bubbleCard - 2, 23, cream, edge, 1.5f);
-            const float n = static_cast<float>(scale_.points(tailX_));
-            const float rim = below_ ? 1.f : bubbleCard - 1.f;
-            const float sign = below_ ? -1.f : 1.f;
-            const g::PointF arrow[]{{n - 16.f, rim - sign}, {n, rim + 13.f * sign},
-                                     {n + 16.f, rim - sign}};
-            g::SolidBrush brush(cream);
-            g::Pen pen(edge, 1.5f);
-            graphics.FillPolygon(&brush, arrow, 3);
-            graphics.DrawLines(&pen, arrow, 3);
-            drawPortrait(graphics, *assets_.portrait, 20, 14, 43);
-            spark(graphics, 278, 32, 6, g::Color(160, 249, 179, 55));
-            spark(graphics, 287, 23, 3, g::Color(190, 245, 178, 66));
-            if (!status_.empty())
-                rounded(graphics, 20, 64, 332, 29, 10, g::Color(255, 242, 235, 255));
+            art::bubble(graphics, bubble_, scale_, below_, tailX_);
+            drawPortrait(graphics, *assets_.portrait, 47, 30, 38);
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
             rounded(graphics, 24, 98, 368, 78, 16, g::Color(255, 242, 235, 255),
@@ -232,11 +147,12 @@ void Panel::background() {
                 label(dc, gestures[i], 32 + 88 * i, 394, 88, 27, 14, ink);
         }
     } else if (view_ == View::Chat) {
-        nameFits_ = label(dc, name_, 75, top + 12, 193, 25, 17, ink, FW_BOLD, DT_LEFT);
-        label(dc, L"本地互动", 75, top + 37, 196, 21, 13, muted, FW_NORMAL, DT_LEFT);
+        const auto palette = art::palette(bubble_);
+        nameFits_ = label(dc, name_, 89, top + 30, 147, 22, 16, art::rgb(palette.ink), FW_BOLD, DT_LEFT);
+        label(dc, L"本地互动", 89, top + 50, 142, 18, 12, art::rgb(palette.detail), FW_NORMAL, DT_LEFT);
         statusFits_ = !status_.empty() &&
-            label(dc, status_, 26, top + 64, 320, 29, 14, purple, FW_SEMIBOLD, DT_CENTER, 11);
-        paragraph(dc, text_, 20, top + 96, 332, 72, 16);
+            label(dc, status_, 37, top + 69, 298, 23, 13, art::rgb(palette.detail), FW_SEMIBOLD, DT_CENTER, 11);
+        paragraph(dc, text_, 39, top + 92, 294, 73, 18);
     } else {
         label(dc, assets_.displayName, 109, 20, 244, 35, 22, ink, FW_BOLD, DT_LEFT);
         label(dc, L"手势与互动", 109, 55, 244, 22, 14, muted, FW_NORMAL, DT_LEFT);
@@ -245,51 +161,6 @@ void Panel::background() {
         paragraph(dc, assets_.help, 32, 190, 352, 194, 15);
         label(dc, L"找不到我？单击任务栏通知区域的头像。", 18, helpFooter, 380, 36, 14, purple);
     }
-}
-
-// Short copy stays on the painted card. Provide a native scrollable reading
-// surface for long localized help and replies, without cutting text mid-line.
-void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
-    auto face = font(px(pt), FW_NORMAL);
-    const auto old = SelectObject(dc, face);
-    auto copy = text;
-    const auto measure = [&] {
-        RECT bounds{0, 0, px(w), 0};
-        DrawTextW(dc, copy.c_str(), -1, &bounds, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
-        return bounds;
-    };
-    auto needed = measure();
-    // Some fonts report a Chinese sentence as one unbreakable word. Try a
-    // balanced break at punctuation before using the native scrolling edit.
-    if (view_ == View::Chat && needed.right > px(w)) {
-        const auto middle = copy.size() / 2;
-        const auto before = copy.find_last_of(L"。！？、，：；…", middle);
-        const auto after = copy.find_first_of(L"。！？、，：；…", middle);
-        const auto split = before != std::wstring::npos && middle - before < after - middle ? before : after;
-        if (split != std::wstring::npos && split + 1 < copy.size()) {
-            copy.insert(split + 1, 1, L'\n');
-            needed = measure();
-        }
-    }
-    SelectObject(dc, old);
-    if (needed.bottom <= px(h) && needed.right <= px(w)) {
-        if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
-        DeleteObject(face);
-        label(dc, copy, x, y, w, h, pt, ink, FW_NORMAL,
-              (view_ == View::Chat ? DT_CENTER : DT_LEFT) | DT_WORDBREAK);
-        return;
-    }
-    if (!reading_) {
-        reading_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
-                                    WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                                    0, 0, 0, 0, window_, nullptr, GetModuleHandleW(nullptr), nullptr);
-        require(reading_ != nullptr, "long text control");
-    }
-    SetWindowPos(reading_, nullptr, px(x), px(y), px(w), px(h), SWP_NOACTIVATE | SWP_NOZORDER);
-    SendMessageW(reading_, WM_SETFONT, reinterpret_cast<WPARAM>(face), FALSE);
-    if (editFont_) DeleteObject(editFont_);
-    editFont_ = face;
-    SetWindowTextW(reading_, text.c_str());
 }
 
 void Panel::button(HWND control, HDC target, UINT state) {
@@ -310,44 +181,34 @@ void Panel::button(HWND control, HDC target, UINT state) {
     const bool pressed = (state & ODS_SELECTED) != 0;
     const bool hover = control == hot_;
     const bool focus = (state & ODS_FOCUS) != 0 && !(state & ODS_NOFOCUSRECT);
-    const auto emphasis = pressed ? g::Color(255, 82, 50, 143) :
-                          hover ? g::Color(255, 127, 87, 197) : g::Color(255, 107, 70, 175);
-    const auto soft = pressed ? g::Color(255, 223, 208, 249) :
-                      hover ? g::Color(255, 239, 227, 255) : g::Color(255, 255, 253, 249);
+    COLORREF labelColor = ink;
     {
         g::Graphics graphics(local.dc());
         quality(graphics);
-        const float factor = static_cast<float>(scale_.dpi) / 96.f;
+        const float factor = art::factor(scale_);
         graphics.ScaleTransform(factor, factor);
-        const float radius = close || options ? static_cast<float>(h - 4) / 2 : 14.f;
-        if (!close || hover || pressed) {
-            const auto edge = active ? emphasis : g::Color(255, 220, 204, 233);
-            rounded(graphics, 2, 2, static_cast<float>(w - 4), static_cast<float>(h - 4), radius,
-                    active ? emphasis : soft, edge);
-        }
-        if (focus) {
-            rounded(graphics, 5, 5, static_cast<float>(w - 10), static_cast<float>(h - 10),
-                    radius - 3.f, g::Color(0, 0, 0, 0),
-                    active ? g::Color(255, 232, 216, 255) : g::Color(255, 130, 87, 194));
-        }
+        const auto widthPt = static_cast<float>(w), heightPt = static_cast<float>(h);
+        const art::Key key{active, pressed, hover, focus};
         if (close) {
-            g::Pen x(g::Color(255, 99, 77, 123), 1.8f);
-            x.SetLineCap(g::LineCapRound, g::LineCapRound, g::DashCapRound);
-            const int center = view_ == View::Chat ? 16 : w / 2;
-            graphics.DrawLine(&x, center - 4, h / 2 - 4, center + 4, h / 2 + 4);
-            graphics.DrawLine(&x, center - 4, h / 2 + 4, center + 4, h / 2 - 4);
+            labelColor = art::rgb(art::closeKey(graphics, view_ == View::Chat ? bubble_ : PV_BUBBLE_MIST,
+                                                 widthPt, heightPt, view_ == View::Chat, key));
         } else if (options) {
-            const auto accent = active ? g::Color(255, 255, 238, 174) : g::Color(255, 134, 89, 190);
-            if (index == 2) spark(graphics, 26, 22, 8, accent);
-            else symbol(graphics, index == 1 ? 0 : 1, 26, 22, accent);
+            labelColor = art::rgb(art::drawKey(graphics, bubble_, index, widthPt, heightPt, key));
+        } else {
+            const auto emphasis = pressed ? g::Color(255, 82, 50, 143) :
+                                  hover ? g::Color(255, 127, 87, 197) : g::Color(255, 107, 70, 175);
+            rounded(graphics, 2, 2, widthPt - 4, heightPt - 4, 14, emphasis);
+            if (focus) rounded(graphics, 5, 5, widthPt - 10, heightPt - 10, 11,
+                               g::Color(0, 0, 0, 0), g::Color(255, 232, 216, 255));
+            labelColor = white;
         }
     }
-    if (close && view_ == View::Chat) label(local.dc(), L"关闭", 24, 0, w - 30, h, 13, muted);
+    if (close && view_ == View::Chat) label(local.dc(), L"关闭", 20, pressed ? 1 : 0, w - 25, h, 13, labelColor);
     else if (!close) {
-        wchar_t value[64]{};
+        wchar_t value[128]{};
         GetWindowTextW(control, value, static_cast<int>(std::size(value)));
-        label(local.dc(), value, options ? 17 : 0, pressed ? 1 : 0, options ? w - 14 : w, h,
-              options ? 14 : 17, active ? white : purple, FW_BOLD);
+        label(local.dc(), value, options ? 23 : 0, (pressed ? 2 : 0) - (options ? 1 : 0),
+              options ? w - 25 : w, h, options ? 14 : 17, labelColor, FW_BOLD, DT_CENTER, 12);
     }
     BitBlt(target, 0, 0, width, height, local.dc(), 0, 0, SRCCOPY);
 }
@@ -360,19 +221,12 @@ void Panel::refresh() {
 
 void Panel::setShape() {
     const int w = background_.width(), h = background_.height();
-    const int top = px(cardTop());
-    const int bottom = view_ == View::Chat ? top + px(bubbleCard) : h;
-    const int corner = view_ == View::Chat ? px(46) : px(40);
-    const auto region = CreateRoundRectRgn(0, top, w + 1, bottom + 1, corner, corner);
-    if (view_ == View::Chat) {
-        const int rim = below_ ? top + px(3) : bottom - px(3);
-        const POINT points[]{{tailX_ - px(17), rim}, {tailX_, below_ ? 0 : h},
-                             {tailX_ + px(17), rim}};
-        const auto arrow = CreatePolygonRgn(points, 3, WINDING);
-        CombineRgn(region, region, arrow, RGN_OR);
-        DeleteObject(arrow);
+    const auto region = view_ == View::Chat ? art::bubbleRegion(bubble_, scale_, below_, tailX_) :
+                        CreateRoundRectRgn(0, 0, w + 1, h + 1, px(40), px(40));
+    if (!region || !SetWindowRgn(window_, region, TRUE)) {
+        if (region) DeleteObject(region);
+        throw std::runtime_error("panel window shape");
     }
-    if (!SetWindowRgn(window_, region, TRUE)) DeleteObject(region);
 }
 
 // Opening chat releases a clinging pet. Move the bubble with it, reusing the
@@ -415,9 +269,9 @@ void Panel::position(Monitor screen, Point pet, int size) {
                      SWP_NOACTIVATE | SWP_NOZORDER);
     };
     if (chat) {
-        place(id(Command::Dismiss), 294, cardTop() + 16, 65, 34);
+        place(id(Command::Dismiss), 282, cardTop() + 36, 56, 30);
         for (int i = 0; i < 3; ++i)
-            place(id(Command::Greet) + i, 16 + 115 * i, cardTop() + 171, 110, 44);
+            place(id(Command::Greet) + i, 27 + 108 * i, cardTop() + 169, 102, 42);
     } else {
         place(id(Command::Dismiss), 366, 10, 36, 36);
         if (edit_) {

@@ -44,6 +44,7 @@ class Panel {
     int px(int points) const { return scale_.pixels(points); }
     int cardTop() const { return below_ ? bubbleTail : 0; }
     int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
+    static HFONT font(int pixels, int weight);
     bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
                int minimumPoints = 0) const;
@@ -74,6 +75,7 @@ public:
     HWND edit() const { return edit_; }
     bool failed() const { return failed_; }
     bool hasError() const { return error_; }
+    unsigned bubble() const { return bubble_; }
 };
 
 } // namespace pv

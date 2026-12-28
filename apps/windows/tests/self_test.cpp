@@ -1,6 +1,7 @@
 #include "../src/app.hpp"
 #include "motion.hpp"
 #include "life.hpp"
+#include "dialogue.hpp"
 #include "menu.hpp"
 #include "upgrade.hpp"
 #include <bitset>
@@ -136,6 +137,7 @@ unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
 
 struct Evidence {
     test::LifeEvidence life;
+    test::Dialogue dialogue;
     std::bitset<actionCount> actions;
     std::set<unsigned> transitions;
     test::WindowResults windows;
@@ -296,6 +298,7 @@ struct SelfTest {
         click(Command::Dismiss);
     }
     void visibility();
+    void dialogue();
     void bubbles();
     void rewards();
     void reunion() {
@@ -1325,6 +1328,58 @@ void SelfTest::visibility() {
     require(app.quitting_ && app.exitSaved_, "system shutdown did not flush");
 }
 
+void SelfTest::dialogue() {
+    // A fresh adoption owns these cursors and cannot change the existing
+    // reply, cooldown, gesture or profile-reopen scenarios.
+    auto& result = evidence.dialogue;
+    auto& panel = app.panel_;
+    const auto folder = output / L"bubbles";
+    const auto lines = folder / L"lines";
+    fs::create_directories(lines);
+    app.screen_ = {nullptr, {0, 0, 1440, 900}, {192}, {0, 0, 1440, 940}};
+    send(WM_DISPLAYCHANGE);
+    command(Command::Find);
+    const auto point = grip();
+    for (int i = 0; i < 2; ++i) {
+        pointer(WM_LBUTTONDOWN, point, 40);
+        pointer(WM_LBUTTONUP, point, 10);
+    }
+    require(panel.view() == View::Chat && panel.name_ == app.assets_.defaultName &&
+            panel.scale_.dpi == 192 && !panel.below_, "dialogue setup");
+    const auto baseline = result.buttons(panel.window());
+    result.welcome = panel.bubble();
+    std::bitset<6> rendered;
+    const auto record = [&](const std::wstring& file) {
+        const auto theme = panel.bubble();
+        require(theme >= PV_BUBBLE_CLOUD && theme <= PV_BUBBLE_MIST && !panel.hot_ &&
+                panel.textFits_ && panel.statusFits_ && panel.nameFits_ && !panel.reading_,
+                "short reply or status clipped");
+        const auto rects = result.buttons(panel.window());
+        for (size_t i = 0; i < rects.size(); ++i)
+            result.stable &= EqualRect(&baseline[i], &rects[i]) != FALSE;
+        require(result.stable, "moving reply buttons");
+        const auto path = lines / (file + L".png");
+        savePanel(panel, path);
+        if (!rendered.test(theme - 1)) {
+            rendered.set(theme - 1);
+            const std::wstring name = result.names[theme - 1];
+            result.fonts[theme - 1] = panel.typeface_;
+            fs::copy_file(path, folder / (name + L".png"), fs::copy_options::overwrite_existing);
+        }
+    };
+    record(L"welcome");
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            click(static_cast<Command>(id(Command::Greet) + i));
+            require(panel.choice_ == i, "reply selection");
+            result.replies[i][j] = panel.bubble();
+            record(std::wstring(result.groups[i]) + L"-" + std::to_wstring(j + 1));
+        }
+    }
+    require(rendered.all(), "missing bubble theme");
+    key(VK_ESCAPE);
+}
+
 void SelfTest::bubbles() {
     auto& panel = app.panel_;
     const auto variants = output / L"scales";
@@ -1390,6 +1445,13 @@ void SelfTest::bubbles() {
                         card.top == 104 && card.bottom <= 480 && card.right <= 360 &&
                         card.left + panel.tailX_ == 308, "small-screen chat layout");
                 savePanel(panel, variants / L"small.png");
+                click(Command::Greet);
+                evidence.dialogue.longText = panel.text().find(app.core_.name()) != std::wstring::npos &&
+                    panel.textFits_ && !panel.reading_ && panel.statusFits_;
+                require(evidence.dialogue.longText, "24-character name in long reply");
+                const auto folder = output / L"bubbles";
+                fs::create_directories(folder);
+                savePanel(panel, folder / L"narrow.png");
             }
             click(Command::Dismiss);
         }
@@ -1487,7 +1549,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     Profiles profiles(core, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
     SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
-    for (int scenario = 0; scenario < 7; ++scenario) {
+    for (int scenario = 0; scenario < 8; ++scenario) {
         core.open(L":memory:");
         App app(core, assets, true);
         app.start();
@@ -1505,6 +1567,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         case 4: test.rewards(); break;
         case 5: test::lockedWake(test, evidence.life); break;
         case 6: test::reunionHover(test, evidence.life); break;
+        case 7: test.dialogue(); break;
         }
     }
     test::Autonomy routine;
@@ -1588,6 +1651,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version() << ',';
     test::writeReport(report, checked, evidence.transitions, evidence.glides, evidence.gate, evidence.pointerDelay);
     evidence.life.report(report, core.lifeVersion());
+    evidence.dialogue.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"upgraded":)" << upgraded
