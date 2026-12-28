@@ -147,7 +147,10 @@ void leap(Driver& driver, Play& result, double distance, bool save) {
                   f.facing_left == start.facing_left, "backtracking chase");
         if (duration <= 125) check(f.x == start.x && f.y == start.y, "crouch moved");
         if (f.tile == 144 && !tiles.test(9)) {
-            check(std::abs(f.x - start.x) > 20 && f.y < start.y - 40, "missing airborne reach");
+            const double body = start.size * 5 / 6;
+            check(std::abs(f.x - start.x) > .25 * body && start.y - f.y > .45 * body &&
+                      start.y - f.y <= 1.65 * body && f.y >= scale.points(work.top),
+                  "missing airborne reach or insufficient clearance");
             if (save) driver.image(L"chase.png");
         }
         if (f.tile == 150) {
@@ -222,7 +225,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
         for (int dx : {166, 144}) sample(driver, dx, -32);
         check(driver.frame().action == 15, "premature chase");
         sample(driver, 124, -32);
-        leap(driver, result, 47.2, size == 96);
+        leap(driver, result, 61.6, size == 96);
 
         // 不离开、不重置动作、不等待冷却。新中心右下轻拨，再向左上方扑出。
         for (int dx : {120, 108, 96}) sample(driver, dx, 8);
@@ -231,7 +234,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
         swat(driver, result, size == 96);
         for (int dy : {-12, -36, -58}) sample(driver, -120, dy);
         if (driver.frame().action == 15) sample(driver, -120, -36);
-        leap(driver, result, -43.2, false);
+        leap(driver, result, -57.6, false);
         for (int dx : {-120, -130, -120}) sample(driver, dx, 8);
         if (driver.frame().action == 15) sample(driver, -130, 8);
         check(driver.frame().facing_left != 0, "low wave did not face the pointer");
@@ -271,7 +274,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
     check(driver.support() == ledgeId && driver.frame().x > start.x + 90 &&
               driver.frame().y < start.y - 50, "moving ledge reset the jump");
     driver.tick(267);
-    check(driver.support() == ledgeId && std::abs(driver.frame().x - start.x - 80 - 43.2) < .7 &&
+    check(driver.support() == ledgeId && std::abs(driver.frame().x - start.x - 80 - 57.6) < .7 &&
               driver.frame().y == start.y - 30, "landing lost ledge displacement");
     for (int dy : {-12, -36, -58}) sample(driver, -120, dy);
     check(driver.frame().action == 20, "new landing did not accept another chase");

@@ -134,6 +134,35 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
         }
         check(driver.pointerWake() == 180, "cross-display sample did not reset the clock");
 
+        // 还在蓄力时离屏，不能带着上一点继续跃起。
+        place();
+        for (const int y : {-12, -36, -60}) aim(256, y);
+        check(f.action == 20 && f.tile == 135, "missing wind-up before cancellation");
+        sampleAt(driver, {-1, 300});
+        check(f.action == 15 && driver.pointerWake() == 180, "lost cursor kept a pending leap");
+        driver.tick(740);
+        check(f.x == home.x && f.y == home.y && f.mood == home.mood, "cancelled leap moved or scored");
+
+        // 常用的 1.50、1.55 身位上挑与原 1.9 身位分界两侧。固定指针
+        // 与新落点应相隔约 0.78 身位，避免跨过分界时突然多跳一段。
+        double previousDx = 0;
+        for (const int distance : {120, 124, 150, 152, 154}) {
+            place();
+            for (const int y : {-12, -36, -58}) aim(distance, y);
+            const auto name = distance == 120 ? "near-150" : "near-155";
+            check(f.action == 20 && f.tile == 135, "near lift did not trigger a normal chase");
+            for (int t = 0; t < 667; t += advance(667 - t)) {
+                if (distance <= 124) record(name, t);
+                check(f.action == 20 && f.y >= 0 && f.y <= home.y, "near lift left the play surface");
+                if (t == 375) check(home.y - f.y > 36 * k && home.y - f.y <= 132 * k, "near lift height");
+            }
+            if (distance <= 124) record(name, 667);
+            const auto dx = f.x - home.x;
+            check(f.action == 15 && f.y == home.y && dx > previousDx &&
+                      std::abs(dx - (distance - .78 * 80) * k) < .7, "near lift reach discontinuity");
+            previousDx = dx;
+        }
+
         // 腾空时换侧，下一拍迟到 30 ms。第三个新点应在坐稳后 83 ms
         // 触发回扑，若飞行中重置了观察时限，这里就只会看到两点。
         place();

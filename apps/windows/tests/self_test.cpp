@@ -477,6 +477,15 @@ void SelfTest::playInput() {
         app.beginMenu();
         require(!delay() && !pointerWake() && !transition(frame().tile), "menu kept a play candidate");
         app.endMenu(0);
+        place();
+        stalk();
+        test::sampleAt(*this, lure(-60));
+        require(frame().tile == 135, "missing wind-up before button down");
+        app.testButtons_ = true;
+        tick(60);
+        app.testButtons_ = false;
+        require(frame().action == 15 && frame().x == 400 && frame().y == 720 - size &&
+                    pointerWake() == 180, "mouse button did not cancel wind-up");
 
         // 按下命中的是本次伏低过渡，即使清除候选后马上变回脸或肚皮，
         // 待判定的单击也只能是摸摸。另测不等 WM_TIMER 派发就到期的主时钟。
