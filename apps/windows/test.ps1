@@ -41,11 +41,11 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
               'front', 'loaf', 'hover', 'run', 'pounce', 'swat', 'chase', 'chase-landing',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
-              'window-landing', 'window-moved', 'window-occluded')
+              'window-landing', 'window-moved', 'window-occluded', 'transitions')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 224 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((223..230) -join ',') -or
-    $report.chaseTiles -ne 16 -or
+    $report.transitionTouches -ne 4 -or $report.chaseTiles -ne 16 -or
     $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or $report.waveResponses -lt 28 -or
     $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
     $report.throws.Count -ne 5 -or $report.spreadMs -le 0 -or $report.tossMs -le ($report.spreadMs + 500) -or
@@ -54,6 +54,12 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
     $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$timeline = Import-Csv -LiteralPath "$output/transitions.csv"
+foreach ($size in 96, 104) {
+    $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and [int]$_.tile -ge 223 } |
+        ForEach-Object { [int]$_.tile } | Sort-Object -Unique
+    if (($tiles -join ',') -ne ((223..230) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
+}
 foreach ($name in $previews) {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
     if ($bytes.Length -lt 512 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A') {

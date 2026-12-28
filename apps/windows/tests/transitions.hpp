@@ -1,0 +1,272 @@
+#pragma once
+
+#include "scenes.hpp"
+#include <iomanip>
+#include <ostream>
+#include <string_view>
+
+namespace pv::test {
+
+// 每个样本来自一次真正的显示。图板每行保留过渡前、后的动作原画，
+// 只合并连续重复的同向画面。时序仍保留中间每次物理、指针和窗沿唤醒。
+struct Snapshot {
+    PvFrame frame;
+    Time wake;
+    std::uint64_t support;
+    std::vector<Pixel> pixels;
+};
+
+struct Timeline {
+    struct Sample {
+        std::string_view scene;
+        std::int64_t ms;
+        Snapshot shot;
+        int row = 0, column = 0;
+    };
+    std::vector<Sample> samples;
+    int height = 0, width = 0;
+
+    void append(const char* scene, std::int64_t ms, Snapshot shot) {
+        samples.push_back({scene, ms, std::move(shot)});
+    }
+
+    void layout() {
+        // 新旧格的实际接点，包含同一格在折返前后的两个朝向。
+        for (std::size_t i = 1; i < samples.size(); ++i) {
+            const auto& first = samples[i];
+            if (first.shot.frame.size != 96 || !transition(first.shot.frame.tile) ||
+                transition(samples[i - 1].shot.frame.tile)) continue;
+            int column = 0;
+            ++height;
+            for (auto j = i - 1; j < samples.size(); ++j) {
+                auto& current = samples[j];
+                check(current.scene == first.scene, "unfinished transition on board");
+                const auto& f = current.shot.frame;
+                if (j > i) {
+                    const auto& previous = samples[j - 1].shot.frame;
+                    if (f.tile == previous.tile && f.facing_left == previous.facing_left) continue;
+                }
+                current.row = height;
+                current.column = ++column;
+                if (j > i && !transition(f.tile)) break;
+            }
+            width = std::max(width, column);
+        }
+        check(height && width >= 6, "missing transition board");
+    }
+
+    void write(std::ostream& out) const {
+        out << "size,scene,ms,action,tile,facing_left,next_ms,wake_ms,x,y,support,row,column\n"
+            << std::setprecision(12);
+        for (const auto& s : samples) {
+            const auto& f = s.shot.frame;
+            out << f.size << ',' << s.scene << ',' << s.ms << ',' << f.action << ',' << f.tile << ','
+                << f.facing_left << ',' << f.next_ms << ',' << s.shot.wake << ',' << f.x << ','
+                << f.y << ',' << s.shot.support << ',' << s.row << ',' << s.column << '\n';
+        }
+        out.flush();
+        check(out.good(), "transition timeline");
+    }
+};
+
+// 使用同一组事件驱动隐藏窗口与静态库。坐标为负值工作区内的逻辑点，
+// 两档尺寸均测试全部八格。换边轻放使两次走跑分别朝右、朝左。
+template<class Driver>
+void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) {
+    const auto& f = driver.frame();
+    const bool left = size == 104;
+    const auto snapshot = [&] { return Snapshot{f, driver.delay(), driver.support(), driver.sprite()}; };
+    std::bitset<transitionTiles> seen;
+    const auto record = [&](const char* scene, Time elapsed) {
+        checkFrame(f);
+        check(f.size == size, "transition size");
+        if (transition(f.tile)) {
+            check(f.next_ms <= 42 && driver.delay() && driver.delay() <= f.next_ms,
+                  "transition deadline");
+            seen.set(f.tile - actionTiles);
+        }
+        log.append(scene, elapsed, snapshot());
+    };
+    const auto advance = [&] {
+        const auto wake = driver.delay();
+        check(wake && wake <= 250, "missing transition wake");
+        driver.tick(wake);
+        return wake;
+    };
+
+    list = {};
+    driver.command(size == 96 ? Command::Small : Command::Large);
+    driver.command(Command::Find);
+    driver.drop(left ? -size : -1000, -400);
+    check(f.action == 12 && f.facing_left == unsigned(left), "transition orientation");
+    driver.drop(-540, -size);
+    Time now = 0;
+    std::bitset<4> landing;
+    do {
+        record("land", now);
+        check(f.action == 8 && f.y == -size && f.x == -540 && f.facing_left == unsigned(left),
+              "landing pose or motion");
+        if (f.tile < 46) landing.set(f.tile - 42);
+        now += advance();
+    } while (now < 350);
+    record("land", now);
+    check(now == 350 && landing.all() && f.action == 15 && f.tile == 95, "landing did not finish on time");
+
+    // 自主趴下没有专用指令。跟随真实截止时间等到正坐开始变化，保留上一张画面。
+    const auto settle = [&](const char* scene) {
+        for (Time waited = 0; waited < 40000;) {
+            auto previous = snapshot();
+            waited += advance();
+            if (f.action != 16) continue;
+            check(previous.frame.action == 15 && !transition(previous.frame.tile) && f.tile == 223,
+                  "missing start of settle");
+            const auto at = -static_cast<std::int64_t>(previous.wake);
+            log.append(scene, at, std::move(previous));
+            return;
+        }
+        throw std::runtime_error("no autonomous loaf");
+    };
+    const auto still = [&](const char* scene, unsigned action, unsigned first, unsigned end) {
+        Time elapsed = 0;
+        const auto home = f;
+        do {
+            record(scene, elapsed);
+            const auto index = elapsed * 24 / 1000;
+            const auto tile = first == 223 || first == 227 ? first + index : first - index;
+            check(f.tile == tile && f.action == action && f.facing_left == home.facing_left &&
+                      f.x == home.x && f.y == home.y, "wrong static transition or direction");
+            elapsed += advance();
+        } while (elapsed < 167);
+        record(scene, elapsed);
+        check(elapsed == 167 && f.action == action && f.tile == end && f.facing_left == home.facing_left &&
+                  f.x == home.x && f.y == home.y, "static transition did not reach its endpoint");
+    };
+    settle("settle");
+    still("settle", 16, 223, 103);
+    check(f.facing_left == unsigned(left), "settle lost orientation");
+    record("rise", 0);
+    driver.command(Command::Sit);
+    still("rise", 15, 226, 95);
+    record("stand", 0);
+    driver.command(Command::Stand);
+    still("stand", 1, 227, 0);
+    record("sit", 0);
+    driver.command(Command::Sit);
+    still("sit", 15, 230, 95);
+    check(seen.all(), "not all transition poses were displayed at this size");
+
+    // 保留每次实际唤醒。走、跑必须照常移动，完成完整步态，折返前后均有原画。
+    const auto trip = [&](bool run) {
+        const auto scene = run ? "run" : "walk";
+        const auto start = f;
+        const unsigned action = run ? 18 : 3;
+        const Time duration = run ? 1000 : 1250;
+        const double speed = size * 5. / 6 * (run ? 2.5 : 1.);
+        const double room = left ? start.x + 1000 : -size - start.x;
+        std::bitset<10> gait;
+        bool approach = false, depart = false, turnIn = false, turnOut = false;
+        record(scene, 0);
+        driver.command(run ? Command::Run : Command::Walk);
+        check(f.action == action && transition(f.tile), "abrupt trip start");
+        Time elapsed = 0;
+        for (;;) {
+            record(scene, elapsed);
+            const double distance = elapsed * speed / 1000;
+            const auto dx = std::min(distance, 2 * room - distance);
+            check(std::abs(f.x - start.x - (left ? -dx : dx)) < .001 && f.y == start.y,
+                  "transition changed travel speed or turnaround point");
+            if (elapsed >= duration) break;
+            check(f.action == action && f.next_ms <= 16 && !driver.pointerWake(), "trip interrupted");
+            const bool outward = f.facing_left == unsigned(left);
+            if (!transition(f.tile)) {
+                gait.set(f.tile - starts[action - 1]);
+                approach |= outward;
+                depart |= !outward;
+            } else if (approach) {
+                turnIn |= outward;
+                turnOut |= !outward;
+            }
+            elapsed += advance();
+        }
+        check(elapsed == duration && gait.count() == (run ? 8U : 10U) && approach &&
+                  (!run || (turnIn && turnOut && depart)) && f.action == 15 && transition(f.tile),
+              "incomplete gait, turn or return to sit");
+        while (transition(f.tile) && elapsed < duration + 250) {
+            elapsed += advance();
+            record(scene, elapsed);
+        }
+        check(f.tile == 95 && elapsed == duration + 167, "trip did not settle");
+    };
+    trip(false);
+    driver.drop(left ? -900 : -size - 100, -size);
+    driver.tick(350);
+    trip(true);
+
+    // 从趴卧抬头，到举爪邀请再到收爪，整段不应回趴或重启追扑。
+    settle("loaf-before-hover");
+    still("loaf-before-hover", 16, 223, 103);
+    record("hover", 0);
+    driver.enter();
+    check(f.action == 17 && transition(f.tile), "hover skipped rise");
+    now = 0;
+    std::bitset<8> greeting;
+    bool invited = false, raised = false;
+    do {
+        record("hover", now);
+        check(!driver.pointerWake() && f.action == (now < 1000 ? 17U : now < 1200 ? 15U : 21U),
+              "hover returned to loaf before offering paw");
+        if (f.action == 17 && !transition(f.tile)) greeting.set(f.tile - 111);
+        if (now >= 1000 && now < 1200) check(f.tile == 95, "hover dwell was not front");
+        if (now == 1200 && f.tile == 151) invited = true;
+        if (now == 1617 && f.tile == 156) raised = true;
+        now += advance();
+    } while (now < 4917);
+    record("hover", now);
+    check(now == 4917 && f.action == 15 && f.tile == 95 && greeting.all() && invited && raised,
+          "incomplete hover, invitation or return to sit");
+    driver.leave();
+
+    // 窗沿检测在过渡中到期时，必须当次中断并下落。
+    list.add(ledgeId, ledge, work, scale);
+    driver.drop(-540, -360 - size + 6);
+    driver.tick(600);
+    driver.tick(170);
+    check(driver.support() == ledgeId && f.action == 15, "transition ledge setup");
+    record("ledge", 0);
+    driver.command(Command::Stand);
+    record("ledge", 0);
+    check(transition(f.tile) && driver.delay() == 30, "transition delayed ledge watch");
+    list = {};
+    const auto y = f.y;
+    now = advance();
+    record("ledge", now);
+    check(flying(f.action) && !driver.support() && !transition(f.tile) && f.y == y,
+          "lost ledge retained a transition");
+
+    driver.command(Command::Find);
+    driver.command(Command::Stand);
+    driver.tick(42);
+    check(f.tile == 228, "early transition cutoff");
+    driver.command(Command::Sit);
+    check(f.tile == 228 && f.action == 15, "interruption restarted a full turn");
+    original(driver, 15);
+    for (const auto mode : {Command::Pause, Command::Reduce}) {
+        driver.command(Command::Stand);
+        check(transition(f.tile), "missing transition before quiet mode");
+        driver.command(mode);
+        check(!driver.delay() && !f.next_ms && !transition(f.tile), "quiet clock kept transition alive");
+        driver.command(Command::Sit);
+        check(f.tile == 95 && !driver.delay(), "quiet sit transition");
+        if (mode == Command::Reduce) {
+            driver.drop(-540, -size);
+            check(f.tile == 46 && f.action == 8, "reduced landing pose");
+            driver.tick(350);
+            check(f.tile == 95 && !driver.delay(), "reduced landing timer");
+        }
+        driver.tick(46000);
+        check(!driver.delay() && f.tile == 95, "idle wake in quiet mode");
+        driver.command(mode == Command::Pause ? Command::Resume : Command::Normal);
+    }
+}
+
+} // namespace pv::test
