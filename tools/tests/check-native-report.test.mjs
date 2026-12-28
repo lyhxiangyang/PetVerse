@@ -1,6 +1,6 @@
 // Synthetic evidence only. Never read or patch the reports produced by a native run.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -18,8 +18,12 @@ const speeds = [640, 800, 1100, 1600, 2100];
 const travel = [270.97453, 307.41523, 348.72773, 385.42599, 406.00479];
 const rise = [81.92, 98, 119.02, 139.90, 152.27];
 const duration = [886, 1007, 1162, 1314, 1402];
+const bubbles = {
+  welcome: 1, replies: [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]],
+  buttons_stable: true, long_text_fits: true,
+};
 const common = {
-  physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
+  bubbles, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
@@ -70,6 +74,24 @@ const winImages = `
   climb hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing
   window-moved window-occluded transitions`;
 
+// Synthetic cut corners of different depths and a band of contrasting ink.
+const styles = ['cloud', 'ears', 'night', 'note', 'burst', 'mist'];
+const colors = [0xffda91ff, 0xffa7ccff, 0x35336aff, 0x80dcc2ff, 0xff8033ff, 0xa7ddffff];
+function bubbleImage(index, scale = 1, color = colors[index]) {
+  const image = surface(128 * scale, 96 * scale);
+  const textColor = styles[index] === 'night' ? 0xfff1ccff : 0x181326ff;
+  for (let y = 8 * scale; y < 88 * scale; y++) {
+    const edge = Math.min(y - 8 * scale, 88 * scale - 1 - y);
+    const margin = 8 * scale + Math.max(0, 6 * (index + 1) * scale - edge);
+    for (let x = margin; x < image.width - margin; x++) {
+      const ink = y >= 40 * scale && y < 48 * scale && x >= 32 * scale && x < 96 * scale;
+      image.data.writeUInt32BE(ink ? textColor : color, 4 * (y * image.width + x));
+    }
+  }
+  return image;
+}
+const bubblePngs = styles.map((_, i) => encode(bubbleImage(i)));
+
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -80,12 +102,15 @@ function fixture(t, mac) {
   for (const name of (mac ? macImages : winImages).trim().split(/\s+/)) {
     writeFileSync(join(dir, name + '.png'), png);
   }
+  mkdirSync(join(dir, 'bubbles'));
+  const bubbleFile = name => join(dir, 'bubbles', name + '.png');
+  styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
   const check = (changes = {}) => {
     writeFileSync(file, JSON.stringify({ ...(mac ? macReport : winReport), ...changes }));
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png };
+  return { check, dir, png, bubbleFile };
 }
 
 test('星月与根包、锁文件均为 0.7.0', () => {
@@ -97,6 +122,73 @@ test('星月与根包、锁文件均为 0.7.0', () => {
 });
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 气泡实报须按顺序匹配欢迎语和十二句回复，布局结果须为布尔真值', t => {
+    const { check } = fixture(t, mac);
+    check({ bubbles: { ...bubbles, theme_fonts: ['example'], extra: true } });
+    for (const invalid of [undefined, null, 1, []]) {
+      assert.throws(() => check({ bubbles: invalid }), /bubbles object/);
+    }
+    for (const [key, values] of Object.entries({
+      welcome: [true, '1', 0, 2], replies: [bubbles.replies.flat(), bubbles.replies.slice(1), bubbles.replies.toReversed()],
+      buttons_stable: [false, 1, 'true'], long_text_fits: [false, 1, 'true'],
+    })) {
+      for (const value of [undefined, ...values]) {
+        assert.throws(() => check({ bubbles: { ...bubbles, [key]: value } }), new RegExp('bubbles\\.' + key));
+      }
+    }
+    for (const [group, row] of bubbles.replies.entries()) {
+      for (const [i, id] of row.entries()) {
+        for (const wrong of [String(id), id % 6 + 1]) {
+          const replies = bubbles.replies.with(group, row.with(i, wrong));
+          assert.throws(() => check({ bubbles: { ...bubbles, replies } }), /bubbles\.replies/);
+        }
+      }
+    }
+  });
+
+  test(name + ' 六张气泡预览缺一不可，拒绝破损、透明、纯色和过小的图片', t => {
+    const { check, bubbleFile, png } = fixture(t, mac);
+    for (const [i, style] of styles.entries()) {
+      rmSync(bubbleFile(style));
+      assert.throws(check, new RegExp(style + '\\.png'));
+      writeFileSync(bubbleFile(style), bubblePngs[i]);
+    }
+    const damaged = Buffer.from(bubblePngs[0]);
+    damaged[damaged.length - 1] ^= 1;
+    const blank = surface(128, 96);
+    const transparent = encode(blank);
+    blank.data.fill(255);
+    const opaque = encode(blank);
+    const flat = encode(bubbleImage(0, 1, 0x181326ff));
+    for (const image of [damaged, Buffer.alloc(0), transparent, opaque, flat, png]) {
+      writeFileSync(bubbleFile('cloud'), image);
+      assert.throws(check, /cloud\.png/);
+    }
+  });
+
+  test(name + ' 逐对拒绝重复气泡，缩放、改色或只改几个像素也不能通过', t => {
+    const { check, bubbleFile } = fixture(t, mac);
+    for (const [i, style] of styles.entries()) {
+      for (let j = 0; j < i; j++) {
+        writeFileSync(bubbleFile(style), bubblePngs[j]);
+        assert.throws(check, new RegExp(style + '\\.png too similar to ' + styles[j] + '\\.png'));
+      }
+      writeFileSync(bubbleFile(style), bubblePngs[i]);
+    }
+    const copy = bubbleImage(0, 2);
+    copy.data.writeUInt32BE(0xff0000ff, 0);
+    const padded = bubbleImage(0);
+    for (let i = 0; i < padded.data.length; i += 4) {
+      if (!padded.data[i + 3]) padded.data.writeUInt32BE(0xffffff00, i);
+    }
+    for (const image of [copy, padded, bubbleImage(0, 1, colors[1])]) {
+      writeFileSync(bubbleFile('ears'), encode(image, { filtered: true }));
+      assert.throws(check, /ears\.png too similar to cloud\.png/);
+    }
+    writeFileSync(bubbleFile('ears'), encode(bubbleImage(1, 2)));
+    check();
+  });
+
   test(name + ' 标准报告要求完整的 life，允许附加字段和边界内的横移误差', t => {
     const { check } = fixture(t, mac);
     const { life } = mac ? macReport : winReport;

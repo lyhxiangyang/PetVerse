@@ -9,6 +9,8 @@ const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + 
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
 const reduced = action => action.reduced ?? action.frames[0];
 const frames = actions => unique(actions.flatMap(a => [...a.frames, reduced(a)]));
+// PV_BUBBLE_* values start at 1. The evidence file names use the manifest names.
+const bubbleNames = ['cloud', 'ears', 'night', 'note', 'burst', 'mist'];
 
 function fields(actual, expected, prefix = '') {
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(actual[key], value, prefix + key);
@@ -98,9 +100,15 @@ function starmoon() {
   const pounce = autonomy.find(a => a.id === 'h.pounce');
   assert.equal(pounce?.legacyAction, 19);
   assert.deepEqual(live.map(a => a.legacyAction), [2, 15, 16, 17, 18]);
-  const replies = ['greet', 'affection', 'joke'].map(group => m.replies[group].length);
+  const groups = ['greet', 'affection', 'joke'].map(group => m.replies[group]);
+  const replies = groups.map(group => group.length);
   assert.deepEqual(replies, [4, 4, 4]);
-  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies,
+  const bubbles = {
+    welcome: bubbleNames.indexOf(m.welcomeBubble) + 1,
+    replies: groups.map(group => group.map(line => bubbleNames.indexOf(line.bubble) + 1)),
+  };
+  assert.deepEqual(bubbles, { welcome: 1, replies: [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]] }, 'starmoon bubbles');
+  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies, bubbles,
     live: frames([...live, pounce]), swats: frames([event('touch.paw')]) };
 }
 
@@ -169,20 +177,76 @@ const winPreviews = `
   hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
   window-occluded transitions`.trim().split(/\s+/);
 
+function readPreview(file) {
+  try {
+    return decode(readFileSync(file), false);
+  } catch (error) {
+    throw new Error(`${file}: ${error.message}`, { cause: error });
+  }
+}
+
 function checkPreviews(directory, names) {
   for (const name of names) {
     const file = join(directory, name + '.png');
-    let data;
-    try {
-      data = decode(readFileSync(file), false).data;
-    } catch (error) {
-      throw new Error(`${file}: ${error.message}`, { cause: error });
-    }
+    const { data } = readPreview(file);
     // Screen-sized sheets may be opaque. Every preview needs more than a flat background.
     const first = data.readUInt32BE(0);
     let i = 0;
     while (i < data.length && (data[i + 3] < 8 || data.readUInt32BE(i) === first)) i += 4;
     assert.ok(i < data.length, file);
+  }
+}
+
+// Compare at the same relative positions across DPI settings. Discard RGB
+// outside the silhouette so transparent padding cannot make copies distinct.
+function sampleBubble(file) {
+  const { data, width, height } = readPreview(file);
+  const columns = 96, rows = 64;
+  assert.ok(width >= columns && height >= rows, `${file}: too small for a full bubble`);
+  const pixels = Buffer.alloc(columns * rows * 4);
+  let count = 0, sum = 0, squares = 0;
+  for (let y = 0; y < rows; y++) {
+    const row = Math.floor((y + 0.5) * height / rows) * width;
+    for (let x = 0; x < columns; x++) {
+      const src = 4 * (row + Math.floor((x + 0.5) * width / columns));
+      if (data[src + 3] < 128) continue;
+      const dst = 4 * (y * columns + x);
+      pixels.writeUInt32BE(data.readUInt32BE(src), dst);
+      const light = (data[src] + 2 * data[src + 1] + data[src + 2]) / 4;
+      count++;
+      sum += light;
+      squares += light * light;
+    }
+  }
+  const coverage = count / (columns * rows);
+  assert.ok(coverage >= 0.25 && coverage <= 0.995, `${file}: missing bubble silhouette`);
+  // Look for contrast inside the artwork, independently of the transparent margin.
+  assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat bubble interior`);
+  return pixels;
+}
+
+function checkBubbles(directory, actual, expected) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a bubbles object');
+  fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
+  const seen = new Map();
+  for (const name of bubbleNames) {
+    const file = join(directory, 'bubbles', name + '.png');
+    const pixels = sampleBubble(file);
+    for (const [other, previous] of seen) {
+      let outline = 0, changed = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (!!pixels[i + 3] !== !!previous[i + 3]) {
+          outline++;
+          changed++;
+        } else if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]),
+          Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) changed++;
+      }
+      // A recolor or a few changed pixels cannot stand in for a separate shape.
+      const total = pixels.length / 4;
+      assert.ok(outline / total >= 0.005 && changed / total >= 0.02,
+        `${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
+    }
+    seen.set(name, pixels);
   }
 }
 
@@ -195,6 +259,7 @@ export function checkDefault(file, mac) {
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
   checkLife(r.life, mac);
+  checkBubbles(directory, r.bubbles, s.bubbles);
   checkGlide(r, mac);
   if (mac) {
     fields(r, {

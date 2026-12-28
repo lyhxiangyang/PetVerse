@@ -66,11 +66,15 @@ node --test assets/tests/atlas.test.mjs
 | 平台 | 默认报告 | 同目录的预览 |
 | --- | --- | --- |
 | macOS | `dist/mac-selftest/results.json` | 原有预览和 `life.png` |
-| Windows | `dist/windows-test/<本次运行>/report.json` | 共 33 张 PNG，含 `life.png`。仅保留本次运行的一份报告 |
+| Windows | `dist/windows-test/<本次运行>/report.json` | 根目录共 33 张 PNG，含 `life.png`。仅保留本次运行的一份报告 |
 
 默认报告的 `life` 要记录第 1、90、91、365、366 天和回拨后的第 366 天，阶段依次为 1、1、2、2、3、3。睡眠 4 小时后重复恢复只重逢一次，横移绝对值不超过 0.000001。仅因全屏隐藏后恢复不重逢。还要检查静默时钟、当前屏与其他屏、普通最大化、恢复和长名布局。Windows 要有 5 次面板截图、至少 15 次自主表演，并由原生系统 SQLite 升级测试给出布尔值 `upgraded: true`。
 
 校验器会解码预览、检查图像内容是否为空。还需查看两端实际生成的 `life.png`，确认长昵称正确省略，相伴天数、性格和近况可读，正文与按钮无重叠。
+
+两端默认报告中的 `bubbles` 记录实际取到的 `welcome` 和 `replies`。六种气泡按 `cloud`、`ears`、`night`、`note`、`burst`、`mist` 依次编号 1 到 6。星月的欢迎语编号为 1，三组回复依次为 `[[1,6,5,3],[2,6,4,2],[5,4,5,3]]`。按钮位置稳定（`buttons_stable`）和长句能完整显示（`long_text_fits`）都须为布尔真值。
+
+默认报告旁的 `bubbles/` 保存六张完整预览，文件名分别为 `cloud.png`、`ears.png`、`night.png`、`note.png`、`burst.png` 和 `mist.png`。校验器以 96 × 64 个相对位置抽样，检查可见面积、内部明暗变化和透明轮廓。六张图两两比较时，轮廓差异至少占采样点的 0.5%，连同明显变色的点合计至少占 2%。还需检查窄屏或翻转尾巴、暗背景的附加预览，核对字体、长句换行和按钮状态。
 
 ## 取帧与命中
 
