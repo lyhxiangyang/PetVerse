@@ -2,7 +2,7 @@ import AppKit
 
 extension DesktopController: NSMenuDelegate {
     private enum Command {
-        case adopt, chat, rename, help, quit
+        case adopt, chat, rename, help, quit, example, permission(UInt32)
         case event(PetEvent), perform(UInt32)
     }
 
@@ -98,6 +98,41 @@ extension DesktopController: NSMenuDelegate {
             settings.addItem(.separator())
             item("减弱动效", .event(state.reduced == 0 ? .reduceMotion : .normalMotion),
                  checked: state.reduced == 1, parent: settings)
+            let talk = engine.proactive
+            if talk.available {
+                let entry = NSMenuItem(title: "主动交流", action: nil, keyEquivalent: "")
+                let options = NSMenu(title: entry.title)
+                options.autoenablesItems = false
+                func hint(_ title: String) {
+                    let row = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                    row.isEnabled = false
+                    options.addItem(row)
+                }
+                if engine.persistent {
+                    if talk.flags & PV_PRO_DIRTY != 0 {
+                        hint(talk.options != talk.saved_options ? "本次已停，设置待保存" : "记录待保存，暂不主动说话")
+                    } else if proactive.unsaved { hint("未保存，未开启") }
+                    hint("仅在本机判断，系统专注可能不同步")
+                    func toggle(_ title: String, _ flag: UInt32) {
+                        item(title, .permission(flag), checked: talk.options & flag != 0,
+                             enabled: flag == PV_PRO_ON || talk.options & PV_PRO_ON != 0, parent: options)
+                    }
+                    toggle("允许主动说话", PV_PRO_ON)
+                    hint("默认只在互动后接一句")
+                    options.addItem(.separator())
+                    toggle("参考本机空闲时长", PV_PRO_IDLE)
+                    hint("开启后，输入短暂停顿时也可能开口")
+                    hint("只取距上次输入的时长，不记录、不上传")
+                    toggle("允许晚安（21–23 点）", PV_PRO_NIGHT)
+                    toggle("保持静音", PV_PRO_MUTED)
+                    hint("手动取消静音前不会主动说话")
+                } else { hint("临时角色包仅提供示例") }
+                options.addItem(.separator())
+                item("看看示例", .example, symbol: "eye", enabled: !dormant && profile == nil &&
+                     interaction == nil && proactive.hasExamples, parent: options)
+                entry.submenu = options
+                settings.addItem(entry)
+            }
             branch.submenu = settings
             menu.addItem(branch)
             item("手势帮助", .help, symbol: "questionmark.circle", enabled: !dormant)
@@ -117,6 +152,8 @@ extension DesktopController: NSMenuDelegate {
         case .help: showProfile(.help)
         case .rename: showProfile(.rename)
         case .quit: quit()
+        case .example: afterMenu { [weak self] in self?.proactive.preview() }
+        case .permission(let flag): afterMenu { [weak self] in self?.proactive.toggle(flag) }
         case .event(let event): trigger(event)
         case .perform(let index): performMenuItem(index)
         }

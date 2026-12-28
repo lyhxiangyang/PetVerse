@@ -65,9 +65,10 @@ final class Engine {
 
     let handle: UnsafeMutableRawPointer
     let art: Artwork
+    let persistent: Bool
     let uptime: () -> TimeInterval
     private let calendarClock: CalendarClock
-    private var stationarySince: TimeInterval?
+    private(set) var stationarySince: TimeInterval?
     private(set) var hostFlags: UInt32?
     private(set) var savePending = false
     private(set) var frame = PvFrameEx()
@@ -90,8 +91,10 @@ final class Engine {
         let path: String
         switch storage {
         case .memory:
+            persistent = false
             path = ":memory:"
         case .file(let database):
+            persistent = true
             try FileManager.default.createDirectory(at: database.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             path = database.path
@@ -256,7 +259,7 @@ final class Engine {
         return Dialogue(text: text, style: style)
     }
 
-    private func readString(_ fill: (UnsafeMutablePointer<CChar>, UInt32) -> UInt32) -> String {
+    func readString(_ fill: (UnsafeMutablePointer<CChar>, UInt32) -> UInt32) -> String {
         var buffer = [CChar](repeating: 0, count: 512)
         let count = Int(fill(&buffer, UInt32(buffer.count)))
         guard (1..<buffer.count).contains(count), buffer[count] == 0 else { return "" }

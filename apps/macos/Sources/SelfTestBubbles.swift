@@ -137,7 +137,7 @@ extension SelfTest {
         }
     }
 
-    private func darkBackdrop(_ image: NSBitmapImageRep, name: String) throws {
+    func darkBackdrop(_ image: NSBitmapImageRep, name: String) throws {
         let output = try bitmap(image.size)
         let context = try require(NSGraphicsContext(bitmapImageRep: output), "无法绘制暗背景").cgContext
         let rect = CGRect(origin: .zero, size: image.size)
