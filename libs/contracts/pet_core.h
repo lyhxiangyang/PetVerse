@@ -298,6 +298,119 @@ int32_t pv_life_sync(void *ctx, int64_t unix_ms, int32_t offset_min, uint32_t ho
  * Remaining milliseconds are descriptive, never separate timer requests. */
 int32_t pv_life_snapshot(void *ctx, PvLifeSnapshot *out);
 
+/* Proactive API v1. Independent of high-five, chat and touch tickets. */
+#define PV_PROACTIVE_API_VERSION  1u
+#define PV_PRO_MAX_LINES         64u
+#define PV_PRO_TEXT_CAPACITY    512u
+#define PV_PRO_LABEL_CAPACITY    64u
+
+/* options: full mask. Zero disables and revokes the secondary permissions. */
+#define PV_PRO_ON             1u
+#define PV_PRO_IDLE           2u
+#define PV_PRO_NIGHT          4u
+#define PV_PRO_MUTED          8u
+
+/* Input op. ENV and POLL take token 0. All others require the exact token. */
+#define PV_PRO_ENV            1u
+#define PV_PRO_POLL           2u
+#define PV_PRO_VERIFY         3u
+#define PV_PRO_SHOWN          4u
+#define PV_PRO_READ           5u
+#define PV_PRO_YES            6u
+#define PV_PRO_LATER          7u
+#define PV_PRO_EXPIRE         8u
+#define PV_PRO_CANCEL         9u
+/* gate. UNAVAILABLE is for a missing Focus capability only. */
+#define PV_PRO_UNKNOWN        0u
+#define PV_PRO_BLOCKED        1u
+#define PV_PRO_CLEAR          2u
+#define PV_PRO_UNAVAILABLE    3u
+/* Input flags. READY includes reliable visibility, fit and no competing UI. */
+#define PV_PRO_READY          1u
+#define PV_PRO_VISIBLE        2u
+#define PV_PRO_CONTINUOUS     4u
+/* hold: current union of reading reasons, including child controls. */
+#define PV_PRO_HOVER          1u
+#define PV_PRO_FOCUS          2u
+#define PV_PRO_PRESS          4u
+#define PV_PRO_ASSIST         8u
+/* idle: one coarse observation, only at authorized POLL and VERIFY. */
+#define PV_PRO_NO_SAMPLE      0u
+#define PV_PRO_ACTIVE         1u  /* <20000 ms */
+#define PV_PRO_PAUSE          2u  /* 20000..90000 ms inclusive */
+#define PV_PRO_AWAY           3u  /* >90000 ms */
+#define PV_PRO_NO_SOURCE      4u  /* no supported source */
+#define PV_PRO_BAD_SAMPLE     5u  /* failed/invalid observation */
+
+/* State flags, phase, kind and text fields respectively. */
+#define PV_PRO_AVAILABLE      1u
+#define PV_PRO_DIRTY          2u
+#define PV_PRO_SAMPLE         4u
+#define PV_PRO_FOLLOWUP       8u
+#define PV_PRO_HELD          16u
+#define PV_PRO_NONE           0u
+#define PV_PRO_PREPARED       1u
+#define PV_PRO_VERIFIED       2u
+#define PV_PRO_SHOWING        3u
+#define PV_PRO_ANSWERED       4u
+#define PV_PRO_SAY            1u
+#define PV_PRO_ASK            2u
+#define PV_PRO_REPLY          3u
+#define PV_PRO_TEXT           1u
+#define PV_PRO_ACCEPT         2u
+#define PV_PRO_DEFER          3u
+#define PV_PRO_RESPONSE       4u
+
+typedef struct PvProactiveInput {
+    uint64_t token;                            /* 0 */
+    uint32_t op, gate, flags, hold;             /* 8,12,16,20 */
+    uint32_t idle, reserved;                    /* 24,28 */
+} PvProactiveInput;                            /* 32 bytes */
+
+typedef struct PvProactiveState {
+    uint64_t token;                            /* 0 */
+    uint32_t options, saved_options, flags;    /* 8,12,16 */
+    uint32_t phase, line_id, bubble, kind;      /* 20,24,28,32 */
+    uint32_t remaining_ms, next_ms, missed;    /* 36,40,44 */
+    uint32_t interval_ms, reserved;            /* 48,52 */
+} PvProactiveState;                            /* 56 bytes */
+
+typedef struct PvProactiveExample {
+    uint32_t line_id, bubble, kind;             /* 0,4,8 */
+} PvProactiveExample;                          /* 12 bytes */
+
+uint32_t pv_proactive_api_version(void);
+/* Pure read. next_ms is a separate one-shot deadline (0 = wait for input).
+ * Combine with animation and ledge deadlines. interval_ms is policy only.
+ * Re-read after inputs and host changes. Drop UI when its token is gone.
+ * No AVAILABLE before adoption or with an old pack. Reserved fields are 0. */
+int32_t pv_proactive_state(void *ctx, PvProactiveState *out);
+/* On -9 re-read state. Restrictive changes take effect immediately (DIRTY),
+ * new permissions require a successful save. */
+int32_t pv_proactive_set(void *ctx, uint32_t options);
+/* Advance awake time once via step, including stopped idle. Supply current
+ * pv_life_sync before decisions. ENV reports a gate/READY change. For POLL
+ * and VERIFY sample idle only if SAMPLE, READY and CLEAR or UNAVAILABLE.
+ * POLL -> PREPARED. Lay out offscreen, VERIFY -> VERIFIED. Both share a
+ * 2000 ms lifetime. After actual presentation send SHOWN with READY|VISIBLE.
+ * READ on hold changes, YES/LATER and EXPIRE need READY|VISIBLE|CONTINUOUS.
+ * YES returns a NEW token for the reply. Use step(0) to read its first pose.
+ * CANCEL withdraws at any stage. Interruptions precede EXPIRE. No idle test
+ * after VERIFY. A normal skip returns 0 and NONE. On error state outputs
+ * are zeroed. -1 invalid, -7 rejected/stale, -8 internal, -9 storage.
+ * On failure re-read state. Never close a newer surface for a stale event. */
+int32_t pv_proactive_event(void *ctx, const PvProactiveInput *input,
+                           PvProactiveState *out);
+/* Pure UTF-8 read by stable B number 1..64. Bytes excluding NUL, 0 on
+ * absent field, invalid input or insufficient capacity. Never truncated. */
+uint32_t pv_proactive_text(void *ctx, uint32_t line_id, uint32_t field,
+                           char *buf, uint32_t capacity);
+/* Pure metadata. Exactly one of bubble (PV_BUBBLE_* example) and line_id
+ * (1..64, all authored lines) is nonzero. Missing entry returns -7.
+ * Preview answers use RESPONSE locally. No events, actions or sampling. */
+int32_t pv_proactive_preview(void *ctx, uint32_t bubble, uint32_t line_id,
+                             PvProactiveExample *out);
+
 #ifdef __cplusplus
 }
 #endif
