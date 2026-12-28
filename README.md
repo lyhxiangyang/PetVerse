@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>借我一小块桌面，陪你一起看月亮吧。</strong><br>
-  甩一甩，它能飞。轻轻放在桌边，它会和你捉迷藏。离线可玩，无需账号或 API Key。
+  星月会沿窗散步，也会跳起来够你的鼠标。离线可玩，无需账号或 API Key。
 </p>
 
 <p align="center">
@@ -18,36 +18,62 @@
 
 > **个人免费试玩官方原版。** 未经书面许可禁止二次开发、改版分发及素材复用，商业使用须事先签约并付费。公开仓库未授予开源许可。
 
-## 四种新玩法 · v0.2.0 开发预览
+## 陪星月玩一会儿 · v0.3.0
 
-下方演示来自开发版。下载前请核对[最新正式版本](https://github.com/lyhxiangyang/PetVerse/releases/latest)的版本号。v0.1.0 只含前八个动作。
+把光标当成一根逗猫棒。等星月面向你坐好，从侧面或斜上方慢慢靠近，隔着一个身位轻晃两下。它会伏低身子，朝指针跳起来，伸出两只爪子，再落回原处。
 
 <p align="center">
-  <img src="docs/images/idle.look.png" width="96" alt="星月站在底边，抬头张望">
-  <img src="docs/images/h.starplay.png" width="96" alt="星月用爪子拨弄尾巴上的星星">
-  <img src="docs/images/idle.rest.png" width="96" alt="星月清醒地趴在自己的爪子上">
-  <img src="docs/images/edge.peek-left.png" width="96" alt="星月藏起半个身子，从左侧探头">
-  <img src="docs/images/edge.climb.png" width="96" alt="星月交替伸爪沿侧边往下爬">
-  <img src="docs/images/edge.hang.png" width="96" alt="星月两爪抓住顶边，旁边亮起两颗小星星">
+  <img src="docs/images/chase.gif" width="640" alt="指针从两侧依次靠近，星月先蹲下，朝鼠标跃起伸爪，再回到原处">
 </p>
+
+**想再逗一次？** 把鼠标移远，过几秒再回来。快速路过或把鼠标停在旁边，它不会一直追。直接移到它身上，它会好奇地歪头看你。
+
+<p align="center">
+  <img src="docs/images/idle.front.png" width="96" alt="正面坐着，露出两只脚掌">
+  <img src="docs/images/idle.loaf.png" width="96" alt="面向你趴下，把下巴放在爪子上">
+  <img src="docs/images/touch.hover.png" width="96" alt="星月好奇地抬头看你">
+  <img src="docs/images/h.pounce.png" width="96" alt="星月跳起扑向一颗星">
+  <img src="docs/images/run.edge.png" width="96" alt="星月伸展身体向前跑">
+</p>
+
+### 留一段窗沿给它
+
+打开一个比星月宽的普通窗口，给上方留出一个身位。把星月拖到窗沿上方，手停稳再松开。它会落到露出来的上沿，后面窗口没被遮住的那一段也能站。试试右键让它走几步，再拖动窗口。
+
+<p align="center">
+  <img src="docs/images/window.gif" width="640" alt="星月落到窗口上沿开始散步，随窗口一起移动，窗口关闭后向下飘落">
+</p>
+
+- **窗沿被挡住**时，它会先在同一扇窗上左右一个身位内找空位。找不到位置、窗口被最小化或关闭时，它会落到下方的窗沿或桌面。
+- **你刚挪过它**，它会在原地陪你 5 分钟，仍能和你玩。想马上看它跑，右键选「小跑几步」。安静期结束后，它会在底边或能站稳的窗沿自主散步、偶尔小跑。
+
+动图使用桌宠自身的动作帧和运动轨迹。背景、指针和窗口是演示场景，两次追扑之间的等待已略去。程序不会在你的桌面上绘制这些背景。
+
+### 甩得远一点，或玩捉迷藏
 
 | 在哪儿玩 | 你来试试 | 星月的反应 |
 | --- | --- | --- |
-| 空中 | 向斜上方一甩，手还在动时松开鼠标 | 沿抛物线先升再降，横向最多一个身位。停稳后从空中轻放则直落。 |
-| 底边 | 放稳后等几秒 | 它会张望、拨弄星尾或趴下休息。被你挪开后，5 分钟内只在原地活动。 |
-| 左右两侧 | 拖到侧边中段，停一下再松手 | 它会藏起一部分身体，探头看你约 2 秒。下方空间足够时，它会一阶一阶往下爬。 |
-| 顶边 | 轻放在屏幕可用区最上方 | 它会伸爪抓住顶边，闪出星光，挂约 4 秒再松爪。 |
+| 空中 | 斜向上甩，手还在动时松开 | 先升后降，空旷处横向最多飞出五个身位。碰到屏幕边缘或可落脚的窗沿时，距离会缩短。 |
+| 底边 | 刚打开时留它自己玩一会儿 | 它会正面坐着或趴着，偶尔张望、拨星、跳起来扑星，散步后转回正面。 |
+| 左右两侧 | 拖到侧边中段，停一下再松手 | 藏起半个身子，探头看你约 2 秒。下方空间足够时，一阶一阶往下爬。 |
+| 顶边 | 轻放在屏幕可用区最上方 | 伸爪抓住顶边，闪出星光，挂约 4 秒再松爪。 |
 
-贴边时让星月的外框距屏幕可用区边缘不超过 10 个逻辑点。角落优先挂顶。随时可以抓住看得见的身体把它抱回来。暂停自主活动、减弱动效或打开互动气泡时，贴边玩法会暂时关闭。
+贴边时让星月的外框距屏幕可用区边缘不超过 10 个逻辑点。角落优先挂顶。随时可以抓住看得见的身体把它抱回来。暂停自主活动、减弱动效或打开互动气泡时，追扑和贴边玩法会暂时关闭。
 
 <details>
 <summary>看动图 · 星月怎样在边缘捉迷藏</summary>
 
 <p align="center">
-  <img src="docs/images/edges.gif" width="480" alt="左、右两侧的星月分别探头爬下，中间的星月抓住顶边，再展翅落地">
+  <img src="docs/images/edges.gif" width="510" alt="左、右两侧的星月分别探头爬下，中间的星月抓住顶边，再展翅落地">
 </p>
 
-三段动作并排回放，方便对照两侧的爪子和顶边的星光。试玩时桌面上只有一只星月。
+三段动作并排回放。试玩时桌面上只有一只星月。
+
+<p align="center">
+  <img src="docs/images/toss.gif" width="540" alt="星月从左下角随手势向右上飞起，滑翔并落在底边">
+</p>
+
+图中的小光点标出了斜抛经过的位置。
 
 </details>
 
@@ -83,24 +109,26 @@
 
 </details>
 
-## 14 个动作，95 帧动画
+## 20 个动作，151 帧动画
 
-![星月在浅色和深色背景下的十四个动作，含站立、坐下、散步、被抚摸、被拎起、下落、展翼、落地、张望、拨星、趴卧、探头、攀爬和挂顶](docs/images/actions.png)
+![星月的二十个动作对照，含正面坐趴、悬停抬头、小跑、扑星和追扑指针](docs/images/actions.png)
 
-浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。点击图片可放大，展开上面的动图可看真实动作帧和程序轨迹。
+浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。点击图片可放大。更多手势与边界情况见[桌面试玩清单](docs/desktop-playtest.md)。
 
 ## 下载与启动
 
 | 正式试玩版 | 启动方法 |
 | --- | --- |
-| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 选择 `macOS-arm64.zip` 结尾的文件，解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
-| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 选择 `Windows-x64.zip` 结尾的文件，完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
+| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `macOS-arm64` 的 ZIP，解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
+| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `Windows-x64` 的 ZIP，完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
 
 在[正式发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)核对版本、验证范围和 `SHA256SUMS`。系统可能限制运行，请保留系统安全设置。平时提交只做检查，达到重要里程碑并通过双端验收后才提供新版下载。
 
 **找不到星月了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
 
-**开发版能做什么？** 星月在屏幕可用区的四条边活动，双击可以看到 12 句本地预设回应。停靠应用窗口上沿、成长、模型自由对话和长期记忆仍在规划中。
+**星月怎样判断你在逗它？** 为了接住它和陪你玩，客户端会在本机判断指针位置，以及普通窗口的位置、大小和前后顺序。它不截屏，不保存窗口标题或指针轨迹，不把这些信息传到网上。窗口按矩形估算，圆角、异形或透明窗口可能有偏差。无法得到可用窗沿时仍可在桌面底边玩。
+
+这个版本有 12 句本地预设回应。成长、模型自由对话和长期记忆仍在规划中。下载前请核对正式发布页的版本号。
 
 ## 授权与维护
 
@@ -143,8 +171,8 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 
 `cargo build --locked --release -p pet_core` 生成 `target/release/libpet_core.a` 或 `target/release/pet_core.dll`。macOS 静态链接带上 `-liconv`，最低部署版本由 `.cargo/config.toml` 设为 14.0。SQLite 随核心编译，无需单独安装。档案由原生端提供本地路径，保存唯一身份、领养时间、随机种子、昵称、心情、习惯及暂停、尺寸、减弱动效设置。改名保留原身份。
 
-接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主采样松手前约 100 毫秒的二维速度，向右、向下为正，停稳时传零。通过 `pv_release_2d` 松手。事件后调用 `pv_step` 取帧，增量时间用毫秒。`next_ms` 为零时等下一次事件，休眠恢复后重新同步屏幕。
+接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主采样松手前约 100 毫秒的二维速度，向右、向下为正，停稳时传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。`pv_pointer_delay` 给出下次指针观察的间隔，返回 0 时停止观察。通过 `pv_pointer` 区分靠近、明确离远与暂时不可用。事件后调用 `pv_step` 取帧，增量时间用毫秒。`next_ms` 为零时等下一次事件，休眠恢复后重新同步屏幕。
 
-`cargo test --locked -p pet_core` 检查合成轨迹、档案升级和动作契约。存在 `assets/starmoon/` 时还会逐项比对实际清单。`npm run test:core` 另用 C 程序链接发布库，检查 ABI、14 个动作和本地回复。原生打包始终需要真实素材。
+`cargo test --locked -p pet_core` 检查合成轨迹、档案升级和动作契约。存在 `assets/starmoon/` 时还会逐项比对实际清单。`npm run test:core` 另用 C 程序链接发布库，检查 ABI、20 个动作和本地回复。原生打包始终需要真实素材。
 
 </details>
