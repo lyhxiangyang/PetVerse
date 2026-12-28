@@ -88,6 +88,7 @@ impl Rhythm {
 pub(crate) struct Pointer {
     last: Option<Sample>,
     stalk: Option<(u64, bool)>,
+    crossing_until: u64,
     playing: bool,
     landed: Option<u64>,
     rhythm: Rhythm,
@@ -96,6 +97,12 @@ pub(crate) struct Pointer {
 impl Pointer {
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    // 横穿身体时宿主会清空坐标，下一次观察可能已经过了窗角。仅留一个
+    // 截止时间，避免把同一次快速离开误当成在窗外起手的逗引。
+    pub fn guard_crossing(&mut self, now: u64) {
+        self.crossing_until = now + 2 * EXPIRE_MS;
     }
 
     pub fn start(&mut self, action: Action) {
@@ -174,6 +181,7 @@ impl Pointer {
         if radius < 0.7 || dx.abs().max(dy.abs()) < SAFETY {
             self.last = None;
             self.stalk = None;
+            self.guard_crossing(now);
             return None;
         }
 
@@ -197,6 +205,18 @@ impl Pointer {
             }
             let speed = step * 1_000. / elapsed as f64;
             let outward = outside && delta.0 * dx > 0. && (last.x - cx) * dx > 0.;
+            if speed > 4.5
+                && delta.0.abs() > 0.9 * step
+                && delta.0 * dx > 0.
+                && (now < self.crossing_until
+                    || (last.x - cx) * dx <= 0.
+                    || (last.x - cx).abs() < 1.2 * body)
+            {
+                self.guard_crossing(now);
+                self.stalk = None;
+                self.last = Some(sample);
+                return None;
+            }
             let max_speed = if outward || delta.1.abs() > step * 0.45 {
                 12.
             } else {

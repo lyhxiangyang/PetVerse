@@ -688,6 +688,9 @@ impl Pet {
                 self.rest();
             }
         }
+        if stop {
+            self.pointer.guard_crossing(self.now);
+        }
     }
 
     pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {

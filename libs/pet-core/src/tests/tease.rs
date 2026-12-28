@@ -813,3 +813,42 @@ fn close_low_waves_keep_the_two_swats_and_small_third_hop() {
         }
     }
 }
+
+#[test]
+fn a_fast_pass_from_inside_the_window_is_not_an_outward_lure() {
+    let mut count = 0;
+    for size in [96, 104] {
+        for d in [-1., 1.] {
+            let w = edge(size, d, 0.5);
+            for speed in [5., 6., 7.1, 9., 11., 14.] {
+                for tick in [8, 16, 33, 66, 100] {
+                    for shift in [0, 1, 3, 5, 7, 8] {
+                        for dy in [-0.82, 0., 0.75] {
+                            let mut p = placed(size, &[w]);
+                            let a = p.frame();
+                            let mut last = 0;
+                            for t in (tick..2_200u32).step_by(tick as usize) {
+                                p.advance(tick);
+                                if t - last < p.pointer_delay() {
+                                    continue;
+                                }
+                                last = t;
+                                let seconds = f64::from(t) / 1_000. - f64::from(shift) * 0.028;
+                                let dx = d * (seconds * speed - 5.2).clamp(-5., 5.);
+                                let f = feed(&mut p, a, 0, dx, dy);
+                                assert_eq!(
+                                    (f.action, f.x, p.support()),
+                                    (15, a.x, 81),
+                                    "{size} {d} {speed} {tick} {shift} {dy}"
+                                );
+                                assert!(f.tile < 231);
+                            }
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{count} fast passes over a window corner, no play");
+}
