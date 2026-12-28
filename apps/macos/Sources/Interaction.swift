@@ -175,16 +175,20 @@ final class InteractionView: NSView {
     }
 
     private func choose(_ kind: ReplyKind) {
+        PackStage.mark(.reply)
         guard let reply = onReply?(kind) else { return }
         for (index, button) in choices.enumerated() { button.chosen = index == Int(kind.rawValue) }
         line = reply
         applyStyle()
         window?.invalidateShadow()
+        PackStage.mark(.accessibility)
         NSAccessibility.post(element: speech, notification: .valueChanged)
     }
 
     private func applyStyle() {
         let ink = line.style.colors
+        PackStage.mark(.contrast)
+        let contrast = self.contrast
         nameField.textColor = ink.text
         local.textColor = contrast ? ink.text : ink.accent
         statusLabel.textColor = contrast ? ink.text : ink.secondary

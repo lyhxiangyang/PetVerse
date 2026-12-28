@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { checkPackExit } from './pack-progress.mjs';
 
 assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
 const exe = resolve(process.argv[2]);
@@ -45,13 +47,19 @@ try {
 
   function replay(stage, action) {
     const out = join(temp, stage);
+    const started = performance.now();
     const result = spawnSync(exe, ['--self-test-pack', pack, out], {
       cwd: temp, encoding: 'utf8', timeout: 90_000, windowsHide: true,
+      env: { ...process.env, PV_PACK_TRACE: '1' },
     });
-    assert.ifError(result.error);
-    assert.equal(result.status, 0, `${stage} --self-test-pack ${result.stderr}`);
+    checkPackExit(result, stage, out, started);
     assert.deepEqual(files.map(sha256), before, `${stage} binary or PNG changed`);
-    const report = read(join(out, 'report.json'));
+    let report;
+    try {
+      report = read(join(out, 'report.json'));
+    } catch {
+      assert.fail(`${stage} missing or invalid report.json`);
+    }
     const menuTiles = tiles(action, m.cellMap);
     const original = stage === 'original';
     const expected = {
@@ -63,7 +71,9 @@ try {
       face_clip: sneeze.id, face_tiles: tiles(sneeze, m.cellMap),
       zone_clip: original ? 'touch.pat' : wave.id, zone_tiles: original ? patTiles : menuTiles,
     };
-    for (const [key, value] of Object.entries(expected)) assert.deepEqual(report[key], value, `${stage} ${key}`);
+    for (const [key, value] of Object.entries(expected)) {
+      assert.ok(isDeepStrictEqual(report?.[key], value), `${stage} ${key}`);
+    }
     assert.ok(Number.isFinite(report.ledge_error_pt) && Math.abs(report.ledge_error_pt) <= 1e-6);
   }
 

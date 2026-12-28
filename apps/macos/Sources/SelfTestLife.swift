@@ -32,6 +32,7 @@ extension SelfTest {
         app.start()
         if let form = app.profile?.view {
             try expect(engine.life == nil && engine.hostFlags == 0, "未领养时伪造了生活状态")
+            PackStage.mark(.confirm)
             form.confirm.performClick(nil)
         }
         try expect(engine.frame.hasPet && app.profile == nil && !app.panel.isVisible, "离屏领养或开档失败")

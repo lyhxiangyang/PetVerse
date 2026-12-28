@@ -34,6 +34,7 @@ final class Speech: NSScrollView {
         frame = area
         for size in stride(from: style.pointSize, through: CGFloat(13), by: -1) {
             let body = style.font(for: text, size: size, compact: size < 17)
+            PackStage.mark(.layout)
             let color = contrast ? (style == .night ? NSColor.white : .black) : style.colors.text
             let heavy = style == .burst && size >= 17
             paragraph.lineSpacing = size >= 17 ? 3 : 1

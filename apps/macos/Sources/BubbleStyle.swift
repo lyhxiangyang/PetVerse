@@ -59,15 +59,18 @@ enum BubbleStyle: String, CaseIterable {
     private static let localFaces = Set(allCases.flatMap(\.faces))
         .intersection(CTFontManagerCopyAvailablePostScriptNames() as? [String] ?? [])
 
-    func font(for text: String, size: CGFloat, compact: Bool = false) -> NSFont {
+    @MainActor func font(for text: String, size: CGFloat, compact: Bool = false) -> NSFont {
         // Initialize the AppKit font bridge before returning a CTFont as NSFont.
         let fallback = NSFont.systemFont(ofSize: size, weight: .medium)
         let chars = Array(text.utf16)
         var glyphs = [CGGlyph](repeating: 0, count: chars.count)
         let candidates = compact ? ["PingFangSC-Medium"] : faces + (self == .mist ? [] : ["PingFangSC-Medium"])
+        PackStage.mark(.fontList)
         for face in candidates where Self.localFaces.contains(face) {
+            PackStage.mark(.fontMatch)
             let font = CTFontCreateWithNameAndOptions(face as CFString, size, nil,
                                                       [.preventAutoActivation, .preventAutoDownload])
+            PackStage.mark(.glyphs)
             // Core Text can return a substitute even when an exact face is unavailable.
             if CTFontCopyPostScriptName(font) as String == face,
                CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) { return font as NSFont }
