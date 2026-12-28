@@ -18,13 +18,13 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
                 size,
                 ..p.profile.prefs
             });
-            let start = release(&mut p, 400., floor, sign * 1e12, -1e12);
-            assert_eq!((start.action, start.x, start.y), (6, 400., floor));
+            let start = release(&mut p, 450., floor, sign * 1e12, -1e12);
+            assert_eq!((start.action, start.x, start.y), (6, 450., floor));
             assert_eq!(start.facing_left, u32::from(sign < 0.));
             for ms in 1..=800 {
                 let f = step(&mut p, 1);
                 let t = f64::from(ms) / 1_000.;
-                assert!((f.x - (400. + sign * body * t / 0.8)).abs() < 1e-9);
+                assert!((f.x - (450. + sign * 5. * body * t / 0.8)).abs() < 1e-9);
                 assert!((f.y - (floor + body * (10. * t * t - 8. * t))).abs() < 1e-9);
                 if ms == 400 {
                     assert!((floor - f.y - 1.6 * body).abs() < 1e-9);
@@ -96,9 +96,11 @@ fn fast_releases_never_bounce_teleport_or_attach_to_a_wall() {
                             let f = step(&mut p, 16);
                             assert!((6..=8).contains(&f.action));
                             assert!((0.0..=right).contains(&f.x) && (0.0..=floor).contains(&f.y));
-                            assert!((f.x - x).abs() <= body + 1e-9 && y - f.y <= 1.6 * body + 1e-9);
+                            assert!(
+                                (f.x - x).abs() <= 5. * body + 1e-9 && y - f.y <= 1.6 * body + 1e-9
+                            );
                             assert!((f.x - prev.x) * vx >= 0.);
-                            assert!((f.x - prev.x).abs() <= 4. * body * 0.016 + 1e-9);
+                            assert!((f.x - prev.x).abs() <= 6.4 * body * 0.016 + 1e-9);
                             assert!(!descending || f.y >= prev.y);
                             descending |= f.y > prev.y;
                             prev = f;

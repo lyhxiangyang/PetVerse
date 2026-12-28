@@ -32,8 +32,16 @@ pub(crate) fn body(size: f64) -> f64 {
 
 #[derive(Clone, Copy, Debug)]
 enum Path {
-    Drop { body: f64, vx: f64 },
-    Toss { dx: f64, vy: f64, gravity: f64 },
+    Drop {
+        body: f64,
+        vx: f64,
+    },
+    Toss {
+        dx: f64,
+        vy: f64,
+        gravity: f64,
+        time: f64,
+    },
 }
 
 /// Sample from the release point and elapsed time. Neither the arc nor its
@@ -80,15 +88,23 @@ impl Flight {
         let vy = vy.max(-(2. * gravity * (y - area.top)).sqrt());
         let rise = vy.min(0.).powi(2) / (2. * gravity);
         let time = ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity;
-        // Conserve a directional flick across the whole arc. Short throws
-        // also get a speed limit, even if the pointer was moving very fast.
-        let dx = (vx * 0.5 * time.min(0.25)).clamp(area.left - x, area.end(size) - x);
+        // Spread the available distance over the full arc, even near a wall.
+        // This keeps horizontal speed constant right up to contact.
+        let reach = 5. * body;
+        let dx = (vx * 0.8 * time)
+            .clamp(-reach, reach)
+            .clamp(area.left - x, area.end(size) - x);
         Self {
             start: (x, y),
             manual: true,
             glide: height + rise > 1.5 * body,
             duration_ms: (time * 1_000.).ceil() as u64,
-            path: Path::Toss { dx, vy, gravity },
+            path: Path::Toss {
+                dx,
+                vy,
+                gravity,
+                time,
+            },
         }
     }
 
@@ -110,12 +126,14 @@ impl Flight {
                     body * (10. * t * t + 2.4 * (ms - free) as f64 / 1_000.),
                 )
             }
-            Path::Toss { dx, vy, gravity } => {
-                let t = ms as f64 / 1_000.;
-                (
-                    dx * (ms as f64 / self.duration_ms as f64),
-                    t * (vy + 0.5 * gravity * t),
-                )
+            Path::Toss {
+                dx,
+                vy,
+                gravity,
+                time,
+            } => {
+                let t = (ms as f64 / 1_000.).min(time);
+                (dx * (t / time), t * (vy + 0.5 * gravity * t))
             }
         };
         (self.start.0 + dx, self.start.1 + dy)

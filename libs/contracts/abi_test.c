@@ -62,9 +62,9 @@ static void test_motion(void *s) {
     pv_release_2d(s, 640, -640);
     pv_release_2d(s, -640, 640); /* A second up event cannot redirect a throw. */
     f = read_frame(s, 400);
-    assert(f.action == 7 && f.x == -460 && f.y == 496 && !f.facing_left);
+    assert(f.action == 7 && f.x == -300 && f.y == 496 && !f.facing_left);
     f = read_frame(s, 400);
-    assert(f.action == 8 && f.x == -420 && f.y == 624);
+    assert(f.action == 8 && f.x == -100 && f.y == 624);
 
     pv_drag(s, -995, -25);
     pv_release(s, 0);
