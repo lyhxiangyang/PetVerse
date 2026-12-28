@@ -49,6 +49,9 @@ extension SelfTest {
         try testDays(&report)
         try testReunion(&report)
         try testEnvironment(&report)
+        try testDisplaySleep(&report)
+        try testInterruptions(in: temp, report: &report)
+        try testLifeStorage(in: temp, report: &report)
         try testStatus(in: temp, report: &report)
         facts["life"] = report
     }
@@ -83,15 +86,14 @@ extension SelfTest {
         let before = try require(engine.life, "睡前缺少快照")
         let samples = clock.samples
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
-        app.environmentChanged(Notification(name: NSWorkspace.screensDidSleepNotification))
+        app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
         let silent = try require(engine.life, "挂起时缺少快照")
         try expect(engine.hostFlags == PV_HOST_ASLEEP && silent.flags & PV_LIFE_SILENT != 0 &&
                    engine.frame.next_ms == 0 && app.nextWake == nil, "休眠没有停表")
         report["silent_next_ms"] = engine.frame.next_ms
         clock.advance(4 * 3_600_000)
         app.advanceFrame()
-        app.environmentChanged(Notification(name: NSWorkspace.screensDidWakeNotification))
-        try expect(engine.hostFlags == PV_HOST_ASLEEP && clock.samples == samples + 1, "息屏与休眠重复结算")
+        try expect(engine.hostFlags == PV_HOST_ASLEEP && clock.samples == samples + 1, "重复休眠被多次结算")
         app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
         app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
         let awake = try require(engine.life, "唤醒时缺少快照")
@@ -201,5 +203,120 @@ extension SelfTest {
         app.trigger(.recover)
         try expect(visible && app.display?.id == primary.id, "找回没有重新判断可用屏")
         report["display_switch"] = app.display?.id == primary.id
+    }
+}
+
+extension SelfTest {
+    /// Only a machine sleep counts as time away. Exercise both notification
+    /// orders and a wake while the display remains hidden.
+    private func testDisplaySleep(_ report: inout [String: Any]) throws {
+        let screenOff = NSWorkspace.screensDidSleepNotification, screenOn = NSWorkspace.screensDidWakeNotification
+        let sleep = NSWorkspace.willSleepNotification, wake = NSWorkspace.didWakeNotification
+        let hidden = PV_HOST_HIDDEN, asleep = PV_HOST_ASLEEP
+        var greetings: [Bool] = []
+        for scenario in 0...2 {
+            let clock = Clock()
+            let app = try lifeHost(clock)
+            defer { app.stop() }
+            let engine = app.engine
+            let original = try require(engine.life, "息屏测试没有快照")
+            func signal(_ name: Notification.Name, _ mask: UInt32) throws {
+                app.environmentChanged(Notification(name: name))
+                try expect(engine.hostFlags == mask && (app.nextWake == nil) == (mask != 0),
+                           "睡眠事件交叠时静默掩码错误")
+            }
+            if scenario == 2 {
+                try signal(sleep, asleep)
+                try signal(screenOff, hidden | asleep)
+            } else {
+                try signal(screenOff, hidden)
+                if scenario == 1 { try signal(sleep, asleep | hidden) }
+            }
+            clock.advance(3_600_000)
+            if scenario == 2 {
+                try signal(screenOn, asleep)
+                try signal(wake, 0)
+            } else {
+                if scenario == 1 { try signal(wake, hidden) }
+                try signal(screenOn, 0)
+            }
+            let restored = try require(engine.life, "屏幕点亮没有快照")
+            try expect(restored.energy == (scenario == 0 ? original.energy : min(100, original.energy + 20)),
+                       "仅息屏增加了精力或真正睡眠重复结算")
+            clock.advance(750)
+            app.advanceFrame()
+            let state = try require(engine.life, "交叠唤醒没有快照")
+            greetings.append(state.flags & PV_LIFE_REUNION_ACTIVE != 0)
+            try expect(state.flags & PV_LIFE_REUNION_PENDING == 0 && app.interaction == nil, "重逢仍在排队或自动打开聊天")
+        }
+        try expect(greetings == [false, false, true], "息屏、隐藏唤醒或真正可见唤醒误判重逢")
+        report["display_sleep_reunions"] = greetings
+    }
+
+    private func testInterruptions(in temp: URL, report: inout [String: Any]) throws {
+        let cases = ["pause", "reduce", "chat", "menu", "touch", "drag", "hidden"]
+        for entry in cases {
+            let clock = Clock()
+            let file = try legacyFile(in: temp, seed: 4)
+            let app = try lifeHost(clock, storage: .file(file))
+            defer { app.stop() }
+            let engine = app.engine
+            func longSleep() {
+                app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+                clock.advance(3_600_000)
+                app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+            }
+            longSleep()
+            clock.advance(entry == "menu" ? 749 : 750)
+            app.advanceFrame()
+            let state = try require(engine.life, "没有重逢候选或动作")
+            let flag = entry == "menu" ? PV_LIFE_REUNION_PENDING : PV_LIFE_REUNION_ACTIVE
+            try expect(state.flags & flag != 0, "打断前没有到达正确的重逢时刻")
+            switch entry {
+            case "pause", "reduce":
+                let pause = entry == "pause"
+                app.trigger(pause ? .pause : .reduceMotion)
+                try expect(engine.frame.next_ms == 0 && app.nextWake == nil, "安静模式没有立即打断重逢")
+                longSleep()
+                try expect(engine.frame.next_ms == 0 && app.nextWake == nil && engine.life?.flags == 0,
+                           "暂停或减弱动效时唤醒启动了重逢")
+                app.trigger(.pat)
+                try expect(engine.frame.has(PV_FLAG_PAT) && engine.frame.mood == state.mood + 5,
+                           "安静模式丢失直接抚摸")
+                app.trigger(pause ? .resume : .normalMotion)
+            case "chat":
+                app.showInteraction()
+                try expect(app.nextWake == nil && app.interaction != nil, "主动互动没有立即打断重逢")
+                app.closeInteraction()
+            case "menu":
+                app.trackMenu(true)
+                app.trackMenu(false)
+            case "touch", "drag":
+                let point = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
+                try mouse(.leftMouseDown, app, at: point)
+                try expect(app.gesture.isDown && app.nextWake == nil, "重逢按下没有锁住姿势")
+                if entry == "touch" {
+                    try mouse(.leftMouseUp, app, at: point)
+                    app.settleClick(at: try require(app.gesture.deadline, "重逢点击未保留确认期限"))
+                    try expect(engine.frame.mood == state.mood + 5, "直接点击未能打断重逢并结算")
+                } else {
+                    try mouse(.leftMouseDragged, app, at: CGPoint(x: point.x - 90, y: point.y - 80))
+                    try expect(engine.frame.has(PV_FLAG_HELD), "重逢没有让出拖动")
+                    app.updateVisibility(false)
+                    try expect(!app.gesture.isDown && app.gesture.deadline == nil && !app.pet.pressed,
+                               "挂起后仍持有拖动或点击")
+                    app.updateVisibility(true)
+                }
+            default:
+                app.updateVisibility(false)
+                app.updateVisibility(true)
+            }
+            let after = try require(engine.life, "打断后没有快照")
+            try expect(after.flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE) == 0, "重逢未被打断 \(entry)")
+            clock.advance(750)
+            app.advanceFrame()
+            try expect(engine.life?.flags == 0 && app.interaction == nil, "解除打断后重逢补播 \(entry)")
+        }
+        report["reunion_interruptions"] = cases
     }
 }

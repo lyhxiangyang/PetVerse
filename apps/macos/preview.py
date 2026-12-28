@@ -206,6 +206,23 @@ def default_run_self_test(app_path: Path) -> None:
                               ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
             if type(report.get(key)) is not int or report[key] != expected:
                 raise PreviewError(f"隔离自测的 {key} 不符合预期。")
+        life = report.get("life")
+        if not isinstance(life, dict):
+            raise PreviewError("隔离自测缺少 life 报告。")
+        for key, expected in (("api", 1), ("bytes", 48), ("reunion_count", 1),
+                              ("silent_next_ms", 0), ("hidden_reunion_count", 0)):
+            if type(life.get(key)) is not int or life[key] != expected:
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        for key in ("other_screen_visible", "maximized_visible", "current_fullscreen_hidden",
+                    "resumed", "long_name_fits"):
+            if life.get(key) is not True:
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        for key, expected in (("days", [1, 90, 91, 365, 366, 366]), ("phases", [1, 1, 2, 2, 3, 3])):
+            if life.get(key) != expected or any(type(v) is not int for v in life[key]):
+                raise PreviewError(f"隔离自测的 life.{key} 不符合预期。")
+        dx = life.get("reunion_dx")
+        if type(dx) not in (int, float) or not math.isfinite(dx) or abs(dx) > 1e-6:
+            raise PreviewError("隔离自测的 life.reunion_dx 不符合原地重逢预期。")
         for key, bounds in (("glide_tail_pt", [(35.7, 35.8)] * 2 + [(38.6, 38.7)] * 2),
                             ("glide_last_quarter", [(0.12, 0.26)] * 4)):
             values = report.get(key)

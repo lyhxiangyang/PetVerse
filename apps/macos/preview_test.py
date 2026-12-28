@@ -441,6 +441,11 @@ class PreviewInstallerTests(unittest.TestCase):
         src = make_app_bundle(self.root / "v8", self.assets_dir)
         good = {"result": "passed", "actions": [*range(1, 20), *range(21, 27)],
                 "atlas_frames": 207, "physical_tiles": 209,
+                "life": {"api": 1, "bytes": 48, "days": [1, 90, 91, 365, 366, 366],
+                         "phases": [1, 1, 2, 2, 3, 3], "reunion_count": 1, "reunion_dx": 0,
+                         "silent_next_ms": 0, "hidden_reunion_count": 0, "other_screen_visible": True,
+                         "maximized_visible": True, "current_fullscreen_hidden": True,
+                         "resumed": True, "long_name_fits": True},
                 "transition_tiles": 8, "transition_seen": list(range(207, 215)),
                 "profile_reopens": 3, "visible_windows_at_exit": 0,
                 "pointer_delay_ms": 0, "hover_gate_ms": 200, "hover_invite_ms": 1200,
@@ -457,6 +462,18 @@ class PreviewInstallerTests(unittest.TestCase):
                 preview.default_run_self_test(src)
 
         check(good)
+        with self.assertRaisesRegex(preview.PreviewError, "life"):
+            check({k: v for k, v in good.items() if k != "life"})
+        for key, value in (("api", True), ("bytes", 47), ("days", [1, 90, 91, 365, 366, 2]),
+                           ("phases", [True, 1, 2, 2, 3, 3]), ("reunion_count", 2), ("reunion_dx", float("nan")),
+                           ("reunion_dx", -1), ("silent_next_ms", 1), ("hidden_reunion_count", 1),
+                           ("other_screen_visible", False), ("maximized_visible", False),
+                           ("current_fullscreen_hidden", False), ("resumed", 1), ("long_name_fits", False)):
+            with self.subTest(key=key):
+                life = good["life"]
+                for invalid in ({**life, key: value}, {k: v for k, v in life.items() if k != key}):
+                    with self.assertRaisesRegex(preview.PreviewError, "life." + key):
+                        check({**good, "life": invalid})
         for key, value in (("atlas_frames", 223), ("physical_tiles", 232), ("transition_tiles", 16),
                            ("actions", list(range(1, 27))), ("transition_seen", good["transition_seen"][:-1]),
                            ("transition_seen", [207] * 8), ("transition_seen", good["transition_seen"][::-1])):

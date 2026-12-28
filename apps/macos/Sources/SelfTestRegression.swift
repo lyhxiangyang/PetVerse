@@ -84,7 +84,7 @@ extension SelfTest {
         let programs: Set<UInt32> = [9, 10, 11, 19, 22, 23, 24, 25, 26]
         var walks: [Int] = [], intervals: [Int] = [], wakeups: [Int] = []
         var traces: [[UInt32]] = []
-        for (seed, size) in [(Int64(1), 96), (4, 104)] {
+        for (seed, size) in [(Int64(1), 96), (4, 96), (4, 104)] {
             var firstRun: [[UInt32]] = []
             for pass in 0..<2 {
                 let engine = try seededEngine(in: temp, seed: seed, uptime: { 0 })
@@ -98,9 +98,9 @@ extension SelfTest {
                 var t = 0, prior = 0, wakes = 0, firstWalk = 0, index = 0
                 while t < 1_200_000 {
                     let before = engine.frame
-                    let delta = Int(before.next_ms)
+                    let delta = min(Int(before.next_ms), 1_200_000 - t)
                     if pass == 1 { _ = engine.life; engine.step(0) }
-                    try expect(delta > 0 && engine.step(before.next_ms), "自主调度中断")
+                    try expect(delta > 0 && engine.step(UInt32(delta)), "自主调度中断")
                     t += delta
                     let frame = engine.frame
                     let state = try require(engine.life, "自主决策缺少快照")
@@ -122,24 +122,29 @@ extension SelfTest {
                     if firstWalk == 0 && [3, 18].contains(frame.action) { firstWalk = t }
                     if programs.contains(frame.action) && before.action != frame.action {
                         try expect(!history.suffix(2).contains(frame.action), "自主表演重复最近两次动作")
-                        if prior > 0 && pass == 0 && t <= 300_000 { intervals.append(t - prior) }
+                        if prior > 0 && pass == 0 && t <= 300_000 && (seed == 1 || size == 104) {
+                            intervals.append(t - prior)
+                        }
                         prior = t
                         history.append(frame.action)
                     }
                 }
                 try expect(index == firstRun.count && (300_001...1_200_000).contains(firstWalk) &&
                            Set(history) == programs && wakes < 1500, "未恢复走跑、唤醒过密或遗漏自主动作")
-                if pass == 0 {
+                if pass == 0 && (seed == 1 || size == 104) {
                     walks.append(firstWalk)
                     wakeups.append(wakes)
-                    traces.append(history)
                 }
+                if pass == 0 && size == 96 { traces.append(Array(history.prefix(50))) }
             }
         }
-        try expect(traces[0] != traces[1], "两个合成档案的自主回放完全相同")
+        // Two profiles on the very same display, placement and 96 pt scale.
+        let play = traces.map { $0.filter { [10, 19, 24, 25].contains($0) }.count }
+        try expect(traces.allSatisfy { $0.count == 50 } && play[1] > play[0], "两档前 50 次自主活动没有体现性格差异")
         facts["first_walk_after_placement_ms"] = walks
         facts["autonomous_intervals_ms"] = intervals
         facts["autonomous_programs"] = traces
+        facts["play_in_50"] = play
         facts["placement_wakeups"] = wakeups
     }
 }

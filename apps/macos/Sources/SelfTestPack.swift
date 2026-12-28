@@ -139,6 +139,25 @@ extension SelfTest {
         report["autonomous_starts"] = started
         report["autonomous_moved"] = moved
 
+        // Exercise the same sleep and wake path even for old/minimal packs.
+        // No clip ID or package name participates in the selection.
+        let calendar = Clock()
+        let returning = try lifeHost(calendar)
+        defer { returning.stop() }
+        let resting = returning.engine.frame
+        returning.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+        calendar.advance(4 * 3_600_000)
+        returning.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+        calendar.advance(750)
+        returning.advanceFrame()
+        let state = try require(returning.engine.life, "角色包重逢缺少快照")
+        let active = state.flags & PV_LIFE_REUNION_ACTIVE != 0
+        report["reunion_clip"] = active ? pack.text(PV_TEXT_CLIP_ID, returning.engine.frame.clip) : ""
+        report["reunion_day"] = state.days
+        try expect(returning.interaction == nil && (!active || returning.engine.frame.rect == resting.rect),
+                   "角色包重逢占用界面或发生位移")
+        _ = try capturePose(returning)
+
         let engine = first.engine
         engine.drag(to: CGPoint(x: 420, y: edge.top - pack.foot(96) + 2))
         first.render()

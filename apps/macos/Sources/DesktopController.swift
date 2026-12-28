@@ -47,8 +47,8 @@ final class DesktopController: NSObject, PetInput {
     private var unavailable: Bool { sleeping || screensSleeping || inactiveSession || appHidden }
     private var hostFlags: UInt32 {
         var flags: UInt32 = 0
-        if sleeping || screensSleeping { flags |= PV_HOST_ASLEEP }
-        if inactiveSession || appHidden || occluded || display == nil { flags |= PV_HOST_HIDDEN }
+        if sleeping { flags |= PV_HOST_ASLEEP }
+        if screensSleeping || inactiveSession || appHidden || occluded || display == nil { flags |= PV_HOST_HIDDEN }
         if fullScreen { flags |= PV_HOST_FULLSCREEN }
         return flags
     }
@@ -193,6 +193,10 @@ final class DesktopController: NSObject, PetInput {
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
+            // An already hidden Space may produce no initial occlusion edge.
+            // Reconcile once after AppKit has applied the order, even if the
+            // animation clock never started.
+            DispatchQueue.main.async { [weak self] in self?.visibilityChanged() }
         }
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
@@ -301,7 +305,17 @@ final class DesktopController: NSObject, PetInput {
 
     func trackMenu(_ open: Bool) {
         trackingMenu = open
-        if open { cancelGesture() }
+        if open {
+            cancelGesture()
+            interruptReunion()
+        }
+    }
+
+    private func interruptReunion() {
+        guard !dormant, let snapshot = engine.life,
+              snapshot.flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE) != 0 else { return }
+        engine.send(.sit)
+        render()
     }
 
     // MARK: Gestures
@@ -587,6 +601,7 @@ final class DesktopController: NSObject, PetInput {
         }
         guard let area = display?.usable else { return }
         cancelGesture()
+        interruptReunion()
         closeInteraction()
         profile?.panel.orderOut(nil)
         let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548)
