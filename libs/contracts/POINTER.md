@@ -1,6 +1,6 @@
-# PetVerse 0.7 宿主输入、帧调度与物理契约
+# PetVerse 0.8 宿主输入、帧调度与物理契约
 
-[pet_core.h](pet_core.h) 保留 C ABI v1 原有 17 个函数、Pack API v1 原有 11 个入口和 [Life API v1](LIFE.md) 的 3 个入口，另增 2 个气泡入口，共 33 个导出符号。开库前核对 `pv_version() == 1`、`pv_pack_api_version() == 1`、`pv_life_api_version() == 1` 和完整符号表。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 72 字节，`PvLifeSnapshot` 为 48 字节。字符串用 UTF-8，调用方拥有参数缓冲，逐会话串行调用，句柄各关闭一次。加载顺序、清单约束和示例见[角色包](PACK.md)。
+[pet_core.h](pet_core.h) 保留 C ABI v1 原有 17 个函数、Pack API v1 原有 11 个入口和 [Life API v1](LIFE.md) 的 3 个入口，2 个气泡入口和 [Proactive API v1](PROACTIVE.md) 的 6 个入口，共 39 个导出符号。开库前核对 `pv_version() == 1`、`pv_pack_api_version() == 1`、`pv_life_api_version() == 1`、`pv_proactive_api_version() == 1` 和完整符号表。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 72 字节，`PvLifeSnapshot` 为 48 字节。字符串用 UTF-8，调用方拥有参数缓冲，逐会话串行调用，句柄各关闭一次。加载顺序、清单约束和示例见[角色包](PACK.md)。
 
 ## 从包到帧
 

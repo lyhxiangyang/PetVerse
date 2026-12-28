@@ -92,7 +92,7 @@ fn formal_lines_each_reach_a_real_paint_and_each_accept_uses_its_bound_clip() {
     for (index, l) in authored.proactive.iter().enumerate() {
         let id = l.id;
         assert_eq!(id, index as u32 + 1);
-        let source = &lines
+        let source = lines
             .iter()
             .find(|v| v["id"] == format!("B{id:02}"))
             .unwrap();
@@ -111,7 +111,7 @@ fn formal_lines_each_reach_a_real_paint_and_each_accept_uses_its_bound_clip() {
         assert_eq!(l.min_day, day);
         // Isolate this single authored line. All actions, clip data and
         // eligibility gates stay intact. Use real pose changes for loaf.
-        let bytes = fixture(vec![(**source).clone()]);
+        let bytes = fixture(vec![source.clone()]);
         let db = FileDb::new();
         seeded(&db);
         if source["mind"] == "play" {

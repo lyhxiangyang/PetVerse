@@ -17,7 +17,14 @@ fn active_must_be_continuous_and_pause_cannot_finish_the_chain() {
             assert_ne!(h.state().flags & SAMPLE, 0);
             let a = h.send(h.input(POLL, 1), 0);
             assert_eq!((a.phase, a.next_ms), (0, 60_000));
-            h.advance(if n == 3 { gap } else { 60_000 });
+            let interval = match (count, n) {
+                // 44 intervals, each at least a minute, end 1 ms short.
+                (45, 0..=42) => 61_364,
+                (45, 43) => 2_699_999 - 43 * 61_364,
+                (46, 3) => gap,
+                _ => 60_000,
+            };
+            h.advance(interval);
         }
         let s = h.event(POLL);
         if !expect {
@@ -201,4 +208,99 @@ fn twenty_four_hour_id_limit_topic_order_and_strict_stage_boundaries() {
     let third = h.show();
     assert_eq!(first.kind, third.kind);
     assert_ne!(first.line_id, third.line_id);
+}
+
+#[test]
+fn a_real_second_timeout_requires_three_hours_even_after_restart() {
+    let bytes = fixture(vec![
+        line(7, "affection", "settled", true),
+        line(8, "affection", "settled", true),
+        line(9, "affection", "settled", true),
+    ]);
+    let db = FileDb::new();
+    let mut h = Host::ready(&db, &bytes, T, 3);
+    h.show();
+    h.advance(15000);
+    assert_eq!(h.event(EXPIRE).missed, 1);
+    h.advance(HOUR - 15000);
+    h.show();
+    h.advance(15000);
+    assert_eq!(h.event(EXPIRE).missed, 2);
+    let at = h.at;
+    drop(h);
+    let mut h = Host::open(&db, &bytes, at);
+    h.advance(3 * HOUR - 15001);
+    assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (1, 0));
+    assert_eq!(h.event(POLL).token, 0);
+    h.advance(1);
+    h.show();
+    assert_eq!(h.event(LATER).interval_ms, HOUR);
+}
+
+#[test]
+fn a_forward_wall_jump_and_brief_hide_do_not_shorten_the_awake_limit() {
+    let db = FileDb::new();
+    let mut h = Host::ready(&db, &invitations(), T, 3);
+    h.show();
+    h.sync(4);
+    h.at += 3 * i64::from(HOUR);
+    h.sync(0);
+    h.advance(HOUR - 1);
+    assert_eq!(h.event(POLL).token, 0);
+    h.advance(1);
+    h.show();
+    h.advance(15001);
+    h.send(h.input(YES, 0), -7);
+    assert_eq!((h.state().token, h.state().missed), (0, 0));
+}
+
+#[test]
+fn late_evening_quota_survives_close_and_offset_changes() {
+    let db = FileDb::new();
+    seeded(&db);
+    let bytes = fixture(vec![
+        line(13, "night", "night", false),
+        line(14, "night", "night", false),
+    ]);
+    let at = T + 12 * i64::from(HOUR);
+    let h = Host::ready(&db, &bytes, at, 7);
+    let shown = h.show();
+    drop(h);
+    let mut h = Host::ready(&db, &bytes, at + i64::from(HOUR), 7);
+    assert_eq!(h.event(POLL).phase, 0);
+    assert_eq!(unsafe { life::pv_life_sync(h.ctx, h.at, -60, 0) }, 0);
+    assert_eq!(h.event(POLL).phase, 0);
+    // The next local night is open but the original ID is still 1 ms
+    // short of its independent 24-hour cooldown.
+    h.advance(23 * HOUR - 1);
+    assert_ne!(h.show().line_id, shown.line_id);
+}
+
+#[test]
+fn muting_and_revoking_discard_an_active_run_and_never_regrant_idle() {
+    let db = FileDb::new();
+    let bytes = fixture(vec![line(35, "break", "break", true)]);
+    let mut h = Host::ready(&db, &bytes, T, 3);
+    for _ in 0..46 {
+        h.send(h.input(POLL, 1), 0);
+        h.advance(60_000);
+    }
+    assert_eq!(pv_proactive_set(h.ctx, 11), 0);
+    assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (0, 0));
+    assert_eq!(pv_proactive_set(h.ctx, 3), 0);
+    h.advance(GRACE - 1);
+    assert_eq!(h.state().flags & SAMPLE, 0);
+    h.advance(1);
+    assert_eq!(h.event(POLL).token, 0);
+    assert_eq!(pv_proactive_set(h.ctx, 0), 0);
+    assert_eq!(pv_proactive_set(h.ctx, 1), 0);
+    h.advance(GRACE);
+    assert_eq!(
+        (
+            h.state().options,
+            h.state().next_ms,
+            h.state().flags & SAMPLE
+        ),
+        (1, 0, 0)
+    );
 }
