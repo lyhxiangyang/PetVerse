@@ -97,6 +97,13 @@ unsafe extern "C" fn pv_pack_text(
 }
 
 #[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_pack_welcome_bubble(pack: *const Arc<Pack>) -> u32 {
+    guard(0, || {
+        unsafe { pack.as_ref() }.map_or(0, |p| p.welcome_bubble as u32)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn pv_open_pack(
     path: *const c_char,
     pack: *const Arc<Pack>,

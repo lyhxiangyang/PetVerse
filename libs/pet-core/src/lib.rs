@@ -359,6 +359,21 @@ unsafe extern "C" fn pv_event(ctx: Handle, kind: u32) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capacity: u32) -> u32 {
+    let mut ignored = 0;
+    unsafe { pv_reply_ex(ctx, category, buf, capacity, &mut ignored) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_reply_ex(
+    ctx: Handle,
+    category: u32,
+    buf: *mut c_char,
+    capacity: u32,
+    bubble_out: *mut u32,
+) -> u32 {
+    if bubble_out.is_null() {
+        return 0;
+    }
     with_session(ctx, 0, |s| {
         let Some(pet) = s.pet.as_mut() else { return 0 };
         if pet.silent {
@@ -374,6 +389,7 @@ unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capa
         if bytes > 0 {
             pet.replies[index] = (pet.replies[index] + 1) % variants.len();
             pet.reply(line.motion);
+            unsafe { bubble_out.write(line.bubble as u32) };
         }
         bytes
     })

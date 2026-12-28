@@ -76,10 +76,24 @@ pub(crate) enum ReplyMotion {
     Pat,
     Clip(Key),
 }
+
+/// Stable PV_BUBBLE_* values. The host owns fonts, colors and layout.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bubble {
+    Cloud = 1,
+    Ears = 2,
+    Night = 3,
+    Note = 4,
+    Burst = 5,
+    Mist = 6,
+}
+
 #[derive(Debug)]
 pub(crate) struct Reply {
     pub text: String,
     pub motion: ReplyMotion,
+    pub bubble: Bubble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +148,7 @@ pub(crate) struct Pack {
     pub menu: Vec<MenuItem>,
     pub activities: Vec<Activity>,
     pub reunion: Option<[Key; 2]>,
+    pub welcome_bubble: Bubble,
     pub replies: [Vec<Reply>; 3],
     zones: Vec<Vec<Zone>>,
 }

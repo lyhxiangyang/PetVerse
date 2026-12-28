@@ -87,6 +87,21 @@ fn strings(m: &Object) -> Result<[String; 9]> {
     ])
 }
 
+fn bubble(m: &Object, key: &str, default: Bubble) -> Result<Bubble> {
+    let Some(value) = m.get(key) else {
+        return Ok(default);
+    };
+    match string(value)? {
+        "cloud" => Ok(Bubble::Cloud),
+        "ears" => Ok(Bubble::Ears),
+        "night" => Ok(Bubble::Night),
+        "note" => Ok(Bubble::Note),
+        "burst" => Ok(Bubble::Burst),
+        "mist" => Ok(Bubble::Mist),
+        _ => Err(Error(-6, "invalid bubble style")),
+    }
+}
+
 struct Bindings<'a> {
     clips: &'a [Clip],
     ids: BTreeMap<&'a str, Key>,
@@ -304,23 +319,24 @@ impl<'a> Bindings<'a> {
             .get("replies")
             .map(|v| obj(v, &["greet", "affection", "joke"]))
             .transpose()?;
-        for (i, (name, fallback)) in [
-            ("greet", "你好呀！"),
-            ("affection", "陪你坐一会儿。"),
-            ("joke", "今天也要开心呀！"),
+        for (i, (name, fallback, default)) in [
+            ("greet", "你好呀！", Bubble::Cloud),
+            ("affection", "陪你坐一会儿。", Bubble::Ears),
+            ("joke", "今天也要开心呀！", Bubble::Burst),
         ]
-        .iter()
+        .into_iter()
         .enumerate()
         {
-            let Some(lines) = input.and_then(|o| o.get(*name)) else {
+            let Some(lines) = input.and_then(|o| o.get(name)) else {
                 replies[i].push(Reply {
-                    text: (*fallback).into(),
+                    text: fallback.into(),
                     motion: ReplyMotion::Sit,
+                    bubble: default,
                 });
                 continue;
             };
             for line in list(lines, 1, 64)? {
-                let line = obj(line, &["text", "gesture", "clip", "event"])?;
+                let line = obj(line, &["text", "gesture", "clip", "event", "bubble"])?;
                 let text = text(string(required(line, "text")?)?, 511)?;
                 let slots = text.matches("{name}").count();
                 check(slots <= 1 && text.len() + 90 * slots <= 511, LIMIT)?;
@@ -334,7 +350,11 @@ impl<'a> Bindings<'a> {
                         _ => return Err(BAD),
                     }
                 };
-                replies[i].push(Reply { text, motion });
+                replies[i].push(Reply {
+                    text,
+                    motion,
+                    bubble: bubble(line, "bubble", default)?,
+                });
             }
         }
         Ok(replies)
@@ -406,6 +426,7 @@ impl Pack {
                 "reunion",
                 "replies",
                 "welcome",
+                "welcomeBubble",
                 "help",
                 "patLabel",
                 "acceptLabel",
@@ -414,6 +435,7 @@ impl Pack {
         )?;
         let (mut info, cells) = layout(m)?;
         let strings = strings(m)?;
+        let welcome_bubble = bubble(m, "welcomeBubble", Bubble::Cloud)?;
         let left = match choice(m, "facing", "right")? {
             "left" => true,
             "right" => false,
@@ -463,6 +485,7 @@ impl Pack {
             menu,
             activities,
             reunion,
+            welcome_bubble,
             replies,
             zones,
         })
