@@ -80,6 +80,9 @@ extension SelfTest {
                 try expect(engine.pointerDelay == 180, "按键未重置短时观察")
                 button = false
                 app.trigger(.sit)
+                try sample(target(-120, -12))
+                try sample(target(-46, -46))
+                try expect(engine.pointerDelay == 180 && app.hoverPoint == nil, "透明区成为了追逐或悬停目标")
                 let menu = NSMenu()
                 app.menuWillOpen(menu)
                 try blocked("菜单打开时读取了指针")
@@ -151,6 +154,8 @@ extension SelfTest {
             }
             try expect(jumped && seen == Set(135...150) && abs(time - launched - 0.667) < 0.0001,
                        "追逐时长、运动方向或逐帧覆盖不正确")
+            facts["chase_duration_ms"] = Int(((time - launched) * 1000).rounded())
+            facts["chase_input_reads"] = reads - before
             try expect(engine.frame.rect == origin && engine.frame.idle && reads == before + 5 &&
                        engine.frame.mood == mood && app.interaction == nil, "追逐未归位、额外读取指针或触发了交互")
             try expect(left ? windowReads == windowsBefore :
@@ -191,7 +196,6 @@ extension SelfTest {
             try mouse(.leftMouseUp, app, at: moved, after: 0.1)
             try expect(engine.frame.flying && app.gesture.deadline == nil, "追逐中拖放后残留点击")
         }
-        facts["chase_duration_ms"] = 667
         facts["chase_cases"] = ["near", "stationary", "left-96", "right-104-window", "cooldown", "same-screen-exit",
                                 "invalid", "sleep", "button", "menu", "chat", "hover", "double-click", "drag"]
     }

@@ -245,13 +245,14 @@ final class DesktopController: NSObject, PetInput {
         // Update airborne obstacles before crossing the ledge. On a support,
         // advance the old pose first so a newly triggered fall starts at t=0.
         let due = windowInterval.map { time + 0.0005 >= (lastSnapshot ?? 0) + $0 } ?? false
+        let pointerDue = time + 0.0005 >= (pointerDeadline ?? .infinity)
         let airborne = engine.frame.flying
         if due && airborne { refreshWindows() }
-        if engine.frame.next_ms > 0 { engine.step(UInt32(dt.rounded())) }
-        if due && !airborne { refreshWindows() }
-        if let pointerDeadline, time + 0.0005 >= pointerDeadline {
-            samplePointer()
+        if engine.frame.next_ms > 0 || pointerDue {
+            guard engine.step(UInt32(dt.rounded())) else { stopClock(); return }
         }
+        if due && !airborne { refreshWindows() }
+        if pointerDue && pointerDeadline != nil { samplePointer() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) ||
             prior.action != engine.frame.action || prior.tile != engine.frame.tile {
             animationDeadline = nil
@@ -286,6 +287,9 @@ final class DesktopController: NSObject, PetInput {
               display.usable.contains(point) else { clearCandidate(); return }
         let current = desktop.flip(point)
         let rect = engine.frame.rect
+        // Inside the sprite frame the local view owns hover/click semantics.
+        // Sampling a clear corner must not turn it into a chase target.
+        guard !rect.contains(current) else { clearCandidate(); return }
         guard hypot(current.x - rect.midX, current.y - rect.midY) <= 3 * rect.width * 5 / 6 else {
             // Even the first observation after a cooldown can be a real exit.
             // Convey that fact without passing the distant coordinates.
