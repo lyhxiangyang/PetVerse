@@ -239,6 +239,7 @@ void pv_cancel_touch(void *ctx, uint64_t ticket);
 #define PV_HOST_FULLSCREEN         2u
 #define PV_HOST_HIDDEN             4u
 #define PV_HOST_EXIT               8u
+#define PV_HOST_LOCKED            16u
 #define PV_LIFE_STORAGE          (-9)
 
 #define PV_MIND_CALM               0u
@@ -259,7 +260,11 @@ uint32_t pv_life_api_version(void);
 /* UTC Unix milliseconds [1000,253402300799999]. Offset east of UTC in
  * minutes [-720,840], fixed at adoption or the first sync of an old save.
  * Supply the complete current host mask, zero for awake and visible. The
- * first three bits combine. EXIT is standalone, flushes before pv_close.
+ * ASLEEP, FULLSCREEN, HIDDEN and LOCKED bits combine. EXIT is standalone
+ * and flushes before pv_close. LOCKED means confirmed session lock or
+ * inactivity only. Display sleep without lock uses HIDDEN. Only ASLEEP
+ * counts as sleep. A wake into LOCKED alone can keep one reunion eligible
+ * until unlock within 30000 ms, without extending any offline interval.
  * Call after opening, before adoption, on context changes and before
  * reading the status line. Never pass suspended time to either step.
  * No animation advance. Read step(0) and reschedule after a change.
