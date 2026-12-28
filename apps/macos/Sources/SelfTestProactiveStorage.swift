@@ -94,6 +94,46 @@ extension SelfTest {
         defer { restored.stop() }
         try expect(restored.engine.proactive.saved_options == 0 && !restored.proactive.active,
                    "退出补写失败或重开错误恢复权限")
+
+        // A failed grant while muted and a failed unmute leave identical options.
+        // Both menus must describe the action that was actually rejected.
+        try enableTalk(restored, idle:false)
+        try selectTalk("保持静音", on:restored)
+        let muted = PV_PRO_ON | PV_PRO_MUTED
+        let unmuteError = "未保存，仍保持静音", grantError = "未保存，未开启"
+        try expect(restored.engine.proactive.saved_options == muted, "未保存静音基线")
+        try expect(lock(), "无法占用取消静音写锁")
+        for option in ["保持静音", "参考本机空闲时长", "允许晚安（21–23 点）", "保持静音"] {
+            let unmute = option == "保持静音"
+            try selectTalk(option, on:restored, bar:unmute)
+            let menu = try require(talkMenu(restored, bar:!unmute), "静音时设置消失")
+            let state = restored.engine.proactive
+            try expect(state.options == muted && state.saved_options == muted && !restored.proactive.active &&
+                       restored.nextWake == nil && menu.item(withTitle:"允许主动说话")?.state == .on &&
+                       menu.item(withTitle:"保持静音")?.state == .on &&
+                       menu.item(withTitle:unmute ? unmuteError : grantError) != nil &&
+                       menu.item(withTitle:unmute ? grantError : unmuteError) == nil,
+                       "静音写忙时错误放宽或提示错误 \(option)")
+        }
+        try unlock()
+        f.advance(restored,180_000)
+        try expect(restored.engine.proactive.options == muted && f.idleReads == reads &&
+                   talkMenu(restored)?.item(withTitle:unmuteError) != nil, "释放写锁后擅自取消静音或清除失败提示")
+        try selectTalk("保持静音", on:restored)
+        let cleared = try require(talkMenu(restored, bar:true), "取消静音后设置消失")
+        try expect(restored.proactive.active && restored.engine.proactive.saved_options == PV_PRO_ON &&
+                   cleared.item(withTitle:"保持静音")?.state == .off &&
+                   cleared.item(withTitle:unmuteError) == nil && cleared.item(withTitle:grantError) == nil,
+                   "手动取消静音成功后残留失败提示")
+
+        try expect(lock(), "无法占用静音写锁")
+        try selectTalk("保持静音", on:restored)
+        try selectTalk("保持静音", on:restored)
+        let pending = try require(talkMenu(restored), "静音待保存时设置消失")
+        try expect(pending.item(withTitle:"本次已停，设置待保存") != nil &&
+                   pending.item(withTitle:unmuteError) != nil && !restored.proactive.active,
+                   "取消静音失败遮蔽了收紧待存提示")
+        try unlock()
     }
 
     func testSupportAndMotion(in temp: URL) throws {

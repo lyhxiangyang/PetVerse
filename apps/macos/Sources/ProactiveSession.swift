@@ -15,7 +15,7 @@ final class ProactiveSession {
     private var token: UInt64 = 0
     private var changing = false
     private var readerObservation: NSKeyValueObservation?
-    private(set) var unsaved = false
+    private(set) var rejectedOption: UInt32?
     private(set) var uncertain = false
 
     init(app: DesktopController, signals: ProactiveSignals) {
@@ -35,7 +35,7 @@ final class ProactiveSession {
         let old = engine.proactive.options
         let options = flag == PV_PRO_ON && old & flag != 0 ? 0 : old ^ flag
         let saved = engine.configure(options)
-        unsaved = !saved && engine.proactive.options == old
+        rejectedOption = !saved && engine.proactive.options == old ? flag : nil
         active = engine.proactive.enabled
         if active && saved { environmentChanged() }
         else { app.render() }
