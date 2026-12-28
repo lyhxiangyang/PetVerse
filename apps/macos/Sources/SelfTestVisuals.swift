@@ -265,12 +265,16 @@ extension SelfTest {
     func testNativeHit() throws {
         let low = Int(CGWindowLevelForKey(.minimumWindow))
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
-        try expect(low + 3 < desktop, "没有可用的隐藏测试层级")
         let area = try require(NSScreen.screens.first?.visibleFrame, "需要 macOS 图形会话")
         // macOS can scale the desktop plane about its center during a Space
         // transition. Keep fixtures near that center, away from the scaled
         // edges, and separate concurrent runs into small non-overlapping slots.
         let slot = Int(ProcessInfo.processInfo.processIdentifier)
+        // 保留最下面三层给旧版探针和自测事件面板。并发任务即使落在同一位置，
+        // 也分开上下对照窗之间的查询区间，避免另一套夹具被误算成穿透目标。
+        let groups = (desktop - low - 4) / 3
+        try expect(groups > 0, "没有可用的隐藏测试层级")
+        let bottom = low + 4 + 3 * ((slot / 9) % groups)
         let dx = area.width >= 410 ? (slot % 3 - 1) * 136 : 0
         let dy = area.height >= 410 ? ((slot / 3) % 3 - 1) * 136 : 0
         let rect = CGRect(x: area.midX.rounded() - 48 + CGFloat(dx),
@@ -283,7 +287,7 @@ extension SelfTest {
         let windows = [lower, upper, guardWindow]
         defer { for window in windows { window.orderOut(nil); window.close() } }
         for (index, window) in windows.enumerated() {
-            window.level = NSWindow.Level(low + index + 1)
+            window.level = NSWindow.Level(bottom + index)
             // Exclude the fixtures from Space transitions and desktop scaling.
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             window.setFrame(window === upper ? rect : rect.insetBy(dx: -16, dy: -16), display: false)
