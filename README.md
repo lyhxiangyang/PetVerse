@@ -39,6 +39,27 @@
 
 [查看星月的事件与动作](docs/starmoon.md) · [查看试玩清单](docs/desktop-playtest.md) · [了解性格和习惯如何影响选择](libs/contracts/LIFE.md)
 
+## 同一只星月，六种语气
+
+**双击星月**，一朵奶油云会从它头顶冒出来。点「撒个娇」，云朵就长出两只粉耳朵。再点「讲笑话」，月亮饼的故事会从一道闪电里蹦出来。
+
+<p align="center">
+  <img src="docs/images/bubbles/welcome.png" width="354" alt="奶油云，欢迎语用饱满的圆体，三个按钮分别带有挥手、爱心和笑脸">
+  <img src="docs/images/bubbles/affection-1.png" width="354" alt="猫耳，撒娇的第一句请你顺一顺头顶的毛，按钮有心形标记">
+</p>
+<p align="center">
+  <img src="docs/images/bubbles/greet-4.png" width="354" alt="星夜，第四句问候写在深蓝的拱窗里，星月邀你找第一颗星">
+  <img src="docs/images/bubbles/affection-3.png" width="354" alt="手账，第三句撒娇像一张贴着胶带的手写便笺">
+</p>
+<p align="center">
+  <img src="docs/images/bubbles/joke-1.png" width="354" alt="漫画，第一句笑话用了闪电、爆花和粗黑体">
+  <img src="docs/images/bubbles/greet-2.png" width="354" alt="薄雾，第二句问候请你坐在小翅膀旁边">
+</p>
+
+三枚按钮始终在原位，各自轮换四句话。想看完六种造型，刚打开应用时双击它，再点四次「打招呼」和三次「撒个娇」。短句会换字体，长句和按钮优先保证清楚易读。上图由 Mac 客户端导出，字形随电脑上已有的字体而异。
+
+[查看每句的气泡和动作](docs/starmoon.md#双击与本地互动)
+
 ## 摸摸它，或让它飞一会儿
 
 赶着点窗口里的按钮时，光标从星月旁边来回经过，它会照常休息或自己玩。想互动，把光标真正停在它身上，或直接点一下。
@@ -151,9 +172,9 @@
 给它取个名字，或留空叫它「星月」。平时它只占桌面一小角，身边没有常驻按钮。想听它说话，就双击它。
 
 <p align="center">
-  <img src="docs/images/adoption-dark.png" width="236" alt="macOS 深色领养界面，可以填写昵称，也可以直接领养星月龙猫">
+  <img src="docs/images/adoption-dark.png" width="258" alt="macOS 星空拱窗里，星月坐在月牙和星星之间，可以填昵称或直接领养">
   　
-  <img src="docs/images/interaction.png" width="367" alt="双击后的气泡显示相伴第 1 天、爱观察和悠闲自在，星月正在讲月牙的笑话">
+  <img src="docs/images/interaction.png" width="403" alt="星月头顶的漫画气泡展示相伴天数、性格和近况，它正在讲月牙的笑话">
 </p>
 
 <p align="center"><sub>macOS 试玩版原生程序导出 · 领养与本地互动</sub></p>
@@ -166,7 +187,19 @@
 | 让它安静一会儿 | 右键选「暂停自主活动」。同一菜单还能改名、调整大小、减弱动效或退出。 |
 
 <details>
-<summary>看看 Windows 版的领养和打招呼</summary>
+<summary>换个昵称，翻翻手势图鉴</summary>
+
+右键星月就能改名。把新名字写在吊牌上，点下爪印保存。打开帮助，翻到手势图鉴，试试抚摸、接掌和斜上甩。Mac 的窄屏图鉴可上下滚动。
+
+<p align="center">
+  <img src="docs/images/rename.png" width="312" alt="macOS 改名吊牌，青绿色的保存键上有一枚爪印">
+  <img src="docs/images/help.png" width="450" alt="macOS 手势图鉴，左页列出四种操作，右页说明互动玩法">
+</p>
+
+</details>
+
+<details>
+<summary>看看 Windows 上的初见、打招呼、改名和手势图鉴</summary>
 
 <p align="center">
   <img src="docs/images/windows-adoption.png" width="248" alt="Windows 领养卡中给宠物取名为小星团">
@@ -174,7 +207,12 @@
   <img src="docs/images/windows-chat.png" width="340" alt="Windows 互动气泡显示相伴天数和慢性子，小星团用自己的昵称打招呼">
 </p>
 
-这两张图来自 Windows x64 客户端在 Wine 11 下的自测，使用测试昵称「小星团」。
+<p align="center">
+  <img src="docs/images/windows-rename.png" width="310" alt="Windows 的昵称吊牌，测试昵称为月亮糖">
+  <img src="docs/images/windows-help.png" width="425" alt="Windows 的手势图鉴，右下角可以合上书页">
+</p>
+
+这四张图来自 Windows x64 客户端在 Wine 11 下的自测，昵称均为虚构示例。
 
 </details>
 
