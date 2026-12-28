@@ -216,7 +216,7 @@ fn contact(ctx: Handle, hit: bool) {
         if hit {
             assert_ne!(f.flags & crate::flags::CAN_ACCEPT, 0);
         }
-        let ticket = pv_probe_touch(ctx, &f, 0.01, 0.01);
+        let ticket = pv_probe_touch(ctx, &f, 0.50, if hit { 0.44 } else { 0.22 });
         assert_ne!(ticket, 0);
         assert_eq!(pv_commit_touch(ctx, ticket), i32::from(!hit));
         assert_eq!(pv_commit_touch(ctx, ticket), -7);
@@ -224,10 +224,42 @@ fn contact(ctx: Handle, hit: bool) {
     }
 }
 
+// Read the learned shares from the real transaction. Match the short-term
+// energy, mind, clock and stream exactly, then observe the displayed clip.
+fn first_play_count(ctx: Handle) -> usize {
+    let (profile, saved) = with_session(ctx, None, |s| s.store.load_with_life().unwrap()).unwrap();
+    assert_eq!((profile.seed, profile.mood, profile.habit), (20, 100, 20));
+    let pack = crate::pack::bundled().unwrap();
+    (1..=4096)
+        .filter(|&stream| {
+            let life = crate::store::LifeRecord {
+                play_habit: saved.play_habit,
+                ..crate::store::LifeRecord::new(stream, saved.adopted_at)
+            };
+            let mut p = crate::pet::Pet::restore(
+                profile.clone(),
+                life,
+                Some(crate::tests::motion::AREA),
+                false,
+                pack.clone(),
+            );
+            p.advance(3000);
+            let key = p.display().clip as usize;
+            pack.activities
+                .iter()
+                .find(|it| it.clip == key)
+                .unwrap()
+                .category
+                == crate::pack::Category::Play
+        })
+        .count()
+}
+
 #[test]
 fn identical_temperament_learns_and_relearns_from_real_confirmed_contacts() {
     let files = [FileDb::new(), FileDb::new()];
     let mut learned = Vec::new();
+    let mut counts = Vec::new();
     for (file, hit) in files.iter().zip([false, true]) {
         fixed_seed(file);
         let ctx = open(file, T);
@@ -241,11 +273,13 @@ fn identical_temperament_learns_and_relearns_from_real_confirmed_contacts() {
         let reopened = open(file, T);
         let before = snapshot(reopened);
         learned.push(before);
+        let plays = first_play_count(reopened);
         step(reopened, before.reward_left_ms);
         for _ in 0..20 {
             contact(reopened, !hit);
         }
         let after = snapshot(reopened);
+        counts.push((plays, first_play_count(reopened)));
         assert_eq!(
             (before.calm_habit, before.play_habit),
             (after.play_habit, after.calm_habit)
@@ -256,6 +290,9 @@ fn identical_temperament_learns_and_relearns_from_real_confirmed_contacts() {
     assert_eq!(learned[0].curiosity, learned[1].curiosity);
     assert_eq!(learned[0].play_habit, 0);
     assert_eq!(learned[1].play_habit, 20);
+    println!("trained and reversed, displayed play starts in 4096 paired streams: {counts:?}");
+    assert!(counts[0].0 < counts[1].0);
+    assert_eq!(counts[0], (counts[1].1, counts[1].0));
 }
 
 #[test]
