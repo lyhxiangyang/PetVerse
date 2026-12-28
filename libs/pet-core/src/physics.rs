@@ -115,15 +115,43 @@ impl Flight {
         }
     }
 
+    /// Seconds from launch at the descending crossing of this frame origin.
+    /// The smaller root of a toss would catch the pet on its way up.
+    pub fn descent(self, y: f64) -> Option<f64> {
+        let height = y - self.start.1;
+        let t = match self.path {
+            Path::Drop { body, .. } => {
+                let spread = SPREAD_MS as f64 / 1_000.;
+                let distance = height / body;
+                if self.glide && distance > 10. * spread * spread {
+                    spread + (distance - 10. * spread * spread) / 2.4
+                } else {
+                    (distance / 10.).sqrt()
+                }
+            }
+            Path::Toss { vy, gravity, .. } => {
+                ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity
+            }
+        };
+        (t >= 0.).then_some(t)
+    }
+
     pub fn position(self, ms: u64) -> (f64, f64) {
+        self.at(ms as f64 / 1_000.)
+    }
+
+    pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
             Path::Drop { body, vx } => {
-                let drift = ms.min(250) as f64 / 1_000.;
-                let free = if self.glide { ms.min(SPREAD_MS) } else { ms };
-                let t = free as f64 / 1_000.;
+                let drift = seconds.min(0.25);
+                let t = if self.glide {
+                    seconds.min(SPREAD_MS as f64 / 1_000.)
+                } else {
+                    seconds
+                };
                 (
                     vx * drift * (1. - 2. * drift),
-                    body * (10. * t * t + 2.4 * (ms - free) as f64 / 1_000.),
+                    body * (10. * t * t + 2.4 * (seconds - t)),
                 )
             }
             Path::Toss {
@@ -132,8 +160,11 @@ impl Flight {
                 gravity,
                 time,
             } => {
-                let t = (ms as f64 / 1_000.).min(time);
-                (dx * (t / time), t * (vy + 0.5 * gravity * t))
+                let t = seconds.min(time);
+                (
+                    if time > 0. { dx * (t / time) } else { 0. },
+                    t * (vy + 0.5 * gravity * t),
+                )
             }
         };
         (self.start.0 + dx, self.start.1 + dy)

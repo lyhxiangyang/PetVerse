@@ -6,6 +6,7 @@ mod physics;
 mod store;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -15,6 +16,7 @@ use action::Action;
 use pet::Pet;
 use physics::Bounds;
 use store::{Store, nickname};
+use windows::{MAX_WINDOWS, PvWindow, Windows};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,6 +38,7 @@ struct Session {
     store: Store,
     pet: Option<Pet>,
     area: Option<Bounds>,
+    pending_windows: Windows,
 }
 
 impl Session {
@@ -49,6 +52,7 @@ impl Session {
             store,
             pet,
             area: None,
+            pending_windows: Windows::default(),
         })
     }
 
@@ -180,7 +184,9 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
         let Ok(profile) = s.store.adopt(name) else {
             return -1;
         };
-        s.pet = Some(Pet::new(profile, s.area, true));
+        let mut pet = Pet::new(profile, s.area, true);
+        pet.set_windows(std::mem::take(&mut s.pending_windows));
+        s.pet = Some(pet);
         0
     })
 }
@@ -224,6 +230,29 @@ unsafe extern "C" fn pv_bounds(ctx: Handle, left: f64, top: f64, right: f64, bot
             }
         }
     })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u32) {
+    with_session(ctx, (), |s| {
+        let snapshot = if windows.is_null() {
+            &[]
+        } else {
+            // SAFETY: Caller provides this many initialized rectangles for
+            // the duration of the call. The session keeps only owned copies.
+            unsafe { std::slice::from_raw_parts(windows, (count as usize).min(MAX_WINDOWS)) }
+        };
+        if let Some(p) = &mut s.pet {
+            p.windows(snapshot);
+        } else {
+            s.pending_windows.update(snapshot);
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_support(ctx: Handle) -> u64 {
+    with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::support))
 }
 
 #[unsafe(no_mangle)]

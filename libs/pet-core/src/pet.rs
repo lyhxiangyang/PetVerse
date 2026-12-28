@@ -2,6 +2,7 @@ use crate::PvFrame;
 use crate::action::Action;
 use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, body};
 use crate::store::{Preferences, Profile};
+use crate::windows::{Contact, PvWindow, Support, Windows};
 
 const STABLE_MS: u64 = 300;
 const QUIET_MS: u64 = 300_000;
@@ -22,7 +23,7 @@ enum Mode {
     },
     Pat,
     Held,
-    Air(Flight),
+    Air(Flight, Option<Contact>),
     Land,
     Idle(Action),
     Peek(f64),
@@ -34,6 +35,8 @@ pub(crate) struct Pet {
     pub profile: Profile,
     pub replies: [usize; 3],
     area: Bounds,
+    windows: Windows,
+    support: Option<Support>,
     entering: bool,
     left: bool,
     x: f64,
@@ -65,6 +68,8 @@ impl Pet {
                 bottom: 0.,
             },
             entering,
+            windows: Windows::default(),
+            support: None,
             left: true,
             x: 0.,
             y: 0.,
@@ -102,6 +107,51 @@ impl Pet {
         self.area.end(self.size())
     }
 
+    pub fn support(&self) -> u64 {
+        self.support.map_or(0, |s| s.window.id)
+    }
+
+    pub fn set_windows(&mut self, windows: Windows) {
+        self.windows = windows;
+        self.refresh();
+    }
+
+    pub fn windows(&mut self, snapshot: &[PvWindow]) {
+        if self.windows.update(snapshot) {
+            self.refresh();
+        }
+    }
+
+    fn refresh(&mut self) {
+        if let Some(old) = self.support {
+            if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
+                if let Mode::Walk { start, .. } = &mut self.mode {
+                    *start += x - self.x;
+                }
+                self.support = Some(support);
+                self.x = x;
+                self.y = support.y;
+            } else {
+                self.support = None;
+                self.clamp();
+                self.drop(0., false);
+            }
+        } else if let Mode::Air(flight, _) = self.mode {
+            let age = self.now - self.since;
+            let hit = self.windows.catch(flight, age, self.area, self.size());
+            if hit.is_some_and(|c| c.ms <= age) {
+                self.touch_down(flight, hit);
+            } else {
+                self.mode = Mode::Air(flight, hit);
+            }
+        }
+    }
+
+    fn limits(&self) -> (f64, f64) {
+        self.support
+            .map_or((self.area.left, self.end()), |s| (s.left, s.right))
+    }
+
     fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.since = self.now;
@@ -125,10 +175,14 @@ impl Pet {
     // A new display or size invalidates absolute launch points and edges.
     // Keep the current visible position and discard any stale destination.
     fn reflow(&mut self) {
+        if self.support.is_some() {
+            self.refresh();
+            return;
+        }
         self.clamp();
         match self.mode {
             Mode::Held => (),
-            Mode::Air(f) => self.drop(0., f.manual),
+            Mode::Air(f, _) => self.drop(0., f.manual),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
             _ => {
                 self.y = self.floor();
@@ -164,6 +218,7 @@ impl Pet {
     }
 
     pub fn recover(&mut self) {
+        self.support = None;
         self.x = self.area.left + (self.end() - self.area.left) * 0.82;
         self.y = self.floor();
         self.left = true;
@@ -175,6 +230,7 @@ impl Pet {
             return;
         }
         if !matches!(self.mode, Mode::Held) {
+            self.support = None;
             self.set_mode(Mode::Held);
         }
         self.x = x;
@@ -244,11 +300,20 @@ impl Pet {
         if flight.horizontal() != 0. {
             self.left = flight.horizontal() < 0.;
         }
-        self.set_mode(Mode::Air(flight));
+        self.set_mode(Mode::Air(flight, None));
+        self.refresh();
+    }
+
+    fn touch_down(&mut self, flight: Flight, hit: Option<Contact>) {
+        if let Some(hit) = hit {
+            self.x = hit.x;
+            self.support = Some(hit.support);
+        }
+        self.land(flight.manual);
     }
 
     fn land(&mut self, manual: bool) {
-        self.y = self.floor();
+        self.y = self.support.map_or(self.floor(), |s| s.y);
         if manual {
             // Independent of the landing clip. A pat can interrupt the clip.
             self.walk_after = self.now + STABLE_MS + QUIET_MS;
@@ -284,7 +349,7 @@ impl Pet {
             self.y += delta;
             self.reflow();
         } else if prefs.reduced {
-            if let Mode::Air(f) = self.mode {
+            if let Mode::Air(f, _) = self.mode {
                 self.drop(0., f.manual);
             }
         }
@@ -302,7 +367,7 @@ impl Pet {
     pub fn gesture(&mut self, action: Action) -> bool {
         if matches!(
             self.mode,
-            Mode::Held | Mode::Air(_) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
+            Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
         ) {
             return false;
         }
@@ -325,8 +390,9 @@ impl Pet {
     }
 
     fn start_walk(&mut self, manual: bool) {
-        let left_room = self.x - self.area.left;
-        let right_room = self.end() - self.x;
+        let (left, right) = self.limits();
+        let left_room = self.x - left;
+        let right_room = right - self.x;
         if left_room.max(right_room) < 1.0 {
             self.set_mode(Mode::Stand);
             return;
@@ -441,7 +507,7 @@ impl Pet {
             self.now = target;
             match self.mode {
                 Mode::Held => (),
-                Mode::Air(f) => self.land(f.manual),
+                Mode::Air(f, hit) => self.touch_down(f, hit),
                 Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.land(true),
                 Mode::Stand | Mode::Sit => {
                     self.first_idle = false;
@@ -458,7 +524,7 @@ impl Pet {
                 Mode::Pat => self.since + 700,
                 Mode::Land => self.since + 350,
                 Mode::Walk { duration_ms, .. } => self.since + duration_ms,
-                Mode::Air(f) => self.since + f.duration_ms,
+                Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
                 Mode::Hang(_) => self.since + HANG_MS,
                 Mode::Peek(_) => self.since + Action::Peek.cycle_ms(),
                 Mode::Climb(c) => self.since + c.duration_ms,
@@ -472,11 +538,11 @@ impl Pet {
                 to + (from - to) * (1. - u).powi(2)
             };
             match self.mode {
-                Mode::Air(f) => {
+                Mode::Air(f, hit) => {
                     (self.x, self.y) = f.position(age);
                     self.clamp();
                     if next == boundary {
-                        self.land(f.manual);
+                        self.touch_down(f, hit);
                     }
                 }
                 Mode::Hang(start) => {
@@ -515,7 +581,8 @@ impl Pet {
                 Mode::Walk { start, .. } => {
                     let dx = self.body() * age as f64 / 1_000.;
                     self.x = start + if self.left { -dx } else { dx };
-                    self.clamp();
+                    let (left, right) = self.limits();
+                    self.x = self.x.clamp(left, right);
                     if next == boundary {
                         self.set_mode(Mode::Stand);
                     }
@@ -547,11 +614,11 @@ impl Pet {
             Mode::Walk { .. } => (Action::Walk, 16),
             Mode::Pat => (Action::Pat, 42),
             Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
-            Mode::Air(f) if f.glide && age >= SPREAD_MS => {
+            Mode::Air(f, _) if f.glide && age >= SPREAD_MS => {
                 age -= SPREAD_MS;
                 (Action::Glide, 16)
             }
-            Mode::Air(_) => (Action::Fall, 16),
+            Mode::Air(..) => (Action::Fall, 16),
             Mode::Land => (Action::Land, 42),
             Mode::Idle(action) => (action, action.next_tile_ms(age)),
             Mode::Peek(_) if self.x > self.area.left && self.x < self.end() => (Action::Peek, 16),

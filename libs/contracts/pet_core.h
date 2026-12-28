@@ -14,6 +14,11 @@ typedef struct PvFrame {
     uint32_t action, tile, facing_left, next_ms, mood, adopted, paused, reduced;
 } PvFrame;
 
+typedef struct PvWindow {
+    uint64_t id;
+    double left, top, right, bottom;
+} PvWindow;
+
 uint32_t pv_version(void);
 /* Provide an existing parent directory or ":memory:". NULL on failure. */
 void *pv_open(const char *db_path_utf8);
@@ -31,22 +36,30 @@ uint32_t pv_name(void *ctx, char *buf, uint32_t capacity);
  * Release once per drag with recent pointer velocity in logical points/second.
  * Sample both axes over the last ~100 ms and pass zero after a stop. */
 void pv_bounds(void *ctx, double left, double top, double right, double bottom);
+/* Visible normal windows, front to back, stable nonzero IDs. Use full,
+ * unclipped rectangles in the bounds coordinate system. The core copies at
+ * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in air
+ * and on the desktop, otherwise it is the current supporting window ID. */
+void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
+uint64_t pv_support(void *ctx);
 void pv_drag(void *ctx, double x, double y);
 /* Legacy horizontal release. No ceiling or side attachment. */
 void pv_release(void *ctx, double vx);
 /* Let B = 5/6 of frame.size. Below 3B/s, a release within 10 points of
  * the top or either side can hang (4 s) or peek (2 s) and climb. Top wins
- * at corners. A faster release can arc up from the floor, drifting at most B.
+ * at corners. A faster release can arc up from the floor, drifting at most 5B.
  * The core owns the trajectory. Keep the window inside the supplied bounds. */
 void pv_release_2d(void *ctx, double vx, double vy);
-/* 1 pat, 2 walk, 3 sit, 4 stand, 5/6 pause/resume autonomy,
+/* 1 pat, 2 walk, 3 front sit, 4 stand, 5/6 pause/resume autonomy,
  * 7/8 size 96/104, 9/10 reduced/normal motion, 11/12 open/close chat,
- * 13 return to a safe spot. */
+ * 13 return to a safe spot, 14/15 pointer enter/leave, 16 run. */
 void pv_event(void *ctx, uint32_t kind);
 /* 0 greeting, 1 affection, 2 joke. */
 uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
 /* Actions 1..8 retain tiles 0..46. Actions 9..14 are look, star play, rest,
- * peek, climb and hang (eight tiles each, starting at 47). Mirror the sprite
+ * peek, climb and hang (eight tiles each, starting at 47). Actions 15..19
+ * are front sit, loaf, hover, run and pounce (eight tiles each, starting
+ * at 95, 103, 111, 119 and 127 respectively). Mirror the sprite
  * when facing_left == 1, including on the right edge.
  * Advance by a delta in ms. Zero reads the current state. Returns zero on
  * success. next_ms == 0 means wait for an external event before ticking. */

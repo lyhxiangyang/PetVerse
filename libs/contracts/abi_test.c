@@ -13,6 +13,9 @@
 CHECK_LAYOUT(sizeof(PvFrame) == 56, "PvFrame ABI v1");
 CHECK_LAYOUT(offsetof(PvFrame, action) == 24, "action offset");
 CHECK_LAYOUT(offsetof(PvFrame, reduced) == 52, "reduced offset");
+CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
+CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
+CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
 static unsigned char seen[95];
 
@@ -103,6 +106,31 @@ static void test_motion(void *s) {
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
 }
 
+static void test_windows(void *s) {
+    const uint64_t id = UINT64_C(0xf000000000000001);
+    PvWindow windows[] = {
+        {1, -900, 600, -100, 850},
+        {id, -1024, 320, -140, 700},
+    };
+    pv_windows(s, windows, 2);
+    pv_drag(s, -520, 30);
+    pv_release_2d(s, 0, 0);
+    windows[1].left += 50;
+    windows[1].top += 20;
+    assert(!pv_support(s));
+    PvFrame f = read_frame(s, 2000);
+    assert(pv_support(s) == id && f.y == 320 - 250 * f.size / 256);
+    pv_windows(s, windows, 2);
+    f = read_frame(s, 0);
+    assert(pv_support(s) == id && f.x == -470 && f.y == 340 - 250 * f.size / 256);
+    pv_windows(s, windows, 1);
+    assert(!pv_support(s) && read_frame(s, 0).action == 6);
+    f = read_frame(s, 2000);
+    assert(pv_support(s) == 1 && f.y == 600 - 250 * f.size / 256);
+    pv_windows(s, NULL, 0);
+    assert(!pv_support(s) && read_frame(s, 1000).y == 624);
+}
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -112,6 +140,8 @@ int main(void) {
     assert(!pv_open(NULL) && !pv_open("") && !pv_open("\xff"));
     assert(pv_step(NULL, 0, &f) != 0);
     pv_release_2d(NULL, 100, -100);
+    pv_windows(NULL, NULL, 0);
+    assert(!pv_support(NULL));
     pv_close(NULL);
     s = pv_open(":memory:");
     assert(s && pv_step(s, 0, NULL) != 0);
@@ -173,7 +203,8 @@ int main(void) {
     f = read_frame(s, 0);
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
     test_motion(s);
+    test_windows(s);
     pv_close(s);
-    puts("C ABI v1 OK (13 functions, 14 actions, 95 tiles, 12 replies)");
+    puts("C ABI v1 OK (15 functions, 14 actions, 95 tiles, 12 replies)");
     return 0;
 }
