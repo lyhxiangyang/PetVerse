@@ -275,6 +275,10 @@ int main(void) {
         for (int i = 0; i < 4; ++i) {
             uint32_t n = pv_reply(s, category, lines[i], sizeof lines[i]);
             assert(n && n == strlen(lines[i]));
+            if ((!category && i == 3) || (category == 2 && i == 0)) {
+                f = read_frame(s, 0);
+                assert(f.action == 15 && f.tile == 95 && !f.next_ms);
+            }
             for (int j = 0; j < i; ++j) assert(strcmp(lines[i], lines[j]));
         }
         if (!category) assert(strstr(lines[0], "小月"));

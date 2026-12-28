@@ -236,6 +236,38 @@ fn text_limits_use_scalars_and_reward_is_throttled() {
 }
 
 #[test]
+fn fourth_greeting_and_first_joke_face_the_owner_until_the_next_input() {
+    unsafe {
+        let s = pv_open(c":memory:".as_ptr());
+        pv_bounds(s, 0., 0., 900., 720.);
+        assert_eq!(pv_adopt(s, c"星月".as_ptr()), 0);
+        let mut f = PvFrame::default();
+        assert_eq!(pv_step(s, 1_000, &mut f), 0);
+        pv_event(s, 11);
+        for (category, count, text) in [
+            (0, 4, "你好呀。今天的第一颗星，咱们一起找吧。"),
+            (2, 1, "我以为月亮是块饼，咬了一口……月牙就有啦！"),
+        ] {
+            let mut reply = [0u8; 512];
+            for _ in 0..count {
+                assert!(pv_reply(s, category, reply.as_mut_ptr().cast(), 512) > 0);
+            }
+            assert_eq!(
+                CStr::from_bytes_until_nul(&reply).unwrap().to_bytes(),
+                text.as_bytes()
+            );
+            let still = frame(s);
+            assert_eq!((still.action, still.tile, still.next_ms), (15, 95, 0));
+            assert_eq!(pv_step(s, 60_000, &mut f), 0);
+            assert_eq!(f, still);
+            pv_event(s, 4);
+            assert_eq!(frame(s).action, 1);
+        }
+        pv_close(s);
+    }
+}
+
+#[test]
 fn hover_preserves_the_next_pat_reward_and_window_geometry_dies_with_the_session() {
     let file = FileDb::new();
     unsafe {
