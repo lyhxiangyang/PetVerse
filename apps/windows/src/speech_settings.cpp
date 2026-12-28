@@ -31,9 +31,9 @@ void App::speechMenu(HMENU settings) const {
     };
     const bool available = !preview_ && !core_.transient();
     const bool enabled = available && (state.options & PV_PRO_ON);
-    if (state.flags & PV_PRO_DIRTY) info(L"本次已停，设置待保存");
-    else if (speechSaveFailed_) info(L"未保存，未开启");
-    else if (!available) info(L"临时预览只可查看示例");
+    if (speechSaveFailed_) info(L"未保存，未开启");
+    if (const auto pending = speechPending(state)) info(pending);
+    if (!available) info(L"临时预览只可查看示例");
     else info(L"仅在本机判断，系统专注可能不同步");
     item(Command::Speak, L"允许主动说话(&S)", available);
     info(L"默认只在互动后接一句");
@@ -66,13 +66,18 @@ void App::changeSpeech(Command command) {
     const auto next = flag == PV_PRO_ON && (state.options & flag) ? 0u : (state.options ^ flag);
     const bool saved = core_.configureSpeech(next) == PV_PACK_OK;
     const auto after = core_.proactive();
-    speechSaveFailed_ = !saved && !(after.flags & PV_PRO_DIRTY);
+    speechSaveFailed_ = !saved && after.options != next;
     speechEnabled_ = canSpeak(after);
     if (!saved && !testing_) {
-        const auto warning = (after.flags & PV_PRO_DIRTY) ?
-            L"本次已停，设置待保存。重启后可能恢复上次的设置。" :
-            L"未保存，未开启。请稍后再试。";
-        MessageBoxW(pet_, warning, L"主动交流", MB_OK | MB_ICONWARNING);
+        std::wstring warning;
+        if (speechSaveFailed_) warning = L"未保存，未开启。请稍后再试。";
+        if (const auto pending = speechPending(after)) {
+            if (!warning.empty()) warning += L"\n";
+            warning += pending;
+            if (after.options != after.saved_options) warning += L"。重启后可能恢复上次的设置。";
+        }
+        if (warning.empty()) warning = L"未能保存设置。请稍后再试。";
+        MessageBoxW(pet_, warning.c_str(), L"主动交流", MB_OK | MB_ICONWARNING);
     }
     updateSpeech(saved);
     schedule();

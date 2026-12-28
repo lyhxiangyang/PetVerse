@@ -16,6 +16,12 @@ void checkPortable() {
         if (!ok) throw std::runtime_error(reason);
     };
     const Area desktop{-2400, -1080, -480, 0};
+    PvProactiveState pendingSave{};
+    check(!speechPending(pendingSave), "false write warning");
+    pendingSave.flags = PV_PRO_DIRTY;
+    check(std::wstring(speechPending(pendingSave)) == L"记录待保存，暂不主动说话", "wrong record warning");
+    pendingSave.saved_options = PV_PRO_ON;
+    check(std::wstring(speechPending(pendingSave)) == L"本次已停，设置待保存", "wrong settings warning");
     check(idleBand(20000, 1) == PV_PRO_ACTIVE && idleBand(20000, 0) == PV_PRO_PAUSE &&
           idleBand(90000, 0) == PV_PRO_PAUSE && idleBand(90001, 0) == PV_PRO_AWAY &&
           idleBand(101, 102) == PV_PRO_BAD_SAMPLE && idleBand(20, 20u - 20000u) == PV_PRO_PAUSE,
@@ -28,7 +34,7 @@ void checkPortable() {
             for (unsigned op = PV_PRO_ENV; op <= PV_PRO_CANCEL; ++op)
                 for (unsigned gate = PV_PRO_UNKNOWN; gate <= PV_PRO_UNAVAILABLE; ++gate)
                     check(needsIdle(pro, op, gate) == ((options == 3 || options == 7) &&
-                          (flags == 5 || flags == 7) && (op == 2 || op == 3) && gate >= 2),
+                          flags == 5 && (op == 2 || op == 3) && gate >= 2),
                           "idle read outside a viable, authorized poll / verify");
         }
     }

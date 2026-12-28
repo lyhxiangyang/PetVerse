@@ -24,8 +24,8 @@ bool Prompt::translate(const MSG& message) {
     return true;
 }
 
-void Prompt::activate(Action key) {
-    if (!changing_ && window_) owner_->promptAction(ticket_, key);
+void Prompt::activate(Action key, std::optional<Point> released) {
+    if (!changing_ && window_) owner_->promptAction(ticket_, key, released);
 }
 
 void Prompt::reading(unsigned before) {
@@ -50,6 +50,31 @@ void Prompt::hover(HWND window) {
     inside_ = true;
     if (window != window_) InvalidateRect(window, nullptr, FALSE);
     reading(before);
+}
+
+// Replacing the invitation can destroy the very BUTTON that was tracking
+// leave. Windows need not send another move while the pointer is stationary.
+// Retarget the original local release, never read the global pointer.
+void Prompt::resumeHover(Point released) {
+    const auto origin = layout_.place.origin;
+    const int x = released.x - origin.x, y = released.y - origin.y;
+    const auto region = CreateRectRgn(0, 0, 0, 0);
+    if (!region || GetWindowRgn(window_, region) == ERROR) {
+        if (region) DeleteObject(region);
+        fail();
+        return;
+    }
+    const auto hit = PtInRegion(region, x, y);
+    DeleteObject(region);
+    if (!hit) return;
+    for (const auto& item : controls_) {
+        const auto r = item.rect;
+        if (item.window && x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+            hover(item.window);
+            return;
+        }
+    }
+    hover(window_);
 }
 
 void Prompt::release() {
@@ -98,6 +123,12 @@ LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_NCHITTEST:
         return HTCLIENT;
     case WM_MOUSEMOVE:
+        if (pressed_ && !(wp & MK_LBUTTON)) {
+            release();
+            reading(before);
+            if (!window_) return 0;
+        }
+        [[fallthrough]];
     case WM_MOUSELEAVE:
     case WM_ERASEBKGND:
     case WM_PAINT:
@@ -128,8 +159,9 @@ LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         RECT rect{};
         const POINT cursor{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         const bool click = GetClientRect(window, &rect) && PtInRect(&rect, cursor);
+        const auto at = clientToScreen(window, lp);
         release();
-        if (click && action != Action::Body) activate(action);
+        if (click && action != Action::Body) activate(action, at);
         else reading(before);
         return 0;
     }

@@ -8,7 +8,7 @@ HFONT uiFont(int pixels, int weight);
 bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight, UINT align, int minimumPoints);
 bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
-                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact);
+                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact, int lift = 0);
 
 enum class View { Hidden, Adoption, Rename, Chat, Help };
 

@@ -45,8 +45,9 @@ class Prompt {
     bool paint(HWND window, HDC dc);
     bool paintAll(HDC dc);
     void reading(unsigned before);
-    void activate(PromptAction key);
+    void activate(PromptAction key, std::optional<Point> released = {});
     void hover(HWND window);
+    void resumeHover(Point released);
     void release();
     void fail();
 

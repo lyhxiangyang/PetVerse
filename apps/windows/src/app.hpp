@@ -129,7 +129,7 @@ class App {
     void updateSpeech(bool refreshGate = false);
     void withdrawSpeech();
     void serviceSpeech(bool due, bool recheck);
-    void promptAction(Ticket token, PromptAction action);
+    void promptAction(Ticket token, PromptAction action, std::optional<Point> released = {});
     bool decision(PvProactiveState& state, unsigned op);
     void deliver(PvProactiveState state);
     Time settleIdle();

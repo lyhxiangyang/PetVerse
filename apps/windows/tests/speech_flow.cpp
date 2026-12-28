@@ -88,6 +88,14 @@ void PromptTest::accept() {
                  reinterpret_cast<LPARAM>(oldButton));
     require(app.core_.proactive().token == after.token && app.frame_.clip == action &&
             !IsWindow(oldButton), "stale invitation callback reached the reply");
+    const auto tracking = app.prompt_.hovered_;
+    require(tracking && (after.flags & PV_PRO_HELD) && (app.prompt_.hold() & PV_PRO_HOVER),
+            "stationary pointer lost on affirmative reply");
+    advance(7100);
+    require(app.prompt_.visible() && app.core_.proactive().remaining_ms == 6000,
+            "stationary pointer did not pause reply reading");
+    SendMessageW(tracking, WM_MOUSELEAVE, 0, 0);
+    require(!app.prompt_.hold(), "reply still held after leaving replacement control");
     advance(5999);
     require(app.core_.proactive().remaining_ms == 1 && app.prompt_.visible(), "early reply dismissal");
     advance(1);

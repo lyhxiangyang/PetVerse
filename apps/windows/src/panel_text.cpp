@@ -178,7 +178,7 @@ bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int 
 }
 
 bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
-                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact) {
+                   const std::wstring& text, int x, int y, int w, int h, int pt, bool compact, int lift) {
     const auto px = [scale](int n) { return scale.pixels(n); };
     const bool chat = theme != 0;
     const int weight = theme == PV_BUBBLE_BURST ? FW_BOLD :
@@ -213,7 +213,7 @@ bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
             typeface = actual;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, chat ? art::rgb(art::palette(theme).ink) : RGB(54, 38, 82));
-            const int start = px(y) + (px(h) - height) / 2;
+            const int start = px(y) + std::max(0, (px(h) - height) / 2 - px(lift));
             for (size_t n = 0; n < rows.size(); ++n) {
                 const auto& row = rows[n];
                 const int i = static_cast<int>(n);

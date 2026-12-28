@@ -18,7 +18,8 @@ inline bool canSpeak(const PvProactiveState& state) {
 }
 
 inline bool needsIdle(const PvProactiveState& state, unsigned op, unsigned gate) {
-    return canSpeak(state) && (state.options & PV_PRO_IDLE) && (state.flags & PV_PRO_SAMPLE) &&
+    return canSpeak(state) && !(state.flags & PV_PRO_DIRTY) &&
+           (state.options & PV_PRO_IDLE) && (state.flags & PV_PRO_SAMPLE) &&
            (op == PV_PRO_POLL || op == PV_PRO_VERIFY) &&
            (gate == PV_PRO_CLEAR || gate == PV_PRO_UNAVAILABLE);
 }
@@ -27,6 +28,11 @@ constexpr unsigned exampleOrder[]{
     PV_BUBBLE_NOTE, PV_BUBBLE_EARS, PV_BUBBLE_CLOUD,
     PV_BUBBLE_BURST, PV_BUBBLE_NIGHT, PV_BUBBLE_MIST
 };
+
+inline const wchar_t* speechPending(const PvProactiveState& state) {
+    if (!(state.flags & PV_PRO_DIRTY)) return nullptr;
+    return state.options != state.saved_options ? L"本次已停，设置待保存" : L"记录待保存，暂不主动说话";
+}
 
 // All coordinates are logical, relative to the top-left of the popup. The
 // native children use the same geometry for hit tests, painting and reading.

@@ -309,9 +309,10 @@ void mist(g::Graphics& c, Proportions fit) {
     trail(c, 213, 169, 282, 167, 307, 148, 354, 173, 0xffffff, 2);
     c.Restore(waves);
     for (const auto& p : {g::PointF(32, 109), {44, 141}, {341, 124}, {323, 28}, {49, 163}}) {
-        dot(c, p.X, p.Y, 4, 4, 0x93afe6);
-        dot(c, p.X, p.Y, 3, 3, 0xcceaff);
-        dot(c, p.X - 1, p.Y - 1, 1.7f, 1.7f, 0xffffff);
+        const auto x = fit.x < 1 && p.X < 60 ? p.X - 11 : p.X;
+        dot(c, x, p.Y, 4, 4, 0x93afe6);
+        dot(c, x, p.Y, 3, 3, 0xcceaff);
+        dot(c, x - 1, p.Y - 1, 1.7f, 1.7f, 0xffffff);
     }
     glint(c, 341, 99, 7, 0x7297d0);
     glint(c, 255, 28, 9, 0x8478cc);

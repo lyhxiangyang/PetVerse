@@ -145,7 +145,9 @@ void App::serviceSpeech(bool due, bool recheck) {
                 if (!decision(state, PV_PRO_READ)) withdrawSpeech();
             }
         }
-    } else if (speechBlocked_) {
+    } else if (speechBlocked_ || (state.flags & PV_PRO_DIRTY)) {
+        // A retry deadline is exclusively for the pending write. Even if
+        // sync commits it, never turn that same callback into an idle poll.
         decision(state, PV_PRO_ENV);
     } else if (due && !state.token) {
         if (decision(state, PV_PRO_POLL) && state.phase == PV_PRO_PREPARED) deliver(state);
@@ -155,7 +157,7 @@ void App::serviceSpeech(bool due, bool recheck) {
     updateSpeech();
 }
 
-void App::promptAction(Ticket token, Action action) {
+void App::promptAction(Ticket token, Action action, std::optional<Point> released) {
     if (!prompt_.window() || prompt_.ticket() != token || speechBusy_) return;
     if (prompt_.preview()) {
         if (action == Action::Another) {
@@ -188,8 +190,11 @@ void App::promptAction(Ticket token, Action action) {
             state.token && state.token != token) {
             const auto layout = promptLayout(screen_.work, screen_.scale, origin_, sprite_.width(),
                                               false, false);
-            if (!layout || !prompt_.prepare({state.line_id, state.bubble, state.kind}, state.token, *layout) ||
-                !prompt_.present() || !decision(state, PV_PRO_READ)) {
+            const bool shown = layout &&
+                prompt_.prepare({state.line_id, state.bubble, state.kind}, state.token, *layout) &&
+                prompt_.present();
+            if (shown && released) prompt_.resumeHover(*released);
+            if (!shown || !decision(state, PV_PRO_READ)) {
                 if (state.token) core_.notify({state.token, PV_PRO_CANCEL, PV_PRO_UNKNOWN, 0, 0, 0, 0}, state);
                 withdrawSpeech();
             }

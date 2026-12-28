@@ -94,11 +94,9 @@ void Prompt::configure() {
     const auto text = owner_->core_.line(entry_.line_id, entry_.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT);
     std::wstring typeface;
     const auto textTop = layout_.top() + body.top + shift;
-    const bool centered = !layout_.asking && !layout_.preview &&
-        drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
-                      textTop, body.width(), 36, 18, true);
-    require(centered || drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
-                          textTop, body.width(), body.height(), 18, true),
+    require(drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
+                          textTop, body.width(), body.height(), 18, true,
+                          layout_.asking || layout_.preview ? 0 : 10),
             "proactive text did not fit");
     add(Action::Body, layout_.physical(body, shift), text);
     if (layout_.asking) {
