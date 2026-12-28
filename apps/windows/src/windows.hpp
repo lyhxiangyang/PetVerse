@@ -84,15 +84,15 @@ struct Monitor {
 WindowSnapshot desktopWindows(const Monitor& screen);
 
 inline Monitor monitorAt(Point p = {0, 0}) {
-    auto id = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
+    auto monitor = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    require(GetMonitorInfoW(id, &info) != FALSE, "monitor work area");
+    require(GetMonitorInfoW(monitor, &info) != FALSE, "monitor work area");
     UINT x = 96, y = 96;
-    if (FAILED(GetDpiForMonitor(id, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
+    if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
     auto r = info.rcWork;
-    return {id, {static_cast<int>(r.left), static_cast<int>(r.top),
-                 static_cast<int>(r.right), static_cast<int>(r.bottom)}, {x}};
+    return {monitor, {static_cast<int>(r.left), static_cast<int>(r.top),
+                      static_cast<int>(r.right), static_cast<int>(r.bottom)}, {x}};
 }
 
 inline Point clientToScreen(HWND hwnd, LPARAM lp) {

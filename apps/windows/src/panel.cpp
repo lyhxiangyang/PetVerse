@@ -354,8 +354,8 @@ void Panel::position(Monitor screen, Point pet, int size) {
     background_.resize(w, h);
     SetWindowPos(window_, nullptr, pos.x, pos.y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
     setShape();
-    const auto place = [this](int code, int x, int y, int width, int height) {
-        SetWindowPos(GetDlgItem(window_, code), nullptr, px(x), px(y), px(width), px(height),
+    const auto place = [this](int code, int x, int y, int itemWidth, int itemHeight) {
+        SetWindowPos(GetDlgItem(window_, code), nullptr, px(x), px(y), px(itemWidth), px(itemHeight),
                      SWP_NOACTIVATE | SWP_NOZORDER);
     };
     if (chat) {

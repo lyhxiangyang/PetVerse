@@ -111,9 +111,10 @@ int main() {
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         pv::test::actions(driver);
-        std::cout << "PASS static core and desktop scenes\n";
+        std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
     }
+    return 0;
 }

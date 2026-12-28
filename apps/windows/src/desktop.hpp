@@ -17,11 +17,11 @@ public:
     std::uint32_t count() const { return count_; }
     const PvWindow* data() const { return count_ ? entries_.data() : nullptr; }
 
-    void add(std::uint64_t id, Area rect, Area work, Scale scale) {
-        if (full() || !id || rect.left >= rect.right || rect.top >= rect.bottom ||
+    void add(std::uint64_t windowId, Area rect, Area work, Scale scale) {
+        if (full() || !windowId || rect.left >= rect.right || rect.top >= rect.bottom ||
             rect.right <= work.left || rect.bottom <= work.top ||
             rect.left >= work.right || rect.top >= work.bottom) return;
-        entries_[count_++] = {id, scale.points(rect.left), scale.points(rect.top),
+        entries_[count_++] = {windowId, scale.points(rect.left), scale.points(rect.top),
                               scale.points(rect.right), scale.points(rect.bottom)};
     }
 };

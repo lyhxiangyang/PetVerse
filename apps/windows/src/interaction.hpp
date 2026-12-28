@@ -135,6 +135,7 @@ public:
     }
     bool leave() {
         const bool notify = inside_;
+        if (notify) blocked_ = false;
         inside_ = false;
         return notify;
     }

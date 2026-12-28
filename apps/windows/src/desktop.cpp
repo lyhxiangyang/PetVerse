@@ -44,9 +44,9 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
         !GetWindowRect(window, &rect)) return TRUE;
     // USER handles carry 32 significant bits on x64. Include the process to
     // distinguish handles recycled across apps. Enumeration rank is not an ID.
-    const auto id = (static_cast<std::uint64_t>(pid) << 32) | HandleToULong(window);
-    list.snapshot.add(id, {static_cast<int>(rect.left), static_cast<int>(rect.top),
-                           static_cast<int>(rect.right), static_cast<int>(rect.bottom)},
+    const auto windowId = (static_cast<std::uint64_t>(pid) << 32) | HandleToULong(window);
+    list.snapshot.add(windowId, {static_cast<int>(rect.left), static_cast<int>(rect.top),
+                                 static_cast<int>(rect.right), static_cast<int>(rect.bottom)},
                       list.screen.work, list.screen.scale);
     return list.snapshot.full() ? FALSE : TRUE;
 }

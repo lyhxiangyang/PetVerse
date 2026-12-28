@@ -177,6 +177,19 @@ struct SelfTest {
     Point center() const {
         return {app.origin_.x + app.sprite_.width() / 2, app.origin_.y + app.sprite_.height() / 2};
     }
+    // Cropped and airborne poses can have a transparent tile center.
+    Point grip() {
+        const int n = app.sprite_.width();
+        for (int y = app.screen_.scale.pixels(36); y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                if (app.sprite_.pixels()[y * n + x].a < 220) continue;
+                const Point ink{app.origin_.x + x, app.origin_.y + y};
+                require(send(WM_NCHITTEST, 0, MAKELPARAM(ink.x, ink.y)) == HTCLIENT, "visible grip");
+                return ink;
+            }
+        }
+        throw std::runtime_error("no visible grip");
+    }
     void tick(Time dt = 16) {
         app.testTime_ += dt;
         send(WM_TIMER, tickTimer);
@@ -431,22 +444,15 @@ void SelfTest::play() {
     command(Command::Find);
     const auto scale = app.screen_.scale;
     const auto grab = [&](int x, int y) {
-        const int n = app.sprite_.width();
-        for (int dy = scale.pixels(36); dy < n; ++dy) {
-            for (int dx = 0; dx < n; ++dx) {
-                if (app.sprite_.pixels()[dy * n + dx].a < 220) continue;
-                const Point ink{app.origin_.x + dx, app.origin_.y + dy};
-                require(send(WM_NCHITTEST, 0, MAKELPARAM(ink.x, ink.y)) == HTCLIENT, "visible grip");
-                pointer(WM_LBUTTONDOWN, ink, 1);
-                const Point target{scale.pixels(x) + dx, scale.pixels(y) + dy};
-                pointer(WM_MOUSEMOVE, target, 200);
-                require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
-                return target;
-            }
-        }
-        throw std::runtime_error("no visible grip");
+        const Point ink = grip();
+        const Point target{scale.pixels(x) + ink.x - app.origin_.x,
+                           scale.pixels(y) + ink.y - app.origin_.y};
+        pointer(WM_LBUTTONDOWN, ink, 1);
+        pointer(WM_MOUSEMOVE, target, 200);
+        require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
+        return target;
     };
-    const auto drop = [&](int x, int y) {
+    const auto dropAt = [&](int x, int y) {
         const auto point = grab(x, y);
         pointer(WM_LBUTTONUP, point, 80);
     };
@@ -470,7 +476,7 @@ void SelfTest::play() {
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
     require(app.frame_.x < 402 && app.frame_.y > 198, "downward throw lost vertical speed");
-    drop(400, 6);
+    dropAt(400, 6);
     tick(125);
     require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
     tick(1150);
@@ -478,7 +484,7 @@ void SelfTest::play() {
     capture(L"hang.png", app.sprite_);
     for (bool right : {false, true}) {
         const int edge = right ? 1184 : 0;
-        drop(edge, 260);
+        dropAt(edge, 260);
         tick(750);
         require(app.frame_.action == 12 && app.frame_.facing_left == unsigned(right) &&
                     app.origin_.x == scale.pixels(edge) && app.frame_.next_ms, "peek orientation");
@@ -514,7 +520,7 @@ void SelfTest::play() {
 }
 
 void SelfTest::drop() {
-    const auto body = center();
+    const auto body = grip();
     const Point release{test::scale.pixels(test::dropX) + body.x - app.origin_.x,
                         test::scale.pixels(test::dropY) + body.y - app.origin_.y};
     pointer(WM_LBUTTONDOWN, body, 1);
@@ -526,6 +532,8 @@ void SelfTest::drop() {
 void SelfTest::scene(const wchar_t* name, const WindowSnapshot& list) {
     const auto area = app.screen_.work;
     const auto scale = app.screen_.scale;
+    const int left = app.origin_.x - area.left, top = app.origin_.y - area.top;
+    const int side = app.sprite_.width();
     Surface preview(area.width(), area.height());
     {
         auto image = preview.image();
@@ -548,10 +556,22 @@ void SelfTest::scene(const wchar_t* name, const WindowSnapshot& list) {
             for (int i = 0; i < 3; ++i) graphics.FillEllipse(&dot, x + 20 + 24 * i, y + 16, 12, 12);
         }
         auto pet = app.sprite_.image();
-        graphics.DrawImage(&pet, app.origin_.x - area.left, app.origin_.y - area.top,
-                           app.sprite_.width(), app.sprite_.height());
+        graphics.DrawImage(&pet, left, top, side, side);
     }
-    capture(name, preview);
+    // A window behind the pet makes its antialiased outline fully opaque.
+    // Verify solid sprite pixels at the expected location in the composite;
+    // individual sprite exports still require both clear and soft alpha.
+    require(left >= 0 && top >= 0 && left + side <= preview.width() && top + side <= preview.height(),
+            "window preview outside work area");
+    int matched = 0;
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        const auto p = app.sprite_.pixels()[y * side + x];
+        const auto q = preview.pixels()[(top + y) * preview.width() + left + x];
+        if (p.a == 255 && !std::memcmp(&p, &q, sizeof(Pixel))) ++matched;
+    }
+    require(matched > side * side / 12, "missing pet in window preview");
+    savePng(preview, output / name, false);
+    ++evidence.pngs;
 }
 
 void SelfTest::windows() {

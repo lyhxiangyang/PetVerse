@@ -66,7 +66,8 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
         const auto y = driver.frame().y;
         driver.tick(200);
         const auto f = driver.frame();
-        check(!driver.support() && flying(f.action) && f.next_ms && f.y == y, reason);
+        check(!driver.support() && flying(f.action) && f.next_ms && f.y == y &&
+                  driver.delay() == f.next_ms, reason);
         driver.tick(300);
         check(driver.frame().y > y, "window loss did not advance the fall");
         ++result.losses;
@@ -102,6 +103,11 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     driver.tick(250);
     check(driver.frame().action == 3 && std::abs(driver.frame().x - dropX) > 10 &&
               driver.support() == ledgeId, "manual window walk");
+    const double x = driver.frame().x;
+    driver.command(Command::Run);
+    driver.tick(125);
+    check(driver.frame().action == 18 && std::abs(std::abs(driver.frame().x - x) - 25) < 1 &&
+              driver.support() == ledgeId, "manual window run");
     driver.command(Command::Stand);
 
     list = {};
