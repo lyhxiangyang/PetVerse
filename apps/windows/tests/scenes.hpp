@@ -243,6 +243,16 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     check(perched(-540, -390) && driver.frame().action == pose && driver.frame().paused,
           "moving a window interrupted the paused pose");
     driver.scene(L"window-moved.png", list);
+    driver.perform(shows[1]);
+    normal();
+    driver.tick(250);
+    check(perched(dropX, -360) && driver.frame().action == 22 && driver.frame().paused,
+          "paused manual wash did not follow the window");
+    list = {};
+    list.add(ledgeId, {-1170, -585, -135, -117}, work, scale);
+    driver.tick(1250);
+    check(perched(-540, -390) && !driver.frame().next_ms && driver.frame().paused,
+          "manual wash changed the paused window");
     driver.command(Command::Open);
     normal();
     driver.tick(200);

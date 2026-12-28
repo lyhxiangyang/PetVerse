@@ -199,9 +199,10 @@ PointerSample App::readPointer() {
 }
 
 bool App::pendingHighFive() const {
-    // Preserve a hit in the last part of the invitation while Windows gives
-    // the user a chance to double-click. Geometry checks still run on a ledge.
-    return gesture_.waiting() && frame_.action == 21 && frame_.tile == starts[20] + 5;
+    // Preserve the pose that was clicked until a double-click is ruled out.
+    // A tap before the paw goes up is a pat, even if its timer expires later.
+    // A late hit stays valid. Geometry checks still run on a ledge.
+    return gesture_.waiting() && frame_.action == 21;
 }
 
 Time App::nextWake(Time current) const {
@@ -279,8 +280,12 @@ bool App::hit(Point point) const {
     return hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y);
 }
 
-void App::leaveHover() {
-    if (hover_.leave()) core_.event(Command::Leave);
+void App::leaveHover(bool resume) {
+    if (!hover_.leave()) return;
+    core_.event(Command::Leave);
+    // A genuine leave can re-enable nearby motion. Arm its first interval on
+    // this message, without polling now or waiting for the next idle tile.
+    if (resume && !suspended_ && !inMenu_ && !gesture_.held()) step(true);
 }
 
 void App::hover(Point point, WPARAM buttons) {
@@ -291,7 +296,7 @@ void App::hover(Point point, WPARAM buttons) {
         return;
     }
     if (!hit(point)) {
-        leaveHover();
+        leaveHover(true);
         return;
     }
     if (!canHover(frame_.action) || !frame_.adopted || frame_.paused || frame_.reduced || inMenu_ ||
@@ -645,7 +650,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         else hover(clientToScreen(window, lp), wp);
         return 0;
     case WM_MOUSELEAVE:
-        leaveHover();
+        leaveHover(true);
         return 0;
     case WM_LBUTTONUP:
         release(clientToScreen(window, lp));

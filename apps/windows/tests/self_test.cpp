@@ -277,8 +277,10 @@ void SelfTest::hover() {
     mouse(body);
     require(app.frame_.action != 17 && app.frame_.mood == mood && !app.feedback_ &&
                 !app.gesture_.held() && app.panel_.view() == View::Hidden, "hover became an interaction");
+    const auto before = samples();
     send(WM_MOUSELEAVE);
-    require(!app.hover_.inside(), "hover latch after leave");
+    require(!app.hover_.inside() && pointerWake() == 180 && delay() <= 180 && samples() == before,
+            "leave did not promptly re-arm the pointer clock");
     mouse({body.x + 2, body.y});
     require(app.frame_.action != 17, "immediate re-entry bypassed cooldown");
     send(WM_MOUSELEAVE);
@@ -420,6 +422,12 @@ void SelfTest::falling() {
         require(f.next_ms, "floor timer stopped unexpectedly");
         if (elapsed <= 299000)
             require(f.action != 3 && f.action != 18 && f.x == start && f.y == 624, "drag cooldown");
+        if (elapsed == 30000) {
+            app.step();
+            command(Command::Roll);
+            require(frame().action == 24, "manual roll during drag cooldown");
+            continue;
+        }
         if (!evidence.activity && ((f.action >= 9 && f.action <= 11) || f.action == 16 ||
                                    f.action == 19 || (f.action >= 22 && f.action <= 26)))
             evidence.activity = elapsed;
@@ -745,6 +753,15 @@ void SelfTest::performances() {
     send(WM_MOUSELEAVE);
 
     evidence.performanceTiles = test::performances(*this);
+    perform(test::shows[0]);
+    tick(320);
+    require(frame().tile == 154, "expected a tap before the invitation");
+    const auto early = grip();
+    pointer(WM_LBUTTONDOWN, early, 10);
+    pointer(WM_LBUTTONUP, early, 20);
+    tick(485);
+    send(WM_TIMER, clickTimer);
+    require(frame().action == 4 && app.feedback_, "tap before the raised paw scored a high-five");
     perform(test::shows[3]);
     mouse(grip());
     tick(300);

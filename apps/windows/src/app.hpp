@@ -76,7 +76,7 @@ class App {
     void pat();
     bool hit(Point point) const;
     void hover(Point point, WPARAM buttons);
-    void leaveHover();
+    void leaveHover(bool resume = false);
     void press(Point point);
     void move(Point point);
     void release(Point point);
