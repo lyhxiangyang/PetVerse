@@ -44,10 +44,10 @@ export function cut(src, [left, top, right, bottom], scale, dx, dy) {
   return out
 }
 
-export function ground(src) {
+export function ground(src, maxShift = 3) {
   let y = 255
   while (y && !src.data.subarray(y * 1024, (y + 1) * 1024).some((v, i) => i % 4 === 3 && v >= 128)) --y
-  assert(Math.abs(250 - y) <= 3, 'unregistered ground pose')
+  assert(Math.abs(250 - y) <= maxShift, 'unregistered ground pose')
   return place(src, 0, 0, 0, 250 - y)
 }
 

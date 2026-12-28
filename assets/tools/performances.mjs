@@ -1,7 +1,7 @@
 // One-shot performances. Coordinates and timing below are local to a single
 // 256 px cell. No motion of the native window is needed for these actions.
 import { band, bend, cut, glint, ground, ramp, sheet, turn } from './layers.mjs'
-import { over, place, stitch } from './motion.mjs'
+import { over, stitch } from './motion.mjs'
 import { surface } from './png.mjs'
 
 const beats = draw => Array.from({ length: 12 }, (_, i) => draw(i))
@@ -94,12 +94,6 @@ function yawn(sit) {
 
 // Move the contact point from hip to shoulder to back and onto the opposite
 // shoulder. Work above the baseline to allow room for the change of support.
-function settle(frame) {
-  let line = 255
-  while (line && !frame.data.subarray(line * 1024, (line + 1) * 1024).some((a, i) => i % 4 === 3 && a >= 128)) line--
-  return place(frame, 0, line, 0, 250)
-}
-
 function roll(sit) {
   const poses = sheet('roll.png', 1312, 1199)
   const lean = cut(poses, [0, 0, 628, 555], .371, 10, 21)
@@ -128,7 +122,7 @@ function roll(sit) {
       const [a, b] = turn(u, v, hip, 149, kick * foot)
       return turn(a, b, pose === right ? 173 : 78, 113, -kick * ear)
     })
-    return settle(frame)
+    return ground(frame, 64)
   })
 }
 

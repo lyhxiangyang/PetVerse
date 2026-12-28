@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { decode, surface, tile } from '../tools/png.mjs'
 import { finalize, render } from '../tools/pack.mjs'
+import { newActions } from '../tools/curiosity.mjs'
+import { performances } from '../tools/performances.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))
@@ -272,9 +274,14 @@ function landmark(index, left, top, right, bottom, match) {
   return { count, x: sx / count, y: sy / count }
 }
 
+const peach = (r, g, b) => r > 192 && r - g > 34 && b > 110 && r - b > 23 && g < b + 18
+const amber = (r, g, b) => r > 136 && r < 230 && g > 59 && b < 76 && r > g + 45
+const violet = (r, g, b) => b > r + 20
+const lilac = (r, g, b) => r > 170 && b > 190 && b - r > 15 && r - g > 15
+const tongue = (r, g, b) => r > 185 && r - g > 65 && b > 97 && b - g > 10
+const gold = (r, g, b) => r > 229 && g > 140 && r - b > 70 && g - b > 40
+
 test('front poses keep their pads planted, loaf stays awake and hover perks both ears before tilting', () => {
-  const amber = (r, g, b) => r > 136 && r < 230 && g > 59 && b < 76 && r > g + 45
-  const violet = (r, g, b) => b > r + 20
   for (let i = 95; i < 119; ++i) {
     const loaf = i >= 103 && i < 111
     const rest = loaf ? 103 : 95
@@ -332,7 +339,6 @@ test('chase follows a high target with both paws, cups them, then recovers to th
   const target = { x: 265, y: 44 }
   const distance = pad => Math.hypot(target.x - pad.x, target.y - pad.y)
   const pink = (r, g, b) => r > 195 && r - g > 30 && b > 118 && b > g && r - b > 17
-  const gold = (r, g, b) => r > 229 && g > 140 && r - b > 70 && g - b > 40
   const forehead = i => landmark(i, 145, 15, 240, 170, gold)
   assert(forehead(137).y > forehead(135).y + 30, 'lower the head to load the jump')
   assert(forehead(139).y < forehead(137).y - 70, 'look up on take-off')
@@ -357,6 +363,94 @@ test('chase follows a high target with both paws, cups them, then recovers to th
     }
   }
   assert(frames[150].data.equals(frames[0].data))
+})
+
+// Sample the same anatomical landmarks on the presets used for reduced motion.
+// No desktop state, pointer data or native rendering is needed to do this.
+test('high five raises a front pad to eye level before the invitation, then beams on contact', () => {
+  const paw = i => landmark(i, 161, 79, 220, 185, peach)
+  const eyes = i => landmark(i, 65, 90, 163, 125, amber)
+  assert(paw(151).count < 100)
+  for (let i = 153; i < 156; ++i) assert(paw(i).y > paw(i+1).y + 5)
+  assert(paw(156).count > 300 && Math.abs(paw(156).y - eyes(156).y) < 12)
+  assert(eyes(156).count > 90 && eyes(157).count === 0)
+  assert(paw(161).y > paw(156).y + 25 && paw(162).count < 100)
+  for (let i = 151; i <= 174; ++i) {
+    const seat = im => im.data.subarray(192 * 256 * 4)
+    assert(seat(frames[95]).equals(seat(frames[i])), 'fixed hind paws on tile ' + i)
+  }
+})
+
+test('wash licks the forepaws and presses both ears down while covering both eyes', () => {
+  assert(landmark(164, 108, 119, 140, 155, tongue).count > 70)
+  for (const [left, right] of [[28, 75], [179, 226]]) {
+    const ear = i => landmark(i, left, 26, right, 73, violet).count
+    assert(ear(165) > 550 && ear(167) === 0 && ear(168) > 200 && ear(169) === 0 && ear(171) > 550)
+  }
+  // Stay below the forehead freckles on the bowed head.
+  for (const [left, right] of [[77, 115], [136, 174]]) {
+    assert(landmark(164, left, 114, right, 142, amber).count > 24)
+    assert(landmark(169, left, 114, right, 142, lilac).count > 400)
+    assert.equal(landmark(169, left, 114, right, 142, amber).count, 0)
+  }
+})
+
+test('stretch sends both front paws along the floor and opens a large pink yawn', () => {
+  const near = i => landmark(i, 143, 218, 195, 251, peach)
+  const far = i => landmark(i, 204, 218, 251, 251, peach)
+  const mouth = i => landmark(i, 144, 112, 213, 197, tongue)
+  assert(near(178).x + 24 < near(181).x && far(178).x + 10 < far(181).x)
+  assert(near(181).count > 175 && far(181).count > 225)
+  assert(mouth(179).count < 60 && mouth(181).count > 440 && !mouth(183).count)
+})
+
+test('roll turns over a pale belly and four pink soles, then regains the seat', () => {
+  for (const [left, top, right, bottom] of [
+    [30, 107, 89, 170], [158, 107, 210, 170], [40, 43, 114, 106], [121, 43, 194, 106]
+  ]) {
+    assert(landmark(193, left, top, right, bottom, peach).count > 400)
+  }
+  assert(landmark(193, 92, 80, 142, 147, lilac).count > 1000)
+  assert(landmark(193, 75, 188, 155, 250, gold).count > 1100, 'upside-down horns')
+  for (const i of [162, 174, 186, 198, 210]) assert(frames[i].data.equals(frames[95].data))
+})
+
+test('flutter reaches above, out and down on both sides and lifts the feet inside the cell', () => {
+  for (const [left, right] of [[16, 54], [202, 240]]) {
+    const high = i => landmark(i, left, 33, right, 95, violet).count
+    const low = i => landmark(i, left, 160, right, 207, violet).count
+    assert(high(202) > 400 && low(204) > 600 && high(206) > 650 && low(207) > 400)
+    assert(landmark(205, left, 96, right, 139, violet).count > 500)
+  }
+  assert(!landmark(205, 0, 215, 256, 251, () => true).count)
+})
+
+test('sneeze tips up, snaps forward, sprays gold across the chest, then stares', () => {
+  const mouth = i => landmark(i, 123, 62, 193, 201, tongue)
+  const stars = i => landmark(i, 86, 185, 190, 243, gold)
+  assert(mouth(216).y + 80 < mouth(217).y)
+  assert(!stars(216).count && stars(217).count > 600 && stars(219).count > 340 && !stars(221).count)
+  assert(stars(217).x > stars(218).x && stars(218).x > stars(219).x)
+  assert(stars(217).y < stars(219).y && landmark(222, 84, 65, 195, 131, amber).count > 100)
+})
+
+test('only the two short bursts change colors and neither adds a single hit pixel', () => {
+  const source = decode(readFileSync(new URL('../source/poses.png', import.meta.url)))
+  const front = newActions(source)
+  const unlit = performances(front[0], front[5], false)
+  const changed = []
+  for (const [offset, frame] of unlit.entries()) {
+    const index = 151 + offset
+    const a = finalize(frame, 'unlit ' + index).data
+    const b = frames[index].data
+    if (a.equals(b)) continue
+    changed.push(index)
+    for (let p = 0; p < a.length; p += 4) {
+      if (a.readUInt32LE(p) === b.readUInt32LE(p)) continue
+      assert(a[p+3] === 255 && b[p+3] === 255, 'changed alpha or transparent fur on tile ' + index)
+    }
+  }
+  assert.deepEqual(changed, [157, 158, 159, 160, 217, 218, 219, 220])
 })
 
 test('distinct motion within each action, stable held head and a full wingbeat', () => {
