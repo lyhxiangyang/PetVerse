@@ -1,6 +1,7 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
-#include "../scenes.hpp"
+#include "../transitions.hpp"
 #include <bitset>
+#include <fstream>
 #include <iostream>
 #include <memory>
 
@@ -36,7 +37,7 @@ public:
         PvFrame f{};
         check(!pv_step(core_.get(), elapsed, &f), "pv_step");
         checkFrame(f);
-        seen_.set(f.action - 1);
+        if (!transition(f.tile)) seen_.set(f.action - 1);
         return f;
     }
     void tick(Time elapsed) {
@@ -108,6 +109,9 @@ public:
         return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()), support() != 0);
     }
     const PvFrame& frame() const { return frame_; }
+    void enter() { command(Command::Hover); }
+    void leave() { command(Command::Leave); }
+    std::vector<Pixel> sprite() const { return {}; }
     void scene(const wchar_t*, const WindowSnapshot&) const {
         std::cout << "support=" << support() << " x=" << frame_.x << " y=" << frame_.y << '\n';
     }
@@ -124,6 +128,7 @@ void touches(Driver& driver) {
             driver.tick(350);
             for (const auto& zone : front) {
                 driver.command(Command::Sit);
+                original(driver, 15);
                 const auto f = driver.frame();
                 const int side = scale.pixels(f.size);
                 const auto p = zone.local(side, left);
@@ -135,6 +140,7 @@ void touches(Driver& driver) {
                 check(event == zone.event, "zone press did not use local coordinates");
                 driver.command(*event);
                 check(driver.frame().action == zone.action, "wrong zone action");
+                original(driver, zone.action);
                 ++clicks;
             }
         }
@@ -149,6 +155,7 @@ void actions(Driver& driver) {
     const auto mood = driver.frame().mood;
     driver.command(Command::Hover);
     check(driver.frame().action == 17 && driver.frame().mood == mood, "hover");
+    original(driver, 17);
     driver.command(Command::Leave);
     driver.command(Command::Sit);
     check(driver.frame().action == 15, "front sit");
@@ -176,9 +183,22 @@ void actions(Driver& driver) {
 
 } // namespace pv::test
 
-int main() {
+int main(int argc, char** argv) {
     try {
         pv::WindowSnapshot list;
+        {
+            pv::test::Driver transitionDriver(list);
+            pv::test::Timeline timeline;
+            for (const int size : {96, 104})
+                pv::test::transitions(transitionDriver, list, timeline, size);
+            timeline.layout();
+            if (argc == 2) {
+                std::ofstream output(argv[1]);
+                timeline.write(output);
+            }
+            std::cout << timeline.samples.size() << " transition samples, " << timeline.height
+                      << " sequences at 96pt, all 8 transition tiles at 96/104pt" << std::endl;
+        }
         pv::test::Driver driver(list);
         pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);

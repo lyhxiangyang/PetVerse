@@ -43,15 +43,22 @@ final class Artwork {
             let code, start, count, fps: Int
             let loop: Bool
         }
+        struct Transition: Decodable, Equatable {
+            let id: String
+            let start, count, fps: Int
+        }
         let id, version, facing, hit: String
         let schema, cell, columns, rows, baseline: Int
         let cellMap: [Int]
         let actions: [Action]
+        let transitions: [Transition]
 
         @MainActor func validate() throws {
-            guard schema == 2, id == "H.starmoon", version == "0.4.0",
+            guard schema == 2, id == "H.starmoon", version == "0.4.1",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 27, baseline == 250,
+                  cell == 256, columns == 8, rows == 28, baseline == 250,
+                  transitions == [.init(id: "settle", start: 223, count: 4, fps: 24),
+                                  .init(id: "turn", start: 227, count: 4, fps: 24)],
                   cellMap.count == Artwork.tileCount,
                   cellMap.enumerated().allSatisfy({ tile, physical in
                       (0..<(columns * rows)).contains(physical) && physical == pv_physical_tile(UInt32(tile))
@@ -59,7 +66,7 @@ final class Artwork {
                   actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
-            for (index, action) in actions.sorted(by: { $0.code < $1.code }).enumerated() {
+            for (index, action) in actions.enumerated() {
                 let clip = Artwork.clips[index]
                 guard action.id == clip.id, action.code == index + 1,
                       action.start == clip.tiles.lowerBound, action.count == clip.tiles.count,
@@ -83,7 +90,8 @@ final class Artwork {
         ("idle.yawn", 175..<187, 8, false), ("play.roll", 187..<199, 8, false),
         ("h.flutter", 199..<211, 12, false), ("h.sneeze", 211..<223, 12, false)
     ]
-    static let tileCount = clips.last!.tiles.upperBound
+    static let transitionTiles = clips.last!.tiles.upperBound..<231
+    static let tileCount = transitionTiles.upperBound
     let portrait: NSImage
     private let atlas: CGImage
     private let cellMap: [Int]
@@ -124,10 +132,15 @@ final class Artwork {
         return try Artwork(directory: root.appendingPathComponent("starmoon"))
     }
 
-    static func tile(for frame: PvFrame) -> Int {
+    /// 动作编号决定交互。显示格与朝向由核心逐帧给出，过渡期间也只取这一张。
+    static func tile(for frame: PvFrame) -> Int? {
         let index = Int(frame.action) - 1
-        guard clips.indices.contains(index), clips[index].tiles.contains(Int(frame.tile)) else { return 0 }
-        return Int(frame.tile)
+        let tile = Int(frame.tile)
+        guard clips.indices.contains(index), frame.facing_left <= 1 else { return nil }
+        if transitionTiles.contains(tile) {
+            return frame.reduced == 0 && frame.next_ms > 0 ? tile : nil
+        }
+        return clips[index].tiles.contains(tile) ? tile : nil
     }
 
     func sprite(tile: Int, pixels: Int) -> Sprite? {

@@ -17,11 +17,11 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[223];
+static unsigned char seen[231];
 
 static void test_atlas_helpers(void) {
     uint32_t next = 0;
-    for (uint32_t tile = 0; tile < 223; ++tile) {
+    for (uint32_t tile = 0; tile < 231; ++tile) {
         switch (tile) {
             case 46: assert(pv_physical_tile(tile) == 0); break;
             case 150: case 162: case 174: case 186: case 198: case 210:
@@ -32,8 +32,8 @@ static void test_atlas_helpers(void) {
         if (tile < 95 || tile > 118)
             assert(pv_touch_event(tile, 0, .5, .44) == 1);
     }
-    assert(next == 216);
-    assert(pv_physical_tile(223) == UINT32_MAX);
+    assert(next == 224);
+    assert(pv_physical_tile(231) == UINT32_MAX);
     assert(pv_physical_tile(UINT32_MAX) == UINT32_MAX);
 
     for (uint32_t tile = 95; tile <= 118; ++tile) {
@@ -54,6 +54,11 @@ static void test_atlas_helpers(void) {
         for (int y = 0; y < 100; ++y)
             for (int x = 0; x < 100; ++x)
                 assert(pv_touch_event(tile, 0, .01 * x, .01 * y) != 29);
+    for (uint32_t tile = 223; tile <= 230; ++tile)
+        for (uint32_t side = 0; side < 2; ++side)
+            for (int y = 0; y < 100; ++y)
+                for (int x = 0; x < 100; ++x)
+                    assert(pv_touch_event(tile, side, .01 * x, .01 * y) == 1);
     assert(pv_touch_event(95, 1, NAN, .55) == 1);
     assert(pv_touch_event(103, 0, .50, INFINITY) == 1);
     assert(pv_touch_event(111, 0, 1., .60) == 1);
@@ -67,7 +72,13 @@ static PvFrame read_frame(void *s, uint32_t ms) {
                                      199, 211, 223};
     assert(pv_step(s, ms, &f) == 0);
     assert(f.action >= 1 && f.action <= 26);
-    assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
+    if (f.tile >= 223) {
+        assert(f.tile < 231 && !f.reduced && f.next_ms && f.next_ms <= 42);
+        assert(f.action == 1 || f.action == 3 || f.action == 4 ||
+               (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) || f.action >= 22);
+    } else {
+        assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
+    }
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     if (f.adopted) seen[f.tile] = 1;
     return f;
@@ -83,16 +94,20 @@ static void sample(void *s, uint32_t action, int count, uint32_t interval) {
 static void test_motion(void *s) {
     PvFrame f;
     pv_event(s, 4);
+    assert(read_frame(s, 167).tile == 0);
     sample(s, 1, 4, 250);
     pv_event(s, 3);
+    assert(read_frame(s, 167).tile == 95);
     sample(s, 15, 8, 250);
     pv_event(s, 14);
     sample(s, 17, 8, 125);
     pv_event(s, 15);
     assert(read_frame(s, 125).action == 15);
     pv_event(s, 16);
+    read_frame(s, 32);
     sample(s, 18, 8, 42);
     pv_event(s, 2);
+    read_frame(s, 42);
     sample(s, 3, 10, 42);
     pv_event(s, 1);
     sample(s, 4, 17, 42);
@@ -190,6 +205,106 @@ static void test_motion(void *s) {
     assert(pv_reply(s, 0, reply, sizeof reply));
     sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
+}
+
+/* 按两种尺寸、两个朝向检查 4 拍与落点。静止时同一时刻重读不能推进。 */
+static PvFrame transition_strip(void *s, uint32_t action, uint32_t first, uint32_t last) {
+    static const uint32_t beats[] = {42, 42, 41, 42};
+    const PvFrame origin = read_frame(s, 0);
+    PvFrame f = origin;
+    for (uint32_t i = 0; i < 4; ++i) {
+        const uint32_t tile = first < last ? first + i : first - i;
+        assert(f.action == action && f.tile == tile && f.next_ms == beats[i]);
+        assert(f.x == origin.x && f.y == origin.y && f.facing_left == origin.facing_left);
+        assert(read_frame(s, 0).tile == tile);
+        f = read_frame(s, beats[i] - 1);
+        assert(f.tile == tile && f.next_ms == 1);
+        f = read_frame(s, 1);
+    }
+    return f;
+}
+
+static void test_transitions(uint32_t size, uint32_t left) {
+    const double floor_y = 720 - size;
+    const PvWindow perch = {35, 100, 360, 900, 600};
+    void *s = pv_open(":memory:");
+    assert(s && !pv_adopt(s, "星月"));
+    pv_bounds(s, 0, 0, 1000, 720);
+    pv_event(s, size == 96 ? 7 : 8);
+    pv_drag(s, left ? 1000 - size : 0, 200);
+    pv_release_2d(s, 0, 0);
+    assert(read_frame(s, 0).facing_left == left);
+    pv_windows(s, &perch, 1);
+    pv_drag(s, 420, perch.top - size * 250.0 / 256);
+    pv_release(s, 0);
+    assert(pv_support(s) == perch.id && read_frame(s, 0).tile == 42);
+    assert(read_frame(s, 183).tile == 230);
+    PvFrame f = transition_strip(s, 8, 230, 227);
+    assert(f.action == 15 && f.tile == 95 && f.facing_left == left);
+    pv_event(s, 4);
+    assert(transition_strip(s, 1, 227, 230).tile == 0);
+    pv_event(s, 3);
+    f = transition_strip(s, 15, 230, 227);
+    assert(f.tile == 95);
+    for (uint32_t age = 0; f.action != 16;) {
+        assert(f.next_ms && age < 60000 && !f.reduced);
+        age += f.next_ms;
+        f = read_frame(s, f.next_ms);
+    }
+    assert(transition_strip(s, 16, 223, 226).tile == 103);
+    pv_event(s, 3);
+    assert(transition_strip(s, 15, 226, 223).tile == 95);
+
+    /* 过渡按下沿用抚摸，不能把刚刚站起的身体判成分区点击。 */
+    pv_event(s, 4);
+    f = read_frame(s, 100);
+    assert(f.tile == 229);
+    pv_event(s, 3);
+    assert(read_frame(s, 0).tile == f.tile && read_frame(s, 25).tile == 228);
+    const uint32_t click = pv_touch_event(f.tile, left, .5, .44);
+    assert(click == 1);
+    pv_event(s, click);
+    assert(read_frame(s, 0).action == 4 && read_frame(s, 699).tile == 24);
+    assert(read_frame(s, 1).tile == 230);
+    pv_windows(s, NULL, 0);
+    assert(!pv_support(s) && read_frame(s, 0).tile == 30);
+    pv_drag(s, 420, floor_y);
+    assert(read_frame(s, 0).tile == 25);
+    pv_release(s, 0);
+    assert(read_frame(s, 350).tile == 95);
+
+    /* 折返前后按建议间隔推进，穿过 228 才换朝向。 */
+    const double speed = size * 5.0 / 6 * 2.5;
+    const double x = left ? .6 * speed : 1000 - size - .6 * speed;
+    pv_drag(s, x, floor_y);
+    pv_release(s, 0);
+    assert(read_frame(s, 350).tile == 95);
+    pv_event(s, 16);
+    f = read_frame(s, 0);
+    uint32_t turns = 0;
+    for (uint32_t age = 0; age < 1000;) {
+        const PvFrame prev = f;
+        assert(prev.action == 18 && prev.next_ms && prev.next_ms <= 16);
+        age += prev.next_ms;
+        f = read_frame(s, prev.next_ms);
+        const double dx = speed * (.6 - fabs(.6 - age * .001));
+        assert(age <= 1000 && fabs(f.x - (left ? x - dx : x + dx)) < 1e-8);
+        if (prev.facing_left != f.facing_left) {
+            assert(prev.tile == 228 && f.tile == 228);
+            ++turns;
+        }
+        if (prev.tile < 223 && f.tile >= 223)
+            assert(prev.tile != 121 && prev.tile != 125 && prev.tile != 126);
+    }
+    assert(turns == 1 && f.tile == 230 && f.action == 15);
+    pv_event(s, 9);
+    pv_event(s, 5);
+    f = read_frame(s, 0);
+    assert(f.tile == 95 && !f.next_ms && !pv_pointer_delay(s));
+    pv_event(s, 10);
+    pv_event(s, 6);
+    assert(read_frame(s, 0).tile == 95);
+    pv_close(s);
 }
 
 static void test_inertia(void) {
@@ -528,6 +643,9 @@ int main(void) {
     assert(read_frame(s, 0).action == 4);
     pv_event(s, 8);
     pv_event(s, 9);
+    pv_drag(s, -500, 616);
+    pv_release(s, 0);
+    assert(read_frame(s, 0).tile == 46);
     f = read_frame(s, UINT32_MAX);
     assert(f.reduced && f.size == 104 && f.y == 616 && !f.next_ms);
     pv_event(s, 11);
@@ -562,7 +680,11 @@ int main(void) {
     test_perform();
     test_touches();
     test_inertia();
+    for (uint32_t side = 0; side < 2; ++side) {
+        test_transitions(96, side);
+        test_transitions(104, side);
+    }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 OK (17 functions, 26 actions, 223 tiles, 12 replies)");
+    puts("C ABI v1 OK (17 functions, 26 actions, 223 + 8 logical tiles, 224 physical tiles, 12 replies)");
     return 0;
 }

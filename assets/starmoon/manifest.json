@@ -1,10 +1,10 @@
 {
   "schema": 2,
   "id": "H.starmoon",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "cell": 256,
   "columns": 8,
-  "rows": 27,
+  "rows": 28,
   "cellMap": [
     0,
     1,
@@ -228,7 +228,15 @@
     212,
     213,
     214,
-    215
+    215,
+    216,
+    217,
+    218,
+    219,
+    220,
+    221,
+    222,
+    223
   ],
   "actions": [
     {
@@ -440,6 +448,20 @@
       "loop": false
     }
   ],
+  "transitions": [
+    {
+      "id": "settle",
+      "start": 223,
+      "count": 4,
+      "fps": 24
+    },
+    {
+      "id": "turn",
+      "start": 227,
+      "count": 4,
+      "fps": 24
+    }
+  ],
   "facing": "right",
   "baseline": 250,
   "hit": "alpha",
@@ -448,7 +470,7 @@
     "land": 350
   },
   "sha256": {
-    "atlas.png": "18949b7aa53aebafdad685ef20193717ee7bf8941d0c53bef9f76a3c439f15e7",
+    "atlas.png": "4ba9c214458fd7535de61044886e4eb4f7516bc595f05aea15579d49bc1b6290",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }

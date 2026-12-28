@@ -165,8 +165,7 @@ final class DesktopController: NSObject, PetInput {
             panel.setFrameOrigin(target.origin)
         }
         let pixels = Int((state.size * panel.backingScaleFactor).rounded())
-        let tile = Artwork.tile(for: state)
-        if let sprite = art.sprite(tile: tile, pixels: pixels) {
+        if let tile = Artwork.tile(for: state), let sprite = art.sprite(tile: tile, pixels: pixels) {
             if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
             pet.display(sprite: sprite, tile: UInt32(tile), left: state.facing_left != 0)
         }
@@ -269,8 +268,7 @@ final class DesktopController: NSObject, PetInput {
         }
         if due && !airborne { refreshWindows() }
         if pointerDue && pointerDeadline != nil { samplePointer() }
-        if time + 0.0005 >= (animationDeadline ?? .infinity) ||
-            prior.action != engine.frame.action || prior.tile != engine.frame.tile {
+        if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
         render(advancedAt: time)

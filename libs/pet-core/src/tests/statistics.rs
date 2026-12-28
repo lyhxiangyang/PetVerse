@@ -45,6 +45,12 @@ fn five_minute_activity_distribution_across_adoptions() {
             let mut num_plays = 0;
             for t in (DT..=300_000).step_by(DT as usize) {
                 let f = step(&mut p, DT);
+                if prev.action == 18 && f.action != 18 {
+                    assert!(
+                        !matches!(prev.tile, 121 | 125 | 126),
+                        "悬空收步 {seed} {t}ms"
+                    );
+                }
                 let dx = (f.x - prev.x).abs() / body(f.size);
                 assert!(f.x >= AREA.left && f.x <= AREA.end(f.size));
                 assert_eq!(f.y, AREA.floor(f.size));

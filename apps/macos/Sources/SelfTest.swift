@@ -62,6 +62,8 @@ final class SelfTest {
         let missing = Set(1...UInt32(Artwork.clips.count)).subtracting(test.observedActions)
         try test.expect(missing.isEmpty, "未实际触发动作 \(missing.sorted())")
         try test.exportLiveTiles()
+        // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
+        try test.testTransitions()
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
@@ -90,10 +92,23 @@ final class SelfTest {
 
     func observe(_ frame: PvFrame) throws {
         guard frame.hasPet else { return }
-        let index = Int(frame.action) - 1
-        try expect(Artwork.clips.indices.contains(index) && Artwork.clips[index].tiles.contains(Int(frame.tile)),
+        try expect(Artwork.tile(for: frame) == Int(frame.tile),
                    "动作 \(frame.action) 和图块 \(frame.tile) 不匹配")
         observedActions.insert(frame.action)
+    }
+
+    /// 只推进到本动作的首张原画，保留换姿前后的动作、帧号与截止时间检查。
+    func finishTransition(_ app: DesktopController, action: UInt32) throws {
+        let engine = app.engine
+        for _ in 0..<8 where Artwork.transitionTiles.contains(Int(engine.frame.tile)) {
+            try observe(engine.frame)
+            let frame = engine.frame
+            try expect(frame.action == action && app.pet.tile == frame.tile &&
+                       (1...42).contains(frame.next_ms) && engine.step(frame.next_ms), "过渡被打断或没有按期推进")
+            app.render()
+        }
+        try observe(engine.frame)
+        try expect(engine.frame.action == action && engine.frame.tile < 223, "未回到动作 \(action) 的原画")
     }
 
     private func testGeometryAndInput() throws {
@@ -186,7 +201,7 @@ final class SelfTest {
 
     private func settle(_ engine: Engine) throws {
         for _ in 0..<450 {
-            if engine.frame.idle { return }
+            if engine.frame.idle && engine.frame.tile < 223 { return }
             try expect(engine.step(16), "运动推进失败")
         }
         throw PetError.test("动作未回到待机")
@@ -294,6 +309,7 @@ extension SelfTest {
         let engine = app.engine
         app.trigger(.stand)
         try menu("坐下", on: app)
+        try finishTransition(app, action: 15)
         for _ in 0..<8 {
             try expect(engine.frame.action == 15, "坐下没有正面朝向")
             try sampleLiveTile(app)
@@ -377,6 +393,7 @@ extension SelfTest {
         app.settleClick(at: deadline + 0.001)
         try observe(engine.frame)
         try expect(engine.frame.action == 4 && app.gesture.deadline == nil, "单击未触发抚摸")
+        try finishTransition(app, action: 4)
         try export(app.pet, "pet-pat")
         try settle(engine)
         app.render()
@@ -584,31 +601,39 @@ extension SelfTest {
         // Hover, chasing and an invitation must never start on their own.
         var firstActivity: Int?
         var autonomous = Set<UInt32>()
-        let washAt = 101
-        for i in 1...14400 {
-            if i == washAt {
+        var idlePoses = Set<UInt32>()
+        let washAt = 12_500
+        var elapsed = 0
+        while elapsed < 1_800_000 {
+            if elapsed == washAt {
                 app.trigger(.wash)
                 try expect(engine.frame.action == 22, "手动放稳后的安静期不能表演")
             }
-            try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
+            // 保留原有的 125 毫秒检查点，中间遇到更早的换帧也要采样。
+            // 起身或俯身可能占用第一拍的大半，固定步长会漏掉扑星等动作的首格。
+            let delta = min(125 - elapsed % 125, Int(engine.frame.next_ms))
+            try expect(delta > 0 && engine.step(UInt32(delta)), "自主活动意外停表")
+            elapsed += delta
             let frame = engine.frame
             try expect(![2, 17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
-            if i <= 2392 {
+            if elapsed <= 299_000 {
                 try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - landedX) < 1 &&
                            frame.y == floor, "落稳后自行移动")
             }
-            if (22...26).contains(frame.action) && !(washAt..<washAt + 12).contains(i) {
-                if firstActivity == nil { firstActivity = i * 125 }
+            if (22...26).contains(frame.action) && !(washAt..<washAt + 1500).contains(elapsed) {
+                if firstActivity == nil { firstActivity = elapsed }
                 autonomous.insert(frame.action)
                 try observe(frame)
-            } else if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
-                if firstActivity == nil { firstActivity = i * 125 }
-                try observe(frame)
-                app.render()
-                try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
+            } else if (9...11).contains(frame.action) {
+                if firstActivity == nil { firstActivity = elapsed }
+                if frame.tile < 223 && idlePoses.insert(frame.action).inserted {
+                    try observe(frame)
+                    app.render()
+                    try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
+                }
             }
             if frame.action == 16 || frame.action == 19 {
-                if firstActivity == nil { firstActivity = i * 125 }
+                if firstActivity == nil { firstActivity = elapsed }
                 if frame.action == 16 && !observedActions.contains(16) {
                     let menu = NSMenu()
                     app.populate(menu, inMenuBar: false)
@@ -616,12 +641,11 @@ extension SelfTest {
                 }
                 try sampleLiveTile(app)
             }
-            if i >= 2392 && autonomous.count == 5 && observedActions.isSuperset(of: [9, 10, 11]) &&
-                liveTiles.count == 40 { break }
+            if elapsed >= 299_000 && autonomous.count == 5 && idlePoses.count == 3 && liveTiles.count == 40 { break }
         }
         try expect(autonomous == Set(22...26), "未在静置时实际观察到五种自主表演")
         facts["autonomous_performances"] = autonomous.sorted()
-        try expect(observedActions.isSuperset(of: [9, 10, 11, 16, 19]), "未观察到全部地面自主动作")
+        try expect(idlePoses == Set(9...11) && observedActions.isSuperset(of: [16, 19]), "未观察到全部地面自主动作")
         facts["first_floor_activity_ms"] = firstActivity
 
         let high = try grab(450, 90)

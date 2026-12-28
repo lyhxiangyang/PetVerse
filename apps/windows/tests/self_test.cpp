@@ -1,5 +1,5 @@
 #include "../src/app.hpp"
-#include "scenes.hpp"
+#include "transitions.hpp"
 #include <bitset>
 #include <fstream>
 #include <set>
@@ -106,16 +106,23 @@ unsigned checkTiles(const Assets& assets) {
             require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
                     "pointer visibility probe missed the body");
         }
-        if (i >= 95 && i <= 118) {
+        if ((i >= 95 && i <= 118) || transition(i)) {
             PvFrame pose{};
             pose.adopted = 1;
             pose.tile = i;
-            pose.action = i < 103 ? 15 : i < 111 ? 16 : 17;
+            pose.action = transition(i) || i < 103 ? 15 : i < 111 ? 16 : 17;
             for (const auto size : {96, 104, 144, 156}) {
                 std::vector<Pixel> body(size * size);
                 for (const bool left : {false, true}) {
                     pose.facing_left = left;
                     rasterize(assets.atlas, i, body.data(), size, left, false);
+                    if (transition(i)) {
+                        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+                            if (hasInk(body.data(), size, x, y))
+                                require(touchAt(pose, {x, y}, size) == Command::Pat, "transition zone");
+                        }
+                        continue;
+                    }
                     const auto testZone = [&](test::Touch point) {
                         const auto p = point.local(size, left);
                         require(hasInk(body.data(), size, p.x, p.y) && touchAt(pose, p, size) == point.event,
@@ -126,7 +133,7 @@ unsigned checkTiles(const Assets& assets) {
                 }
             }
         }
-        ++checked;
+        if (!transition(i)) ++checked;
     }
     require(assets.atlas.bytes() < physicalTiles * cell * cell * sizeof(Pixel), "atlas cache size");
     return checked;
@@ -134,10 +141,12 @@ unsigned checkTiles(const Assets& assets) {
 
 struct Evidence {
     std::bitset<actionCount> actions;
+    std::set<unsigned> transitions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
     test::Play play;
     unsigned performanceTiles = 0, touches = 0;
+    unsigned transitionTouches = 0;
     Time idle = 0, activity = 0;
     test::Trajectories paths{};
     bool hidden = true;
@@ -170,7 +179,8 @@ struct SelfTest {
         const auto& f = app.frame_;
         if (!f.adopted) return;
         test::checkFrame(f);
-        evidence.actions.set(f.action - 1);
+        if (transition(f.tile)) evidence.transitions.insert(f.tile);
+        else evidence.actions.set(f.action - 1);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
         const auto result = SendMessageW(app.pet_, message, wp, lp);
@@ -223,12 +233,17 @@ struct SelfTest {
     }
     void waitFor(unsigned action) {
         for (int n = 0; app.frame_.action != action && n < 400; ++n) tick();
-        require(app.frame_.action == action, "action timeout");
+        test::original(*this, action);
     }
     void adoption();
     void hover();
     void gestures();
     void zones();
+    void transitions();
+    void transitionTouches();
+    std::vector<Pixel> sprite() const;
+    void enter() { mouse(grip()); }
+    void leave() { send(WM_MOUSELEAVE); }
     void cursor(Point p, int code, bool hand);
     void interaction();
     void falling();
@@ -361,6 +376,115 @@ void SelfTest::cursor(Point p, int code, bool hand) {
             "WM_SETCURSOR disagreed with visible ink");
 }
 
+std::vector<Pixel> SelfTest::sprite() const {
+    const auto& f = frame();
+    const int side = app.screen_.scale.pixels(f.size);
+    require(app.sprite_.width() == side && app.sprite_.height() == side &&
+                app.origin_.x == app.screen_.scale.pixels(f.x) && app.origin_.y == app.screen_.scale.pixels(f.y),
+            "transition position or scale");
+    std::vector<Pixel> expected(side * side);
+    rasterize(app.assets_.atlas, f.tile, expected.data(), side, f.facing_left != 0, false);
+    const auto* shown = app.sprite_.pixels();
+    require(!std::memcmp(shown, expected.data(), expected.size() * sizeof(Pixel)), "stale or mixed sprite");
+    // 图板只取 96 点原尺寸的实际分层窗口位图。104 点在 150% 下逐像素核对。
+    if (side != 96) return {};
+    return {shown, shown + side * side};
+}
+
+void SelfTest::transitions() {
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    test::Timeline timeline;
+    for (const int size : {96, 104}) {
+        app.screen_ = size == 96 ? Monitor{nullptr, {-1000, -720, 0, 0}, {96}} :
+                                  Monitor{nullptr, test::work, test::scale};
+        test::transitions(*this, list, timeline, size);
+        transitionTouches();
+    }
+    app.testWindows_ = nullptr;
+    timeline.layout();
+    std::ofstream trace(output / L"transitions.csv");
+    timeline.write(trace);
+    constexpr int side = 96;
+    Surface board(timeline.width * side, timeline.height * side);
+    std::fill_n(board.pixels(), board.width() * board.height(), Pixel{});
+    for (const auto& sample : timeline.samples) {
+        if (!sample.row) continue;
+        require(sample.shot.pixels.size() == side * side, "missing transition pixels");
+        const int left = (sample.column - 1) * side, top = (sample.row - 1) * side;
+        for (int y = 0; y < side; ++y) {
+            std::copy_n(sample.shot.pixels.data() + y * side, side,
+                        board.pixels() + (top + y) * board.width() + left);
+        }
+    }
+    capture(L"transitions.png", board);
+}
+
+void SelfTest::transitionTouches() {
+    // 站立转回正坐的首格和末格。即使计时器还在队列中，按下也只认
+    // 当前可见的像素与分区；确认单击时可能早已坐稳。
+    const int side = app.sprite_.width();
+    const int size = static_cast<int>(frame().size);
+    for (const bool last : {false, true}) {
+        drop(last ? -size : -1000, -400);
+        drop(-540, -size);
+        waitFor(15);
+        command(Command::Stand);
+        test::original(*this, 1);
+        if (last) {
+            command(Command::Sit);
+            tick(84);
+        }
+        const auto* pixels = app.sprite_.pixels();
+        const std::vector<Pixel> previous(pixels, pixels + side * side);
+        if (last) tick(41);
+        else command(Command::Sit);
+        require(frame().tile == (last ? 227U : 230U) && frame().facing_left == unsigned(last),
+                "transition press timing or direction");
+        const auto shown = frame();
+        const auto* current = app.sprite_.pixels();
+        std::optional<Point> gained, lost, zone;
+        for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+            const auto index = y * side + x;
+            const Point point{app.origin_.x + x, app.origin_.y + y};
+            if (!current[index].a && previous[index].a >= 220) lost = point;
+            if (current[index].a < 220) continue;
+            if (!previous[index].a) gained = point;
+            if (pv_touch_event(95, shown.facing_left, (x + .5) / side, (y + .5) / side) == 28)
+                zone = point;
+        }
+        require(lost && gained && zone, "no changed silhouette or face point");
+        cursor(*lost, HTTRANSPARENT, false);
+        pointer(WM_LBUTTONDOWN, *lost, 0);
+        require(!app.gesture_.held(), "prior frame captured a transparent press");
+        cursor(*gained, HTCLIENT, true);
+        pointer(WM_LBUTTONDOWN, *gained, 0);
+        require(app.gesture_.held() && !delay(), "new edge missed a visible press");
+        send(WM_CAPTURECHANGED);
+        cursor(*zone, HTCLIENT, true);
+        pointer(WM_LBUTTONDOWN, *zone, shown.next_ms + 1);
+        require(frame().tile == shown.tile && app.gesture_.held() && !delay(), "press advanced display");
+        pointer(WM_LBUTTONUP, *zone, 10);
+        tick(490);
+        send(WM_TIMER, clickTimer);
+        const Point local{zone->x - app.origin_.x, zone->y - app.origin_.y};
+        require(app.gesture_.waiting() && frame().action == 15 && app.hit(*zone) &&
+                    touchAt(frame(), local, side) == Command::Face,
+                "transition fired early or did not become a face touch");
+        ++app.testTime_;
+        send(WM_TIMER, clickTimer);
+        require(frame().action == 4 && app.feedback_ && !app.gesture_.waiting(),
+                "used the new face zone instead of the pressed transition");
+        ++evidence.transitionTouches;
+        leave();
+        app.testTime_ += effectDuration;
+        send(WM_TIMER, effectTimer);
+        command(Command::Sit);
+        test::original(*this, 15);
+    }
+    app.testPointer_.reset();
+}
+
 void SelfTest::zones() {
     require(!GetClassLongPtrW(app.pet_, GCLP_HCURSOR) && app.hand_, "pet class forced a cursor");
     for (const int size : {96, 104}) {
@@ -381,6 +505,7 @@ void SelfTest::zones() {
             require(!app.gesture_.held(), "captured transparent down");
             for (const auto& zone : test::front) {
                 command(Command::Sit);
+                test::original(*this, 15);
                 const auto local = zone.local(side, left);
                 const Point p{app.origin_.x + local.x, app.origin_.y + local.y};
                 cursor(p, HTCLIENT, true);
@@ -410,6 +535,7 @@ void SelfTest::zones() {
     }
 
     command(Command::Sit);
+    test::original(*this, 15);
     const auto face = center();
     const Point belly{face.x, app.origin_.y + app.sprite_.height() * 2 / 3};
     cursor(face, HTCLIENT, true);
@@ -450,6 +576,7 @@ void SelfTest::zones() {
     // 按下时为抬头的下巴，松开时越过肚皮分界。计时结束时已重新坐好。
     tick(6100);
     command(Command::Sit);
+    test::original(*this, 15);
     const Point chin{center().x, app.origin_.y + static_cast<int>(app.sprite_.width() * .54) - 1};
     mouse(chin);
     tick(875);
@@ -539,6 +666,7 @@ void SelfTest::interaction() {
     tick(125);
     require(app.frame_.action == 18 && std::abs(std::abs(app.frame_.x - x) - 25) < 1,
             "manual run speed");
+    test::original(*this, 18);
     capture(L"run.png", app.sprite_);
     const auto stationary = center();
     mouse(stationary);
@@ -587,7 +715,7 @@ void SelfTest::falling() {
                            f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
                            f.action == 19 ? L"pounce.png" : nullptr;
         if (file && !captured.test(f.action - 1)) {
-            if (f.tile >= starts[f.action - 1] + 3) {
+            if (!transition(f.tile) && f.tile >= starts[f.action - 1] + 3) {
                 app.step();
                 observe();
                 capture(file, app.sprite_);
@@ -819,6 +947,7 @@ void SelfTest::chase() {
     tick(360);
     require(!pointerWake() && samples() == initial, "sampled while standing");
     command(Command::Sit);
+    test::original(*this, 15);
     app.testButtons_ = true;
     tick(180);
     app.testButtons_ = false;
@@ -919,6 +1048,7 @@ void SelfTest::highFive() {
 
 void SelfTest::performances() {
     command(Command::Sit);
+    test::original(*this, 15);
     const auto point = center();
     mouse(point);
     require(frame().action == 17 && app.hover_.inside(), "no initial hover for invitation");
@@ -941,6 +1071,7 @@ void SelfTest::performances() {
     click(Command::Dismiss);
     tick(6500);
     command(Command::Sit);
+    test::original(*this, 15);
     mouse({point.x + 1, point.y});
     require(frame().action == 17, "normal hover blocked during invitation cooldown");
     tick(1300);
@@ -948,6 +1079,7 @@ void SelfTest::performances() {
     send(WM_MOUSELEAVE);
     tick(39000);
     command(Command::Sit);
+    test::original(*this, 15);
     mouse({point.x + 2, point.y});
     tick(1200);
     require(frame().action == 21, "invitation did not re-arm after a new visit");
@@ -1019,6 +1151,16 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto checked = checkTiles(assets);
     Evidence evidence;
     Profiles profiles(core);
+    core.open(L":memory:");
+    {
+        App app(core, assets, true);
+        app.start();
+        SelfTest test{app, output, evidence};
+        test.click(Command::Adopt);
+        test.transitions();
+        require(evidence.transitions.size() == transitionTiles, "incomplete transition coverage");
+        evidence.actions.reset(); // 原有回归仍须独立覆盖全部 26 个动作。
+    }
     const auto file = profiles.root / L"星月档案.sqlite3";
     core.open(file);
     {
@@ -1064,7 +1206,12 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto& arc = evidence.paths.front();
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
            << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
-           << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
+           << R"(,"transition_tiles":)" << transitionTiles << R"(,"transition_seen":[)";
+    for (const auto tile : evidence.transitions) {
+        if (tile != actionTiles) report << ',';
+        report << tile;
+    }
+    report << R"(],"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
@@ -1079,6 +1226,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"playRounds":)" << evidence.play.rounds
            << R"(,"waveResponses":)" << evidence.play.waves
            << R"(,"zoneTouches":)" << evidence.touches
+           << R"(,"transitionTouches":)" << evidence.transitionTouches
            << R"(,"performanceTiles":)" << evidence.performanceTiles
            << R"(,"spreadMs":)" << arc.spread << R"(,"tossMs":)" << arc.duration
            << R"(,"glideSpeed":)" << arc.descent

@@ -11,8 +11,21 @@ inline void check(bool ok, const char* why) {
 }
 
 inline void checkFrame(const PvFrame& f) {
-    check(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
-              f.tile < starts[f.action], "action/tile mismatch");
+    check(validPose(f), "action/tile mismatch");
+}
+
+// 事件已切换行为，首张可见的动作原画可能在过渡之后才到达。
+// 沿现有时钟走到那一格，不能把过渡当作原画或跳过整段动作。
+template<class Driver>
+void original(Driver& driver, unsigned action) {
+    for (unsigned n = 0; n < 32 && transition(driver.frame().tile); ++n) {
+        const auto wake = driver.delay();
+        check(driver.frame().action == action && wake && wake <= driver.frame().next_ms,
+              "transition lost action or deadline");
+        driver.tick(wake);
+    }
+    checkFrame(driver.frame());
+    check(driver.frame().action == action && !transition(driver.frame().tile), "missing original pose");
 }
 
 struct Touch {
@@ -176,6 +189,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
         driver.command(Command::Find);
         driver.drop(-600, -size);
         driver.tick(350);
+        original(driver, 15);
         check(driver.frame().action == 15 && driver.pointerWake(), "placement disabled pointer");
         for (int i = 0; i < 8; ++i) sample(driver, 120, 8);
         check(driver.frame().action == 15 && driver.pointerWake() == 180, "stationary pointer");
@@ -211,6 +225,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
         list.add(ledgeId, narrow ? Area{-918, -540, -798, -72} : ledge, work, scale);
         driver.drop(dropX, -448);
         driver.tick(350);
+        original(driver, 15);
         for (int dy : {-12, -36, -58}) sample(driver, 120, dy);
         check(driver.frame().action == 2 && driver.support() == ledgeId, "unsafe leap instead of low swat");
         driver.tick(400);
@@ -221,6 +236,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
     list.add(ledgeId, ledge, work, scale);
     driver.drop(dropX, -448);
     driver.tick(350);
+    original(driver, 15);
     check(driver.support() == ledgeId, "chase ledge placement");
     const auto start = driver.frame();
     for (int dy : {-12, -36, -58}) sample(driver, 120, dy);
@@ -242,6 +258,7 @@ Play chase(Driver& driver, WindowSnapshot& list) {
 
     driver.command(Command::Find);
     driver.command(Command::Sit);
+    original(driver, 15);
     for (int dx : {-144, -122, -100}) sample(driver, dx, -32);
     check(driver.frame().action == 20 && driver.frame().facing_left, "return after ledge loss");
     return result; // 保留腾跃首帧，接下来用实际按下和拖放接管。
@@ -268,6 +285,7 @@ constexpr Show shows[]{
 template<class Driver>
 unsigned performances(Driver& driver) {
     driver.command(Command::Sit);
+    original(driver, 15);
     const auto home = driver.frame();
     unsigned seen = 0;
     for (const auto& show : shows) {

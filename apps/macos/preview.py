@@ -17,6 +17,10 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
+TRANSITIONS = [
+    {"id": "settle", "start": 223, "count": 4, "fps": 24},
+    {"id": "turn", "start": 227, "count": 4, "fps": 24},
+]
 
 
 class PreviewError(RuntimeError):
@@ -150,14 +154,22 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     sha_map = manifest.get("sha256")
     if manifest.get("id") != "H.starmoon" or not isinstance(manifest.get("actions"), list) or not isinstance(sha_map, dict):
         raise PreviewError("正式素材 manifest.json 不符合 H.starmoon 规范。")
-    if info.get("CFBundleShortVersionString") == "0.4.0":
-        # 旧版受管安装仍按原摘要识别。新包的逐帧映射由签名后的原生自测与共享头文件核对。
+    version = info.get("CFBundleShortVersionString")
+    if version in ("0.4.0", "0.4.1"):
+        # 只校验源包。升级时仍用原受管摘要识别目标，不要求旧应用含有新素材。
+        physical = 224 if version == "0.4.1" else 216
+        expected = list(range(physical))
+        expected.insert(46, 0)
+        for tile in range(150, 211, 12):
+            expected.insert(tile, 94)
         cells = manifest.get("cellMap")
-        if (manifest.get("version") != "0.4.0" or manifest.get("schema") != 2
-                or manifest.get("rows") != 27 or manifest.get("columns") != 8
-                or not isinstance(cells, list) or len(cells) != 223
-                or any(type(cell) is not int for cell in cells) or set(cells) != set(range(216))):
-            raise PreviewError("0.4.0 需要 223 个逻辑帧映射到 216 个物理格。")
+        if (manifest.get("version") != version or manifest.get("schema") != 2
+                or manifest.get("rows") != physical // 8 or manifest.get("columns") != 8
+                or cells != expected or any(type(cell) is not int for cell in cells)):
+            extra = "和 8 个过渡格" if version == "0.4.1" else ""
+            raise PreviewError(f"{version} 需要 223 个动作格{extra}按顺序映射到 {physical} 个物理格。")
+        if version == "0.4.1" and manifest.get("transitions") != TRANSITIONS:
+            raise PreviewError("0.4.1 需要完整的趴卧和转身过渡定义。")
     for fname in ("atlas.png", "portrait.png"):
         if not sha_map.get(fname) or _sha256(starmoon / fname) != sha_map[fname]:
             raise PreviewError(f"正式素材 {fname} 校验失败。")
@@ -192,9 +204,14 @@ def default_run_self_test(app_path: Path) -> None:
         report = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else None
         if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
-        if _read_plist(app_path).get("CFBundleShortVersionString") == "0.4.0" and (
+        version = _read_plist(app_path).get("CFBundleShortVersionString")
+        if version == "0.4.0" and (
                 report.get("atlas_frames") != 223 or report.get("physical_tiles") != 216):
             raise PreviewError("隔离自测未确认 223 个逻辑帧和 216 个物理格。")
+        if version == "0.4.1" and (
+                report.get("atlas_frames") != 223 or report.get("physical_tiles") != 224
+                or report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(223, 231))):
+            raise PreviewError("隔离自测未确认 223 个动作格、8 个实际播放的过渡格和 224 个物理格。")
 
 
 def default_is_app_running(target_app: Path) -> bool:

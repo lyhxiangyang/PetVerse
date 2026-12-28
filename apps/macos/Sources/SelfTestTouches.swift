@@ -90,6 +90,7 @@ extension SelfTest {
                 app.trigger(.pause)
                 for hit in Self.seated {
                     app.trigger(.sit)
+                    try finishTransition(app, action: 15)
                     try expect(app.pet.facingLeft == left && engine.frame.action == 15, "分区测试朝向错误")
                     let center = point(hit.u, hit.v), clear = point(0.02, 0.02)
                     let n = hand.count
@@ -118,6 +119,7 @@ extension SelfTest {
         }
 
         app.trigger(.sit)
+        try finishTransition(app, action: 15)
         // 跨越脸和肚子的边界，松手后姿势也发生变化。仍应按按下时的鼻脸回应。
         let boundary = try tap(point(0.5, 0.535), up: point(0.5, 0.545))
         engine.send(.stand)
@@ -126,6 +128,7 @@ extension SelfTest {
         try expect(engine.frame.action == 26, "松手位置或等待期间的新姿势覆盖了原分区")
 
         app.trigger(.sit)
+        try finishTransition(app, action: 15)
         let clear = point(0.02, 0.02), nose = point(0.5, 0.44)
         try mouse(.leftMouseDown, app, at: clear)
         try mouse(.leftMouseUp, app, at: clear)

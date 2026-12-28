@@ -2,17 +2,35 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
-const { schema, cell, columns, rows, actions, cellMap } = read('assets/starmoon/manifest.json');
-assert.deepEqual([schema, cell, columns, rows], [2, 256, 8, 27]);
+const { schema, id, version, cell, columns, rows, actions, transitions, cellMap } = read('assets/starmoon/manifest.json');
+assert.deepEqual([schema, id, version, cell, columns, rows], [2, 'H.starmoon', '0.4.1', 256, 8, 28]);
 assert.ok(Array.isArray(actions) && actions.length === 26);
-const frames = actions.reduce((sum, action) => sum + action.count, 0);
-assert.equal(frames, 223);
+// 动作格与过渡格分开计数。即使总数一致，也不能移动动作之间的分界。
+const starts = [0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103,
+  111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223];
+for (const [i, action] of actions.entries()) {
+  assert.deepEqual([action.code, action.start, action.count], [i + 1, starts[i], starts[i + 1] - starts[i]]);
+}
+const frames = starts.at(-1);
+assert.deepEqual(transitions, [
+  { id: 'settle', start: 223, count: 4, fps: 24 },
+  { id: 'turn', start: 227, count: 4, fps: 24 },
+]);
+const transitionTiles = transitions.flatMap(({ start, count }) =>
+  Array.from({ length: count }, (_, i) => start + i));
 const tiles = rows * columns;
 // 同时核对逻辑格顺序和复用目标，不能仅看取值范围或去重后的格数。
 const expected = Array.from({ length: tiles }, (_, i) => i);
 expected.splice(46, 0, 0);
 for (const tile of [150, 162, 174, 186, 198, 210]) expected.splice(tile, 0, 94);
 assert.deepEqual(cellMap, expected);
+
+function checkAtlas(report, actionFrames) {
+  assert.equal(actionFrames, frames);
+  assert.equal(report.physical_tiles, tiles);
+  assert.equal(report.transition_tiles, transitionTiles.length);
+  assert.deepEqual(report.transition_seen, transitionTiles);
+}
 
 if (process.platform === 'win32') {
   const files = globSync('dist/windows-test/*/report.json');
@@ -21,8 +39,7 @@ if (process.platform === 'win32') {
   assert.equal(report.passed, true);
   assert.equal(report.hidden, true);
   assert.equal(report.actions, actions.length);
-  assert.equal(report.tiles, frames);
-  assert.equal(report.physical_tiles, tiles);
+  checkAtlas(report, report.tiles);
   assert.equal(report.reopens, 3);
 } else {
   assert.equal(process.platform, 'darwin');
@@ -31,10 +48,6 @@ if (process.platform === 'win32') {
   assert.ok(Number.isInteger(report.assertions) && report.assertions > 0);
   assert.equal(report.profile_reopens, 3);
   assert.equal(report.visible_windows_at_exit, 0);
-  assert.equal(report.atlas_frames, frames);
-  assert.equal(report.physical_tiles, tiles);
-  // Older macOS reports include the frame count but no list of action codes.
-  if ('actions' in report) {
-    assert.deepEqual(report.actions, actions.map(a => a.code).sort((a, b) => a - b));
-  }
+  checkAtlas(report, report.atlas_frames);
+  if ('actions' in report) assert.deepEqual(report.actions, actions.map(a => a.code));
 }

@@ -192,7 +192,7 @@ public:
     PvFrame step(Time delta = 0) {
         PvFrame frame{};
         require(step_(session_, delta, &frame) == 0, "pv_step");
-        require(std::isfinite(frame.x) && std::isfinite(frame.y) &&
+        require(validPose(frame) && std::isfinite(frame.x) && std::isfinite(frame.y) &&
                     (frame.size == 96 || frame.size == 104), "invalid frame");
         return frame;
     }

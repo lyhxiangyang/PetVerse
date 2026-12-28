@@ -1,4 +1,4 @@
-// 构建时使用 Node 标准库解析清单。资源中保存 223 字节的物理格号和
+// 构建时使用 Node 标准库解析清单。资源中保存 223 + 8 字节的物理格号和
 // 清单原文，运行时分别核对共享头文件和随程序交付的 JSON。
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -6,30 +6,36 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const bytes = readFileSync(process.argv[2]);
 const pack = JSON.parse(bytes.toString('utf8'));
 for (const [key, value] of Object.entries({
-    schema: 2, id: 'H.starmoon', version: '0.4.0', cell: 256, columns: 8, rows: 27,
+    schema: 2, id: 'H.starmoon', version: '0.4.1', cell: 256, columns: 8, rows: 28,
     facing: 'right', baseline: 250, hit: 'alpha',
 })) assert.equal(pack[key], value, key);
 
-assert.ok(Array.isArray(pack.actions) && pack.actions.length === 26);
+// 过渡只扩展显示格，动作编号、原画范围与节奏仍按 v1 校验。
+const actions = [
+    ['idle.stand', 4, 4, true], ['touch.swat', 4, 10], ['walk.edge', 10, 24, true],
+    ['touch.pat', 7, 24], ['drag.hold', 5, 24, true], ['fall', 4, 24, true],
+    ['h.glide', 8, 24, true], ['land', 5, 24], ['idle.look', 8, 8],
+    ['h.starplay', 8, 8], ['idle.rest', 8, 4], ['edge.peek', 8, 4, true],
+    ['edge.climb', 8, 12, true], ['edge.hang', 8, 6, true], ['idle.front', 8, 4, true],
+    ['idle.loaf', 8, 4, true], ['touch.hover', 8, 8], ['run.edge', 8, 24, true],
+    ['h.pounce', 8, 8], ['touch.chase', 16, 24], ['touch.highfive', 12, 12],
+    ['idle.wash', 12, 8], ['idle.yawn', 12, 8], ['play.roll', 12, 8],
+    ['h.flutter', 12, 12], ['h.sneeze', 12, 12],
+];
 let start = 0;
-for (const [i, action] of pack.actions.entries()) {
-    assert.equal(action.code, i + 1);
-    assert.equal(action.start, start);
-    assert.ok(Number.isInteger(action.count) && action.count > 0);
-    start += action.count;
-}
+assert.deepEqual(pack.actions, actions.map(([id, count, fps, loop = false], i) => {
+    const action = { id, code: i + 1, start, count, fps, loop };
+    start += count;
+    return action;
+}), 'actions');
 assert.equal(start, 223);
-
-function action(code, id, start, count, fps) {
-    assert.deepEqual(pack.actions[code - 1], { id, code, start, count, fps, loop: false });
-}
-action(2, 'touch.swat', 4, 4, 10);
-action(20, 'touch.chase', 135, 16, 24);
-const shows = ['touch.highfive', 'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze'];
-shows.forEach((id, i) => action(i + 21, id, 151 + 12 * i, 12, i > 0 && i < 4 ? 8 : 12));
+assert.deepEqual(pack.transitions, [
+    { id: 'settle', start: 223, count: 4, fps: 24 },
+    { id: 'turn', start: 227, count: 4, fps: 24 },
+], 'transitions');
 
 let next = 0;
-const map = Array.from({ length: start }, (_, tile) => {
+const map = Array.from({ length: start + 8 }, (_, tile) => {
     if (tile === 46) return 0;
     if ([150, 162, 174, 186, 198, 210].includes(tile)) return 94;
     return next++;

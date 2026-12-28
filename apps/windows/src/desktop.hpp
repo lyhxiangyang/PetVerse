@@ -56,7 +56,7 @@ public:
     void set(Time now, Time delay) { start_ = now; delay_ = delay; }
     void frame(Time now, const PvFrame& before, const PvFrame& after) {
         const bool pending = before.action == after.action && before.tile == after.tile &&
-                             after.next_ms && !due(now);
+                             before.facing_left == after.facing_left && after.next_ms && !due(now);
         set(now, pending ? earlier(remaining(now), after.next_ms) : after.next_ms);
     }
 };
