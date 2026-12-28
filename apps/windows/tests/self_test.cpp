@@ -246,6 +246,7 @@ struct SelfTest {
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
     std::uint64_t support() const { return app.core_.support(); }
+    bool handActive() const { return app.handActive_; }
     unsigned reads() const { return app.testReads_; }
     Time delay() const { return app.nextWake(app.now()); }
     Time pointerWake() const { return app.pointer_.remaining(app.now()); }
@@ -446,6 +447,21 @@ void SelfTest::zones() {
     send(WM_TIMER, clickTimer);
     require(frame().action == 26 && !app.feedback_, "second face click was lost");
 
+    // 按下时为抬头的下巴，松开时越过肚皮分界。计时结束时已重新坐好。
+    tick(6100);
+    command(Command::Sit);
+    const Point chin{center().x, app.origin_.y + static_cast<int>(app.sprite_.width() * .54) - 1};
+    mouse(chin);
+    tick(875);
+    require(frame().action == 17, "missing hover before chin click");
+    pointer(WM_LBUTTONDOWN, chin, 1);
+    pointer(WM_LBUTTONUP, {chin.x, chin.y + 2}, 10);
+    tick(490);
+    require(frame().action == 15 && app.gesture_.waiting(), "pose did not change during pending touch");
+    ++app.testTime_;
+    send(WM_TIMER, clickTimer);
+    require(frame().action == 26 && !app.feedback_, "touch used release point or later pose");
+
     command(Command::Pause);
     command(Command::Reduce);
     command(Command::Sit);
@@ -481,6 +497,7 @@ void SelfTest::interaction() {
         for (int i = 0; i < 4; ++i) {
             click(static_cast<Command>(id(Command::Greet) + group));
             lines.insert(app.panel_.text());
+            require(frame().action == 15 || frame().action == 4, "unexpected chat gesture");
             if (!i && !group) {
                 capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
@@ -1035,8 +1052,12 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     {
         App app(core, assets, true);
         app.start();
-        SelfTest{app, output, evidence}.click(Command::Adopt);
+        SelfTest test{app, output, evidence};
+        test.click(Command::Adopt);
         require(core.name() == L"星月", "blank adoption should use default name");
+        test.cursor(test.grip(), HTCLIENT, true);
+        test.send(WM_CLOSE);
+        require(!test.handActive(), "closed window retained hand cursor");
     }
     core.close();
     std::ofstream report(output / L"report.json");
@@ -1056,6 +1077,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"chaseTiles":)" << evidence.play.leaps.count()
            << R"(,"swatTiles":)" << evidence.play.swats.count()
            << R"(,"playRounds":)" << evidence.play.rounds
+           << R"(,"waveResponses":)" << evidence.play.waves
            << R"(,"zoneTouches":)" << evidence.touches
            << R"(,"performanceTiles":)" << evidence.performanceTiles
            << R"(,"spreadMs":)" << arc.spread << R"(,"tossMs":)" << arc.duration

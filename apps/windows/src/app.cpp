@@ -608,7 +608,7 @@ HMENU App::menu() const {
                 "append menu item");
     };
     item(list, Command::Open, L"本地互动(&C)\t双击");
-    item(list, Command::Pat, L"摸摸头(&P)\t点头耳");
+    item(list, Command::Pat, L"摸摸头(&P)\t点头或耳朵");
     item(list, Command::Walk, L"沿边走几步(&W)");
     item(list, Command::Run, L"小跑几步(&R)");
     item(shows.get(), Command::HighFive, L"击掌");

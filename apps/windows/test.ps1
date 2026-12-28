@@ -44,7 +44,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'window-landing', 'window-moved', 'window-occluded')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 216 -or $report.chaseTiles -ne 16 -or
-    $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or
+    $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or $report.waveResponses -lt 28 -or
     $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
     $report.throws.Count -ne 5 -or $report.spreadMs -le 0 -or $report.tossMs -le ($report.spreadMs + 500) -or
     [math]::Abs($report.glideSpeed - 176) -gt 1 -or

@@ -170,7 +170,17 @@ void checkPortable() {
     speed.add(0x22U, {0, std::numeric_limits<double>::infinity()});
     check(stopped(), "non-finite sample");
 
-    speed.reset(0, {0, 0});
+    speed.reset(0, {});
+    speed.add(40, {40, 0});
+    speed.add(60, {80, 0});
+    check(close(speed.release().x, 68 / .048), "48 ms interpolation at x=12");
+    for (const auto target : {Vector{240, -115}, Vector{1800, -300}}) {
+        speed.reset(0, {});
+        speed.add(20, {target.x * .020, target.y * .020});
+        check(close(speed.release().x, target.x) && close(speed.release().y, target.y),
+              "short 20 ms flick or shallow release angle");
+    }
+    speed.reset(0, {});
     speed.add(8, {.3, -.3});
     check(stopped(), "subpixel jitter");
     speed.add(8, {.5, 0});

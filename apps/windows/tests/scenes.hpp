@@ -66,8 +66,51 @@ void sample(Driver& driver, double dx, double dy) {
 struct Play {
     std::bitset<16> leaps;
     std::bitset<4> swats;
-    unsigned rounds = 0;
+    unsigned rounds = 0, waves = 0;
 };
+
+// 在同一侧来回轻晃八秒。使用固定的屏幕坐标，新落点只影响宠物与指针的距离。
+// 在手动安放后的第五分钟复测，逗玩结束仍不能自行走开。
+template<class Driver>
+unsigned waves(Driver& driver, int size, int sign, bool high) {
+    driver.command(Command::Find);
+    driver.drop(-600, -size);
+    driver.tick(350);
+    driver.target({work.left + 10, work.top + 10});
+    driver.tick(280000);
+    driver.command(Command::Sit);
+    const auto start = driver.frame();
+    check(start.x == -600 && start.y == -size, "left manual placement");
+    const double factor = size / 96.;
+    unsigned count = 0;
+    Time now = 0;
+    while (now < 8000) {
+        const auto elapsed = std::min<Time>(driver.delay(), 8000 - now);
+        check(elapsed != 0, "sleep during wave");
+        now += elapsed;
+        const auto offset = 96 + std::abs(double(now % 480) - 240) / 10;
+        driver.target({scale.pixels(start.x + size / 2 + sign * factor * offset),
+                       scale.pixels(start.y + size / 2 + factor * (high ? -64 : 8))});
+        const auto before = driver.frame();
+        driver.tick(elapsed);
+        const auto f = driver.frame();
+        check((f.x - before.x) * sign >= -1e-6 && f.mood == start.mood, "wave retreated or rewarded");
+        if (before.action == 15 && (f.action == 2 || f.action == 20)) {
+            if (!count) check(f.action == (high ? 20U : 2U), "wrong initial wave response");
+            ++count;
+        }
+    }
+    driver.target({work.left + 10, work.top + 10});
+    driver.tick(800);
+    const auto end = driver.frame();
+    check(count >= 7 && (end.x - start.x) * sign > 8 && end.y == start.y, "continuous wave stalled");
+    for (int i = 0; i < 20; ++i) {
+        driver.tick(500);
+        check(driver.frame().x == end.x && driver.frame().y == end.y &&
+                  driver.frame().action != 3 && driver.frame().action != 18, "play cleared quiet period");
+    }
+    return count;
+}
 
 template<class Driver>
 void leap(Driver& driver, Play& result, double distance, bool save) {
@@ -128,6 +171,8 @@ Play chase(Driver& driver, WindowSnapshot& list) {
     Play result;
     for (const int size : {96, 104}) {
         driver.command(size == 96 ? Command::Small : Command::Large);
+        result.waves += waves(driver, size, -1, false);
+        result.waves += waves(driver, size, 1, true);
         driver.command(Command::Find);
         driver.drop(-600, -size);
         driver.tick(350);
@@ -158,6 +203,21 @@ Play chase(Driver& driver, WindowSnapshot& list) {
     }
 
     driver.command(Command::Small);
+    // 净空不足或支撑刚好容得下双脚时，仍能低拨，不能扑出窗沿。
+    for (bool narrow : {false, true}) {
+        driver.command(Command::Find);
+        list = {};
+        if (!narrow) list.add(9, {-1290, -1000, -255, -687}, work, scale);
+        list.add(ledgeId, narrow ? Area{-918, -540, -798, -72} : ledge, work, scale);
+        driver.drop(dropX, -448);
+        driver.tick(350);
+        for (int dy : {-12, -36, -58}) sample(driver, 120, dy);
+        check(driver.frame().action == 2 && driver.support() == ledgeId, "unsafe leap instead of low swat");
+        driver.tick(400);
+        check(driver.frame().x == dropX && driver.support() == ledgeId, "swat left its ledge");
+    }
+    driver.command(Command::Find);
+    list = {};
     list.add(ledgeId, ledge, work, scale);
     driver.drop(dropX, -448);
     driver.tick(350);
@@ -341,6 +401,16 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
             check(std::abs(slow.apex.x - 531.072) < 1 && std::abs(slow.apex.y - 542.08) < 1 &&
                       std::abs(slow.landing.x - 688.54) < 1 && std::abs(paths[1].landing.x - 720.42) < 1 &&
                       std::abs(paths[3].landing.x - 761.92) < 1, "incorrect DPI or softened diagonal velocity");
+        }
+        // 150% 屏幕上的整数像素轨迹，约 (240, -115.56) 及 (1800, -300) 点/秒。
+        for (const auto shortFlick : {false, true}) {
+            driver.command(Command::Find);
+            driver.command(Command::Sit);
+            if (shortFlick) driver.toss(-600, -size, 54, -9, 20);
+            else driver.toss(-600, -size, 27, -13, 75);
+            driver.tick(48);
+            check(flying(driver.frame().action) && driver.frame().x > -600 && driver.frame().y < -size - 1,
+                  "lost shallow upward angle");
         }
         for (const auto sign : {-1, 1}) {
             const int edge = sign > 0 ? -size : -1000;

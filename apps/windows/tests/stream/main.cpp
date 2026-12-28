@@ -60,6 +60,7 @@ public:
             char text[512]{};
             check(pv_reply(core_.get(), i / 4, text, sizeof(text)) > 0, "chat reply");
             tick(0);
+            check(frame_.action == 15 || frame_.action == 4, "unexpected chat gesture");
         }
         command(Command::Close);
     }
@@ -112,6 +113,37 @@ public:
     }
 };
 
+void touches(Driver& driver) {
+    unsigned clicks = 0;
+    for (const auto size : {96, 104}) {
+        driver.command(size == 96 ? Command::Small : Command::Large);
+        driver.command(Command::Find);
+        for (const auto left : {false, true}) {
+            driver.drop(left ? -size : -1000, -400);
+            driver.drop(-540, -size);
+            driver.tick(350);
+            for (const auto& zone : front) {
+                driver.command(Command::Sit);
+                const auto f = driver.frame();
+                const int side = scale.pixels(f.size);
+                const auto p = zone.local(side, left);
+                Gesture gesture;
+                check(f.facing_left == unsigned(left) &&
+                          !gesture.down(p, 0, {500, 3, 3, 6, 6}, touchAt(f, p, side)) &&
+                          gesture.up() == Release::Pending && !gesture.flush(500), "premature zone press");
+                const auto event = gesture.flush(501);
+                check(event == zone.event, "zone press did not use local coordinates");
+                driver.command(*event);
+                check(driver.frame().action == zone.action, "wrong zone action");
+                ++clicks;
+            }
+        }
+    }
+    driver.command(Command::Small);
+    driver.command(Command::Find);
+    std::cout << clicks << " zone clicks" << std::endl;
+}
+
 void actions(Driver& driver) {
     driver.command(Command::Stand);
     const auto mood = driver.frame().mood;
@@ -148,6 +180,7 @@ int main() {
     try {
         pv::WindowSnapshot list;
         pv::test::Driver driver(list);
+        pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);
         for (std::size_t i = 0; i < paths.size(); ++i) {
             const auto& arc = paths[i];
@@ -159,7 +192,7 @@ int main() {
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         const auto play = pv::test::chase(driver, list);
-        std::cout << play.rounds << " rounds, swat tiles=" << play.swats.count()
+        std::cout << play.waves << " wave responses, " << play.rounds << " rounds, swat tiles=" << play.swats.count()
                   << ", chase tiles=" << play.leaps.count() << std::endl;
         driver.tick(667);
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
