@@ -84,8 +84,7 @@ extension SelfTest {
             var poses = prior.map { [$0] } ?? []
             for step in 0..<180 {
                 let frame = engine.frame
-                if step == 0 || poses.last?.tile != Int(frame.tile) ||
-                    poses.last?.frame.action != frame.action || poses.last?.left != (frame.facing_left != 0) {
+                if step == 0 || frame.poseChanged(since: poses[poses.count - 1].frame) {
                     poses.append(try snap())
                 }
                 if done() {
@@ -190,6 +189,11 @@ extension SelfTest {
             let entering = moving[..<pivot].reversed().prefix { (227...230).contains($0.tile) }
             let leaving = moving[pivot...].prefix { (227...230).contains($0.tile) }
             let begin = pivot - entering.count, end = pivot + leaving.count
+            let before = trip[pivot - 1].frame, after = trip[pivot].frame
+            try expect(before.action == after.action && before.tile == after.tile &&
+                       before.facing_left != after.facing_left && after.poseChanged(since: before) &&
+                       trip[pivot + 1].ms - trip[pivot].ms == (run ? 16 : 21),
+                       "\(name)折返同格翻面没有取得新的换帧截止时间")
             try expect(entering.count >= 2 && entering.map(\.tile) == leaving.map(\.tile) &&
                        leaving.map(\.tile) == leaving.map(\.tile).sorted() &&
                        moving[pivot...].allSatisfy { $0.left != left } &&

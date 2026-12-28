@@ -40,6 +40,11 @@ extension PvFrame {
     var idle: Bool { action == 1 || action == 15 || action == 16 }
     var flying: Bool { action == 6 || action == 7 }
     var awaitingHighFive: Bool { action == 21 && tile == 156 }
+
+    /// 折返正中的两帧可能复用同一格，只改变镜像。位置变化沿用原动画截止时间。
+    func poseChanged(since prior: PvFrame) -> Bool {
+        prior.action != action || prior.tile != tile || prior.facing_left != facing_left
+    }
 }
 
 /// The handle, input events and wakeups all belong to AppKit's main actor.

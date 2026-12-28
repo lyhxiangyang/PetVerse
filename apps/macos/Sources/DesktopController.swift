@@ -268,8 +268,7 @@ final class DesktopController: NSObject, PetInput {
         }
         if due && !airborne { refreshWindows() }
         if pointerDue && pointerDeadline != nil { samplePointer() }
-        if time + 0.0005 >= (animationDeadline ?? .infinity) ||
-            prior.action != engine.frame.action || prior.tile != engine.frame.tile {
+        if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
         render(advancedAt: time)
