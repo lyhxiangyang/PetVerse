@@ -213,10 +213,13 @@ fn damaged_values_are_rejected_even_if_check_constraints_were_bypassed() {
         "version=2",
         "offset_min=-721",
         "offset_min=841",
+        "offset_min=480",
+        "last_seen_ms=1000,away=1",
+        "days=2",
         "days=0",
-        "days=4000001",
-        "last_seen_ms=999",
-        "last_seen_ms=253402300800000",
+        "days=4000001,last_seen_ms=1000,offset_min=480",
+        "last_seen_ms=999,offset_min=0",
+        "last_seen_ms=253402300800000,offset_min=0",
         "away=2",
         "away=1",
         "energy=101",
@@ -246,6 +249,9 @@ fn orphaned_replaced_or_multiple_identities_and_unknown_schemas_are_not_repaired
         "UPDATE pet_life SET pet_id='43215678-1234-4abc-8def-123456789abc'",
         "ALTER TABLE pet_life DROP COLUMN energy",
         "ALTER TABLE pet_life ADD COLUMN future INTEGER",
+        "ALTER TABLE pet_life DROP COLUMN rest_ms;
+         ALTER TABLE pet_life ADD COLUMN rest_ms TEXT NOT NULL DEFAULT '0'",
+        "ALTER TABLE pet RENAME TO data; CREATE VIEW pet AS SELECT * FROM data",
         "CREATE TABLE copy AS SELECT * FROM pet_life; DROP TABLE pet_life;
          ALTER TABLE copy RENAME TO pet_life",
     ] {
@@ -321,6 +327,26 @@ fn two_handles_cannot_consume_one_absence_twice() {
     awake.rng_state = 0;
     stale.save_life(65, 0, &awake).unwrap();
     assert_eq!(writer.load_with_life().unwrap().unwrap().1, awake);
+}
+
+#[test]
+fn an_open_session_cannot_overwrite_a_different_file_version() {
+    let file = Fixture::legacy(2);
+    let mut store = file.open().unwrap();
+    let (_, life) = store.load_with_life().unwrap().unwrap();
+    file.connect()
+        .pragma_update(None, "user_version", 3)
+        .unwrap();
+    let original = std::fs::read(&file.0).unwrap();
+    assert!(store.save_life(76, 8, &life).is_err());
+    assert!(store.load_with_life().is_err());
+    assert!(!store.rename("新名字"));
+    assert!(!store.set_preferences(Preferences {
+        paused: false,
+        reduced: false,
+        size: 96
+    }));
+    assert!(std::fs::read(&file.0).unwrap() == original);
 }
 
 #[test]

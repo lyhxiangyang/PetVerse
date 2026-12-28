@@ -104,10 +104,13 @@ impl Store {
         // Even a v2 file can be a first migration or a damaged rollback.
         tx.execute_batch(life::CREATE)?;
         let valid_schema: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_list('pet_life')
-              WHERE schema='main' AND type='table' AND strict=1 AND ncol=14)
-             AND EXISTS(SELECT 1 FROM pragma_table_info('pet_life')
-              WHERE name='pet_id' AND pk=1)",
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_list('pet')
+                WHERE schema='main' AND type='table')
+             AND EXISTS(SELECT 1 FROM pragma_table_list('pet_life')
+                WHERE schema='main' AND type='table' AND strict=1 AND ncol=14)
+             AND NOT EXISTS(SELECT 1 FROM pragma_table_info('pet_life')
+                WHERE pk != (name='pet_id') OR [notnull] != (name!='offset_min')
+                   OR type != CASE name WHEN 'pet_id' THEN 'TEXT' ELSE 'INTEGER' END)",
             [],
             |r| r.get(0),
         )?;
@@ -165,6 +168,11 @@ impl Store {
     }
 
     fn read(db: &Connection, migrate: bool) -> Result<Option<Stored>> {
+        if !migrate
+            && db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? != SCHEMA
+        {
+            return Err(Error::InvalidQuery);
+        }
         let mut stored = Self::read_pet(db)?;
         let life = LifeRecord::read(db, stored.as_ref())?;
         if let Some(pet) = &mut stored {
@@ -229,22 +237,29 @@ impl Store {
     pub fn rename(&self, name: &str) -> bool {
         nickname(name, None) == Some(name)
             && self
-                .db
-                .execute("UPDATE pet SET nickname=?1 WHERE slot=1", [name])
-                .ok()
-                == Some(1)
+                .edit_profile("UPDATE pet SET nickname=?1 WHERE slot=1", [name])
+                .is_ok()
     }
 
     pub fn set_preferences(&self, prefs: Preferences) -> bool {
         matches!(prefs.size, 96 | 104)
             && self
-                .db
-                .execute(
+                .edit_profile(
                     "UPDATE pet SET paused=?1,reduced=?2,size=?3 WHERE slot=1",
                     params![prefs.paused, prefs.reduced, prefs.size],
                 )
-                .ok()
-                == Some(1)
+                .is_ok()
+    }
+
+    fn edit_profile(&self, sql: &str, values: impl rusqlite::Params) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        let current = Self::read(&tx, false)?.ok_or(Error::QueryReturnedNoRows)?;
+        let expected = self.expected.borrow();
+        if expected.as_ref().is_none_or(|pet| pet.id != current.id) || tx.execute(sql, values)? != 1
+        {
+            return Err(Error::InvalidQuery);
+        }
+        tx.commit()
     }
 
     pub fn save_life(&mut self, mood: u32, habit: u32, life: &LifeRecord) -> Result<()> {

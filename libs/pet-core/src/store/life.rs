@@ -20,7 +20,9 @@ pub(super) const CREATE: &str = "
         mood_ms INTEGER NOT NULL CHECK (mood_ms BETWEEN 0 AND 899999),
         rest_ms INTEGER NOT NULL CHECK (rest_ms BETWEEN 0 AND 1999),
         quiet_left_ms INTEGER NOT NULL CHECK (quiet_left_ms BETWEEN 0 AND 300350),
-        reward_left_ms INTEGER NOT NULL CHECK (reward_left_ms BETWEEN 0 AND 5000)
+        reward_left_ms INTEGER NOT NULL CHECK (reward_left_ms BETWEEN 0 AND 5000),
+        CHECK ((offset_min IS NULL AND last_seen_ms = 0 AND days = 1) OR
+               (offset_min IS NOT NULL AND last_seen_ms > 0))
     ) STRICT;";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +67,10 @@ impl LifeRecord {
             || !(1..=4_000_000).contains(&self.days)
             || (self.last_seen_ms != 0
                 && !(1000..=253_402_300_799_999).contains(&self.last_seen_ms))
+            // Before the first clock injection there is no date or absence
+            // to recover. Never treat a partial clock record as a departure.
+            || (self.offset_min.is_none() != (self.last_seen_ms == 0))
+            || (self.offset_min.is_none() && self.days != 1)
             || (self.away && self.last_seen_ms == 0)
             || self.energy > 100
             || self.play_habit > habit
