@@ -96,5 +96,5 @@ test('星月短句、两枚按钮和回话逐句对应，重排不改变校对�
   })
   // 0.8.0 试读定稿，按 ID 而非数组位置串联，独白后三项为 null。
   assert.equal(createHash('sha256').update(JSON.stringify(copy)).digest('hex'),
-    '36874627e9f9d3856d4f7d5c4cbf90af5f0abf3054f545d15ee9ff8ff67c9df7')
+    'e56c43f0eb23a8daeb43241f105820ad791089c8f2bff2d72bc0c73a1309e827')
 })
