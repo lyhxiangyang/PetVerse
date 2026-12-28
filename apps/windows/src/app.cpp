@@ -44,11 +44,7 @@ void App::start() {
     visibility_.fullscreen = fullscreen();
     core_.sync(calendar(), visibility_.mask());
     if (!visibility_.noScreen) core_.bounds(screen_);
-    if (preview_) {
-        core_.sync(calendar(), visibility_.mask());
-        require(core_.namePet(false, L""), "preview adoption");
-        if (!visibility_.hidden()) core_.event(Command::Find);
-    }
+    if (preview_ && !visibility_.hidden()) adoptPreview();
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -625,10 +621,6 @@ HMENU App::menu() const {
     item(list, Command::Sit, L"坐下来(&S)");
     item(list, Command::Stand, L"站起来(&U)", frame_.has(PV_FLAG_STANDING));
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
-    if (visibility_.hidden()) {
-        for (auto code : {Command::Open, Command::Sit, Command::Stand})
-            EnableMenuItem(list, id(code), MF_BYCOMMAND | MF_GRAYED);
-    }
     if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
     else item(list, Command::Pause, L"暂停自主活动(&A)");
     item(list, Command::Rename, L"修改昵称…(&N)");
@@ -643,7 +635,7 @@ HMENU App::menu() const {
     item(list, Command::Find, L"找回伙伴(&F)");
     item(list, Command::Help, L"手势帮助(&H)");
     if (visibility_.hidden()) {
-        for (auto code : {Command::Rename, Command::Help})
+        for (auto code : {Command::Open, Command::Sit, Command::Stand, Command::Rename, Command::Help})
             EnableMenuItem(list, id(code), MF_BYCOMMAND | MF_GRAYED);
     }
     item(list, Command::Exit, preview_ ? L"结束预览(&X)" : L"退出 PetVerse(&X)");
@@ -653,6 +645,7 @@ HMENU App::menu() const {
 
 void App::beginMenu() {
     cancel();
+    interruptReunion();
     stopFeedback();
     settleIdle();
     inMenu_ = true;
@@ -807,6 +800,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         break;
     case WM_RBUTTONDOWN:
         cancel();
+        interruptReunion();
         return 0;
     case WM_CONTEXTMENU:
         popup(lp == -1 ? origin_ : Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, false);
@@ -865,9 +859,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             const auto& setting = *reinterpret_cast<const POWERBROADCAST_SETTING*>(lp);
             if (IsEqualGUID(setting.PowerSetting, GUID_SESSION_DISPLAY_STATUS) &&
                 setting.DataLength == sizeof(DWORD)) {
-                DWORD state{};
-                std::memcpy(&state, setting.Data, sizeof(state));
-                setSource(&Visibility::displayOff, state == 0);
+                // DWORD values 0/1/2 (off/on/dimmed), little-endian on x64.
+                setSource(&Visibility::displayOff, setting.Data[0] == 0);
             }
         }
         return TRUE;
@@ -883,7 +876,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             command(Command::Find);
         return 0;
     case restoreMessage:
-        if (!visibility_.hidden() && panel_.view() != View::Hidden) panel_.activate();
+        if (!frame_.adopted && visibility_.hidden()) sync(false, visibility_);
+        else if (!visibility_.hidden() && panel_.view() != View::Hidden) panel_.activate();
         else command(Command::Find);
         return 0;
     case WM_CLOSE:

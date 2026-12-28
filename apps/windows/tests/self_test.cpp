@@ -291,7 +291,19 @@ struct SelfTest {
     void reunion() {
         test::oneReunion(*this, evidence.life);
         require(app.panel_.view() == View::Hidden && !app.feedback_, "automatic UI on reunion");
+        for (const auto ms : {749u, 750u}) {
+            test::sleepAndWake(*this);
+            tick(ms);
+            require(life().flags & test::reunion, "menu interruption setup");
+            app.beginMenu();
+            require(!(life().flags & test::reunion) && !delay(), "menu retained reunion");
+            app.endMenu(0);
+            tick(800);
+            require(!(life().flags & test::reunion), "menu dismissal replayed reunion");
+        }
     }
+    static void startup(Core& core, Assets& assets, const fs::path& directory, Evidence& proof,
+                        const fs::path& file);
     std::uint64_t support() const { return app.core_.support(); }
     bool handActive() const { return app.handActive_; }
     unsigned reads() const { return app.testReads_; }
@@ -1340,12 +1352,70 @@ void SelfTest::rewards() {
     require(life().play_habit == 1 && life().calm_habit == 2, "confirmed high-five preference");
 }
 
+void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Evidence& proof,
+                       const fs::path& file) {
+    // This old v2 profile is also exercised when winsqlite3.dll is absent.
+    // No calls between sync and first bounds that can cancel a cold reunion.
+    test::fixedProfile(core, file);
+    constexpr Time secondOpen = 2000;
+    constexpr Time returnAt = secondOpen + test::fourHours;
+    for (int launch = 0; launch < 5; ++launch) {
+        if (launch) core.open(file);
+        App instance(core, assets, true);
+        if (launch == 1) instance.testCalendar_.unixMs += secondOpen;
+        if (launch == 2 || launch == 3) instance.testCalendar_.unixMs += returnAt;
+        if (launch == 4) {
+            instance.testCalendar_.unixMs += returnAt + test::fourHours;
+            instance.testForeground_ = {{0, 0, 1000, 760}, true};
+        }
+        instance.start();
+        SelfTest test{instance, directory, proof};
+        const auto saved = test.life();
+        if (launch < 2) {
+            require(!(saved.flags & test::reunion) && saved.reward_left_ms == (launch ? 3000u : 0u),
+                    "fake migration reunion or lost cooldown on restart");
+            test.command(Command::Pat);
+            require(test.life().mood == 70 && test.life().calm_habit == 1, "restart duplicated reward");
+        } else if (launch == 2) {
+            require(saved.flags & PV_LIFE_REUNION_PENDING, "no offline reunion on cold start");
+            test.tick(750);
+            require((test.life().flags & PV_LIFE_REUNION_ACTIVE) && !test.life().reward_left_ms,
+                    "missing offline reunion");
+            test.pointer(WM_LBUTTONDOWN, test.grip(), 0);
+            require(!(test.life().flags & test::reunion) && instance.gesture_.ticket(),
+                    "real press did not interrupt reunion");
+            test.send(WM_CAPTURECHANGED);
+        } else {
+            if (launch == 4) {
+                require(saved.flags == PV_LIFE_SILENT && !test.delay(), "fullscreen startup");
+                instance.testForeground_ = {};
+                test.send(shellMessage, ABN_FULLSCREENAPP);
+            }
+            test.tick(751);
+            require(!test.life().flags && test.life().mood == 70 && test.life().calm_habit == 1,
+                    "offline reunion or reward replayed");
+        }
+        test.send(WM_CLOSE);
+        require(instance.exitSaved_, "offline exit");
+    }
+    core.open(L":memory:");
+    App preview(core, assets, true, true);
+    preview.testForeground_ = {{0, 0, 1000, 760}, true};
+    preview.start();
+    SelfTest test{preview, directory, proof};
+    require(!test.frame().adopted && !preview.panel_.window() && !test.delay(), "silent preview adopted");
+    preview.testForeground_ = {};
+    test.send(shellMessage, ABN_FULLSCREENAPP);
+    require(test.frame().adopted && !preview.panel_.window() && test.delay(), "preview did not recover");
+}
+
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
+    SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
     for (int scenario = 0; scenario < 5; ++scenario) {
         core.open(L":memory:");
         App app(core, assets, true);
@@ -1445,6 +1515,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version() << ',';
     test::writeReport(report, checked, evidence.transitions, evidence.glides, evidence.gate, evidence.pointerDelay);
     evidence.life.report(report, core.lifeVersion());
+    report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"upgraded":)" << upgraded
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens

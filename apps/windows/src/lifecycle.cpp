@@ -2,6 +2,21 @@
 
 namespace pv {
 
+void App::adoptPreview() {
+    core_.sync(calendar(), 0);
+    require(core_.namePet(false, L""), "preview adoption");
+    core_.event(Command::Find);
+}
+
+// Opening the context menu is an explicit interruption even when dismissed
+// without choosing anything. Ordinary performances retain their frozen frame.
+void App::interruptReunion() {
+    if (!frame_.adopted || visibility_.hidden() ||
+        !(core_.life().flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE))) return;
+    core_.event(frame_.has(PV_FLAG_STANDING) ? Command::Stand : Command::Sit);
+    step();
+}
+
 // Request shell notifications only. Never reserve a screen edge or change
 // the work area. ABN_FULLSCREENAPP is a hint, not a machine-wide hide flag.
 void App::shellNotifications(bool enable) {
@@ -94,8 +109,11 @@ void App::sync(bool find, Visibility target) {
     }
     windows_.invalidate();
     core_.bounds(screen_);
-    if (frame_.adopted && find) core_.event(Command::Find);
+    const bool enteringPreview = preview_ && !frame_.adopted;
+    if (enteringPreview) adoptPreview();
+    else if (frame_.adopted && find) core_.event(Command::Find);
     step();
+    if (enteringPreview) tray(true);
     if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     panel_.position(screen_, origin_, sprite_.width());
     if (!frame_.adopted && !panel_.window()) show(View::Adoption);

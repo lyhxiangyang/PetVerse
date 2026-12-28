@@ -6,6 +6,11 @@ if (-not $IsWindows) { throw 'The Windows integration test requires Windows x64.
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+if ($version.FileVersion -ne '0.7.0' -or $version.ProductVersion -ne '0.7.0' -or
+    $version.FilePrivatePart -ne 8 -or $version.ProductPrivatePart -ne 8) {
+    throw 'Unexpected PetVerse version resource.'
+}
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $root ('dist/windows-test/' + [guid]::NewGuid().ToString('N'))
 }
@@ -66,7 +71,8 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     [math]::Abs($report.glideSpeed - 176) -gt 1 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
-    $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
+    $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
+    $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     -not $report.upgraded -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
 $life = $report.life
 if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,91,365,366,366' -or

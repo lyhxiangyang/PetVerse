@@ -84,6 +84,8 @@ class App {
     void refreshVisibility();
     void setSource(bool Visibility::*source, bool on);
     void saveExit();
+    void adoptPreview();
+    void interruptReunion();
     void refreshWindows();
     void render();
     void step(bool advance = false);

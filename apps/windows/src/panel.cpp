@@ -242,13 +242,30 @@ void Panel::background() {
 void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
     auto face = font(px(pt), FW_NORMAL);
     const auto old = SelectObject(dc, face);
-    RECT needed{0, 0, px(w), 0};
-    DrawTextW(dc, text.c_str(), -1, &needed, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+    auto copy = text;
+    const auto measure = [&] {
+        RECT bounds{0, 0, px(w), 0};
+        DrawTextW(dc, copy.c_str(), -1, &bounds, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+        return bounds;
+    };
+    auto needed = measure();
+    // Some fonts report a Chinese sentence as one unbreakable word. Try a
+    // balanced break at punctuation before using the native scrolling edit.
+    if (view_ == View::Chat && needed.right > px(w)) {
+        const auto middle = copy.size() / 2;
+        const auto before = copy.find_last_of(L"。！？、，：；…", middle);
+        const auto after = copy.find_first_of(L"。！？、，：；…", middle);
+        const auto split = before != std::wstring::npos && middle - before < after - middle ? before : after;
+        if (split != std::wstring::npos && split + 1 < copy.size()) {
+            copy.insert(split + 1, 1, L'\n');
+            needed = measure();
+        }
+    }
     SelectObject(dc, old);
     if (needed.bottom <= px(h) && needed.right <= px(w)) {
         if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
         DeleteObject(face);
-        label(dc, text, x, y, w, h, pt, ink, FW_NORMAL,
+        label(dc, copy, x, y, w, h, pt, ink, FW_NORMAL,
               (view_ == View::Chat ? DT_CENTER : DT_LEFT) | DT_WORDBREAK);
         return;
     }
