@@ -170,10 +170,38 @@ Clean transparent background, alpha ZERO outside the fur contours. Absolutely no
 
 ```text
 Use case: identity-preserve. One transparent production key-pose sheet for our original 3D plush baby moon dragon kitten. Image 1 is the approved character and exact face, fur color, horns, proportions and lighting to match, Image 2 our prior variation and pose guide. Fresh artwork for FOUR specific straight-on frontal poses. Camera directly in front at baby eye height. The face and body both face the viewer, symmetrical left and right, eyes look into our eyes. Keep the same huge round kitten head in all four. Soft deep saturated royal indigo-violet plush, luxurious individually lit fine silky fur, fluffy lilac cheeks with blush and belly, tiny nose and W smile, amber eyes with deep pupils, whites and white catchlights exactly like Image 1. Two stubby curved golden plush horns bending inward toward one another, gold crescent opening to the right centered above nose with 3 small gold dots on each side, two small folded lilac bat wings. ONE thick purple tail curls low to screen RIGHT with a plump gold five-point star attached to its tip beside baby on the ground. No accessories.
-Layout: square 2 by 2 equal invisible cells, one COMPLETE isolated character centered in each quadrant, generous clear gaps around each figure, no clipping. 
+Layout: square 2 by 2 equal invisible cells, one COMPLETE isolated character centered in each quadrant, generous clear gaps around each figure, no clipping.
 TOP LEFT: calm sitting upright, head perfectly level and straight, centered on body. Tuck both little forepaws together against the chest, both feet in front showing pink paw pads. Attentive warm direct eye contact and tiny W smile.
 TOP RIGHT: the same seated body and foot positions. Notice us overhead in surprise! Both ears stand sharply UP, tip head curiously 16 degrees to one side, tip nose UP, both pupils lifted and looking UP with bright highlights, tiny adorable open round o mouth. Forepaws pulled a bit higher.
 BOTTOM LEFT: lying FLAT ON BELLY like a cat, straight toward camera, both forepaws under the cheeks, fluffy chin resting heavily on both little lavender paws on ground, eyes wide OPEN looking straight at viewer. Hind feet are hidden behind. Tiny folded wings just visible behind ears on either side, tail curls on right. Head very low. Sweet awake smile.
-BOTTOM RIGHT: same lying pose and paws supporting chin with eyes still OPEN, ears relaxing out sideways, tilt head a few degrees, chin slightly raised. 
+BOTTOM RIGHT: same lying pose and paws supporting chin with eyes still OPEN, ears relaxing out sideways, tilt head a few degrees, chin slightly raised.
 TRUE TRANSPARENT EMPTY ALPHA outside every silhouette. No glow, no floor, no ground shadow, no gradients, no backgrounds or checkerboards, no decorative elements, no lines, no numbers or text. Plush photorealism with soft studio key from upper left.
+```
+
+## 17 四足小跑
+
+依次输入头像和 01–12 的分层图。左上伸展、右上前爪支撑、左下收腿、右下后腿蹬地。保留透明源图 [run.png](run.png)（SHA-256 `22376efe3896fe45b7f6fdd66955ed549e5160a3ea8986542777ba891551620a`）。
+
+```text
+Use case: identity-preserve. A 2x2 transparent sprite sheet. Image 1 is our approved original baby plush dragon kitten, Image 2 shows our poses. Redraw the SAME baby from the TOP LEFT picture in Image 2 running FAST ON ALL FOURS in a close side view facing screen RIGHT. Make FOUR different phases of a springy kitten gallop. Keep the sweet enormous round head in exactly the same horizontal RIGHT-facing profile (mostly one eye visible), same camera scale and focus in all frames. BOTH ears point back a little, intent amber eyes open with glossy highlights, cute determined little smiling mouth. Large head, short chunky little body, rich deep blue-purple indigo fluffy fur with fine silky individual hairs, lit like Image 1, fluffy lilac muzzle, cheeks, ruff and paws. Short gold crescent and golden dots on forehead, two small curved gold horns, tiny folded lilac bat wings on back. Short thick curved purple tail sweeps up at LEFT with a SINGLE yellow gold plush five point star attached on tip.
+Four clearly DIFFERENT leg poses like a cat running, not walking:
+TOP LEFT: FLYING, extended gallop, both forelegs REACH FAR FORWARD to the right below the chin, hind legs stretched BACK toward the left. All four feet OFF the ground. Long stride with air beneath belly.
+TOP RIGHT: Landing front paws first. Both front paws reaching DOWN, legs straight nearly vertical below head, forequarters LOW. The rear is still UP with hind legs kicking back in the air.
+BOTTOM LEFT: very ROUND and GATHERED, hunched back, chin tucked, both front paws pulled BACK and bent underneath chest, both rear feet swing dramatically FORWARD underneath belly to meet them. A compressed ball, legs tucked up.
+BOTTOM RIGHT: springing UP, hind legs push DOWN and slightly back, front legs are bent and curled UP together at chest about to reach forward, nose a bit higher.
+All legs are short fat plush covered in purple fur with lilac toe ends. Keep body, wing, tail and horn sizes consistent. Soft key light from top left. Make four clean fully separate full-body cutouts on a TRUE TRANSPARENT canvas. Two rows and two columns, generous blank margins, ALL horns, tails, stars and paws entirely inside the picture with wide clear gaps around them, no cropping. No labels, lines, motion trails, glow, shadows, ground, symbols, words, furniture or scenery. No outline or flat art.
+```
+
+## 18 原地扑星
+
+依次输入头像和 01–12 的分层图，采用蓄力、上扑、收腿与笑着着地。扑到的星取自原分层图左上格的金色尾尖，作为独立图层套准爪垫。保留透明源图 [pounce.png](pounce.png)（SHA-256 `c79222336532699d5a50537f649afe3352f711464a9d97beef14793d4415979a`）。
+
+```text
+Use case: identity-preserve. A playful POUNCE, four different 3D animation key poses on one truly transparent 2 by 2 sheet. Image 1 is our approved character and exact fur materials and lighting, Image 2 contains our baby on all fours at top left and its expressive cute smiles. Use the same original fluffy baby moon dragon kitten. In ALL four cells baby faces to the RIGHT in a three-quarter view with both eyes visible. Keep head the same generous size, same camera angle, rich dark indigo violet silky fur with lit fine hairs, huge glossy amber eyes with whites and highlights, fluffy lavender cheeks with blush and lavender toes, two short curved golden horns, gold crescent opening RIGHT on forehead with three gold dots each side, tiny lavender bat wings, purple tail curling UP behind on the LEFT with ONE five-point plump gold plush star attached to the tip.
+The baby is about to catch an INVISIBLE toy that is bouncing in front of it on screen RIGHT. We will add the toy in software. Do NOT draw the toy. Four VERY DIFFERENT frames, left to right:
+TOP LEFT: low alert playful CAT CROUCH on the ground with rump up and chest low, front paws on floor, eyes focused DOWN RIGHT, closed smiling W mouth, preparing to spring.
+TOP RIGHT: JUMP straight UP for the toy. Rising into the air, delighted open smile, both front paws reaching out diagonally UP to the RIGHT above shoulder height, one paw a little further than the other, both eyes looking at paw tips, hind legs kicking down, wings open.
+BOTTOM LEFT: catches it in MID-AIR. Both forelegs now reaching out to the RIGHT and DOWN just below chin, both hind paws curled under body, eyes follow paws DOWN, tiny o mouth.
+BOTTOM RIGHT: PLOP! lands on belly, front paws stretched out low to the RIGHT as if pinning a toy against the floor, cheeks low, eyes squeezed SHUT in happy laughter, little pink tongue peeking out. Big smile. Tail still curled UP at left.
+No extra gold stars anywhere except attached to each tail, NO toys, no accessories, no glows, no effects, no background, no floor, no cast shadow, no grid, no text or numbers. Each complete fluffy figure has its own quadrant surrounded by generous EMPTY alpha padding on ALL sides. Four clean separate cutouts. No cropping or overlaps.
 ```
