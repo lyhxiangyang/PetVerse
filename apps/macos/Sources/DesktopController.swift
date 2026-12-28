@@ -27,7 +27,12 @@ final class DesktopController: NSObject, PetInput {
 
     func proactiveGate() -> UInt32 {
         guard let display else { return PV_PRO_UNKNOWN }
-        return desktop.gate(on: display, snapshot: coverage(desktop.flip(display.frame)))
+        let result = desktop.gate(on: display, snapshot: coverage(desktop.flip(display.frame)))
+        if result == PV_PRO_BLOCKED && !fullScreen {
+            fullScreen = true
+            reconcileVisibility()
+        }
+        return result
     }
     private var trackingMenu = false
     private var menuAction: (() -> Void)?
@@ -320,7 +325,7 @@ final class DesktopController: NSObject, PetInput {
         advanceFrame()
     }
 
-    func advanceFrame() {
+    func advanceFrame(allowDelivery: Bool = true) {
         guard nextWake != nil else { return }
         let time = now
         let talkDue = time + 0.0005 >= (proactive.deadline ?? .infinity)
@@ -340,7 +345,7 @@ final class DesktopController: NSObject, PetInput {
             animationDeadline = nil
         }
         render(advancedAt: time)
-        if talkDue { proactive.service() }
+        if talkDue && allowDelivery { proactive.service() }
     }
 
     // The same monotonic axis is used even when reduced motion has stopped
@@ -431,7 +436,7 @@ final class DesktopController: NSObject, PetInput {
         if !hit && hoverPoint == nil { return }
         // Settle the previous pose at the event time. The first 200 ms do
         // not change the pose, but they can shorten the very next deadline.
-        if now > lastStep { advanceFrame() }
+        if now > lastStep { advanceFrame(allowDelivery: false) }
         if hit, handVisible, engine.frame.has(PV_FLAG_HOVER_ELIGIBLE),
            pet.containsBody(localPoint(screenPoint)) {
             hoverPoint = screenPoint
@@ -449,6 +454,12 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         let point = desktop.flip(screenPoint)
+        let hadHand = handVisible
+        defer {
+            // With reduced motion the body still receives hits, but the core
+            // has no dwell animation to wake us when the pointer moves away.
+            if proactive.active && hadHand != handVisible { scheduleWake() }
+        }
         switch event.type {
         case .mouseEntered, .cursorUpdate: updateHand(at: screenPoint)
         case .mouseMoved:
@@ -457,7 +468,7 @@ final class DesktopController: NSObject, PetInput {
         case .mouseExited:
             updateHand(at: nil)
             if hoverPoint != nil {
-                if now > lastStep { advanceFrame() }
+                if now > lastStep { advanceFrame(allowDelivery: false) }
                 endHover()
                 render(advancedAt: now)
             }
@@ -540,6 +551,8 @@ final class DesktopController: NSObject, PetInput {
     }
 
     @objc func cancelGesture() {
+        let waiting = handVisible || hoverPoint != nil || gesture.deadline != nil
+        defer { if proactive.active && waiting { scheduleWake() } }
         resetPointer()
         captureCheck?.invalidate()
         captureCheck = nil

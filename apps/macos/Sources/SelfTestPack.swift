@@ -30,6 +30,24 @@ extension SelfTest {
         let menu = first.populate(root, inMenuBar: false)
         let titles = menu?.items.map(\.title) ?? []
         try expect(titles.count == info.menu_count && titles == art.menuLabels, "表演菜单与角色包不符")
+        let pro = first.engine.proactive
+        let settings = talkMenu(first)
+        try expect(!first.proactive.active && first.proactive.deadline == nil && pro.next_ms == 0 &&
+                   pro.options == 0 && pro.token == 0 && (settings != nil) == pro.available &&
+                   settings?.item(withTitle:"允许主动说话") == nil, "内存档有自动入口、时钟或授权")
+        if settings?.item(withTitle:"看看示例")?.isEnabled == true {
+            let pose = first.engine.frame
+            try selectTalk("看看示例", on:first)
+            let example = try require(first.proactive.view, "内存包未打开手动示例")
+            try expect(example.manual && !first.proactive.active && first.engine.proactive.token == 0,
+                       "外包示例创建了正式状态")
+            example.closeButton.performClick(nil)
+            try expect(first.proactive.panel == nil && !first.engine.frame.poseChanged(since:pose),
+                       "外包示例改变了动作")
+        } else if !pro.available {
+            try expect(!first.proactive.hasExamples && first.engine.example(id:1) == nil,
+                       "旧包出现其他角色的示例")
+        }
         let face = CGPoint(x: 0.43, y: 0.42), zone = CGPoint(x: 0.32, y: 0.72)
         func local(_ point: CGPoint, _ app: DesktopController) -> CGPoint {
             let bounds = app.pet.bounds
@@ -41,6 +59,7 @@ extension SelfTest {
         let clear = first.pet.hitTest(CGPoint(x: 0.5, y: first.pet.bounds.height - 0.5)) == nil
         var report: [String: Any] = [
             "id": pack.text(PV_TEXT_ID), "version": pack.text(PV_TEXT_VERSION),
+            "proactive_available": pro.available, "proactive_wake": pro.next_ms, "proactive_options": pro.options,
             "cell": info.cell, "columns": info.columns, "rows": info.rows, "baseline": info.baseline,
             "default_name": name, "menu": titles, "samples_ms": samples,
             "alpha_hit": alpha, "corner_passthrough": clear, "end_clip": ""

@@ -42,7 +42,8 @@ final class ProactiveSession {
 
     func schedule(from anchorTime: TimeInterval) {
         deadline = nil
-        guard active, !app.busy, panel?.manual != true, engine.frame.paused == 0 else { return }
+        guard active, !app.busy, panel?.manual != true, engine.frame.paused == 0,
+              !app.handVisible || token != 0 else { return }
         let state = engine.proactive
         active = state.enabled
         if active && state.next_ms > 0 {
@@ -78,8 +79,8 @@ final class ProactiveSession {
     private func close() {
         let manual = panel?.manual == true
         dismiss()
-        if manual { if active { app.scheduleWake() } }
-        else { app.render() }
+        if !manual { app.render() }
+        else if active { app.scheduleWake() }
     }
 
     // MARK: Read-only examples
@@ -204,7 +205,7 @@ final class ProactiveSession {
     }
 
     func service() {
-        guard active, !app.busy, panel?.manual != true else { return }
+        guard active, !app.busy, panel?.manual != true, !app.handVisible || token != 0 else { return }
         if token != 0 {
             consume(PV_PRO_EXPIRE, token)
             return

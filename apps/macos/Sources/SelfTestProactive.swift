@@ -134,10 +134,14 @@ extension SelfTest {
         try respond(app, fixture, invite:invite, report:&report)
         try selectTalk("保持静音", on:app)
         try checkPreview(app, fixture, file:file)
-        report["preview_clean"] = true
+        report["preview_clean"] = app.proactive.panel == nil && app.engine.proactive.missed == 0
         try testCadence(in:temp, report:&report)
         try testReading(in:temp, report:&report)
         try testTalkInterruptions(in:temp, report:&report)
+        try testTalkSignals(in:temp, report:&report)
+        try testTalkLock(in:temp)
+        try testSupportAndMotion(in:temp)
+        try compareManual(app, in:temp, report:&report)
         facts["proactive"] = report
     }
 

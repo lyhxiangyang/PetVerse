@@ -1,0 +1,154 @@
+import AppKit
+import SQLite3
+
+extension SelfTest {
+    func testTalkLock(in temp: URL) throws {
+        let f = TalkFixture()
+        let file = try legacyFile(in:temp, seed:12)
+        let host = try talkHost(f,file:file)
+        defer { host.stop() }
+        let e = host.engine
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        try expect(sqlite3_open(file.path,&db) == SQLITE_OK,"无法连接虚构档案")
+        func lock() -> Bool { sqlite3_exec(db,"BEGIN IMMEDIATE",nil,nil,nil) == SQLITE_OK }
+        func unlock() throws {
+            try expect(sqlite3_exec(db,"ROLLBACK",nil,nil,nil) == SQLITE_OK,"释放合成写锁失败")
+        }
+        func saved() throws -> Int64 {
+            var s: OpaquePointer?
+            defer { sqlite3_finalize(s) }
+            try expect(sqlite3_prepare_v2(db,"SELECT last_shown_ms FROM pet_proactive",-1,&s,nil) == SQLITE_OK &&
+                       sqlite3_step(s) == SQLITE_ROW,"无法核对显示记录")
+            return sqlite3_column_int64(s,0)
+        }
+
+        try expect(lock(),"无法占用设置写锁")
+        try selectTalk("允许主动说话",on:host)
+        try expect(e.proactive.options == 0 && host.nextWake == nil &&
+                   talkMenu(host)?.item(withTitle:"未保存，未开启") != nil, "写入失败仍放宽权限或未说明")
+        try unlock()
+        try enableTalk(host)
+        try expect(lock(),"无法占用空闲撤销写锁")
+        try selectTalk("参考本机空闲时长",on:host)
+        try expect(e.proactive.options == PV_PRO_ON && e.proactive.flags & PV_PRO_DIRTY != 0 &&
+                   talkMenu(host)?.item(withTitle:"本次已停，设置待保存") != nil, "写忙撤权未立即生效或未提示")
+        f.advance(host,240_000)
+        try expect(f.idleReads == 0 && host.nextWake == nil, "写忙期间轮询")
+        try unlock()
+        host.trigger(.pat)
+        try expect(e.proactive.saved_options == PV_PRO_ON && e.proactive.flags & PV_PRO_DIRTY == 0 &&
+                   talkMenu(host)?.item(withTitle:"未保存，未开启") == nil, "主动接触后撤权没有补存或残留错误")
+        try selectTalk("参考本机空闲时长",on:host)
+        var busy = false
+        f.nextIdle = {
+            if f.idleReads == 2 { busy = lock() }
+            return 25
+        }
+        f.advance(host,180_000)
+        f.nextIdle = nil
+        let rejected = try saved()
+        try expect(busy && f.draws == 0 && rejected == 0 && host.proactive.view == nil,
+                   "复核写锁失败仍展示或计次")
+        try unlock()
+        busy = false
+        f.afterPaint = { busy = lock() }
+        f.advance(host,60_000)
+        f.afterPaint = nil
+        let shown = f.clock.unixMS, uncommitted = try saved()
+        try expect(busy && f.draws == 1 && uncommitted == 0 && host.proactive.panel == nil &&
+                   e.proactive.flags & PV_PRO_DIRTY != 0 && e.proactive.missed == 0, "确认上屏写忙未撤回或误判未答")
+        try unlock()
+        f.advance(host,60_000)
+        host.trigger(.pat)
+        let repaired = try saved()
+        try expect(f.draws == 1 && repaired == shown && e.proactive.flags & PV_PRO_DIRTY == 0,
+                   "补存回执时重播、重记或丢失原时刻")
+
+        let pat = e.frame.next_ms, reads = f.idleReads
+        try expect(lock(), "无法占用关闭写锁")
+        try selectTalk("允许主动说话", on:host)
+        try expect(e.proactive.options == 0 && e.proactive.saved_options == PV_PRO_ON | PV_PRO_IDLE &&
+                   !host.proactive.active && host.proactive.deadline == nil && pat > 0 &&
+                   host.nextWake.map { UInt32(($0*1000).rounded()) } == pat, "关主开关没有只留下原先的抚摸截止")
+        f.advance(host,Int(pat))
+        try expect(host.nextWake == nil && reads == f.idleReads, "原动作结束后仍有采样或唤醒")
+        try unlock()
+        host.stop()
+        let restored = try talkHost(f,file:file)
+        defer { restored.stop() }
+        try expect(restored.engine.proactive.saved_options == 0 && !restored.proactive.active,
+                   "退出补写失败或重开错误恢复权限")
+    }
+
+    func testSupportAndMotion(in temp: URL) throws {
+        let f = TalkFixture()
+        let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        defer { app.stop() }
+        let e = app.engine
+        try enableTalk(app)
+        let ledge = PvWindow(id:17,left:180,top:360,right:920,bottom:600)
+        f.ledges = [ledge]
+        e.drag(to:CGPoint(x:420,y:ledge.top - art.pack.foot(96) + 2))
+        e.windows(f.ledges)
+        e.release(velocity:.zero)
+        app.render()
+        f.advance(app,350)
+        try expect(e.support == ledge.id,"没有落在合成窗沿")
+        f.advance(app,180_000)
+        try expect(app.proactive.view == nil, "手放五分钟内主动开口")
+        let view = try nextTalk(app,f,within:240_000)
+        try expect(f.clock.unixMS - 1_700_013_600_000 >= 300_000, "手放保护期缩短")
+        f.ledges = []
+        f.advance(app,250)
+        try expect(e.support == 0 && e.frame.flying && app.proactive.panel == nil && view.isHidden &&
+                   e.proactive.missed == 0, "失撑没有立刻撤去气泡及按键")
+
+        let normal = TalkFixture()
+        let host = try talkHost(normal,file:legacyFile(in:temp,seed:12), reduced:false)
+        defer { host.stop() }
+        try enableTalk(host)
+        let bubble = try nextTalk(host,normal,within:600_000)
+        let animal = host.engine.frame
+        try expect(animal.reduced == 0 && !bubble.choices.isEmpty, "未在正常动作中获得邀请")
+        bubble.choices[0].performClick(nil)
+        let reply = try require(host.proactive.view, "正常动作下未答复")
+        let clip = host.engine.frame.clip
+        var frames = Set<UInt32>()
+        let start = normal.clock.unixMS
+        while host.proactive.view != nil && normal.clock.unixMS-start <= 6000 {
+            let frame = host.engine.frame
+            try expect(frame.rect == animal.rect && host.proactive.view === reply &&
+                       frame.clip == host.pet.displayed.clip, "作答时移位、自主活动抢占或显示未同步")
+            if frame.clip == clip { frames.insert(frame.physical) }
+            let next = try require(host.nextWake,"答复时意外停表")
+            normal.advance(host,Int((next*1000).rounded()))
+        }
+        try expect(frames.count > 1 && normal.clock.unixMS-start == 6000 && host.proactive.view == nil,
+                   "肯定后没有实际播放多帧动作，或短答被动作截止吞掉")
+    }
+
+    func compareManual(_ app: DesktopController, in temp: URL, report: inout [String:Any]) throws {
+        let control = try talkHost(TalkFixture(),file:legacyFile(in:temp,seed:12))
+        defer { control.stop() }
+        // Exercise all three original reply cursors after a real YES and
+        // multiple manual examples, with a fresh untouched pet as control.
+        app.showInteraction()
+        control.showInteraction()
+        let real = try require(app.interaction?.view,"正式回应后不能双击互动")
+        let baseline = try require(control.interaction?.view,"对照组缺少双击互动")
+        var matches = 0
+        for (a,b) in zip(real.choices,baseline.choices) {
+            for _ in 1...4 {
+                a.performClick(nil)
+                b.performClick(nil)
+                try expect(real.message == baseline.message && real.line.style == baseline.line.style &&
+                           app.engine.frame.clip == control.engine.frame.clip, "原有互动的文案、动作或游标被改变")
+                matches += 1
+            }
+        }
+        try expect(matches == 12, "旧互动对照不足十二句")
+        report["manual_untouched"] = matches == 12
+        app.closeInteraction()
+    }
+}
