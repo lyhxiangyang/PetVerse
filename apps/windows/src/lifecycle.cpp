@@ -96,6 +96,7 @@ void App::sync(bool find, Visibility target) {
     core_.bounds(screen_);
     if (frame_.adopted && find) core_.event(Command::Find);
     step();
+    if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     panel_.position(screen_, origin_, sprite_.width());
     if (!frame_.adopted && !panel_.window()) show(View::Adoption);
     else if (before.hidden() && !testing_ && panel_.window())

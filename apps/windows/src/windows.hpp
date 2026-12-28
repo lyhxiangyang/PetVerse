@@ -222,7 +222,7 @@ public:
     }
     PvLifeSnapshot life() const {
         PvLifeSnapshot result{};
-        require(snapshot_(session_, &result) == PV_PACK_OK, "pv_life_snapshot");
+        if (snapshot_(session_, &result) != PV_PACK_OK) return {};
         return result;
     }
     bool namePet(bool rename, const std::wstring& name) {

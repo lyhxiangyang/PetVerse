@@ -256,6 +256,7 @@ bool App::touch(Ticket ticket) {
     stopFeedback();
     const auto result = core_.commit(ticket);
     step();
+    if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     if (result == PV_TOUCH_PAT_EFFECT) startFeedback();
     return result == PV_PACK_OK || result == PV_TOUCH_PAT_EFFECT;
 }
@@ -467,6 +468,10 @@ void App::cancel() {
 
 void App::show(View view) {
     if (panel_.view() == view) {
+        if (view == View::Chat) {
+            step();
+            panel_.updateStatus(statusLine(core_.life()));
+        }
         panel_.activate();
         return;
     }
@@ -475,7 +480,8 @@ void App::show(View view) {
         core_.event(Command::Open);
         step();
     }
-    panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width());
+    panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
+                view == View::Chat ? statusLine(core_.life()) : L"");
 }
 
 void App::dismiss() {
@@ -544,8 +550,10 @@ void App::command(Command code) {
     case Command::Joke:
         if (panel_.view() == View::Chat) {
             const auto index = id(code) - id(Command::Greet);
-            panel_.reply(index, core_.reply(index));
+            core_.sync(calendar(), visibility_.mask());
+            const auto reply = core_.reply(index);
             step();
+            panel_.reply(index, reply, statusLine(core_.life()));
         }
         return;
     case Command::Find:

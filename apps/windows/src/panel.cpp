@@ -129,7 +129,7 @@ void hero(g::Graphics& graphics, g::Bitmap& portrait, float center, float top, f
 
 } // namespace
 
-void Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int height, int points,
+bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int height, int points,
                   COLORREF color, int weight, UINT align) const {
     auto face = font(px(points), weight);
     const auto old = SelectObject(dc, face);
@@ -137,16 +137,21 @@ void Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int
     SetTextColor(dc, color);
     RECT rect{px(x), px(y), px(x + width), px(y + height)};
     UINT flags = DT_NOPREFIX | align;
+    bool fits = true;
     if (align & DT_WORDBREAK) {
         RECT measured = rect;
         DrawTextW(dc, text.c_str(), -1, &measured, flags | DT_CALCRECT);
         rect.top += std::max(0L, (rect.bottom - measured.bottom) / 2);
     } else {
         flags |= DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+        SIZE extent{};
+        fits = GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent) &&
+               extent.cx <= rect.right - rect.left && extent.cy <= rect.bottom - rect.top;
     }
     DrawTextW(dc, text.c_str(), -1, &rect, flags);
     SelectObject(dc, old);
     DeleteObject(face);
+    return fits;
 }
 
 void Panel::background() {
@@ -179,9 +184,9 @@ void Panel::background() {
             graphics.TranslateTransform(0.f, static_cast<float>(top));
             const auto cream = g::Color(255, 255, 251, 240);
             const auto edge = g::Color(255, 235, 193, 125);
-            rounded(graphics, 1, 1, 370, 197, 23, cream, edge, 1.5f);
+            rounded(graphics, 1, 1, bubbleWidth - 2, bubbleCard - 2, 23, cream, edge, 1.5f);
             const float n = static_cast<float>(scale_.points(tailX_));
-            const float rim = below_ ? 1.f : 198.f;
+            const float rim = below_ ? 1.f : bubbleCard - 1.f;
             const float sign = below_ ? -1.f : 1.f;
             const g::PointF arrow[]{{n - 16.f, rim - sign}, {n, rim + 13.f * sign},
                                      {n + 16.f, rim - sign}};
@@ -192,6 +197,8 @@ void Panel::background() {
             drawPortrait(graphics, *assets_.portrait, 20, 14, 43);
             spark(graphics, 278, 32, 6, g::Color(160, 249, 179, 55));
             spark(graphics, 287, 23, 3, g::Color(190, 245, 178, 66));
+            if (!status_.empty())
+                rounded(graphics, 20, 64, 332, 29, 10, g::Color(255, 242, 235, 255));
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
             rounded(graphics, 24, 98, 368, 78, 16, g::Color(255, 242, 235, 255),
@@ -215,9 +222,11 @@ void Panel::background() {
                 label(dc, gestures[i], 32 + 88 * i, 394, 88, 27, 14, ink);
         }
     } else if (view_ == View::Chat) {
-        label(dc, name_, 75, top + 12, 193, 25, 17, ink, FW_BOLD, DT_LEFT);
+        nameFits_ = label(dc, name_, 75, top + 12, 193, 25, 17, ink, FW_BOLD, DT_LEFT);
         label(dc, L"本地互动", 75, top + 37, 196, 21, 13, muted, FW_NORMAL, DT_LEFT);
-        paragraph(dc, text_, 20, top + 60, 332, 72, 16);
+        statusFits_ = !status_.empty() &&
+            label(dc, status_, 26, top + 64, 320, 29, 14, purple, FW_SEMIBOLD);
+        paragraph(dc, text_, 20, top + 96, 332, 72, 16);
     } else {
         label(dc, assets_.displayName, 109, 20, 244, 35, 22, ink, FW_BOLD, DT_LEFT);
         label(dc, L"手势与互动", 109, 55, 244, 22, 14, muted, FW_NORMAL, DT_LEFT);
@@ -325,7 +334,7 @@ void Panel::refresh() {
 void Panel::setShape() {
     const int w = background_.width(), h = background_.height();
     const int top = px(cardTop());
-    const int bottom = view_ == View::Chat ? top + px(199) : h;
+    const int bottom = view_ == View::Chat ? top + px(bubbleCard) : h;
     const int corner = view_ == View::Chat ? px(46) : px(40);
     const auto region = CreateRoundRectRgn(0, top, w + 1, bottom + 1, corner, corner);
     if (view_ == View::Chat) {
@@ -344,7 +353,7 @@ void Panel::setShape() {
 void Panel::follow(Monitor screen, Point pet, int size) {
     if (!window_ || layout_ || view_ != View::Chat) return;
     const auto location = placeBubble(screen.work, pet, size, background_.width(),
-                                      background_.height(), px(42));
+                                      background_.height(), px(bubbleMargin));
     if (location.below != below_ || location.tailX != tailX_) {
         position(screen, pet, size);
         return;
@@ -357,8 +366,8 @@ void Panel::position(Monitor screen, Point pet, int size) {
     if (!window_ || layout_) return;
     layout_ = true;
     const bool chat = view_ == View::Chat;
-    const int width = chat ? 372 : 416;
-    const int height = chat ? 213 : view_ == View::Adoption ? 523 : view_ == View::Rename ? 390 : helpFooter + 127;
+    const int width = chat ? bubbleWidth : 416;
+    const int height = chat ? bubbleHeight : view_ == View::Adoption ? 523 : view_ == View::Rename ? 390 : helpFooter + 127;
     const auto area = screen.work;
     const int fit = std::min((area.width() - 12) * 96 / width, (area.height() - 12) * 96 / height);
     scale_.dpi = std::min(screen.scale.dpi, static_cast<unsigned>(std::max(48, fit)));
@@ -366,7 +375,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
     Point pos = area.fit(area.left + (area.width() - w) / 2, area.top + (area.height() - h) / 2, w, h);
     below_ = false;
     if (chat) {
-        const auto location = placeBubble(area, pet, size, w, h, px(42));
+        const auto location = placeBubble(area, pet, size, w, h, px(bubbleMargin));
         pos = location.origin;
         below_ = location.below;
         tailX_ = location.tailX;
@@ -381,7 +390,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
     if (chat) {
         place(id(Command::Dismiss), 294, cardTop() + 16, 65, 34);
         for (int i = 0; i < 3; ++i)
-            place(id(Command::Greet) + i, 16 + 115 * i, cardTop() + 137, 110, 44);
+            place(id(Command::Greet) + i, 16 + 115 * i, cardTop() + 171, 110, 44);
     } else {
         place(id(Command::Dismiss), 366, 10, 36, 36);
         if (edit_) {
@@ -408,11 +417,13 @@ void Panel::addButton(Command command, const wchar_t* text) {
             "button creation");
 }
 
-void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size) {
+void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
+                 std::wstring status) {
     close();
     owner_ = owner;
     view_ = view;
     name_ = name;
+    status_ = std::move(status);
     text_ = assets_.welcome;
     choice_ = -1;
     error_ = false;
@@ -487,9 +498,16 @@ void Panel::invalid() {
     if (!testing_) SetFocus(edit_);
 }
 
-void Panel::reply(int category, std::wstring text) {
+void Panel::reply(int category, std::wstring text, std::wstring status) {
+    status_ = std::move(status);
     choice_ = category;
     text_ = std::move(text);
+    refresh();
+}
+
+void Panel::updateStatus(std::wstring status) {
+    if (view_ != View::Chat || status == status_) return;
+    status_ = std::move(status);
     refresh();
 }
 

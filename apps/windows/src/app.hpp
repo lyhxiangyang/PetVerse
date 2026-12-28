@@ -1,6 +1,7 @@
 #pragma once
 
 #include "panel.hpp"
+#include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
 #include <tuple>

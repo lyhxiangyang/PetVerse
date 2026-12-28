@@ -1,5 +1,6 @@
 #include "../src/desktop.hpp"
 #include "../src/sprite.hpp"
+#include "../src/status.hpp"
 
 #include <array>
 #include <cstring>
@@ -14,6 +15,26 @@ void checkPortable() {
         if (!ok) throw std::runtime_error(reason);
     };
     const Area desktop{-2400, -1080, -480, 0};
+    PvLifeSnapshot life{};
+    check(statusLine(life).empty(), "made up status before adoption");
+    life.days = 1;
+    life.activity = 35;
+    life.mood = 74;
+    check(statusLine(life) == L"相伴第 1 天 · 慢性子 · 悠闲自在", "calm status");
+    life.activity = 36;
+    life.mood = 75;
+    check(statusLine(life) == L"相伴第 1 天 · 温和 · 心情很好", "mood threshold");
+    life.curiosity = 60;
+    life.mind = PV_MIND_PLAYFUL;
+    check(statusLine(life) == L"相伴第 1 天 · 爱观察 · 玩兴正浓", "curiosity threshold");
+    life.days = 4000000;
+    life.activity = 65;
+    life.calm_habit = 3;
+    check(statusLine(life) == L"相伴第 4000000 天 · 爱热闹 · 喜欢被摸摸", "long status");
+    life.play_habit = 4;
+    check(statusLine(life) == L"相伴第 4000000 天 · 爱热闹 · 最近爱击掌", "preferred high five");
+    life.mind = PV_MIND_RESTING;
+    check(statusLine(life) == L"相伴第 4000000 天 · 爱热闹 · 想打个盹", "rest priority");
     check(Foreground{desktop, true}.fullscreen(desktop), "borderless full monitor");
     check(!Foreground{desktop, false}.fullscreen(desktop) &&
           !Foreground{desktop, true, true}.fullscreen(desktop) &&
@@ -129,10 +150,10 @@ void checkPortable() {
             check(scale.pixels(scale.points(pixel)) == pixel, "negative monitor conversion");
         }
         const Area work{-2560, -1400, 0, 0};
-        const int side = scale.pixels(104), width = scale.pixels(360), height = scale.pixels(206);
+        const int side = scale.pixels(104), width = scale.pixels(bubbleWidth), height = scale.pixels(bubbleHeight);
         for (int x : {work.left, -1500, -side}) {
             for (int y : {work.top, -760, -side}) {
-                const auto bubble = placeBubble(work, {x, y}, side, width, height, scale.pixels(38));
+                const auto bubble = placeBubble(work, {x, y}, side, width, height, scale.pixels(bubbleMargin));
                 check(bubble.origin.x >= work.left && bubble.origin.x + width <= work.right &&
                           bubble.origin.y >= work.top && bubble.origin.y + height <= work.bottom &&
                           bubble.origin.x + bubble.tailX == x + side / 2,
