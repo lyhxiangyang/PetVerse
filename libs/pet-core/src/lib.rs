@@ -3,6 +3,7 @@
 mod action;
 mod pet;
 mod physics;
+mod pointer;
 mod routine;
 mod store;
 #[cfg(test)]
@@ -258,6 +259,20 @@ unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u3
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_support(ctx: Handle) -> u64 {
     with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::support))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_pointer(ctx: Handle, x: f64, y: f64, valid: u32) {
+    with_session(ctx, (), |s| {
+        if let Some(pet) = &mut s.pet {
+            pet.pointer(x, y, valid);
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_pointer_delay(ctx: Handle) -> u32 {
+    with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::pointer_delay))
 }
 
 #[unsafe(no_mangle)]

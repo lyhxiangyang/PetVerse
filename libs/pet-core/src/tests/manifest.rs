@@ -2,7 +2,7 @@ use crate::action::{Action, CLIPS};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const ACTIONS: [Action; 19] = [
+const ACTIONS: [Action; 20] = [
     Action::Stand,
     Action::Sit,
     Action::Walk,
@@ -22,6 +22,7 @@ const ACTIONS: [Action; 19] = [
     Action::Hover,
     Action::Run,
     Action::Pounce,
+    Action::Chase,
 ];
 
 fn validate(manifest: &Value) {
@@ -30,7 +31,7 @@ fn validate(manifest: &Value) {
     assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(manifest["cell"], 256);
     assert_eq!(manifest["columns"], 8);
-    assert_eq!(manifest["rows"], 17);
+    assert_eq!(manifest["rows"], 19);
     let actions = manifest["actions"].as_array().unwrap();
     assert_eq!(actions.len(), ACTIONS.len());
     let mut start = 0;
@@ -52,6 +53,7 @@ fn validate(manifest: &Value) {
                     | Action::Rest
                     | Action::Hover
                     | Action::Pounce
+                    | Action::Chase
             )
         );
         start += clip.count;
@@ -59,7 +61,7 @@ fn validate(manifest: &Value) {
             assert_eq!(start, 47);
         }
     }
-    assert_eq!(start, 135);
+    assert_eq!(start, 151);
 }
 
 #[test]
@@ -84,13 +86,14 @@ fn contract_matches_reference() {
         ("touch.hover", 111, 8, 8, false),
         ("run.edge", 119, 8, 24, true),
         ("h.pounce", 127, 8, 8, false),
+        ("touch.chase", 135, 16, 24, false),
     ];
     let actions: Vec<_> = spec.iter().enumerate().map(|(i, (id, start, count, fps, looping))|
         json!({"code": i+1, "id": id, "start": start, "count": count, "fps": fps, "loop": looping})
     ).collect();
     validate(
         &json!({"schema":1,"id":"H.starmoon","version":"0.3.0","cell":256,
-        "columns":8,"rows":17,"actions":actions}),
+        "columns":8,"rows":19,"actions":actions}),
     );
 }
 

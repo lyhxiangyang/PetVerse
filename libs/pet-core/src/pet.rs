@@ -1,6 +1,7 @@
 use crate::PvFrame;
 use crate::action::Action;
 use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, Trip, body};
+use crate::pointer::{Leap, Pointer};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
 use crate::windows::{Contact, PvWindow, Support, Windows};
@@ -25,6 +26,7 @@ enum Mode {
     Air(Flight, Option<Contact>),
     Land,
     Idle(Action),
+    Chase(Leap),
     Peek(f64),
     Climb(Climb),
     Hang(f64),
@@ -47,6 +49,7 @@ pub(crate) struct Pet {
     reward_after: u64,
     hover_after: u64,
     hovering: bool,
+    pointer: Pointer,
     chat: bool,
 }
 
@@ -74,6 +77,7 @@ impl Pet {
             reward_after: 0,
             hover_after: 0,
             hovering: false,
+            pointer: Pointer::default(),
             chat: false,
         };
         if let Some(area) = bounds {
@@ -116,9 +120,19 @@ impl Pet {
     fn refresh(&mut self) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
+                if (x, support.y) != (self.x, self.y) {
+                    self.pointer.clear();
+                }
                 self.support = Some(support);
                 self.x = x;
                 self.y = support.y;
+                if let Mode::Chase(leap) = self.mode {
+                    if let Some(safe) = self.safe_leap(leap) {
+                        self.mode = Mode::Chase(safe);
+                    } else {
+                        self.rest();
+                    }
+                }
                 if let Mode::Travel {
                     action,
                     manual,
@@ -138,6 +152,11 @@ impl Pet {
                     }
                 }
             } else {
+                if let Mode::Chase(leap) = self.mode {
+                    let (dx, dy) = leap.offset(self.now - self.since);
+                    self.x += dx;
+                    self.y += dy;
+                }
                 self.support = None;
                 self.clamp();
                 self.drop(0., false);
@@ -155,6 +174,7 @@ impl Pet {
     }
 
     fn set_mode(&mut self, mode: Mode) {
+        self.pointer.clear();
         self.mode = mode;
         self.since = self.now;
     }
@@ -177,6 +197,10 @@ impl Pet {
     // A new display or size invalidates absolute launch points and edges.
     // Keep the current visible position and discard any stale destination.
     fn reflow(&mut self) {
+        self.pointer.clear();
+        if matches!(self.mode, Mode::Chase(_)) {
+            self.rest();
+        }
         if self.support.is_some() {
             self.refresh();
             return;
@@ -342,11 +366,12 @@ impl Pet {
     }
 
     fn sync_autonomy(&mut self) {
+        self.pointer.clear();
         if self.autonomous() {
             self.routine.settle(self.now, self.profile.habit);
         } else {
             match self.mode {
-                Mode::Travel { manual: false, .. } | Mode::Idle(_) => self.rest(),
+                Mode::Travel { manual: false, .. } | Mode::Idle(_) | Mode::Chase(_) => self.rest(),
                 Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
                 _ => (),
             }
@@ -383,17 +408,67 @@ impl Pet {
         self.sync_autonomy();
     }
 
+    pub fn pointer_delay(&self) -> u32 {
+        if self.autonomous()
+            && !self.hovering
+            && matches!(self.mode, Mode::Still)
+            && matches!(self.routine.pose, Action::Front | Action::Loaf)
+            && self.area.right - self.area.left >= self.size()
+            && self.y - self.area.top >= 0.1 * self.body()
+        {
+            self.pointer.delay(self.now)
+        } else {
+            0
+        }
+    }
+
+    fn safe_leap(&self, mut leap: Leap) -> Option<Leap> {
+        let (left, right) = self.limits();
+        leap.dx = leap.dx.clamp(left - self.x, right - self.x);
+        leap.rise = leap.rise.min(self.y - self.area.top);
+        if let Some(support) = self.support {
+            leap.rise = leap
+                .rise
+                .min(self.windows.headroom(support, self.size(), self.x, leap.dx));
+        }
+        (leap.rise >= 0.1 * self.body()).then_some(leap)
+    }
+
+    pub fn pointer(&mut self, x: f64, y: f64, valid: u32) {
+        // A coordinate-free departure can re-arm a subsequent visit, but
+        // never interrupts a leap or shortens its independent cooldown.
+        if valid == 2 {
+            self.pointer.departed();
+            return;
+        }
+        if valid != 1
+            || self.pointer_delay() == 0
+            || !(self.area.left..=self.area.right).contains(&x)
+            || !(self.area.top..=self.area.bottom).contains(&y)
+        {
+            self.pointer.clear();
+            return;
+        }
+        let center = (self.x + self.size() / 2., self.y + self.size() / 2.);
+        let leap = self.pointer.observe(self.now, (x, y), center, self.body());
+        if let Some(safe) = leap.and_then(|l| self.safe_leap(l)) {
+            self.pointer.launched(self.now);
+            self.set_mode(Mode::Chase(safe));
+        }
+    }
+
     pub fn hover(&mut self, inside: bool) {
         if self.hovering == inside {
             return;
         }
         self.hovering = inside;
+        self.pointer.clear();
         if !inside || !self.autonomous() || self.now < self.hover_after {
             return;
         }
         if matches!(
             self.mode,
-            Mode::Still | Mode::Idle(_) | Mode::Travel { manual: false, .. }
+            Mode::Still | Mode::Idle(_) | Mode::Chase(_) | Mode::Travel { manual: false, .. }
         ) {
             self.hover_after = self.now + HOVER_COOLDOWN_MS;
             self.set_mode(Mode::Idle(Action::Hover));
@@ -429,6 +504,7 @@ impl Pet {
     }
 
     fn start_trip(&mut self, action: Action, manual: bool) {
+        self.pointer.clear();
         let ms = self.routine.trip_ms(action, manual);
         self.since = self.now;
         self.travel(action, manual, ms);
@@ -461,6 +537,7 @@ impl Pet {
     // Advance from boundary to boundary without simulating missed render frames.
     pub fn advance(&mut self, elapsed_ms: u32) {
         let target = self.now + u64::from(elapsed_ms);
+        self.pointer.expire(target);
         while self.now < target {
             let boundary = match self.mode {
                 Mode::Still if self.autonomous() => self.routine.next().max(self.now),
@@ -473,6 +550,7 @@ impl Pet {
                 Mode::Peek(_) => self.since + Action::Peek.cycle_ms(),
                 Mode::Climb(c) => self.since + c.duration_ms,
                 Mode::Idle(action) => self.since + action.cycle_ms(),
+                Mode::Chase(_) => self.since + Action::Chase.cycle_ms(),
             };
             let next = target.min(boundary);
             self.now = next;
@@ -530,7 +608,7 @@ impl Pet {
                         self.rest();
                     }
                 }
-                Mode::Idle(_) | Mode::Pat if next == boundary => self.rest(),
+                Mode::Idle(_) | Mode::Chase(_) | Mode::Pat if next == boundary => self.rest(),
                 Mode::Land if next == boundary => self.settle(),
                 Mode::Still if next == boundary => self.decide(),
                 _ => (),
@@ -541,6 +619,7 @@ impl Pet {
     pub fn frame(&self) -> PvFrame {
         let prefs = self.profile.prefs;
         let mut age = self.now - self.since;
+        let (mut x, mut y, mut left) = (self.x, self.y, self.left);
         // A 4 fps idle tick must not skip the first tile of a faster gesture.
         let idle_ms = if self.autonomous() {
             self.routine.next().saturating_sub(self.now).clamp(1, 250) as u32
@@ -559,6 +638,21 @@ impl Pet {
             Mode::Air(..) => (Action::Fall, 16),
             Mode::Land => (Action::Land, 42),
             Mode::Idle(action) => (action, action.next_tile_ms(age)),
+            Mode::Chase(leap) => {
+                let (dx, dy) = leap.offset(age);
+                x += dx;
+                y += dy;
+                left = leap.left;
+                let next = Action::Chase.next_tile_ms(age);
+                (
+                    Action::Chase,
+                    if (125..625).contains(&age) {
+                        next.min(16)
+                    } else {
+                        next
+                    },
+                )
+            }
             Mode::Peek(_) if self.x > self.area.left && self.x < self.end() => (Action::Peek, 16),
             Mode::Peek(_) => (Action::Peek, Action::Peek.next_tile_ms(age)),
             Mode::Hang(_) if self.y > self.area.top => (Action::Hang, 16),
@@ -566,12 +660,12 @@ impl Pet {
             Mode::Climb(_) => (Action::Climb, 16),
         };
         PvFrame {
-            x: self.x,
-            y: self.y,
+            x,
+            y,
             size: self.size(),
             action: action as u32,
             tile: action.tile(age, prefs.reduced || next_ms == 0),
-            facing_left: self.left.into(),
+            facing_left: left.into(),
             next_ms,
             mood: self.profile.mood,
             adopted: 1,

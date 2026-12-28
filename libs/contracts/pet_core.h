@@ -43,6 +43,16 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
  * On a window, y + size * 250/256 is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
+/* Optional pointer observation, in absolute logical desktop coordinates.
+ * After pv_step, query the full interval from the previous sample in ms.
+ * Zero disables sampling. When due,
+ * send the current position with valid=1, then pv_step(ctx, 0, &frame).
+ * valid=0 discards a candidate (e.g. button down or unavailable).
+ * valid=2 reports a confirmed same-display departure beyond 3 body lengths.
+ * Pass x=y=0 for 0 and 2. Only 2 counts as leaving, neither resets cooldown.
+ * Never replay a history. Direct body enter/leave still use events 14/15. */
+void pv_pointer(void *ctx, double x, double y, uint32_t valid);
+uint32_t pv_pointer_delay(void *ctx);
 void pv_drag(void *ctx, double x, double y);
 /* Legacy horizontal release. No ceiling or side attachment. */
 void pv_release(void *ctx, double vx);
@@ -61,7 +71,8 @@ uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
 /* Actions 1..8 retain tiles 0..46. Actions 9..14 are look, star play, rest,
  * peek, climb and hang (eight tiles each, starting at 47). Actions 15..19
  * are front sit, loaf, hover, run and pounce (eight tiles each, starting
- * at 95, 103, 111, 119 and 127 respectively). Mirror the sprite
+ * at 95, 103, 111, 119 and 127 respectively). Action 20 is a pointer
+ * chase (135..150 at 24 fps, once). Mirror the sprite
  * when facing_left == 1, including on the right edge.
  * Advance by a delta in ms. Zero reads the current state. Returns zero on
  * success. next_ms == 0 means wait for an external event before ticking. */

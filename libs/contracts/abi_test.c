@@ -17,14 +17,14 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[135];
+static unsigned char seen[151];
 
 static PvFrame read_frame(void *s, uint32_t ms) {
     PvFrame f;
     static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87,
-                                     95, 103, 111, 119, 127, 135};
+                                     95, 103, 111, 119, 127, 135, 151};
     assert(pv_step(s, ms, &f) == 0);
-    assert(f.action >= 1 && f.action <= 19);
+    assert(f.action >= 1 && f.action <= 20);
     assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     if (f.adopted) seen[f.tile] = 1;
@@ -115,7 +115,45 @@ static void test_motion(void *s) {
     assert(pv_reply(s, 0, reply, sizeof reply));
     sample(s, 2, 4, 250);
     assert(read_frame(s, 0).mood == mood);
-    for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
+}
+
+static void test_chase(void *s) {
+    static const int points[][3] = {
+        {0, -264, -32}, {180, -192, -32}, {60, -166, -32},
+        {60, -144, -32}, {60, -124, -32},
+    };
+    pv_event(s, 13);
+    const PvFrame start = read_frame(s, 0);
+    assert(start.action == 15 && pv_pointer_delay(s) == 180);
+    PvFrame f = start;
+    for (int i = 0; i < 5; ++i) {
+        assert(read_frame(s, (uint32_t)points[i][0]).action == 15);
+        pv_pointer(s, start.x + 48 + points[i][1], start.y + 48 + points[i][2], 1);
+        f = read_frame(s, 0);
+        if (i < 4) assert(f.action == 15 && pv_pointer_delay(s) == (i ? 60u : 180u));
+    }
+    assert(f.action == 20 && f.tile == 135 && f.facing_left == 1);
+    assert(f.x == start.x && f.y == start.y && !pv_pointer_delay(s));
+    double min_x = f.x;
+    for (uint32_t ms = 0; ms < 667;) {
+        assert(f.action == 20 && f.next_ms > 0 && f.next_ms <= 42);
+        assert(f.tile == 135 + ms * 24 / 1000 && f.mood == start.mood);
+        if (f.x < min_x) min_x = f.x;
+        ms += f.next_ms;
+        f = read_frame(s, f.next_ms);
+    }
+    assert(start.x - min_x > 44 && start.x - min_x <= 68);
+    assert(f.action == 15 && f.x == start.x && f.y == start.y && !pv_pointer_delay(s));
+    pv_pointer(s, 0, 0, 2);
+    assert(!pv_pointer_delay(s));
+    assert(read_frame(s, 5333).action == 15 && pv_pointer_delay(s) == 180);
+    const int wave[] = {-12, -36, -58};
+    for (int i = 0; i < 3; ++i) {
+        assert(read_frame(s, i ? 60 : 0).action == 15);
+        pv_pointer(s, start.x + 48 - 120, start.y + 48 + wave[i], 1);
+    }
+    assert(read_frame(s, 0).action == 20);
+    assert(read_frame(s, 667).x == start.x);
 }
 
 static void test_windows(void *s) {
@@ -225,11 +263,14 @@ int main(void) {
     assert(pv_step(NULL, 0, &f) != 0);
     pv_release_2d(NULL, 100, -100);
     pv_windows(NULL, NULL, 0);
+    pv_pointer(NULL, 30, 40, 1);
+    assert(!pv_pointer_delay(NULL));
     assert(!pv_support(NULL));
     pv_close(NULL);
     s = pv_open(":memory:");
     assert(s && pv_step(s, 0, NULL) != 0);
     assert(!read_frame(s, 0).adopted);
+    assert(!pv_pointer_delay(s));
     assert(pv_rename(s, "小龙") != 0);
     assert(pv_adopt(s, NULL) != 0 && pv_adopt(s, "\xff") != 0);
     pv_bounds(s, -1000, -30, 0, 720);
@@ -291,10 +332,12 @@ int main(void) {
     f = read_frame(s, 0);
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
     test_motion(s);
+    test_chase(s);
     test_windows(s);
     test_hover_and_manual_overrides(s);
     pv_close(s);
     test_snapshot_limits();
-    puts("C ABI v1 OK (15 functions, 19 actions, 135 tiles, 12 replies)");
+    for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
+    puts("C ABI v1 OK (17 functions, 20 actions, 151 tiles, 12 replies)");
     return 0;
 }

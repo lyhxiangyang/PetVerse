@@ -20,6 +20,7 @@ pub(crate) enum Action {
     Hover,
     Run,
     Pounce,
+    Chase,
 }
 
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ impl Clip {
     }
 }
 
-pub(crate) const CLIPS: [Clip; 19] = [
+pub(crate) const CLIPS: [Clip; 20] = [
     Clip::new("idle.stand", 0, 4, 4),
     Clip::new("idle.sit", 4, 4, 4),
     Clip::new("walk.edge", 8, 10, 24),
@@ -63,6 +64,7 @@ pub(crate) const CLIPS: [Clip; 19] = [
     Clip::new("touch.hover", 111, 8, 8),
     Clip::new("run.edge", 119, 8, 24),
     Clip::new("h.pounce", 127, 8, 8),
+    Clip::new("touch.chase", 135, 16, 24),
 ];
 
 impl Action {
@@ -89,9 +91,10 @@ impl Action {
                 [0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 6][beat.min(16) as usize]
             }
             (Self::Land, false) => [0, 1, 1, 2, 2, 3, 3, 4, 4][beat.min(8) as usize],
-            (Self::Look | Self::StarPlay | Self::Rest | Self::Hover | Self::Pounce, false) => {
-                beat.min(u64::from(clip.count - 1)) as u32
-            }
+            (
+                Self::Look | Self::StarPlay | Self::Rest | Self::Hover | Self::Pounce | Self::Chase,
+                false,
+            ) => beat.min(u64::from(clip.count - 1)) as u32,
             _ => (beat % u64::from(clip.count)) as u32,
         };
         clip.start + offset

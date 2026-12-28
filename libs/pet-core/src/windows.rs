@@ -145,6 +145,20 @@ impl Windows {
         Some((support, support.nearest(target)))
     }
 
+    /// The support interval already protects the grounded body. Also check
+    /// the air above the entire reach against windows in front of this one.
+    pub fn headroom(&self, s: Support, size: f64, x: f64, dx: f64) -> f64 {
+        let inset = (size - body(size)) / 2.;
+        let left = x + dx.min(0.) + inset;
+        let right = x + dx.max(0.) + size - inset;
+        self.0
+            .iter()
+            .take_while(|w| w.id != s.window.id)
+            .filter(|w| w.left < right && w.right > left && w.bottom <= s.y)
+            .map(|w| s.y - w.bottom)
+            .fold(f64::INFINITY, f64::min)
+    }
+
     // Only a direct gentle release may correct a few points of undershoot.
     // A new snapshot, a lost perch or a fast throw must never pull upward.
     pub fn placement(&self, x: f64, y: f64, area: Bounds, size: f64) -> Option<Support> {
