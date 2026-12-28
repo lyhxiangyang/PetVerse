@@ -76,9 +76,10 @@ test('239 个逻辑格按顺序复用 7 个末帧，物理格 0–231 无空格�
   assert.equal(digests.size, next)
 })
 
-test('保留 abd08f5 的前 28 行与头像 RGBA', () => {
+test('保留 abd08f5 的前 28 行与头像 RGBA，单独锁定 8 张逗玩过渡', () => {
   const end = 2048 * 7168 * 4
   assert.equal(sha256(atlas.data.subarray(0, end)), 'fc4a68ff342cbf52dd9ae25bbf200ed675c8f2b19f41ee2a77792c33b70c2c37')
+  assert.equal(sha256(atlas.data.subarray(end)), 'a61a0d792ac69ef571eb460ef3d4324653376562dc3982b70ded4a07f73d08be')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -306,6 +307,8 @@ const violet = (r, g, b) => b > r + 20
 const lilac = (r, g, b) => r > 170 && b > 190 && b - r > 15 && r - g > 15
 const tongue = (r, g, b) => r > 185 && r - g > 65 && b > 97 && b - g > 10
 const gold = (r, g, b) => r > 229 && g > 140 && r - b > 70 && g - b > 40
+const pupil = (r, g, b) => r < 75 && g < 52 && b < 74
+const eyeWhite = (r, g, b) => r > 194 && g > 151 && b > 128 && r >= b && r - g < 58 && g >= b - 4
 
 test('front poses keep their pads planted, loaf stays awake and hover perks both ears before tilting', () => {
   for (let i = 95; i < 119; ++i) {
@@ -405,7 +408,128 @@ function atSize(indices, size) {
   return { small, sample }
 }
 
+const stalk = [231, 232, 233, 234]
+const miss = [235, 236, 237, 238]
+
+// 近眼、远眼、额月中心和尾星中心。框以 256 格计，颜色和锐度均在缩小后取样。
+const features = [
+  [[143, 95, 181, 125], [197, 87, 220, 115], [180, 78], [38, 96]],
+  [[150, 128, 187, 158], [203, 117, 224, 146], [187, 110], [91, 66]],
+  [[159, 167, 194, 194], [207, 157, 226, 183], [190, 151], [61, 44]],
+  [[164, 180, 200, 209], [212, 170, 232, 197], [197, 164], [136, 79]],
+  [[154, 76, 186, 105], [192, 61, 211, 86], [178, 60], [28, 75]],
+  [[160, 115, 193, 146], [203, 107, 221, 134], [193, 100], [36, 63]],
+  [[145, 117, 179, 147], [191, 114, 210, 144], [186, 101], [39, 54]],
+  [[128, 103, 163, 134], [175, 93, 196, 124], [163, 85], [41, 73]]
+]
+
+function eyeEdges({ data }, box, size) {
+  const [l, t, r, b] = box.map(v => Math.round(v * size / 256))
+  const luma = p => (54 * data[p] + 183 * data[p + 1] + 19 * data[p + 2]) / 256
+  let count = 0
+  for (let y = t; y < b; ++y) for (let x = l; x < r; ++x) {
+    const p = 4 * (y * 256 + x)
+    for (const q of [p + 4, p + 1024]) {
+      if (data[p + 3] === 255 && data[q + 3] === 255 && Math.abs(luma(p) - luma(q)) >= 80) count++
+    }
+  }
+  return count
+}
+
+function silhouetteDifference(a, b) {
+  let changed = 0, union = 0
+  for (let i = 0; i < a.length; i++) {
+    changed += a[i] ^ b[i]
+    union += a[i] | b[i]
+  }
+  return changed / union
+}
+
 for (const size of [96, 104]) {
+  test(size + ' 点蹲伏与踏空逐格可辨，镜像时连细毛命中也跟随画面', () => {
+    const masks = frames.map(frame => {
+      const small = cut(frame, [0, 0, 256, 256], size / 256, 0, 0)
+      return Uint8Array.from({ length: size * size }, (_, p) =>
+        Number(alpha(small, p % size, Math.floor(p / size)) >= 128))
+    })
+    for (const i of [...stalk, ...miss]) {
+      for (const [j, other] of masks.entries()) {
+        if (i === j) continue
+        assert(silhouetteDifference(masks[i], other) > .13, '轮廓过近 ' + i + '/' + j)
+      }
+      // 分别验证原图镜像再采样、采样后镜像。浮点覆盖率在半值处可相差一个色阶。
+      const mirror = surface(256, 256)
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+        const pixel = frames[i].data.readUInt32LE(4 * (256 * y + x))
+        mirror.data.writeUInt32LE(pixel, 4 * (256 * y + 255 - x))
+      }
+      const left = cut(mirror, [0, 0, 256, 256], size / 256, 0, 0)
+      const right = cut(frames[i], [0, 0, 256, 256], size / 256, 0, 0)
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const p = 4 * (y * 256 + x), q = 4 * (y * 256 + size - 1 - x)
+        assert.equal(left.data[p + 3] > 0, right.data[q + 3] > 0, '命中 ' + i)
+        assert.equal(left.data[p + 3] >= 128, right.data[q + 3] >= 128, '轮廓 ' + i)
+        for (let c = 0; c < 4; c++) assert(Math.abs(left.data[p + c] - right.data[q + c]) <= 1)
+      }
+    }
+  })
+
+  test(size + ' 点蹲伏与踏空衔接原动作，眼、爪、尾星与翅膀各有独立行程', () => {
+    const ground = [95, ...stalk, 137, 138, 139, 140, 119]
+    const air = [143, 144, 145, ...miss, 30, 31, 32, 33, 34]
+    const { small, sample } = atSize([...ground, ...air], size)
+    for (const [group, l, t, side] of [[ground, 104, 142, 61], [air, 113, 85, 66]]) {
+      const x = Math.ceil(l * size / 256), y = Math.ceil(t * size / 256)
+      const n = Math.floor((side - 1) * size / 256)
+      for (const i of group) {
+        assert.equal(landmark(i, l, t, l + side, t + side, () => true).count, side * side, '实心区 ' + i)
+        assert.equal(landmark(i, x, y, x + n, y + n, () => true, small).count, n * n, '拖动区 ' + i)
+      }
+    }
+    const iris = (r, g, b) => r > g + 12 && g > b - 9 && b < 74 && r < 215 && g < 120
+    const around = ([x, y], d) => [x - d, y - d, x + d, y + d]
+    const eyes = [], tails = []
+    for (const i of [...stalk, ...miss]) {
+      const [near, far, [mx, my], tip] = features[i - 231]
+      const [l, t, r, b] = near
+      const inset = [l + 4, t + 5, r - 2, b - 1] // 略去上眼线
+      const eye = sample(i, inset, iris), sclera = sample(i, inset, eyeWhite)
+      const tail = sample(i, around(tip, 23), gold)
+      assert(sample(i, near, pupil).count >= 15 && sample(i, far, pupil).count >= 4, '双眼 ' + i)
+      assert(eyeEdges(small[i], near, size) >= 20, '近眼模糊 ' + i)
+      assert(eye.count >= 15 && sclera.count >= 20 && eye.x > sclera.x + 2, '朝右看 ' + i)
+      assert(i < 236 ? eye.y < sclera.y - 1 : eye.y > sclera.y + .5, '追视方向 ' + i)
+      assert(sample(i, around([mx, my], 10), gold).count >= 12 && tail.count >= 65, '月纹与尾星 ' + i)
+      assert(sample(i, [mx, my - 7, mx + 8, my], violet).count >= 2, '月纹缺口 ' + i)
+      eyes[i] = eye
+      tails[i] = tail
+    }
+    for (const i of [232, 233, 234]) {
+      assert(eyes[i].x > eyes[i - 1].x + 1 && eyes[i].y > eyes[i - 1].y + 4, '逐拍下压 ' + i)
+      assert(sample(i, [196, 216, 251, 250], lilac).count >= 50, '前爪贴地 ' + i)
+    }
+    assert(sample(231, [196, 216, 251, 250], lilac).count < 10)
+    assert(tails[231].y > tails[232].y + 9 && tails[232].y > tails[233].y + 7)
+    assert(tails[232].x > tails[233].x + 9 && tails[234].x > tails[233].x + 25)
+    const rear = i => sample(i, [16, 213, 58, 245], lilac)
+    assert(rear(234).y < rear(233).y - 1, '压低头部时后腿蹬起')
+
+    const pads = [
+      [[135, 107, 174, 137], [217, 71, 250, 103]],
+      [[169, 181, 208, 212], [217, 149, 251, 183]],
+      [[124, 194, 162, 221], [188, 186, 225, 218]],
+      [[117, 183, 156, 220], [165, 176, 204, 215]]
+    ].map((pair, k) => pair.map(box => sample(235 + k, box, peach)))
+    for (const j of [0, 1]) {
+      assert(pads[0][j].count >= 30 && pads[1][j].count >= 23 && pads[2][j].count >= 25)
+      assert(pads[1][j].y > pads[0][j].y + 25 && pads[2][j].x < pads[1][j].x - 8, '双爪向下捞合')
+      assert(pads[3][j].count >= 50, '收起后腿，露出脚垫')
+    }
+    const wing = i => sample(i, [210, 135, 249, 192], lilac)
+    assert(wing(235).count + wing(236).count < 5 && wing(237).count > 70)
+    assert(wing(238).y > wing(237).y + 1.5 && wing(238).count > wing(237).count, '翼尖下展')
+  })
+
   test(size + ' 点坐趴先伸爪再收后脚，视线逐拍下降，尾星留在右侧', () => {
     const settle = [95, 223, 224, 225, 226, 103]
     const { sample } = atSize(settle, size)
@@ -444,7 +568,6 @@ for (const size of [96, 104]) {
       assert.equal(landmark(i, x, y, x + side, y + side, () => true, small).count, side * side, '拖动区 ' + i)
     }
     assert.equal(new Set(all.map(i => sha256(small[i].data))).size, all.length)
-    const pupil = (r, g, b) => r < 75 && g < 52 && b < 74
     const eyes = turn.map((i, beat) => {
       const mid = [125, 146, 158, 174, 196, 209, 209][beat]
       return [sample(i, [mid - 45, 90, mid, 142], pupil), sample(i, [mid, 90, mid + 39, 142], pupil)]
@@ -482,10 +605,9 @@ for (const size of [96, 104]) {
     assert(pad(6).x > pad(5).x + 5 && pad(6).y > pad(5).y + 5)
     // 沿近侧眼睛检查视线。轻拨时瞳孔偏右，转头和腾跃时又明显上抬。
     for (const [i, eye] of [[6, [153, 160, 195, 193]], [135, [107, 86, 144, 112]], [142, [148, 87, 180, 112]]]) {
-      const pupil = sample(i, eye, (r, g, b) => r < 75 && g < 52 && b < 74)
-      const white = sample(i, eye, (r, g, b) => r > 194 && g > 151 && b > 128 && r >= b && r - g < 58 && g >= b - 4)
-      assert(pupil.count >= 12 && white.count >= 15 && pupil.x > white.x + 1)
-      if (i !== 6) assert(pupil.y < white.y - 2)
+      const dark = sample(i, eye, pupil), white = sample(i, eye, eyeWhite)
+      assert(dark.count >= 12 && white.count >= 15 && dark.x > white.x + 1)
+      if (i !== 6) assert(dark.y < white.y - 2)
     }
     const crown = i => sample(i, [98, 10, 235, 175], gold)
     assert(crown(137).y > crown(135).y + 25 && crown(140).y < crown(137).y - 27)
