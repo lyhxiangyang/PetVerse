@@ -257,6 +257,7 @@ struct SelfTest {
         test::original(*this, action);
     }
     void adoption();
+    void form(const wchar_t* name);
     void hover();
     void gestures();
     void zones();
@@ -357,6 +358,74 @@ struct SelfTest {
     void settings();
 };
 
+void SelfTest::form(const wchar_t* name) {
+    auto& panel = app.panel_;
+    auto& checks = evidence.dialogue;
+    const auto folder = output / L"forms";
+    fs::create_directories(folder);
+    const auto previous = panel.nickname();
+    const auto window = panel.window();
+    const auto edit = panel.edit();
+    const auto spec = art::form(panel.view());
+    for (const unsigned dpi : {96u, 144u, 192u}) {
+        const Monitor screen{nullptr, {-1440, -1200, 0, 0}, {dpi}};
+        panel.position(screen, {}, 0);
+        RECT bounds{};
+        require(panel.scale_.dpi == dpi && GetWindowRect(window, &bounds) &&
+                bounds.right - bounds.left == panel.px(spec.width) &&
+                bounds.bottom - bounds.top == panel.px(spec.height) && bounds.left >= -1440 &&
+                bounds.top >= -1200 && bounds.right <= 0 && bounds.bottom <= 0, "form DPI or work area");
+        checks.controls(window);
+        if (edit) {
+            require(edit == panel.edit() && panel.nickname() == previous && !panel.hasError(),
+                    "lost input after rescaling");
+            Surface field(8, 8);
+            const auto brush = SendMessageW(window, WM_CTLCOLOREDIT,
+                reinterpret_cast<WPARAM>(field.dc()), reinterpret_cast<LPARAM>(edit));
+            RECT r{};
+            GetClientRect(edit, &r);
+            const auto face = SendMessageW(edit, WM_GETFONT, 0, 0);
+            auto old = SelectObject(field.dc(), reinterpret_cast<HFONT>(face));
+            SIZE extent{};
+            const bool measured = GetTextExtentPoint32W(field.dc(), previous.c_str(),
+                static_cast<int>(previous.size()), &extent) != FALSE;
+            SelectObject(field.dc(), old);
+            require(brush == reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH)) &&
+                    GetBkColor(field.dc()) == RGB(255, 255, 255) && GetTextColor(field.dc()) == RGB(54, 38, 82) &&
+                    measured && extent.cy <= r.bottom && extent.cx < r.right, "edit background or type metrics");
+            SendMessageW(edit, WM_IME_STARTCOMPOSITION, 0, 0);
+            MSG composing{};
+            composing.hwnd = edit;
+            composing.message = WM_KEYDOWN;
+            for (const UINT code : {VK_RETURN, VK_ESCAPE, VK_TAB}) {
+                composing.wParam = code;
+                require(panel.composing_ && !panel.translate(composing), "shortcut interrupted composition");
+            }
+            SendMessageW(edit, WM_IME_ENDCOMPOSITION, 0, 0);
+            require(!panel.composing_ && panel.nickname() == previous, "composition changed nickname");
+            ++checks.compositionChecks;
+        } else require(panel.textFits_ && !panel.reading_, "bundled guide did not fit both pages");
+        key(VK_TAB);
+        savePanel(panel, folder / (std::wstring(name) + L"-" + std::to_wstring(dpi) + L".png"));
+        ++checks.formScales;
+    }
+    panel.position({nullptr, {10, 24, 258, 354}, {192}}, {}, 0);
+    RECT cramped{};
+    require(GetWindowRect(window, &cramped) && cramped.left >= 10 && cramped.top >= 24 &&
+            cramped.right <= 258 && cramped.bottom <= 354, "narrow work area overflow");
+    if (!edit) {
+        auto help = std::exchange(app.assets_.help, std::wstring(1200, L'星'));
+        panel.refresh();
+        checks.longHelp = panel.reading_ && !panel.textFits_ &&
+            (GetWindowLongPtrW(panel.reading_, GWL_STYLE) & WS_VSCROLL) &&
+            GetWindowTextLengthW(panel.reading_) == 1200;
+        app.assets_.help = std::move(help);
+        require(checks.longHelp, "native fallback truncated long guide");
+    }
+    panel.position(app.screen_, {}, 0);
+    require(!panel.reading_ && panel.nickname() == previous, "failed to restore form");
+}
+
 void SelfTest::adoption() {
     require(app.panel_.view() == View::Adoption && !app.frame_.adopted, "first launch");
     auto edit = app.panel_.edit();
@@ -364,6 +433,7 @@ void SelfTest::adoption() {
     click(Command::Adopt);
     require(app.panel_.hasError() && !app.frame_.adopted, "invalid nickname accepted");
     SetWindowTextW(edit, L"小星团");
+    form(L"adoption");
     capture(L"adoption.png");
     click(Command::Adopt);
     require(app.frame_.adopted && app.panel_.view() == View::Hidden && app.core_.name() == L"小星团",
@@ -1191,10 +1261,12 @@ void SelfTest::settings() {
     click(Command::Save);
     require(app.panel_.hasError() && app.core_.name() == L"小星团", "blank rename");
     SetWindowTextW(app.panel_.edit(), L"月亮糖");
+    form(L"rename");
     capture(L"rename.png");
     key(VK_RETURN);
     require(app.core_.name() == L"月亮糖" && !app.panel_.window(), "rename saved");
     command(Command::Help);
+    form(L"help");
     capture(L"help.png");
     click(Command::Close);
     command(Command::Pause);
@@ -1383,6 +1455,8 @@ void SelfTest::dialogue() {
         const auto path = lines / (file + L".png");
         if (!rendered.test(theme - 1)) {
             rendered.set(theme - 1);
+            result.shape(panel.window());
+            result.controls(panel.window());
             const std::wstring name = result.names[theme - 1];
             result.fonts[theme - 1] = panel.typeface_;
             savePanel(panel, path, folder / L"dark" / (name + L".png"));
@@ -1390,6 +1464,7 @@ void SelfTest::dialogue() {
             const Monitor compact{nullptr, {0, 0, 330, 440}, {144}};
             for (const int x : {0, 234}) {
                 panel.position(compact, {x, 0}, 96);
+                result.controls(panel.window());
                 RECT bounds{};
                 require(panel.below_ && panel.textFits_ && panel.statusFits_ && panel.nameFits_ &&
                         GetWindowRect(panel.window(), &bounds) && bounds.left >= 0 && bounds.top == 96 &&
@@ -1410,6 +1485,12 @@ void SelfTest::dialogue() {
         }
     }
     require(rendered.all(), "missing bubble theme");
+    MSG enter{};
+    enter.hwnd = GetDlgItem(panel.window(), id(Command::Greet));
+    enter.message = WM_KEYDOWN;
+    enter.wParam = VK_RETURN;
+    result.keyboardReply = panel.translate(enter) && panel.choice_ == 0 && panel.bubble() == result.replies[0][0];
+    require(result.keyboardReply, "native keyboard reply");
     key(VK_ESCAPE);
 }
 

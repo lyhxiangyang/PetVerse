@@ -74,7 +74,7 @@ void theatre(g::Graphics& c, g::Bitmap& portrait) {
     star(c, 113, 82, 7, 0xd39349, 0xffea9e);
     line(c, 0xf9ce91, 1, {{303, 78}, {333, 106}, {318, 133}, {349, 156}}, 154);
     for (const auto& p : {g::PointF(303, 78), {318, 133}, {349, 156}, {72, 130}, {116, 191},
-                           {42, 171}, {337, 199}, {52, 103}, {265, 37}, {169, 33}})
+                           {42, 171}, {337, 199}, {52, 103}, {266, 37}, {150, 37}})
         dot(c, p.X, p.Y, 2, 2, 0xffcc77);
     glint(c, 333, 106, 10, 0xffe492);
     glint(c, 295, 173, 9, 0xffdb9b);
@@ -105,8 +105,15 @@ void tag(g::Graphics& c, g::Bitmap& portrait) {
     dot(c, 37, 143, 14, 14, 0xfff4bf);
     dot(c, 37, 143, 10, 10, 0x84552e);
     dot(c, 37, 145, 8, 8, 0x4f342a);
-    line(c, 0xb15d32, 6, {{2, 134}, {35, 144}});
-    line(c, 0xde9556, 3.5f, {{2, 133}, {35, 143}});
+    // The loop comes back through the eyelet, with a short wrapped knot.
+    Path cord(36, 140);
+    cord.bend(18, 136, 10, 127, 10, 141);
+    cord.bend(10, 154, 23, 147, 36, 146);
+    stroke(c, cord, 0x894629, 5);
+    stroke(c, cord, 0xf2b561, 2.5f);
+    line(c, 0x8e492f, 7, {{25, 138}, {26, 147}});
+    for (float y : {138.f, 142.f, 146.f})
+        line(c, 0xffc471, 2.6f, {{23, y + 1}, {28, y}});
     Path tape(150, 5);
     tape.to(229, 5); tape.to(236, 28); tape.to(145, 28); tape.close();
     fill(c, tape, 0x72bca7, 210);
@@ -249,8 +256,6 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
     }
     graphics.Restore(saved);
 }
-
-
 } // namespace
 
 void Panel::formArt(g::Graphics& c) {
@@ -284,7 +289,7 @@ void Panel::formLabels(HDC dc) {
     const auto detail = rgb(adopt ? 0xfff4ec : 0x365e56);
     if (edit_) {
         if (adopt) {
-            label(dc, L"PetVerse", 25, 65, 83, 24, 14, ink, FW_BOLD);
+            label(dc, L"PetVerse", 158, 15, 100, 24, 14, ink, FW_BOLD);
             label(dc, L"你好呀，我是" + assets_.defaultName, 27, 220, 362, 39, 23, ink,
                   FW_BOLD, DT_CENTER, 15);
         } else label(dc, L"换个昵称", 146, 43, 193, 40, 23, ink, FW_BOLD, DT_LEFT);

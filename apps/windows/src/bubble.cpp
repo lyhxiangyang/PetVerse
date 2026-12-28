@@ -95,9 +95,9 @@ void pointer(Path& p, unsigned theme, float x, bool below) {
         (x < 103 || x > 269)) {
         const auto side = [x](float pos) { return x < 103 ? pos : 372 - pos; };
         const float local = side(x);
-        p.cursor = {side(86), 36};
-        p.bend(side(82), 8, side(local + 8), 3, x, -14);
-        p.bend(side(local + 33), -6, side(119), 4, side(131), 36);
+        p.cursor = {side(110), 36};
+        p.bend(side(108), 5, side(local + 16), 0, x, -14);
+        p.bend(side(local + 35), -8, side(137), 2, side(147), 36);
         return;
     }
     const float s = below ? -1.f : 1.f, tip = below ? -14.f : 247.f;
@@ -244,9 +244,9 @@ void burst(g::Graphics& c) {
                 dot(c, x, y, r, r, 0xff692c, 150);
             }
         }
-        Path bolt(17, 68);
-        bolt.to(39, 75); bolt.to(32, 78); bolt.to(42, 92); bolt.to(19, 78);
-        bolt.to(25, 77); bolt.close();
+        Path bolt(22, 59);
+        bolt.to(42, 68); bolt.to(33, 70); bolt.to(37, 85); bolt.to(23, 70);
+        bolt.to(29, 69); bolt.close();
         fill(c, bolt, left ? 0xff7637 : 0xfc4052);
         stroke(c, bolt, 0x47203b, 1.85f);
         line(c, 0x592043, 2, {{26, 160}, {38, 153}});

@@ -3,6 +3,7 @@
 #include "../src/panel.hpp"
 #include <iomanip>
 #include <ostream>
+#include <set>
 
 namespace pv::test {
 struct Dialogue {
@@ -14,6 +15,43 @@ struct Dialogue {
     std::array<std::wstring, 6> fonts{};
     bool stable = true;
     bool longText = false;
+    unsigned formScales = 0;
+    unsigned compositionChecks = 0;
+    bool longHelp = false;
+    bool keyboardReply = false;
+    std::set<std::vector<BYTE>> silhouettes;
+
+    // Compare the HWND hit regions independently of color, text and portrait.
+    void shape(HWND window) {
+        auto mask = CreateRectRgn(0, 0, 0, 0);
+        require(mask && GetWindowRgn(window, mask) != ERROR, "native dialogue region");
+        RECT box{};
+        GetClientRect(window, &box);
+        std::vector<BYTE> points;
+        for (int y = 0; y < box.bottom; y += 6)
+            for (int x = 0; x < box.right; x += 6)
+                points.push_back(PtInRegion(mask, x, y) ? 1 : 0);
+        DeleteObject(mask);
+        require(silhouettes.insert(std::move(points)).second, "repeated bubble outline");
+    }
+
+    static void controls(HWND window) {
+        auto mask = CreateRectRgn(0, 0, 0, 0);
+        require(mask && GetWindowRgn(window, mask) != ERROR, "native control mask");
+        bool inside = true;
+        for (auto child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            RECT r{};
+            GetWindowRect(child, &r);
+            MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&r), 2);
+            const int pad = (r.right - r.left) / 10;
+            const int mid = (r.top + r.bottom) / 2;
+            inside &= (GetWindowLongPtrW(child, GWL_STYLE) & WS_TABSTOP) &&
+                      r.right > r.left && r.bottom > r.top &&
+                      PtInRegion(mask, r.left + pad, mid) && PtInRegion(mask, r.right - pad, mid);
+        }
+        DeleteObject(mask);
+        require(inside, "control outside window region or unavailable to keyboard");
+    }
 
     static std::array<RECT, 3> buttons(HWND window) {
         std::array<RECT, 3> result{};
@@ -42,7 +80,9 @@ struct Dialogue {
             if (i) out << ',';
             out << std::quoted(utf8(fonts[i]));
         }
-        out << "]}";
+        out << R"(],"outlines":)" << silhouettes.size() << R"(,"keyboard_reply":)" << keyboardReply
+            << R"(,"form_scales":)" << formScales << R"(,"composition_checks":)" << compositionChecks
+            << R"(,"long_help_scroll":)" << longHelp << '}';
     }
 };
 } // namespace pv::test

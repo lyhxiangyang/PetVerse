@@ -299,7 +299,7 @@ bool Panel::translate(const MSG& message) {
         return true;
     }
     if (message.wParam == VK_TAB) {
-        HWND next = GetNextDlgTabItem(window_, message.hwnd, GetKeyState(VK_SHIFT) < 0);
+        HWND next = GetNextDlgTabItem(window_, message.hwnd, !testing_ && GetKeyState(VK_SHIFT) < 0);
         if (next && !testing_) SetFocus(next);
         return true;
     }
@@ -316,12 +316,14 @@ bool Panel::translate(const MSG& message) {
 LRESULT CALLBACK Panel::childProcedure(HWND child, UINT message, WPARAM wp, LPARAM lp,
                                        UINT_PTR, DWORD_PTR ref) {
     auto& panel = *reinterpret_cast<Panel*>(ref);
-    if (message == WM_IME_STARTCOMPOSITION) panel.composing_ = true;
-    if (message == WM_IME_ENDCOMPOSITION) panel.composing_ = false;
+    if (message == WM_IME_STARTCOMPOSITION || message == WM_IME_ENDCOMPOSITION) {
+        panel.composing_ = message == WM_IME_STARTCOMPOSITION;
+        if (panel.testing_) return 0; // Never start a system IME during synthetic checks.
+    }
     if (child != panel.edit_ && message == WM_MOUSEMOVE && panel.hot_ != child) {
         panel.hot_ = child;
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, child, 0};
-        TrackMouseEvent(&track);
+        if (!panel.testing_) TrackMouseEvent(&track);
         InvalidateRect(child, nullptr, FALSE);
     }
     if (message == WM_MOUSELEAVE) {
@@ -363,7 +365,8 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         SendMessageW(owner_, WM_COMMAND, id(Command::Dismiss), 0);
         return 0;
     case WM_LBUTTONDOWN:
-        if (edit_ && GET_Y_LPARAM(lp) >= px(fieldTop()) && GET_Y_LPARAM(lp) <= px(fieldTop() + 45)) {
+        if (edit_ && GET_X_LPARAM(lp) >= px(fieldLeft()) && GET_X_LPARAM(lp) <= px(384) &&
+            GET_Y_LPARAM(lp) >= px(fieldTop()) && GET_Y_LPARAM(lp) <= px(fieldTop() + 45)) {
             if (!testing_) SetFocus(edit_);
         } else if (view_ != View::Chat && !testing_) {
             SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, lp);

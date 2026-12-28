@@ -49,6 +49,7 @@ std::vector<std::wstring> wrap(HDC dc, const std::wstring& text, int width, bool
         const auto end = std::min(text.find_first_of(L"\r\n", start), text.size());
         if (end == start) rows.emplace_back();
         while (start < end) {
+            if (rows.size() >= 64) return {}; // Native scrolling handles longer text.
             const int length = static_cast<int>(end - start);
             std::vector<int> advances(length);
             SIZE size{};
@@ -80,6 +81,30 @@ std::vector<std::wstring> wrap(HDC dc, const std::wstring& text, int width, bool
         if (text[start++] == L'\r' && start < text.size() && text[start] == L'\n') ++start;
     }
     return rows;
+}
+
+// Break the book at the sentence boundary nearest the middle, then wrap
+// each page independently. If that would overflow, use the even row split.
+int splitPages(HDC dc, const std::wstring& text, int width, int capacity, std::vector<std::wstring>& rows) {
+    const int fallback = static_cast<int>((rows.size() + 1) / 2);
+    if (fallback > capacity || rows.size() < 2) return fallback;
+    const auto middle = text.size() / 2;
+    size_t split = 0;
+    for (size_t i = 1; i < text.size(); ++i) {
+        if (!std::wcschr(L"。！？!?\n", text[i - 1])) continue;
+        const auto distance = i > middle ? i - middle : middle - i;
+        if (distance > text.size() / 6) continue;
+        if (!split || distance < (split > middle ? split - middle : middle - split)) split = i;
+    }
+    if (!split) return fallback;
+    auto left = wrap(dc, text.substr(0, split), width, false);
+    auto right = wrap(dc, text.substr(split), width, false);
+    if (left.empty() || right.empty() || static_cast<int>(std::max(left.size(), right.size())) > capacity)
+        return fallback;
+    const int column = static_cast<int>(left.size());
+    rows = std::move(left);
+    rows.insert(rows.end(), right.begin(), right.end());
+    return column;
 }
 } // namespace
 
@@ -163,12 +188,15 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
         auto face = family ? makeFont(family, px(points), weight) : font(px(points), shortLine ? weight : FW_NORMAL);
         if (!face) continue;
         const auto old = SelectObject(dc, face);
-        const auto rows = wrap(dc, text, px(w) - 2, chat);
+        const auto lineWidth = px(w) - 2;
+        auto rows = wrap(dc, text, lineWidth, chat);
         TEXTMETRICW tm{};
         GetTextMetricsW(dc, &tm);
         const int spacing = px(shortLine ? 6 : 2);
-        const int perColumn = static_cast<int>(chat ? rows.size() : (rows.size() + 1) / 2);
-        const int height = perColumn * (tm.tmHeight + spacing) - spacing;
+        const int step = std::max(1L, tm.tmHeight + spacing);
+        const int split = chat ? static_cast<int>(rows.size()) :
+            splitPages(dc, text, lineWidth, (px(h) + spacing) / step, rows);
+        const int height = std::max(split, static_cast<int>(rows.size()) - split) * step - spacing;
         bool fits = height <= px(h) && !rows.empty();
         for (const auto& row : rows) {
             SIZE extent{};
@@ -185,8 +213,8 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
             for (size_t n = 0; n < rows.size(); ++n) {
                 const auto& row = rows[n];
                 const int i = static_cast<int>(n);
-                const int left = x + (i / perColumn) * 254;
-                const int top = start + (i % perColumn) * (tm.tmHeight + spacing);
+                const int left = x + (i < split ? 0 : 254);
+                const int top = start + (i < split ? i : i - split) * step;
                 RECT rect{px(left), top, px(left + w), top + tm.tmHeight};
                 DrawTextW(dc, row.c_str(), -1, &rect, DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER |
                           (chat ? DT_CENTER : DT_LEFT));
