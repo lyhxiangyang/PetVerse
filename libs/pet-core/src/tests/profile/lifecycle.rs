@@ -1,0 +1,360 @@
+//! Every on-disk fixture lives in a new random test directory. Exercise
+//! real SQLite write locks through a second independent connection.
+use super::{FileDb, version_one};
+use crate::{
+    Handle, PvFrameEx,
+    api::{pv_commit_touch, pv_probe_touch},
+    life::{PvLifeSnapshot, pv_life_snapshot, pv_life_sync},
+    pv_adopt, pv_bounds, pv_close, pv_drag, pv_event, pv_release_2d, with_session,
+};
+use uuid::Uuid;
+
+const T: i64 = 1_704_067_200_000;
+const FOUR_HOURS: i64 = 14_400_000;
+const ASLEEP: u32 = 1;
+const FULLSCREEN: u32 = 2;
+const HIDDEN: u32 = 4;
+const EXIT: u32 = 8;
+
+fn snapshot(ctx: Handle) -> PvLifeSnapshot {
+    let mut life = PvLifeSnapshot::default();
+    assert_eq!(unsafe { pv_life_snapshot(ctx, &mut life) }, 0);
+    life
+}
+
+fn step(ctx: Handle, ms: u32) -> PvFrameEx {
+    with_session(ctx, None, |s| Some(s.step(ms))).unwrap()
+}
+
+fn open(file: &FileDb, now: i64) -> Handle {
+    let ctx = file.open();
+    unsafe {
+        assert_eq!(pv_life_sync(ctx, now, 480, 0), 0);
+        if step(ctx, 0).base.adopted == 0 {
+            assert_eq!(pv_adopt(ctx, c"合成档案".as_ptr()), 0);
+        }
+        pv_bounds(ctx, 0., 0., 1000., 720.);
+    }
+    ctx
+}
+
+fn placed(ctx: Handle) {
+    unsafe {
+        pv_drag(ctx, 400., 624.);
+        pv_release_2d(ctx, 0., 0.);
+    }
+    assert_eq!(step(ctx, 350).base.action, 15);
+    assert_eq!(snapshot(ctx).quiet_left_ms, 300_000);
+}
+
+fn fixed_seed(file: &FileDb) {
+    version_one(file, &Uuid::new_v4().to_string());
+    file.connect()
+        .execute("UPDATE pet SET seed=20, mood=65, adopted_at=?1", [T / 1000])
+        .unwrap();
+}
+
+#[test]
+fn wake_write_lock_never_reapplies_time_to_new_rewards_or_placements() {
+    for reward_first in [false, true] {
+        let file = FileDb::new();
+        let ctx = open(&file, T);
+        let db = file.connect();
+        let now = T + FOUR_HOURS;
+        unsafe {
+            pv_event(ctx, 13);
+            assert_eq!(pv_life_sync(ctx, T, 480, ASLEEP), 0);
+            db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            assert_eq!(pv_life_sync(ctx, now, 480, 0), -9);
+            assert_eq!(snapshot(ctx).flags, 8);
+            assert_eq!(snapshot(ctx).energy, 100);
+            placed(ctx);
+            pv_event(ctx, 1);
+            let blocked = snapshot(ctx);
+            assert_eq!(
+                (blocked.mood, blocked.calm_habit, blocked.reward_left_ms),
+                (65, 0, 0)
+            );
+            assert_eq!(blocked.flags, 8);
+            db.execute_batch("ROLLBACK").unwrap();
+            if !reward_first {
+                assert_eq!(pv_life_sync(ctx, now, 480, 0), 0);
+                assert_eq!(snapshot(ctx).quiet_left_ms, 300_000);
+            }
+            pv_event(ctx, 1);
+            let fresh = snapshot(ctx);
+            assert_eq!((fresh.flags, fresh.mood, fresh.calm_habit), (0, 70, 1));
+            assert_eq!((fresh.reward_left_ms, fresh.quiet_left_ms), (5000, 300_000));
+            assert_eq!(pv_life_sync(ctx, now, 480, 0), 0);
+            assert_eq!(snapshot(ctx), fresh);
+            assert_eq!(step(ctx, 750).base.x, 400.);
+            assert_eq!(snapshot(ctx).flags, 0);
+            pv_event(ctx, 1);
+            assert_eq!(snapshot(ctx).calm_habit, 1);
+            assert_eq!(pv_life_sync(ctx, now + 750, 480, EXIT), 0);
+            pv_close(ctx);
+            let reopened = open(&file, now + 750);
+            let after = snapshot(reopened);
+            assert_eq!((after.reward_left_ms, after.quiet_left_ms), (4250, 299_250));
+            assert_eq!((after.mood, after.calm_habit, after.flags), (70, 1, 0));
+            pv_close(reopened);
+        }
+    }
+}
+
+#[test]
+fn delayed_wake_commit_preserves_new_energy_cost_and_does_not_poll_the_lock() {
+    let file = FileDb::new();
+    fixed_seed(&file);
+    let ctx = open(&file, T);
+    let db = file.connect();
+    unsafe {
+        assert_eq!(pv_life_sync(ctx, T, 0, ASLEEP), 0);
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, 0), -9);
+        let mut spent = snapshot(ctx);
+        for _ in 0..500 {
+            step(ctx, 100);
+            spent = snapshot(ctx);
+            if spent.energy < 100 {
+                break;
+            }
+        }
+        assert!(spent.energy < 100);
+        assert_eq!(spent.flags, 8);
+        db.execute_batch("ROLLBACK").unwrap();
+        // Draws after releasing the lock must not flush a dirty snapshot
+        // immediately or schedule another reunion.
+        for _ in 0..250 {
+            step(ctx, 1);
+            assert_eq!(snapshot(ctx).flags, 8);
+        }
+        for _ in 0..2 {
+            assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, 0), 0);
+            let after = snapshot(ctx);
+            assert_eq!((after.energy, after.flags), (spent.energy, 0));
+        }
+        pv_close(ctx);
+    }
+}
+
+#[test]
+fn cooldown_survives_orderly_exit_rollback_and_simultaneous_inputs() {
+    for gap in [-10_000, 0, 1_000, 4_999, 5_000] {
+        let file = FileDb::new();
+        let ctx = open(&file, T);
+        unsafe {
+            pv_event(ctx, 13);
+            for _ in 0..20 {
+                pv_event(ctx, 1);
+            }
+            assert_eq!(snapshot(ctx).mood, 70);
+            assert_eq!(pv_life_sync(ctx, T, 480, EXIT), 0);
+            pv_close(ctx);
+            let after = open(&file, T + gap);
+            let remaining = 5_000 - gap.max(0) as u32;
+            assert_eq!(snapshot(after).reward_left_ms, remaining);
+            if remaining > 0 {
+                step(after, remaining - 1);
+                pv_event(after, 28);
+                assert_eq!(snapshot(after).mood, 70);
+                step(after, 1);
+            }
+            pv_event(after, 1);
+            assert_eq!(snapshot(after).mood, 75);
+            assert_eq!(snapshot(after).calm_habit, 2);
+            pv_close(after);
+        }
+    }
+}
+
+#[test]
+fn sleep_hidden_and_cold_start_consume_each_absence_at_most_once() {
+    for mask in [HIDDEN, FULLSCREEN, HIDDEN | FULLSCREEN] {
+        let file = FileDb::new();
+        let ctx = open(&file, T);
+        unsafe {
+            pv_event(ctx, 13);
+            assert_eq!(pv_life_sync(ctx, T, 480, mask), 0);
+            let frozen = step(ctx, 0);
+            assert_eq!((frozen.base.next_ms, frozen.flags), (0, 0));
+            assert_eq!(step(ctx, u32::MAX), frozen);
+            assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, 0), 0);
+            assert_eq!((snapshot(ctx).energy, snapshot(ctx).flags), (75, 0));
+            assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, ASLEEP | mask), 0);
+            assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS + 1_800_000, 0, mask), 0);
+            assert_eq!(pv_life_sync(ctx, T + 2 * FOUR_HOURS, 0, 0), 0);
+            assert_eq!((snapshot(ctx).energy, snapshot(ctx).flags), (85, 0));
+            assert_eq!(pv_life_sync(ctx, T + 2 * FOUR_HOURS, 0, ASLEEP), 0);
+            assert_eq!(pv_life_sync(ctx, T + 3 * FOUR_HOURS, 0, EXIT), 0);
+            pv_close(ctx);
+            let wake = open(&file, T + 3 * FOUR_HOURS);
+            assert_eq!((snapshot(wake).energy, snapshot(wake).flags), (100, 1));
+            let before = step(wake, 749);
+            assert_eq!(before.base.next_ms, 1);
+            assert_eq!(step(wake, 1).base.x, before.base.x);
+            assert_eq!(snapshot(wake).flags, 2);
+            assert_eq!(step(wake, 2_000).base.x, before.base.x);
+            assert_eq!(snapshot(wake).flags, 0);
+            pv_close(wake);
+            let again = open(&file, T + 4 * FOUR_HOURS);
+            assert_eq!(snapshot(again).flags, 0);
+            pv_close(again);
+        }
+    }
+}
+
+fn contact(ctx: Handle, hit: bool) {
+    unsafe {
+        if hit {
+            pv_event(ctx, 21);
+        }
+        let f = step(ctx, 417);
+        if hit {
+            assert_ne!(f.flags & crate::flags::CAN_ACCEPT, 0);
+        }
+        let ticket = pv_probe_touch(ctx, &f, 0.01, 0.01);
+        assert_ne!(ticket, 0);
+        assert_eq!(pv_commit_touch(ctx, ticket), i32::from(!hit));
+        assert_eq!(pv_commit_touch(ctx, ticket), -7);
+        step(ctx, 4_583);
+    }
+}
+
+#[test]
+fn identical_temperament_learns_and_relearns_from_real_confirmed_contacts() {
+    let files = [FileDb::new(), FileDb::new()];
+    let mut learned = Vec::new();
+    for (file, hit) in files.iter().zip([false, true]) {
+        fixed_seed(file);
+        let ctx = open(file, T);
+        for n in 1..=20 {
+            contact(ctx, hit);
+            let now = snapshot(ctx);
+            assert_eq!(now.calm_habit + now.play_habit, n);
+            assert_eq!(now.play_habit, if hit { n } else { 0 });
+        }
+        unsafe { pv_close(ctx) };
+        let reopened = open(file, T);
+        let before = snapshot(reopened);
+        learned.push(before);
+        step(reopened, before.reward_left_ms);
+        for _ in 0..20 {
+            contact(reopened, !hit);
+        }
+        let after = snapshot(reopened);
+        assert_eq!(
+            (before.calm_habit, before.play_habit),
+            (after.play_habit, after.calm_habit)
+        );
+        unsafe { pv_close(reopened) };
+    }
+    assert_eq!(learned[0].activity, learned[1].activity);
+    assert_eq!(learned[0].curiosity, learned[1].curiosity);
+    assert_eq!(learned[0].play_habit, 0);
+    assert_eq!(learned[1].play_habit, 20);
+}
+
+#[test]
+fn first_valid_desktop_anchors_reunion_and_direct_input_cancels_it() {
+    for event in [1, 5, 8, 9, 11, 13, 14, 21] {
+        for delay in [749, 750] {
+            let file = FileDb::new();
+            let ctx = open(&file, T);
+            unsafe {
+                assert_eq!(pv_life_sync(ctx, T, 480, EXIT), 0);
+                pv_close(ctx);
+                let ctx = file.open();
+                assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 480, 0), 0);
+                step(ctx, 2000);
+                assert_eq!(snapshot(ctx).flags, 1);
+                pv_bounds(ctx, 0., 0., 1400., 800.);
+                step(ctx, delay);
+                assert_eq!(snapshot(ctx).flags, if delay == 749 { 1 } else { 2 });
+                pv_event(ctx, event);
+                assert_eq!(snapshot(ctx).flags, 0);
+                step(ctx, 3000);
+                assert_eq!(snapshot(ctx).flags, 0);
+                pv_close(ctx);
+            }
+        }
+    }
+}
+
+#[test]
+fn sleep_during_pause_chat_or_reduced_motion_never_defers_a_reunion() {
+    for event in [5, 9, 11] {
+        let file = FileDb::new();
+        let ctx = open(&file, T);
+        unsafe {
+            pv_event(ctx, 13);
+            pv_event(ctx, event);
+            let before = snapshot(ctx);
+            assert_eq!(step(ctx, 7_200_000).base.next_ms, 0);
+            assert_eq!(snapshot(ctx), before);
+            assert_eq!(pv_life_sync(ctx, T, 0, ASLEEP), 0);
+            assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, 0), 0);
+            assert_eq!(snapshot(ctx).flags, 0);
+            assert_eq!(step(ctx, 750).base.next_ms, 0);
+            pv_event(ctx, event + 1);
+            step(ctx, 750);
+            assert_eq!(snapshot(ctx).flags, 0);
+            pv_close(ctx);
+        }
+    }
+}
+
+#[test]
+fn fixed_offset_midnight_age_and_clock_reversal_use_the_calendar_high_water_mark() {
+    const DAY: i64 = 86_400_000;
+    for offset in [-720, -210, 0, 345, 480, 840] {
+        let file = FileDb::new();
+        let midnight = T - 60_000 * i64::from(offset);
+        let ctx = file.open();
+        unsafe {
+            assert_eq!(pv_life_sync(ctx, midnight - 1, offset, 0), 0);
+            assert_eq!(pv_adopt(ctx, c"测试".as_ptr()), 0);
+            assert_eq!(snapshot(ctx).days, 1);
+            let travel = if offset == -720 { 840 } else { -720 };
+            for (days, phase) in [(2, 1), (90, 1), (91, 2), (365, 2), (366, 3)] {
+                let now = midnight + i64::from(days - 2) * DAY;
+                assert_eq!(pv_life_sync(ctx, now, travel, 0), 0);
+                let life = snapshot(ctx);
+                assert_eq!(
+                    (life.days, life.phase, life.energy, life.flags),
+                    (days, phase, 75, 0)
+                );
+            }
+            assert_eq!(pv_life_sync(ctx, midnight, 0, EXIT), 0);
+            pv_close(ctx);
+            let wake = open(&file, midnight + DAY);
+            let after = snapshot(wake);
+            assert_eq!((after.days, after.energy, after.flags), (366, 75, 0));
+            assert_eq!(pv_life_sync(wake, 253_402_300_799_999, travel, 0), 0);
+            assert!(snapshot(wake).days > 2_000_000);
+            pv_close(wake);
+        }
+    }
+}
+
+#[test]
+fn failed_exit_retries_only_the_original_departure() {
+    let file = FileDb::new();
+    let ctx = open(&file, T);
+    let db = file.connect();
+    unsafe {
+        pv_event(ctx, 13);
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(pv_life_sync(ctx, T, 0, EXIT), -9);
+        assert_eq!(snapshot(ctx).flags, 12);
+        assert_eq!(step(ctx, 9999).base.next_ms, 0);
+        assert_eq!(pv_life_sync(ctx, T, 0, 0), -7);
+        db.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(pv_life_sync(ctx, T + FOUR_HOURS, 0, EXIT), 0);
+        assert_eq!(snapshot(ctx).flags, 4);
+        pv_close(ctx);
+        let wake = open(&file, T + FOUR_HOURS);
+        assert_eq!(snapshot(wake).flags, 1);
+        pv_close(wake);
+    }
+}

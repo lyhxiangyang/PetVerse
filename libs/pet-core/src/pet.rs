@@ -383,7 +383,9 @@ impl Pet {
         if first {
             let pending = self.reunion_at.take();
             self.recover();
-            self.reunion_at = pending;
+            if pending.is_some() {
+                self.queue_reunion();
+            }
             if self.entering && !self.profile.prefs.reduced {
                 self.y = (self.y - self.body() * 0.6).max(self.area.top);
                 self.drop(0., false);
@@ -721,6 +723,7 @@ impl Pet {
         match self.mode {
             Mode::Still(_) if self.autonomous() => self
                 .reunion_at
+                .filter(|_| self.area.valid())
                 .unwrap_or_else(|| self.routine.next())
                 .max(self.now),
             Mode::Still(_) | Mode::Held => u64::MAX,

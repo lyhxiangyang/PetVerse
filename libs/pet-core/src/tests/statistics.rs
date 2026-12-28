@@ -291,11 +291,14 @@ fn stationary_wakeup_budget_and_long_steps_match_frame_at_a_time() {
         }
         most = most.max(wakes);
         assert_eq!(step(&mut batched, 300_000), regular.frame());
+        assert_eq!(batched.record(), regular.record());
         // Exercise several trips, turns and pounces in a single call too.
         for _ in 0..6_000 {
             regular.advance(100);
         }
         assert_eq!(step(&mut batched, 600_000), regular.frame());
+        assert_eq!(batched.record(), regular.record());
+        assert_eq!(batched.snapshot(false), regular.snapshot(false));
         regular.chat(true);
         assert_eq!(step(&mut regular, 4_000).next_ms, 0);
     }

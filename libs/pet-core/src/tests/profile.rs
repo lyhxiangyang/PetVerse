@@ -1,3 +1,5 @@
+mod lifecycle;
+
 use crate::{physics::Bounds, store::nickname, *};
 use rusqlite::Connection;
 use std::ffi::CString;

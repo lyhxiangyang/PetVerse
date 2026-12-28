@@ -11,7 +11,7 @@ impl Pet {
     pub fn interrupt(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.pending = None;
-        self.reunion_at = None;
+        self.cancel_reunion();
     }
 
     pub(super) fn hover_eligible(&self) -> bool {

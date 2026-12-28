@@ -96,6 +96,9 @@ impl Pet {
                 Mode::Air(..) | Mode::Land | Mode::Still(_) => (),
                 _ => self.rest(),
             }
+            // Do not expose or resume a discarded overlay while all
+            // frame flags (including TRANSITION) are suppressed.
+            self.transition = Default::default();
         } else {
             self.routine.rest(self.now);
         }
