@@ -89,6 +89,17 @@ void silhouette(Path& p, unsigned theme) {
 // The tip changes sides independently of the artwork. Both roots extend
 // safely inside even the lowest cloud scallop or the shoulders of the arch.
 void pointer(Path& p, unsigned theme, float x, bool below) {
+    // Sweep past the ears or a lightning bolt from the outside. Keep the
+    // point aimed at the pet even in the corner of a narrow work area.
+    if (below && (theme == PV_BUBBLE_EARS || theme == PV_BUBBLE_BURST) &&
+        (x < 103 || x > 269)) {
+        const auto side = [x](float pos) { return x < 103 ? pos : 372 - pos; };
+        const float local = side(x);
+        p.cursor = {side(86), 36};
+        p.bend(side(82), 8, side(local + 8), 3, x, -14);
+        p.bend(side(local + 33), -6, side(119), 4, side(131), 36);
+        return;
+    }
     const float s = below ? -1.f : 1.f, tip = below ? -14.f : 247.f;
     const float base = below ? 44.f : 201.f;
     const float left = std::max(below ? 41.f : 37.f, x - 28);
@@ -195,10 +206,8 @@ void note(g::Graphics& c) {
     sheet.to(326, 224); sheet.to(14, 230); sheet.close();
     wash(c, sheet, 0xfffdf0, 0xfff4d9, 10, 225);
     stroke(c, sheet, 0x925835, 1.6f);
-    for (int n = 0; n < 7; ++n) {
-        const float y = 66.f + static_cast<float>(n) * 24;
-        line(c, 0x83b0ac, .85f, {{13, y}, {351, y - 4}}, 82);
-    }
+    for (const float y : {68.f, 94.f, 167.f, 216.f})
+        line(c, 0x619b94, .85f, {{13, y}, {332, y - 2}}, 66);
     line(c, 0xd47e61, 1, {{35, 25}, {38, 227}}, 120);
     for (int n = 0; n < 6; ++n) {
         const float y = 52.f + static_cast<float>(n) * 31;
@@ -218,11 +227,9 @@ void note(g::Graphics& c) {
     fill(c, tape, 0x69b79e, 220);
     for (float x = 5; x < 77; x += 12) line(c, 0xffffff, 5, {{x + 8, 3}, {x + 1, 17}}, 95);
     c.Restore(saved);
-    dot(c, 267, 45, 13, 13, 0xf6b379);
-    dot(c, 263, 42, 1.5f, 2, 0x773b23); dot(c, 271, 42, 1.5f, 2, 0x773b23);
-    trail(c, 261, 47, 264, 54, 270, 54, 273, 47, 0x773b23, 1.7f);
-    trail(c, 286, 161, 300, 159, 303, 154, 323, 158, 0xe98b49, 1.6f);
-    trail(c, 298, 164, 311, 161, 322, 162, 329, 163, 0xe98b49, 1.4f);
+    dot(c, 255, 46, 10, 10, 0xf8bd7c);
+    dot(c, 252, 43, 1.3f, 1.5f, 0x713720); dot(c, 258, 43, 1.3f, 1.5f, 0x713720);
+    trail(c, 250, 48, 253, 53, 257, 53, 260, 48, 0x713720, 1.5f);
 }
 
 void burst(g::Graphics& c) {
@@ -237,19 +244,17 @@ void burst(g::Graphics& c) {
                 dot(c, x, y, r, r, 0xff692c, 150);
             }
         }
-        line(c, 0x592043, 2, {{22, 87}, {36, 95}});
-        line(c, 0x592043, 2, {{30, 79}, {40, 91}});
+        Path bolt(17, 68);
+        bolt.to(39, 75); bolt.to(32, 78); bolt.to(42, 92); bolt.to(19, 78);
+        bolt.to(25, 77); bolt.close();
+        fill(c, bolt, left ? 0xff7637 : 0xfc4052);
+        stroke(c, bolt, 0x47203b, 1.85f);
         line(c, 0x592043, 2, {{26, 160}, {38, 153}});
         c.Restore(saved);
     }
-    Path bolt(46, 19);
-    bolt.to(76, 32); bolt.to(66, 36); bolt.to(77, 53); bolt.to(43, 35);
-    bolt.to(54, 33); bolt.close();
-    fill(c, bolt, 0xfc6635);
-    stroke(c, bolt, 0x47203b, 2);
-    star(c, 245, 42, 12, 0x47203b, 0xffde63);
+    star(c, 250, 42, 11, 0x47203b, 0xffde63);
     glint(c, 267, 52, 6, 0xfd5223);
-    glint(c, 82, 23, 5, 0xffb73d);
+    glint(c, 56, 29, 5, 0xffb73d);
 }
 
 void mist(g::Graphics& c) {

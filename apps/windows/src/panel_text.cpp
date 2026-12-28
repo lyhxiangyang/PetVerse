@@ -57,17 +57,18 @@ std::vector<std::wstring> wrap(HDC dc, const std::wstring& text, int width, bool
                 !fit) return {};
             int count = fit;
             if (count < length) {
-                const int lines = (size.cx + width - 1) / width;
-                const int ideal = balance && lines > 0 ? size.cx / lines : width;
+                const int lines = std::max(2L, (size.cx + width - 1) / width);
+                const int ideal = balance ? size.cx / lines : width;
                 int best = -1;
                 for (int i = 1; i <= fit; ++i) {
                     const auto previous = text[start + i - 1], next = text[start + i];
                     if (IS_HIGH_SURROGATE(previous) || IS_LOW_SURROGATE(next) ||
                         std::wcschr(punctuation, next) || std::wcschr(L"（「『【‘“", previous) ||
-                        (i == length - 1 && fit > 1)) continue;
+                        (i == length - 1 && fit > 1) ||
+                        (balance && (i < 2 || size.cx - advances[i - 1] > width * (lines - 1)))) continue;
                     const bool stop = std::wcschr(punctuation, previous) != nullptr || previous == L' ';
                     const int penalty = std::abs(ideal - advances[i - 1]) +
-                                        (stop ? 0 : width / (balance ? 4 : 11));
+                                        (stop ? 0 : balance ? width / 2 : width / 11);
                     if (best < 0 || penalty < best) { best = penalty; count = i; }
                 }
             }
@@ -150,12 +151,12 @@ bool Panel::label(HDC dc, const std::wstring& text, int x, int y, int width, int
 void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
     const bool chat = view_ == View::Chat;
     const auto theme = chat ? bubble_ : 0u;
-    const int weight = theme == PV_BUBBLE_BURST ? FW_HEAVY :
-                       theme == PV_BUBBLE_CLOUD || theme == PV_BUBBLE_EARS ? FW_BOLD : FW_NORMAL;
+    const int weight = theme == PV_BUBBLE_BURST ? FW_BOLD :
+                       theme == PV_BUBBLE_CLOUD ? FW_SEMIBOLD : FW_NORMAL;
     const bool shortLine = chat && text.size() <= 28;
     const auto* family = shortLine ? familyFor(dc, theme, text) : nullptr;
-    const int first = shortLine ? (theme == PV_BUBBLE_MIST || theme == PV_BUBBLE_CLOUD ? 18 : 20) :
-                      chat ? 16 : pt;
+    const int first = shortLine ? (theme == PV_BUBBLE_MIST || theme == PV_BUBBLE_CLOUD ? 18 :
+                      theme == PV_BUBBLE_BURST ? 19 : 20) : chat ? 16 : pt;
     textFits_ = false;
     typeface_.clear();
     for (int points = first; points >= 12; --points) {
@@ -165,8 +166,9 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
         const auto rows = wrap(dc, text, px(w) - 2, chat);
         TEXTMETRICW tm{};
         GetTextMetricsW(dc, &tm);
-        const int spacing = px(chat ? 3 : 2);
-        const int height = static_cast<int>(rows.size()) * (tm.tmHeight + spacing) - spacing;
+        const int spacing = px(shortLine ? 6 : 2);
+        const int perColumn = static_cast<int>(chat ? rows.size() : (rows.size() + 1) / 2);
+        const int height = perColumn * (tm.tmHeight + spacing) - spacing;
         bool fits = height <= px(h) && !rows.empty();
         for (const auto& row : rows) {
             SIZE extent{};
@@ -179,12 +181,15 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
             typeface_ = actual;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, chat ? art::rgb(art::palette(theme).ink) : RGB(54, 38, 82));
-            int top = px(y) + (px(h) - height) / 2;
-            for (const auto& row : rows) {
-                RECT rect{px(x), top, px(x + w), top + tm.tmHeight};
+            const int start = px(y) + (px(h) - height) / 2;
+            for (size_t n = 0; n < rows.size(); ++n) {
+                const auto& row = rows[n];
+                const int i = static_cast<int>(n);
+                const int left = x + (i / perColumn) * 254;
+                const int top = start + (i % perColumn) * (tm.tmHeight + spacing);
+                RECT rect{px(left), top, px(left + w), top + tm.tmHeight};
                 DrawTextW(dc, row.c_str(), -1, &rect, DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER |
                           (chat ? DT_CENTER : DT_LEFT));
-                top += tm.tmHeight + spacing;
             }
         }
         SelectObject(dc, old);
@@ -203,7 +208,8 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
                                     0, 0, 0, 0, window_, nullptr, GetModuleHandleW(nullptr), nullptr);
         require(reading_ != nullptr, "long text control");
     }
-    SetWindowPos(reading_, nullptr, px(x), px(y), px(w), px(h), SWP_NOACTIVATE | SWP_NOZORDER);
+    SetWindowPos(reading_, nullptr, px(x), px(y), px(chat ? w : w + 254), px(h),
+                 SWP_NOACTIVATE | SWP_NOZORDER);
     SendMessageW(reading_, WM_SETFONT, reinterpret_cast<WPARAM>(face), FALSE);
     if (editFont_) DeleteObject(editFont_);
     editFont_ = face;

@@ -28,7 +28,7 @@ void Path::rounded(float x, float y, float w, float h, float r) {
 HRGN Path::region(Scale scale, int offsetY) {
     const float k = factor(scale);
     g::Matrix transform(k, 0, 0, k, 0, static_cast<float>(offsetY));
-    require(shape.Flatten(&transform, .25f) == g::Ok, "flatten panel shape");
+    require(shape.Flatten(&transform, .0625f) == g::Ok, "flatten panel shape");
     const int count = shape.GetPointCount();
     std::vector<g::PointF> source(count);
     require(count >= 3 && shape.GetPathPoints(source.data(), count) == g::Ok, "panel path points");

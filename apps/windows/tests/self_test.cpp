@@ -1,4 +1,5 @@
 #include "../src/app.hpp"
+#include "../src/panel_art.hpp"
 #include "motion.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
@@ -67,7 +68,7 @@ void savePng(Surface& surface, const fs::path& path, bool sprite) {
     if (sprite) require(soft > 15 && clear > w * h / 10, "pet transparency missing");
 }
 
-void savePanel(const Panel& panel, const fs::path& path) {
+void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = {}) {
     const auto window = panel.window();
     require(window && !IsWindowVisible(window), "test popup must be hidden");
     RECT size{};
@@ -87,6 +88,26 @@ void savePanel(const Panel& panel, const fs::path& path) {
     }
     DeleteObject(mask);
     savePng(image, path, false);
+    if (!dark.empty()) {
+        // Compare the actual native-window silhouette on a synthetic dark
+        // backdrop. This is not a second skin or an OS appearance switch.
+        Surface board(image.width() + 64, image.height() + 64);
+        {
+            auto bitmap = board.image();
+            g::Graphics canvas(&bitmap);
+            canvas.Clear(g::Color(0, 0, 0, 0));
+            art::Path backdrop(0, 0);
+            backdrop.rounded(0, 0, static_cast<float>(board.width()), static_cast<float>(board.height()), 24);
+            art::wash(canvas, backdrop, 0x14182b, 0x333351, 0, static_cast<float>(board.height()));
+        }
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                const auto p = image.pixels()[y * image.width() + x];
+                if (p.a) board.pixels()[(y + 32) * board.width() + x + 32] = p;
+            }
+        }
+        savePng(board, dark, false);
+    }
 }
 
 unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
@@ -1336,6 +1357,7 @@ void SelfTest::dialogue() {
     const auto folder = output / L"bubbles";
     const auto lines = folder / L"lines";
     fs::create_directories(lines);
+    for (const auto* variant : {L"dark", L"compact", L"right"}) fs::create_directories(folder / variant);
     app.screen_ = {nullptr, {0, 0, 1440, 900}, {192}, {0, 0, 1440, 940}};
     send(WM_DISPLAYCHANGE);
     command(Command::Find);
@@ -1359,13 +1381,24 @@ void SelfTest::dialogue() {
             result.stable &= EqualRect(&baseline[i], &rects[i]) != FALSE;
         require(result.stable, "moving reply buttons");
         const auto path = lines / (file + L".png");
-        savePanel(panel, path);
         if (!rendered.test(theme - 1)) {
             rendered.set(theme - 1);
             const std::wstring name = result.names[theme - 1];
             result.fonts[theme - 1] = panel.typeface_;
+            savePanel(panel, path, folder / L"dark" / (name + L".png"));
             fs::copy_file(path, folder / (name + L".png"), fs::copy_options::overwrite_existing);
-        }
+            const Monitor compact{nullptr, {0, 0, 330, 440}, {144}};
+            for (const int x : {0, 234}) {
+                panel.position(compact, {x, 0}, 96);
+                RECT bounds{};
+                require(panel.below_ && panel.textFits_ && panel.statusFits_ && panel.nameFits_ &&
+                        GetWindowRect(panel.window(), &bounds) && bounds.left >= 0 && bounds.top == 96 &&
+                        bounds.bottom <= 440 && bounds.right <= 330 && bounds.left + panel.tailX_ == x + 48,
+                        "narrow screen panel or pointer");
+                savePanel(panel, folder / (x ? L"right" : L"compact") / (name + L".png"));
+            }
+            panel.position(app.screen_, app.origin_, app.sprite_.width());
+        } else savePanel(panel, path);
     };
     record(L"welcome");
     for (int i = 0; i < 3; ++i) {

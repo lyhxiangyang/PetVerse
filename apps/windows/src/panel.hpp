@@ -43,12 +43,15 @@ class Panel {
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
     int px(int points) const { return scale_.pixels(points); }
     int cardTop() const { return below_ ? bubbleTail : 0; }
-    int fieldTop() const { return view_ == View::Adoption ? 296 : 229; }
+    int fieldTop() const { return view_ == View::Adoption ? 296 : 137; }
+    int fieldLeft() const { return view_ == View::Adoption ? 32 : 65; }
     static HFONT font(int pixels, int weight);
     bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
                int minimumPoints = 0) const;
     void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
+    void formArt(g::Graphics& graphics);
+    void formLabels(HDC dc);
     void background();
     void button(HWND control, HDC target, UINT state);
     void addButton(Command command, const wchar_t* text);

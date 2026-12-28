@@ -26,7 +26,7 @@ Finish finish(unsigned theme, int choice, bool active) {
         return active ? Finish{0x2a7b6f, 0x175448, 0x174938, 0xffffff} :
                Finish{0xfffef1, 0xffeab4, 0x996139, 0x5b3118};
     case PV_BUBBLE_BURST:
-        return active ? Finish{0xff6742, 0xd82830, 0x401334, 0xffffff} :
+        return active ? Finish{0xd43c2f, 0xb91c2f, 0x401334, 0xffffff} :
                Finish{0xfff999, 0xffb735, 0x401334, 0x401334};
     default:
         return active ? Finish{0x4168ba, 0x393576, 0x383477, 0xffffff} :

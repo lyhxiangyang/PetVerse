@@ -1,6 +1,6 @@
 #pragma once
 
-#include "graphics.hpp"
+#include "panel.hpp"
 
 namespace pv::art {
 
@@ -48,4 +48,14 @@ struct Key {
 };
 Tint drawKey(g::Graphics& canvas, unsigned theme, int index, float w, float h, Key key);
 Tint closeKey(g::Graphics& canvas, unsigned theme, float w, float h, bool chat, Key key);
+
+struct Form {
+    int width, height;
+    Point close;
+    Area action;
+    unsigned theme;
+};
+Form form(View view);
+HRGN formRegion(View view, Scale scale);
+Tint actionKey(g::Graphics& canvas, View view, float w, float h, Key key);
 } // namespace pv::art
