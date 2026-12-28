@@ -139,6 +139,7 @@ void checkPortable() {
     }
 
     Velocity speed;
+    const auto close = [](double actual, double expected) { return std::abs(actual - expected) < 1e-7; };
     const auto stopped = [&] { return speed.release().x == 0 && speed.release().y == 0; };
     for (int sign : {-1, 1}) {
         speed.reset(5, {100, 0});
@@ -148,7 +149,7 @@ void checkPortable() {
         speed.add(210, {});
         speed.add(240, {sign * 15.0, -sign * 18.0});
         speed.add(260, {sign * 25.0, -sign * 30.0});
-        check(speed.release().x == sign * 500 && speed.release().y == -sign * 600, "fast throw");
+        check(close(speed.release().x, sign * 500) && close(speed.release().y, -sign * 600), "fast throw");
         speed.add(310, {sign * 25.0, -sign * 30.0});
         check(stopped(), "stopped throw");
         speed.add(500, {sign * 100.0, 100});
@@ -158,16 +159,52 @@ void checkPortable() {
         check(stopped(), "undersampled throw");
         speed.reset(600, {});
         speed.add(700, {0, sign * 34.0});
-        check(speed.release().x == 0 && speed.release().y == sign * 340, "vertical velocity");
+        check(speed.release().x == 0 && close(speed.release().y, sign * 340), "vertical velocity");
         speed.add(699, {300, 300});
         check(stopped(), "reversed sample clock");
     }
     const Scale scale{144};
     speed.reset(0xffffffe0U, {scale.points(-150), scale.points(-90)});
     speed.add(0x12U, {scale.points(-102), scale.points(-138)});
-    check(speed.release().x == 640 && speed.release().y == -640, "DPI and clock wrap");
+    check(close(speed.release().x, 640) && close(speed.release().y, -640), "DPI and clock wrap");
     speed.add(0x22U, {0, std::numeric_limits<double>::infinity()});
     check(stopped(), "non-finite sample");
+
+    speed.reset(0, {0, 0});
+    speed.add(8, {.3, -.3});
+    check(stopped(), "subpixel jitter");
+    speed.add(8, {.5, 0});
+    check(close(speed.release().x, 62.5), "timestamp merge at noise threshold");
+    speed.add(109, {150, 90});
+    check(stopped(), "forgot to drop stale motion");
+    for (const int sign : {-1, 1}) {
+        speed.reset(0, {});
+        speed.add(52, {sign * 100., -sign * 52.});
+        speed.add(100, {sign * 106., -sign * 55.});
+        const auto slow = speed.release();
+        speed.reset(0, {});
+        speed.add(52, {sign * 6., -sign * 3.});
+        speed.add(100, {sign * 106., -sign * 55.});
+        const auto fast = speed.release();
+        check(close(slow.x, sign * 125) && close(slow.y, -sign * 62.5) &&
+                  std::abs(fast.x) > std::abs(slow.x) * 10 && std::abs(fast.y) > 1000,
+              "release ignored acceleration or clipped velocity");
+        speed.reset(0, {});
+        speed.add(40, {sign * 100., -sign * 60.});
+        speed.add(88, {sign * 52., -sign * 36.});
+        check(close(speed.release().x, -sign * 1000) && close(speed.release().y, sign * 500),
+              "turnaround kept earlier direction");
+    }
+    for (const auto rate : {640., 800., 1100., 2100.}) {
+        for (const Time period : {1U, 4U, 8U, 16U, 20U, 33U, 50U, 70U, 100U}) {
+            speed.reset(epoch, {-765, -350});
+            for (Time t = period; t < 205; t += period)
+                speed.add(epoch + t, {-765 + rate * t / 1000, -350 - rate * t / 1000});
+            speed.add(epoch + 205, {-765 + rate * .205, -350 - rate * .205});
+            check(close(speed.release().x, rate) && close(speed.release().y, -rate),
+                  "frequency-dependent velocity or missing interpolation endpoint");
+        }
+    }
 
     Atlas atlas;
     {

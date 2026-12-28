@@ -74,14 +74,14 @@ public:
         pv_release_2d(core_.get(), 0, 0);
         tick(0);
     }
-    void toss(int x, int y, int dx, int dy) {
+    void toss(int x, int y, int dx, int dy, Time ms) {
         pointer_.clear(*this, frame_);
         Velocity speed;
         const Vector from{x - scale.points(dx), y - scale.points(dy)};
         speed.reset(now_, from);
         pv_drag(core_.get(), from.x, from.y);
         frame_ = step(0);
-        now_ += 75;
+        now_ += ms;
         speed.add(now_, {double(x), double(y)});
         pv_drag(core_.get(), x, y);
         refresh();
@@ -148,10 +148,13 @@ int main() {
     try {
         pv::WindowSnapshot list;
         pv::test::Driver driver(list);
-        const auto arc = pv::test::flights(driver, list);
-        std::cout << "apex " << arc.apex.x << ',' << arc.apex.y << " at " << arc.spread
-                  << " ms, glide speed=" << arc.descent << ", landing " << arc.landing.x << ','
-                  << arc.landing.y << " at " << arc.duration << " ms" << std::endl;
+        const auto paths = pv::test::flights(driver, list);
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            const auto& arc = paths[i];
+            std::cout << pv::test::flicks[i].speed << " pt/s, apex " << arc.apex.x << ',' << arc.apex.y
+                      << " at " << arc.spread << " ms, glide speed=" << arc.descent << ", landing "
+                      << arc.landing.x << ',' << arc.landing.y << " at " << arc.duration << " ms" << std::endl;
+        }
         const auto result = pv::test::windows(driver, list);
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;

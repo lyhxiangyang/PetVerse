@@ -139,7 +139,7 @@ struct Evidence {
     test::Play play;
     unsigned performanceTiles = 0, touches = 0;
     Time idle = 0, activity = 0;
-    test::Arc arc;
+    test::Trajectories paths{};
     bool hidden = true;
 };
 
@@ -241,7 +241,7 @@ struct SelfTest {
     void highFive();
     void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
     void image(const wchar_t* file) { capture(file, app.sprite_); }
-    void toss(int x, int y, int dx, int dy);
+    void toss(int x, int y, int dx, int dy, Time ms);
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
@@ -633,7 +633,8 @@ void SelfTest::play() {
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
-    require(app.frame_.x < 402 && app.frame_.y > 198, "downward throw lost vertical speed");
+    require(std::abs(app.frame_.x - 361.04) < 1 && std::abs(app.frame_.y - 197.2) < 1,
+            "downward throw lost vertical speed");
     dropAt(400, 6);
     tick(125);
     require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
@@ -677,7 +678,7 @@ void SelfTest::play() {
     click(Command::Dismiss);
 }
 
-void SelfTest::toss(int x, int y, int dx, int dy) {
+void SelfTest::toss(int x, int y, int dx, int dy, Time ms) {
     // 只在松手消息中带入最后一段位移。150% 缩放时 72 像素 / 75 ms 为 640 点/秒。
     const Point start{center().x, app.origin_.y + app.sprite_.height() / 4};
     const Point end{app.screen_.scale.pixels(x) + start.x - app.origin_.x,
@@ -686,7 +687,7 @@ void SelfTest::toss(int x, int y, int dx, int dy) {
     pointer(WM_LBUTTONDOWN, start, 1);
     pointer(WM_MOUSEMOVE, {end.x - dx, end.y - dy}, 200);
     require(app.gesture_.dragging() && !app.handActive_, "flick retained hand cursor");
-    pointer(WM_LBUTTONUP, end, 75);
+    pointer(WM_LBUTTONUP, end, ms);
     require(!app.gesture_.held() && !app.gesture_.waiting() && !app.handActive_, "flick became click");
     app.testPointer_.reset();
 }
@@ -751,7 +752,7 @@ void SelfTest::windows() {
     command(Command::Find);
     WindowSnapshot list;
     app.testWindows_ = &list;
-    evidence.arc = test::flights(*this, list);
+    evidence.paths = test::flights(*this, list);
     evidence.windows = test::windows(*this, list);
     app.testWindows_ = nullptr;
 }
@@ -1039,6 +1040,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     }
     core.close();
     std::ofstream report(output / L"report.json");
+    const auto& arc = evidence.paths.front();
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
            << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
            << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
@@ -1056,10 +1058,18 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"playRounds":)" << evidence.play.rounds
            << R"(,"zoneTouches":)" << evidence.touches
            << R"(,"performanceTiles":)" << evidence.performanceTiles
-           << R"(,"spreadMs":)" << evidence.arc.spread << R"(,"tossMs":)" << evidence.arc.duration
-           << R"(,"glideSpeed":)" << evidence.arc.descent
-           << R"(,"arcApex":[)" << evidence.arc.apex.x << ',' << evidence.arc.apex.y
-           << R"(],"arcLanding":[)" << evidence.arc.landing.x << ',' << evidence.arc.landing.y << "]}" << std::endl;
+           << R"(,"spreadMs":)" << arc.spread << R"(,"tossMs":)" << arc.duration
+           << R"(,"glideSpeed":)" << arc.descent
+           << R"(,"arcApex":[)" << arc.apex.x << ',' << arc.apex.y
+           << R"(],"arcLanding":[)" << arc.landing.x << ',' << arc.landing.y << ']'
+           << R"(,"throws":[)";
+    for (std::size_t i = 0; i < evidence.paths.size(); ++i) {
+        const auto& path = evidence.paths[i];
+        if (i) report << ',';
+        report << R"({"speed":)" << test::flicks[i].speed << R"(,"rise":)" << 624 - path.apex.y
+               << R"(,"travel":)" << path.landing.x - 400 << R"(,"duration":)" << path.duration << '}';
+    }
+    report << "]}" << std::endl;
     require(report.good(), "test report");
 }
 

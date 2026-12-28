@@ -282,39 +282,42 @@ Arc arc(Driver& driver) {
     Arc result;
     while (flying(driver.frame().action) && result.duration < 3000) {
         const auto before = driver.frame();
-        driver.tick(4);
-        result.duration += 4;
+        driver.tick(2);
+        result.duration += 2;
         const auto f = driver.frame();
         check(f.x >= before.x && f.x - start.x <= 5 * body + .01, "toss reversed or exceeded five bodies");
         if (f.action == 7 && !result.spread) {
             result.spread = result.duration;
             result.apex = {f.x + 1000, f.y + 720};
-            check(start.y - f.y > 1.3 * body && f.x - start.x > 2 * body, "upward velocity lost");
+            check(start.y - f.y > .9 * body && start.y - f.y <= 2.5 * body &&
+                      f.x - start.x > 1.5 * body, "upward velocity lost");
         } else if (f.action == 7) {
             check(f.y >= before.y, "wings opened before the apex");
-            result.descent = (f.y - before.y) * 250;
+            result.descent = (f.y - before.y) * 500;
         }
     }
     const auto end = driver.frame();
     result.landing = {end.x + 1000, end.y + 720};
-    check(result.spread && result.duration - result.spread > 600 && std::abs(result.descent / body - 2.2) < .01,
+    check(result.spread && result.duration - result.spread > 500 && std::abs(result.descent / body - 2.2) < .01,
           "missing slow glide after apex");
-    check(end.action == 8 && end.y == start.y && end.x - start.x > 4.7 * body, "short toss or missed landing");
-    if (start.size == 96)
-        check(std::abs(result.apex.y - 496) < 1 && std::abs(result.landing.x - 800) < 1,
-              "incorrect upward speed or landing distance");
+    check(end.action == 8 && end.y == start.y && end.x - start.x > 3.3 * body, "short toss or missed landing");
     return result;
 }
 
+// 150% 屏幕上以不同的真实间隔送达最终位移，覆盖短于和长于 48 ms 的时标。
+struct Flick { int speed, pixels; Time ms; };
+constexpr Flick flicks[]{{640, 72, 75}, {800, 60, 50}, {1100, 66, 40}, {1600, 72, 30}, {2100, 63, 20}};
+using Trajectories = std::array<Arc, std::size(flicks)>;
+
 template<class Driver>
-Arc flights(Driver& driver, WindowSnapshot& list) {
-    Arc standard;
+Trajectories flights(Driver& driver, WindowSnapshot& list) {
+    Trajectories standard{};
     for (const int size : {96, 104}) {
         driver.command(size == 96 ? Command::Small : Command::Large);
-        const auto launch = [&](int x, int y, int sign, int vertical = -1) {
+        const auto launch = [&](int x, int y, int sign, int vertical = -1, Flick flick = flicks[0]) {
             driver.command(Command::Find);
             driver.command(Command::Sit);
-            driver.toss(x, y, 72 * sign, 72 * vertical);
+            driver.toss(x, y, flick.pixels * sign, flick.pixels * vertical, flick.ms);
             check(driver.frame().action == 6, "no launch after flick");
         };
         const auto contact = [&] {
@@ -325,9 +328,20 @@ Arc flights(Driver& driver, WindowSnapshot& list) {
             }
             return glided;
         };
-        launch(-600, -size, 1);
-        const auto path = arc(driver);
-        if (size == 96) standard = path;
+        Trajectories paths{};
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            launch(-600, -size, 1, -1, flicks[i]);
+            paths[i] = arc(driver);
+            if (i) check(paths[i].apex.y < paths[i - 1].apex.y && paths[i].duration > paths[i - 1].duration &&
+                             paths[i].landing.x > paths[i - 1].landing.x, "different velocities produced identical tosses");
+        }
+        if (size == 96) {
+            standard = paths;
+            const auto& slow = paths.front();
+            check(std::abs(slow.apex.x - 531.072) < 1 && std::abs(slow.apex.y - 542.08) < 1 &&
+                      std::abs(slow.landing.x - 688.54) < 1 && std::abs(paths[1].landing.x - 720.42) < 1 &&
+                      std::abs(paths[3].landing.x - 761.92) < 1, "incorrect DPI or softened diagonal velocity");
+        }
         for (const auto sign : {-1, 1}) {
             const int edge = sign > 0 ? -size : -1000;
             launch(edge - sign * 100, -320, sign);
@@ -344,21 +358,21 @@ Arc flights(Driver& driver, WindowSnapshot& list) {
             for (int i = 0; driver.frame().action == 13 && i < 300; ++i) driver.tick(16);
             check(driver.frame().action == 8 && driver.frame().y == -size, "climb did not land");
         }
-        launch(-400, -400, 1);
+        launch(-300, -400, 1);
         check(contact() && driver.frame().action == 13 && driver.frame().x == -size &&
                   driver.frame().facing_left, "gliding pet missed wall");
         if (size == 96) driver.image(L"wall-catch.png");
 
-        launch(-size - 44, -size - 8, 1, 0);
-        check(!contact() && driver.frame().action == 8 && driver.frame().y == -size,
+        launch(-size - 24, -size - 8, 1, 0);
+        check(!contact() && driver.frame().action == 8 && driver.frame().x == -size && driver.frame().y == -size,
               "insufficient clearance for wall climb");
 
         // 与右墙相交的抛物线先穿过窗沿。支撑位置须保持到窗口消失。
-        list.add(ledgeId, {-975, -462, 0, -60}, work, scale);
-        launch(-470, -320, 1);
+        list.add(ledgeId, {-975, -426, 0, -60}, work, scale);
+        launch(-365, -320, 1);
         check(contact() && driver.frame().action == 8 && driver.frame().x < -size &&
                   driver.support() == ledgeId &&
-                  std::abs(driver.frame().y + size * 250. / 256 + 308) < .01, "wall stole ledge landing");
+                  std::abs(driver.frame().y + size * 250. / 256 + 284) < .01, "wall stole ledge landing");
         driver.tick(350);
         check(driver.support() == ledgeId && driver.frame().action == 15, "lost landing");
         list = {};

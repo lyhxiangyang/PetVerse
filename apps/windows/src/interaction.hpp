@@ -94,17 +94,26 @@ public:
         if (point.x != last.x || point.y != last.y) lastMotion_ = time;
         if (time == samples_.back().time) samples_.back().point = point;
         else samples_.push_back({time, point});
-        while (time - samples_.front().time > 100) samples_.pop_front();
+        // 保留跨过 100 ms 边界的插值端点，低频鼠标也能取到完整的末段。
+        while (samples_.size() > 2 && time - samples_[1].time >= 100) samples_.pop_front();
     }
     Vector release() const {
         if (samples_.size() < 2) return {};
-        const auto& first = samples_.front();
         const auto& last = samples_.back();
-        const Time dt = last.time - first.time;
-        // A fast drag ending in a stationary hold must fall straight down.
-        if (dt < 8 || last.time - lastMotion_ >= 50) return {};
-        const Vector v{(last.point.x - first.point.x) * 1000.0 / dt,
-                       (last.point.y - first.point.y) * 1000.0 / dt};
+        const auto span = std::min<Time>(48, last.time - samples_.front().time);
+        if (span < 8 || last.time - lastMotion_ >= 50) return {};
+
+        // 和 macOS 一样，按消息时间在松手前 48 ms 处插值。只传逻辑点/秒，
+        // 两轴共用同一个时间窗，方向、速度和轨迹限幅由共享核心统一处理。
+        auto i = samples_.size() - 1;
+        while (i > 1 && last.time - samples_[i - 1].time < span) --i;
+        const auto& a = samples_[i - 1];
+        const auto& b = samples_[i];
+        const double t = double(last.time - a.time - span) / (b.time - a.time);
+        const double dx = last.point.x - (a.point.x + (b.point.x - a.point.x) * t);
+        const double dy = last.point.y - (a.point.y + (b.point.y - a.point.y) * t);
+        if (std::hypot(dx, dy) < .5) return {};
+        const Vector v{dx * 1000 / span, dy * 1000 / span};
         return std::isfinite(v.x) && std::isfinite(v.y) ? v : Vector{};
     }
 };

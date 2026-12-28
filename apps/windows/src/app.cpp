@@ -117,7 +117,7 @@ void App::sync(bool find) {
         if (MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id) {
             if (const auto windowDpi = GetDpiForWindow(pet_)) screen_.scale.dpi = windowDpi;
         }
-        if (gesture_.held() && dpi != screen_.scale.dpi) speed_ = {};
+        if (gesture_.held() && (previous != screen_.id || dpi != screen_.scale.dpi)) speed_ = {};
         if (previous != screen_.id && !gesture_.held()) find = true;
     }
     windows_.invalidate();
@@ -424,6 +424,7 @@ void App::move(Point point) {
         stopFeedback();
         if (panel_.view() == View::Chat) dismiss();
     }
+    const auto previous = screen_.id;
     const auto dpi = screen_.scale.dpi;
     if (gesture_.dragging() && !testing_ && outside &&
         MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
@@ -433,7 +434,7 @@ void App::move(Point point) {
     // Win32 screen coordinates already increase downwards. Sample the pointer
     // before clamping the pet, and never mix scales across a monitor seam.
     const Vector cursor{screen_.scale.points(point.x), screen_.scale.points(point.y)};
-    if (dpi != screen_.scale.dpi) speed_.reset(eventTime(), cursor);
+    if (previous != screen_.id || dpi != screen_.scale.dpi) speed_.reset(eventTime(), cursor);
     else speed_.add(eventTime(), cursor);
     if (!gesture_.dragging()) return;
     core_.drag(cursor.x - grabX_, cursor.y - grabY_);
@@ -458,6 +459,7 @@ void App::release(Point point) {
         windows_.sampled(now());
         core_.release(speed_.release());
     }
+    speed_ = {};
     step();
     if (action == Release::Chat) command(Command::Open);
     if (action == Release::Pending && !testing_) resolveClick();
@@ -470,6 +472,7 @@ void App::cancel() {
     const bool dragged = gesture_.dragging();
     const bool interrupted = gesture_.held() || gesture_.waiting();
     gesture_.cancel();
+    speed_ = {};
     if (!testing_) KillTimer(pet_, clickTimer);
     releaseCapture();
     if (dragged) {
