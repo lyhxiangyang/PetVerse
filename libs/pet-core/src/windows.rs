@@ -145,6 +145,21 @@ impl Windows {
         Some((support, support.nearest(target)))
     }
 
+    // Only a direct gentle release may correct a few points of undershoot.
+    // A new snapshot, a lost perch or a fast throw must never pull upward.
+    pub fn placement(&self, x: f64, y: f64, area: Bounds, size: f64) -> Option<Support> {
+        self.0
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| {
+                if !(0.0..=8.).contains(&(y + foot(size) - w.top)) {
+                    return None;
+                }
+                self.open_span(i, area, size, x, 0.)
+            })
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+    }
+
     pub fn catch(&self, flight: Flight, age: u64, area: Bounds, size: f64) -> Option<Contact> {
         let mut first = None;
         let mut top = f64::INFINITY;

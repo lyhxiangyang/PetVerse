@@ -3,6 +3,7 @@
 mod action;
 mod pet;
 mod physics;
+mod routine;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -72,7 +73,7 @@ impl Session {
                 }
             }
             2..=4 => {
-                pet.gesture([Action::Walk, Action::Sit, Action::Stand][kind as usize - 2]);
+                pet.gesture([Action::Walk, Action::Front, Action::Stand][kind as usize - 2]);
             }
             5..=10 => {
                 let mut prefs = pet.profile.prefs;
@@ -87,6 +88,10 @@ impl Session {
             }
             11 | 12 => pet.chat(kind == 11),
             13 => pet.recover(),
+            14 | 15 => pet.hover(kind == 14),
+            16 => {
+                pet.gesture(Action::Run);
+            }
             _ => (),
         }
     }

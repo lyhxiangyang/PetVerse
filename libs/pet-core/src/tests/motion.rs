@@ -35,7 +35,7 @@ pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     p.advance(ms);
     let f = p.frame();
     assert!(f.x.is_finite() && f.y.is_finite());
-    assert!((1..=14).contains(&f.action));
+    assert!((1..=19).contains(&f.action));
     let clip = CLIPS[f.action as usize - 1];
     assert!((clip.start..clip.start + clip.count).contains(&f.tile));
     assert_eq!(f.tile <= 46, f.action <= 8);
@@ -75,7 +75,7 @@ fn repeated_synthetic_throws_have_no_overshoot_or_bounce() {
                             assert!((f.x - 460.) * speed > 0.)
                         }
                         let rest = step(&mut p, 350);
-                        assert_eq!((rest.action, rest.x, rest.y), (1, f.x, f.y));
+                        assert_eq!((rest.action, rest.x, rest.y), (15, f.x, f.y));
                         break;
                     }
                     prev = f;
@@ -104,7 +104,7 @@ fn regrab_cancels_air_momentum_and_pats_do_not_cancel_gravity() {
     assert_eq!((f.action, f.x, f.y), (8, 300., 624.));
     assert!(p.gesture(Action::Pat));
     assert_eq!(step(&mut p, 699).action, 4);
-    assert_eq!(step(&mut p, 1).action, 1);
+    assert_eq!(step(&mut p, 1).action, 15);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn one_hundred_replays_preserve_frames_and_decisions() {
         frames
     }
     let expected = replay(42);
-    assert!(expected.iter().any(|f| f.action == 2));
+    assert!(expected.iter().any(|f| f.action == 16));
     assert!(expected.iter().any(|f| f.action == 3));
     for _ in 0..100 {
         assert_eq!(replay(42), expected);
@@ -159,11 +159,11 @@ fn manual_landing_suppresses_only_autonomous_walk_for_five_minutes() {
         p.drag(320., 624.);
         p.release(1000.);
         assert_eq!(step(&mut p, 349).action, 8);
-        assert_eq!(step(&mut p, 1).action, 1);
+        assert_eq!(step(&mut p, 1).action, 15);
         p.gesture(Action::Pat);
         for _ in 0..1199 {
             let f = step(&mut p, 250);
-            assert_ne!(f.action, 3);
+            assert!(!matches!(f.action, 3 | 18));
             assert_eq!(f.x, 320.);
         }
         assert_eq!(step(&mut p, 199).x, 320.);
@@ -173,26 +173,18 @@ fn manual_landing_suppresses_only_autonomous_walk_for_five_minutes() {
 }
 
 #[test]
-fn exact_expiry_restores_walk_as_a_choice_even_after_chat() {
-    let walk_count = |decision_at: u32| {
-        let mut count = 0;
-        for seed in 0..100 {
-            let mut p = pet(seed);
-            p.drag(400., 624.);
-            p.release(0.);
-            p.chat(true);
-            // Closing chat schedules a fresh decision 15 s later.
-            p.advance(decision_at - 15_000);
-            p.chat(false);
-            for _ in 0..3 {
-                p.advance(5_000);
-            }
-            count += u32::from(p.frame().action == 3);
-        }
-        count
-    };
-    assert_eq!(walk_count(300_299), 0);
-    assert!((1..100).contains(&walk_count(300_300)));
+fn quiet_deadline_runs_during_chat_and_motion_resumes_with_a_random_delay() {
+    for seed in 0..100 {
+        let mut p = pet(seed);
+        p.drag(400., 624.);
+        p.release(0.);
+        p.chat(true);
+        p.advance(299_350);
+        p.chat(false);
+        assert_eq!(step(&mut p, 999).x, 400.);
+        let first = (0..120).find(|_| step(&mut p, 250).x != 400.);
+        assert!(first.is_some(), "seed {seed}");
+    }
 }
 
 #[test]
@@ -202,10 +194,9 @@ fn changing_only_habit_changes_sitting_preference() {
         for seed in 0..100 {
             let mut p = pet(seed);
             p.profile.habit = habit;
-            for _ in 0..3 {
-                p.advance(5_000);
+            for _ in 0..1200 {
+                count += u32::from(step(&mut p, 250).action == 15);
             }
-            count += u32::from(p.frame().action == 2);
         }
         count
     };
@@ -223,7 +214,8 @@ fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     assert_eq!(p.frame().action, 3);
     p.chat(true);
     let anchor = p.frame();
-    assert_eq!((anchor.action, anchor.paused, anchor.next_ms), (1, 0, 0));
+    assert!(matches!(anchor.action, 15 | 16));
+    assert_eq!((anchor.paused, anchor.next_ms), (0, 0));
     for _ in 0..180 {
         assert_eq!(step(&mut p, 1000).x, anchor.x);
     }
@@ -272,12 +264,12 @@ fn resize_clamp_recover_and_large_intervals_remain_safe() {
     assert_eq!((held.x, held.y, held.action), (-1300., -800., 5));
     p.release(f64::INFINITY);
     let landed = step(&mut p, u32::MAX);
-    assert_eq!((landed.x, landed.y, landed.action), (-1300., -124., 8));
+    assert_eq!((landed.x, landed.y, landed.action), (-1300., -124., 15));
     p.bounds(AREA);
     p.recover();
     let safe = step(&mut p, 0);
     assert!(safe.x > 600. && safe.x < 896.);
-    assert_eq!((safe.y, safe.action), (616., 1));
+    assert_eq!((safe.y, safe.action), (616., 15));
     p.bounds(Bounds {
         left: -50.,
         top: -4.,

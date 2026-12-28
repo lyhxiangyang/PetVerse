@@ -17,13 +17,14 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[95];
+static unsigned char seen[135];
 
 static PvFrame read_frame(void *s, uint32_t ms) {
     PvFrame f;
-    static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95};
+    static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87,
+                                     95, 103, 111, 119, 127, 135};
     assert(pv_step(s, ms, &f) == 0);
-    assert(f.action >= 1 && f.action <= 14);
+    assert(f.action >= 1 && f.action <= 19);
     assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     if (f.adopted) seen[f.tile] = 1;
@@ -42,7 +43,13 @@ static void test_motion(void *s) {
     pv_event(s, 4);
     sample(s, 1, 4, 250);
     pv_event(s, 3);
-    sample(s, 2, 4, 250);
+    sample(s, 15, 8, 250);
+    pv_event(s, 14);
+    sample(s, 17, 8, 125);
+    pv_event(s, 15);
+    assert(read_frame(s, 125).action == 15);
+    pv_event(s, 16);
+    sample(s, 18, 8, 42);
     pv_event(s, 2);
     sample(s, 3, 10, 42);
     pv_event(s, 1);
@@ -93,15 +100,20 @@ static void test_motion(void *s) {
         assert(f.action == 8 && f.x == edge && f.y == 624);
     }
 
-    /* Each adoption has its own seed. The bounded repeat rule ensures all
-     * three stationary actions turn up within five first impressions. */
-    for (int i = 0; i < 5; ++i) {
-        pv_event(s, 13);
-        f = read_frame(s, 3000);
-        assert(f.action >= 9 && f.action <= 11 && f.y == 624);
-        sample(s, f.action, 8, f.action == 11 ? 250 : 125);
-        assert(read_frame(s, f.action == 11 ? 250 : 125).action == 1);
+    /* Every adoption has a different seed, but the bounded gap guarantees
+     * coverage of all four stationary activities. Follow advertised wakeups. */
+    pv_event(s, 13);
+    f = read_frame(s, 0);
+    for (uint32_t t = 0; t < 240000; t += f.next_ms) {
+        assert(f.next_ms && f.next_ms <= 250);
+        f = read_frame(s, f.next_ms);
+        assert(f.y == 624 && f.action != 3 && f.action != 18);
     }
+    /* Legacy side sit is still used as a chat reply. */
+    char reply[512];
+    assert(pv_reply(s, 0, reply, sizeof reply));
+    assert(pv_reply(s, 0, reply, sizeof reply));
+    sample(s, 2, 4, 250);
     assert(read_frame(s, 0).mood == mood);
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
 }
@@ -158,11 +170,11 @@ int main(void) {
     assert(pv_rename(s, "  ") != 0 && pv_rename(s, "星\n月") != 0);
     assert(pv_name(s, buf, sizeof buf) == 6 && !strcmp(buf, "小月"));
     f = read_frame(s, 1000);
-    assert(f.adopted && f.size == 96 && f.y == 624 && f.action == 1);
+    assert(f.adopted && f.size == 96 && f.y == 624 && f.action == 15);
     pv_event(s, 5);
     pv_event(s, 3);
     f = read_frame(s, 0);
-    assert(f.paused && !f.next_ms && f.action == 2);
+    assert(f.paused && !f.next_ms && f.action == 15);
     pv_event(s, 2);
     assert(read_frame(s, 16).action == 3);
     pv_event(s, 1);
@@ -205,6 +217,6 @@ int main(void) {
     test_motion(s);
     test_windows(s);
     pv_close(s);
-    puts("C ABI v1 OK (15 functions, 14 actions, 95 tiles, 12 replies)");
+    puts("C ABI v1 OK (15 functions, 19 actions, 135 tiles, 12 replies)");
     return 0;
 }

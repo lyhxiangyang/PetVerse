@@ -1,25 +1,24 @@
 use crate::PvFrame;
 use crate::action::Action;
-use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, body};
+use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, Trip, body};
+use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 
-const STABLE_MS: u64 = 300;
+const LAND_MS: u64 = 350;
 const QUIET_MS: u64 = 300_000;
-const DECISION_MS: u64 = 15_000;
-const FIRST_IDLE_MS: u64 = 3_000;
+const HOVER_COOLDOWN_MS: u64 = 6_000;
 const EDGE: f64 = 10.;
 const ATTACH_MS: u64 = 125;
 const HANG_MS: u64 = 4_000;
 
 #[derive(Clone, Copy, Debug)]
 enum Mode {
-    Stand,
-    Sit,
-    Walk {
+    Still,
+    Travel {
+        action: Action,
         manual: bool,
-        start: f64,
-        duration_ms: u64,
+        trip: Trip,
     },
     Pat,
     Held,
@@ -44,21 +43,17 @@ pub(crate) struct Pet {
     mode: Mode,
     now: u64,
     since: u64,
-    walk_after: u64,
+    routine: Routine,
     reward_after: u64,
-    decide_after: u64,
-    first_idle: bool,
-    idle_gaps: [u8; 3],
-    last_walk: bool,
+    hover_after: u64,
+    hovering: bool,
     chat: bool,
-    energy: u32,
-    rng: u64,
 }
 
 impl Pet {
     pub fn new(profile: Profile, bounds: Option<Bounds>, entering: bool) -> Self {
         let mut pet = Self {
-            rng: profile.seed,
+            routine: Routine::new(profile.seed),
             profile,
             replies: [0; 3],
             area: Bounds {
@@ -73,17 +68,13 @@ impl Pet {
             left: true,
             x: 0.,
             y: 0.,
-            mode: Mode::Stand,
+            mode: Mode::Still,
             now: 0,
             since: 0,
-            walk_after: 0,
             reward_after: 0,
-            decide_after: DECISION_MS,
-            first_idle: false,
-            idle_gaps: [1; 3],
-            last_walk: false,
+            hover_after: 0,
+            hovering: false,
             chat: false,
-            energy: 75,
         };
         if let Some(area) = bounds {
             pet.bounds(area);
@@ -125,12 +116,17 @@ impl Pet {
     fn refresh(&mut self) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
-                if let Mode::Walk { start, .. } = &mut self.mode {
-                    *start += x - self.x;
-                }
                 self.support = Some(support);
                 self.x = x;
                 self.y = support.y;
+                if let Mode::Travel {
+                    action,
+                    manual,
+                    trip,
+                } = self.mode
+                {
+                    self.travel(action, manual, trip.until - self.now);
+                }
             } else {
                 self.support = None;
                 self.clamp();
@@ -155,16 +151,16 @@ impl Pet {
     fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.since = self.now;
-        self.first_idle = false;
-        self.decide_after = self.now + DECISION_MS;
     }
 
     fn settle(&mut self) {
-        self.set_mode(Mode::Stand);
-        if self.autonomous() {
-            self.first_idle = true;
-            self.decide_after = self.now + FIRST_IDLE_MS;
-        }
+        self.routine.settle(self.now, self.profile.habit);
+        self.set_mode(Mode::Still);
+    }
+
+    fn rest(&mut self) {
+        self.routine.rest(self.now);
+        self.set_mode(Mode::Still);
     }
 
     fn clamp(&mut self) {
@@ -186,8 +182,8 @@ impl Pet {
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
             _ => {
                 self.y = self.floor();
-                if matches!(self.mode, Mode::Walk { .. }) {
-                    self.set_mode(Mode::Stand);
+                if matches!(self.mode, Mode::Travel { .. }) {
+                    self.rest();
                 }
             }
         }
@@ -208,12 +204,6 @@ impl Pet {
             self.entering = false;
         } else {
             self.reflow();
-            self.decide_after = self.now
-                + if self.first_idle {
-                    FIRST_IDLE_MS
-                } else {
-                    DECISION_MS
-                };
         }
     }
 
@@ -240,7 +230,11 @@ impl Pet {
 
     pub fn release(&mut self, vx: f64) {
         if matches!(self.mode, Mode::Held) {
-            self.drop(vx, true);
+            if vx.abs() < 3. * self.body() {
+                self.place();
+            } else {
+                self.drop(vx, true);
+            }
         }
     }
 
@@ -248,12 +242,16 @@ impl Pet {
         if !matches!(self.mode, Mode::Held) {
             return;
         }
-        if self.profile.prefs.reduced || !vx.is_finite() || !vy.is_finite() {
+        if !vx.is_finite() || !vy.is_finite() {
             self.drop(0., true);
             return;
         }
         let body = self.body();
         if vx.hypot(vy) >= 3. * body {
+            if self.profile.prefs.reduced {
+                self.drop(0., true);
+                return;
+            }
             let axis = |v: f64| {
                 if v.abs() < 1.5 * body {
                     0.
@@ -275,6 +273,18 @@ impl Pet {
             self.left = right < left;
             self.set_mode(Mode::Peek(self.x));
         } else if height <= EDGE && left.min(right) <= EDGE {
+            self.land(true);
+        } else {
+            self.place();
+        }
+    }
+
+    fn place(&mut self) {
+        if let Some(s) = self
+            .windows
+            .placement(self.x, self.y, self.area, self.size())
+        {
+            self.support = Some(s);
             self.land(true);
         } else {
             self.drop(0., true);
@@ -316,7 +326,7 @@ impl Pet {
         self.y = self.support.map_or(self.floor(), |s| s.y);
         if manual {
             // Independent of the landing clip. A pat can interrupt the clip.
-            self.walk_after = self.now + STABLE_MS + QUIET_MS;
+            self.routine.quiet_until(self.now + LAND_MS + QUIET_MS);
         }
         self.set_mode(Mode::Land);
     }
@@ -326,34 +336,37 @@ impl Pet {
     }
 
     fn sync_autonomy(&mut self) {
-        if self.autonomous() && self.first_idle {
-            // Size-only changes keep the pending stationary introduction.
-            return;
-        }
-        if !self.autonomous() {
+        if self.autonomous() {
+            self.routine.settle(self.now, self.profile.habit);
+        } else {
             match self.mode {
-                Mode::Walk { manual: false, .. } | Mode::Idle(_) => self.set_mode(Mode::Stand),
+                Mode::Travel { manual: false, .. } | Mode::Idle(_) => self.rest(),
                 Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
                 _ => (),
             }
         }
-        self.first_idle = false;
-        self.decide_after = self.now + DECISION_MS;
     }
 
     pub fn preferences(&mut self, prefs: Preferences) {
+        let active = self.autonomous();
         let delta = self.size() - f64::from(prefs.size);
         self.profile.prefs = prefs;
         if delta != 0. {
             self.x += delta / 2.;
-            self.y += delta;
+            self.y += if self.support.is_some() {
+                crate::windows::foot(delta)
+            } else {
+                delta
+            };
             self.reflow();
         } else if prefs.reduced {
             if let Mode::Air(f, _) = self.mode {
                 self.drop(0., f.manual);
             }
         }
-        self.sync_autonomy();
+        if active != self.autonomous() {
+            self.sync_autonomy();
+        }
     }
 
     pub fn chat(&mut self, open: bool) {
@@ -362,6 +375,23 @@ impl Pet {
         }
         self.chat = open;
         self.sync_autonomy();
+    }
+
+    pub fn hover(&mut self, inside: bool) {
+        if self.hovering == inside {
+            return;
+        }
+        self.hovering = inside;
+        if !inside || !self.autonomous() || self.now < self.hover_after {
+            return;
+        }
+        if matches!(
+            self.mode,
+            Mode::Still | Mode::Idle(_) | Mode::Travel { manual: false, .. }
+        ) {
+            self.hover_after = self.now + HOVER_COOLDOWN_MS;
+            self.set_mode(Mode::Idle(Action::Hover));
+        }
     }
 
     pub fn gesture(&mut self, action: Action) -> bool {
@@ -373,9 +403,12 @@ impl Pet {
         }
         match action {
             Action::Pat => self.set_mode(Mode::Pat),
-            Action::Sit => self.set_mode(Mode::Sit),
-            Action::Stand => self.set_mode(Mode::Stand),
-            Action::Walk => self.start_walk(true),
+            Action::Front | Action::Sit | Action::Stand => {
+                self.routine.rest(self.now);
+                self.routine.set_pose(action, self.now, self.profile.habit);
+                self.set_mode(Mode::Still);
+            }
+            Action::Walk | Action::Run => self.start_trip(action, true),
             _ => return false,
         }
         true
@@ -389,113 +422,32 @@ impl Pet {
         true
     }
 
-    fn start_walk(&mut self, manual: bool) {
-        let (left, right) = self.limits();
-        let left_room = self.x - left;
-        let right_room = right - self.x;
-        if left_room.max(right_room) < 1.0 {
-            self.set_mode(Mode::Stand);
-            return;
-        }
-        if (if self.left { left_room } else { right_room }) < self.body() {
-            self.left = left_room > right_room;
-        }
-        let room = if self.left { left_room } else { right_room };
-        let duration_ms = ((room / self.body() * 1_000.).ceil() as u64).min(1_250);
-        self.set_mode(Mode::Walk {
-            manual,
-            start: self.x,
-            duration_ms,
-        });
+    fn start_trip(&mut self, action: Action, manual: bool) {
+        let ms = self.routine.trip_ms(action, manual);
+        self.since = self.now;
+        self.travel(action, manual, ms);
     }
 
-    fn random(&mut self) -> u32 {
-        // One reproducible stream per adoption. Only decisions advance it.
-        self.rng = self.rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-        (self.rng >> 32) as u32
-    }
-
-    fn choose(&mut self) -> Action {
-        let sitting = matches!(self.mode, Mode::Sit);
-        self.energy = (self.energy + if sitting { 12 } else { 3 }).min(100);
-        let first = self.first_idle;
-        let can_walk = !first
-            && !self.last_walk
-            && self.now >= self.walk_after
-            && self.end() - self.area.left >= self.body();
-        let mut choices = [
-            (Action::Look, 32),
-            (
-                Action::StarPlay,
-                8 + self.energy / 5 + self.profile.mood / 4,
-            ),
-            (Action::Rest, 12 + (100 - self.energy) / 2),
-            (
-                Action::Sit,
-                if first || sitting {
-                    0
-                } else {
-                    16 + self.profile.habit * 2
-                },
-            ),
-            (
-                Action::Walk,
-                if can_walk {
-                    4 + self.energy / 6 + self.profile.mood / 10
-                } else {
-                    0
-                },
-            ),
-        ];
-        // Keep the last vignette out of the draw. After four missed draws
-        // give a neglected one priority, avoiding long A-B-A-B runs.
-        let due = self.idle_gaps.contains(&4);
-        for ((_, weight), gap) in choices.iter_mut().zip(self.idle_gaps) {
-            if gap == 0 || (due && gap < 4) {
-                *weight = 0;
-            }
+    fn travel(&mut self, action: Action, manual: bool, ms: u64) {
+        let speed = self.body() * if action == Action::Run { 2.5 } else { 1. };
+        if let Some(trip) = Trip::new((self.x, self.left), self.limits(), speed, self.now, ms) {
+            self.left = trip.sample(self.now).1;
+            self.mode = Mode::Travel {
+                action,
+                manual,
+                trip,
+            };
+        } else {
+            self.rest();
         }
-        let mut roll = self.random() % choices.iter().map(|(_, w)| w).sum::<u32>();
-        for (index, (action, weight)) in choices.into_iter().enumerate() {
-            if roll >= weight {
-                roll -= weight;
-                continue;
-            }
-            if index < self.idle_gaps.len() {
-                self.idle_gaps = self.idle_gaps.map(|n| n + 1);
-                self.idle_gaps[index] = 0;
-            }
-            return action;
-        }
-        unreachable!("at least one idle action is always eligible")
     }
 
     fn decide(&mut self) {
-        let first = self.first_idle;
-        let action = self.choose();
-        self.last_walk = action == Action::Walk;
+        let action = self.routine.decide(self.now, &self.profile);
         match action {
-            Action::Walk => {
-                self.energy = self.energy.saturating_sub(25);
-                self.start_walk(false);
-            }
-            Action::Sit => self.set_mode(Mode::Sit),
-            _ => {
-                self.energy = match action {
-                    Action::StarPlay => self.energy.saturating_sub(12),
-                    Action::Rest => (self.energy + 20).min(100),
-                    _ => self.energy,
-                };
-                self.set_mode(Mode::Idle(action));
-                // The first full decision is 15s from settling. Subsequent
-                // intervals vary independently of the animation speed.
-                self.decide_after = self.now
-                    + if first {
-                        DECISION_MS - FIRST_IDLE_MS
-                    } else {
-                        12_000 + u64::from(self.random() % 6_001)
-                    };
-            }
+            Action::Walk | Action::Run => self.start_trip(action, false),
+            Action::Front | Action::Loaf => self.set_mode(Mode::Still),
+            _ => self.set_mode(Mode::Idle(action)),
         }
     }
 
@@ -503,27 +455,13 @@ impl Pet {
     // Advance from boundary to boundary without simulating missed render frames.
     pub fn advance(&mut self, elapsed_ms: u32) {
         let target = self.now + u64::from(elapsed_ms);
-        if elapsed_ms > 5_000 {
-            self.now = target;
-            match self.mode {
-                Mode::Held => (),
-                Mode::Air(f, hit) => self.touch_down(f, hit),
-                Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.land(true),
-                Mode::Stand | Mode::Sit => {
-                    self.first_idle = false;
-                    self.decide_after = target + DECISION_MS;
-                }
-                _ => self.set_mode(Mode::Stand),
-            }
-            return;
-        }
         while self.now < target {
             let boundary = match self.mode {
-                Mode::Stand | Mode::Sit if self.autonomous() => self.decide_after,
-                Mode::Stand | Mode::Sit | Mode::Held => u64::MAX,
+                Mode::Still if self.autonomous() => self.routine.next().max(self.now),
+                Mode::Still | Mode::Held => u64::MAX,
                 Mode::Pat => self.since + 700,
-                Mode::Land => self.since + 350,
-                Mode::Walk { duration_ms, .. } => self.since + duration_ms,
+                Mode::Land => self.since + LAND_MS,
+                Mode::Travel { trip, .. } => trip.until,
                 Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
                 Mode::Hang(_) => self.since + HANG_MS,
                 Mode::Peek(_) => self.since + Action::Peek.cycle_ms(),
@@ -578,22 +516,17 @@ impl Pet {
                         self.land(true);
                     }
                 }
-                Mode::Walk { start, .. } => {
-                    let dx = self.body() * age as f64 / 1_000.;
-                    self.x = start + if self.left { -dx } else { dx };
+                Mode::Travel { trip, .. } => {
+                    (self.x, self.left) = trip.sample(self.now);
                     let (left, right) = self.limits();
                     self.x = self.x.clamp(left, right);
                     if next == boundary {
-                        self.set_mode(Mode::Stand);
+                        self.rest();
                     }
                 }
-                Mode::Idle(_) if next == boundary => {
-                    self.mode = Mode::Stand;
-                    self.since = self.now;
-                }
+                Mode::Idle(_) | Mode::Pat if next == boundary => self.rest(),
                 Mode::Land if next == boundary => self.settle(),
-                Mode::Pat if next == boundary => self.set_mode(Mode::Stand),
-                Mode::Stand | Mode::Sit if next == boundary => self.decide(),
+                Mode::Still if next == boundary => self.decide(),
                 _ => (),
             }
         }
@@ -604,14 +537,13 @@ impl Pet {
         let mut age = self.now - self.since;
         // A 4 fps idle tick must not skip the first tile of a faster gesture.
         let idle_ms = if self.autonomous() {
-            self.decide_after.saturating_sub(self.now).clamp(1, 250) as u32
+            self.routine.next().saturating_sub(self.now).clamp(1, 250) as u32
         } else {
             0
         };
         let (action, next_ms) = match self.mode {
-            Mode::Stand => (Action::Stand, idle_ms),
-            Mode::Sit => (Action::Sit, idle_ms),
-            Mode::Walk { .. } => (Action::Walk, 16),
+            Mode::Still => (self.routine.pose, idle_ms),
+            Mode::Travel { action, .. } => (action, 16),
             Mode::Pat => (Action::Pat, 42),
             Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
             Mode::Air(f, _) if f.glide && age >= SPREAD_MS => {

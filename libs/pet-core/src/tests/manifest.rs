@@ -2,7 +2,7 @@ use crate::action::{Action, CLIPS};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const ACTIONS: [Action; 14] = [
+const ACTIONS: [Action; 19] = [
     Action::Stand,
     Action::Sit,
     Action::Walk,
@@ -17,6 +17,11 @@ const ACTIONS: [Action; 14] = [
     Action::Peek,
     Action::Climb,
     Action::Hang,
+    Action::Front,
+    Action::Loaf,
+    Action::Hover,
+    Action::Run,
+    Action::Pounce,
 ];
 
 fn validate(manifest: &Value) {
@@ -25,7 +30,7 @@ fn validate(manifest: &Value) {
     assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(manifest["cell"], 256);
     assert_eq!(manifest["columns"], 8);
-    assert_eq!(manifest["rows"], 12);
+    assert_eq!(manifest["rows"], 17);
     let actions = manifest["actions"].as_array().unwrap();
     assert_eq!(actions.len(), ACTIONS.len());
     let mut start = 0;
@@ -40,7 +45,13 @@ fn validate(manifest: &Value) {
             entry["loop"],
             !matches!(
                 action,
-                Action::Pat | Action::Land | Action::Look | Action::StarPlay | Action::Rest
+                Action::Pat
+                    | Action::Land
+                    | Action::Look
+                    | Action::StarPlay
+                    | Action::Rest
+                    | Action::Hover
+                    | Action::Pounce
             )
         );
         start += clip.count;
@@ -48,7 +59,7 @@ fn validate(manifest: &Value) {
             assert_eq!(start, 47);
         }
     }
-    assert_eq!(start, 95);
+    assert_eq!(start, 135);
 }
 
 #[test]
@@ -68,13 +79,18 @@ fn contract_matches_reference() {
         ("edge.peek", 71, 8, 4, true),
         ("edge.climb", 79, 8, 12, true),
         ("edge.hang", 87, 8, 6, true),
+        ("idle.front", 95, 8, 4, true),
+        ("idle.loaf", 103, 8, 4, true),
+        ("touch.hover", 111, 8, 8, false),
+        ("run.edge", 119, 8, 24, true),
+        ("h.pounce", 127, 8, 8, false),
     ];
     let actions: Vec<_> = spec.iter().enumerate().map(|(i, (id, start, count, fps, looping))|
         json!({"code": i+1, "id": id, "start": start, "count": count, "fps": fps, "loop": looping})
     ).collect();
     validate(
-        &json!({"schema":1,"id":"H.starmoon","version":"0.2.0","cell":256,
-        "columns":8,"rows":12,"actions":actions}),
+        &json!({"schema":1,"id":"H.starmoon","version":"0.3.0","cell":256,
+        "columns":8,"rows":17,"actions":actions}),
     );
 }
 

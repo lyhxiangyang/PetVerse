@@ -171,6 +171,62 @@ impl Flight {
     }
 }
 
+/// A short walk or run with at most one turnaround. Re-plan the remaining
+/// time when a supporting window moves or its exposed segment changes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Trip {
+    start: f64,
+    speed: f64,
+    room: f64,
+    distance: f64,
+    at: u64,
+    pub until: u64,
+}
+
+impl Trip {
+    pub fn new(
+        (x, mut left): (f64, bool),
+        (min, max): (f64, f64),
+        speed: f64,
+        now: u64,
+        ms: u64,
+    ) -> Option<Self> {
+        let a = x - min;
+        let b = max - x;
+        if a.max(b) < 1. || ms == 0 {
+            return None;
+        }
+        if (if left { a } else { b }) < speed * 0.4 {
+            left = a > b;
+        }
+        let room = if left { a } else { b };
+        let wanted = speed * ms as f64 / 1_000.;
+        let distance = if wanted > room + speed * 0.2 && max - min > speed * 0.4 {
+            wanted.min(room + max - min)
+        } else {
+            wanted.min(room)
+        };
+        Some(Self {
+            start: x,
+            speed: if left { -speed } else { speed },
+            room,
+            distance,
+            at: now,
+            until: now + ms.min((distance / speed * 1_000.).ceil() as u64),
+        })
+    }
+
+    pub fn sample(self, now: u64) -> (f64, bool) {
+        let dx = (self.speed.abs() * (now - self.at) as f64 / 1_000.).min(self.distance);
+        let turned = dx > self.room;
+        let progress = if turned { 2. * self.room - dx } else { dx };
+        (
+            self.start + self.speed.signum() * progress,
+            (self.speed < 0.) != turned,
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Climb {
     y: f64,

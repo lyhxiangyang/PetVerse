@@ -30,6 +30,48 @@ fn assert_on(p: &Pet, id: u64, x: f64, top: f64) {
 }
 
 #[test]
+fn eight_point_tolerance_is_only_for_a_direct_gentle_placement() {
+    let w = window(10, 0., 450., 950.);
+    for size in [96, 104] {
+        let mut p = pet(3);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let y = w.top - foot(f64::from(size));
+        p.windows(&[w]);
+        for offset in [0., 3.75, 8.] {
+            drop_at(&mut p, 300., y + offset);
+            assert_on(&p, 10, 300., w.top);
+        }
+        drop_at(&mut p, 300., y + 8.01);
+        assert_eq!(p.support(), 0);
+        assert!(step(&mut p, 300).y > y + 8.01);
+        p.drag(300., y + 4.);
+        p.release_2d(400., 150.);
+        assert_eq!(p.support(), 0);
+        assert!(step(&mut p, 100).y > y + 4.);
+        drop_at(&mut p, 8., y + 5.);
+        assert_eq!((p.frame().action, p.support()), (12, 0));
+        p.windows(&[]);
+        drop_at(&mut p, 300., y + 1.);
+        p.windows(&[w]);
+        assert_eq!(p.support(), 0);
+        assert!(step(&mut p, 50).y > y + 1.);
+        drop_at(&mut p, 300., y + 5.);
+        p.windows(&[window(11, 0., w.top - 3., 950.)]);
+        assert_eq!(p.support(), 0);
+        assert!(step(&mut p, 100).y > y);
+
+        // A thin strip cannot support the pet but hides the wider back edge.
+        p.windows(&[window(20, 330., w.top - 40., 350.), w]);
+        drop_at(&mut p, 300., y + 6.);
+        assert_eq!(p.support(), 0);
+        assert_eq!(step(&mut p, 4_000).y, AREA.floor(f64::from(size)));
+    }
+}
+
+#[test]
 fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
     // From the floor, y=528 at t=.2 and .6. x=200 on ascent, 400 on
     // descent. The lower window comes first in z order.
