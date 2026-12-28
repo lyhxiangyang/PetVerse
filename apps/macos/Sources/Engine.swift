@@ -124,13 +124,17 @@ final class Engine {
 
     var pointerDelay: UInt32 { pv_pointer_delay(handle) }
 
+    enum PointerSample {
+        case unavailable, far, nearby(CGPoint)
+    }
+
     /// The controller advances time before supplying a sample. A zero-time
     /// read picks up the very first chase tile and its new frame deadline.
-    func pointer(_ point: CGPoint?) {
-        if let point {
-            pv_pointer(handle, point.x, point.y, 1)
-        } else {
-            pv_pointer(handle, 0, 0, 0)
+    func pointer(_ sample: PointerSample) {
+        switch sample {
+        case .unavailable: pv_pointer(handle, 0, 0, 0)
+        case .far: pv_pointer(handle, 0, 0, 2)
+        case .nearby(let point): pv_pointer(handle, point.x, point.y, 1)
         }
         step(0)
     }

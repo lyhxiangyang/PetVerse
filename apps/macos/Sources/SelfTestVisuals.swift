@@ -36,31 +36,30 @@ extension SelfTest {
 
     /// No tile selection here. The running core chooses a pose, the controller
     /// renders it, and the test retains the first actual drawing of each tile.
-    func sampleLiveTile(_ app: DesktopController) throws {
+    func sampleLiveTile(_ app: DesktopController, rendered: Bool = false) throws {
         let frame = app.engine.frame
         let tile = Int(frame.tile)
         guard liveTiles[tile] == nil else { return }
         try observe(frame)
-        try expect((15...19).contains(frame.action), "新动作意外中断")
-        app.render()
+        try expect((15...20).contains(frame.action), "新动作意外中断")
+        if !rendered { app.render() }
         let pixels = Int((frame.size * app.panel.backingScaleFactor).rounded())
         try expect(app.pet.sprite === art.sprite(tile: tile, pixels: pixels) &&
                    app.pet.facingLeft == (frame.facing_left != 0), "实际绘制与引擎帧不一致")
         let image = try capture(app.pet)
         liveTiles[tile] = try require(image.cgImage, "实际动作绘制失败")
         let clip = Artwork.clips[Int(frame.action) - 1]
-        if tile == clip.tiles.lowerBound + 3 { try write(image, clip.id) }
+        let pose = frame.action == 20 ? 8 : 3
+        if tile == clip.tiles.lowerBound + pose { try write(image, clip.id) }
     }
 
     func exportLiveTiles() throws {
-        let sheet = try bitmap(CGSize(width: 8 * 108, height: 5 * 108))
+        let sheet = try bitmap(CGSize(width: 8 * 108, height: 7 * 108))
         let context = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制实际动作预览")
-        for (row, clip) in Artwork.clips.suffix(5).enumerated() {
-            for (column, tile) in clip.tiles.enumerated() {
-                let image = try require(liveTiles[tile], "\(clip.id) 未实际播放图块 \(tile)")
-                context.cgContext.draw(image, in: CGRect(x: column * 108 + 6, y: (4 - row) * 108 + 6,
-                                                        width: 96, height: 96))
-            }
+        for (index, tile) in (95..<Artwork.tileCount).enumerated() {
+            let image = try require(liveTiles[tile], "未实际播放图块 \(tile)")
+            context.cgContext.draw(image, in: CGRect(x: (index % 8) * 108 + 6, y: (6 - index / 8) * 108 + 6,
+                                                    width: 96, height: 96))
         }
         try write(sheet, "live-actions")
         facts["live_tiles"] = liveTiles.keys.sorted()
@@ -110,9 +109,9 @@ extension SelfTest {
     func testSprites() throws {
         var unknown = PvFrame()
         unknown.action = 99
-        unknown.tile = 134
+        unknown.tile = 150
         try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
-        try expect(art.sprite(tile: 135, pixels: 96) == nil, "空白图格不可用于动画")
+        try expect(art.sprite(tile: 151, pixels: 96) == nil, "空白图格不可用于动画")
         let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
@@ -158,7 +157,7 @@ extension SelfTest {
             }
         }
         try write(sheet, "actions")
-        try expect(checked.count == 135, "图集帧数错误")
+        try expect(checked.count == 151, "图集帧数错误")
         facts["atlas_frames"] = checked.count
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]

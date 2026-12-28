@@ -286,17 +286,20 @@ final class DesktopController: NSObject, PetInput {
               display.usable.contains(point) else { clearCandidate(); return }
         let current = desktop.flip(point)
         let rect = engine.frame.rect
-        guard hypot(current.x - rect.midX, current.y - rect.midY) <= 4 * rect.width * 5 / 6 else {
-            clearCandidate()
+        guard hypot(current.x - rect.midX, current.y - rect.midY) <= 3 * rect.width * 5 / 6 else {
+            // Even the first observation after a cooldown can be a real exit.
+            // Convey that fact without passing the distant coordinates.
+            engine.pointer(.far)
+            sentPoint = false
             return
         }
-        engine.pointer(current)
+        engine.pointer(.nearby(current))
         sentPoint = engine.pointerDelay != 0
     }
 
     private func clearCandidate() {
         pointerDeadline = nil
-        if sentPoint { engine.pointer(nil); sentPoint = false }
+        if sentPoint { engine.pointer(.unavailable); sentPoint = false }
     }
 
     @objc private func resetPointer() {
@@ -606,7 +609,7 @@ final class DesktopController: NSObject, PetInput {
         }
     }
 
-    @objc private func refreshDisplays() { updateDisplays(.current()) }
+    @objc private func refreshDisplays() { updateDisplays(offscreen ? desktop : .current()) }
 
     @objc private func backingChanged() { render(keepClock: true) }
 
@@ -628,7 +631,7 @@ final class DesktopController: NSObject, PetInput {
         panel.orderOut(nil)
     }
 
-    @objc private func environmentChanged(_ note: Notification) {
+    @objc func environmentChanged(_ note: Notification) {
         switch note.name {
         case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification: sleeping = true
         case NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification: sleeping = false

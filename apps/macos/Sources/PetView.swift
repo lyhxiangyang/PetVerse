@@ -61,7 +61,7 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("移过身体会抬头，单击摸摸头，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
+        setAccessibilityHelp("坐着或趴下时，在身旁晃动鼠标会伸爪轻跃。移过身体会抬头，单击摸摸头，双击互动，按住拖动。斜上甩出弧线，从窗口上方松手能落在窗沿。贴顶轻放挂住，贴两侧轻放会探头再爬下。右键打开菜单。")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
                                                             .mouseMoved, .mouseEnteredAndExited],
                                        owner: self, userInfo: nil))

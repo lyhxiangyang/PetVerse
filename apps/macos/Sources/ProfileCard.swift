@@ -10,6 +10,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         ("ellipsis.circle", "右键菜单", "让我走几步、小跑几步，或暂停活动。")
     ]
     private static let helpRows = gestures + [
+        ("cursorarrow", "逗我轻跃", "等我坐好或趴下，在身旁晃晃鼠标。"),
         ("rectangle", "贴边轻放", "贴顶能挂住，贴两侧会探头再爬下。"),
         ("macwindow", "窗口上沿", "从上方松手，我会落在露出的窗沿上。")
     ]
@@ -35,7 +36,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         let width: CGFloat = 408
         let hero: CGFloat = mode == .adopt ? (compact ? 158 : 230) : 118
         heroBottom = hero
-        let height: CGFloat = mode == .help ? 442 : hero + (mode == .adopt ? 294 : 218)
+        let height: CGFloat = mode == .help ? 475 : hero + (mode == .adopt ? 294 : 218)
         fieldFrame = CGRect(x: 32, y: hero + 88, width: width - 64, height: 44)
         let action: String
         switch mode {
@@ -62,7 +63,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
                      size: 13, color: Ink.secondary, alignment: .left)
             }
             text("找不到我时，点菜单栏的月亮，选择「找回龙猫」。",
-                 frame: CGRect(x: 20, y: 327, width: width - 40, height: 22),
+                 frame: CGRect(x: 20, y: height - 115, width: width - 40, height: 22),
                  size: 13, weight: .medium, color: Ink.accent)
         } else {
             let adopting = mode == .adopt

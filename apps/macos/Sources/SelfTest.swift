@@ -46,6 +46,7 @@ final class SelfTest {
         try test.testQuietTime()
         try test.testSprites()
         try test.testProfile(storage)
+        try test.testChase()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
