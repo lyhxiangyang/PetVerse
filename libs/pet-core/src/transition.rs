@@ -7,8 +7,8 @@ const PATH: [u32; 8] = [226, 225, 224, 223, 227, 228, 229, 230];
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Pose {
     Loaf = 0,
+    LowSit = 2,
     Front = 4,
-    HeadTurn = 5,
     Crouch = 7,
     Side = 8,
 }
@@ -16,12 +16,21 @@ pub(crate) enum Pose {
 impl Pose {
     pub fn of(action: Action) -> Self {
         match action {
-            Action::Loaf | Action::Rest => Self::Loaf,
-            // 玩星仍坐着，只偏头。张望、低拨和扑星的收势都是屈腿侧身。
-            Action::StarPlay => Self::HeadTurn,
-            Action::Look | Action::Pounce | Action::Swat => Self::Crouch,
+            // 只看首尾姿势。扑星从低趴蓄力，拍落星星后也伏在地上。
+            Action::Loaf | Action::Rest | Action::Pounce => Self::Loaf,
+            Action::StarPlay => Self::LowSit,
+            Action::Look | Action::Swat => Self::Crouch,
             Action::Stand | Action::Pat | Action::Walk | Action::Run => Self::Side,
             _ => Self::Front,
+        }
+    }
+
+    fn boundary(self, other: Self) -> usize {
+        // 玩星首尾最贴近 224，从趴卧和正坐两边都经由这一格。
+        if self == Self::LowSit && other == Self::Loaf {
+            3
+        } else {
+            self as usize
         }
     }
 }
@@ -45,8 +54,8 @@ impl Transition {
         fps: u64,
     ) -> Self {
         let mut start = now;
-        let mut first = from as usize;
-        let end = to as usize;
+        let mut first = from.boundary(to);
+        let end = to.boundary(from);
         let mut keep = false;
         if let Some((tile, remaining)) = current {
             if let Some(index) = PATH.iter().position(|&v| v == tile) {
@@ -59,7 +68,19 @@ impl Transition {
         let count = first.abs_diff(end);
         let len = count.min(limit);
         let mut tiles = [0; 4];
+        // 跨过正坐的长路径要先抬起下巴，再转身。走跑时只用两拍，
+        // 其余情况在星尾收拢的 228 经过，避免先坐直再俯身。
+        let cross = match (first.min(end), first.max(end), len) {
+            (0, 8, 2) => Some([225, 229, 0, 0]),
+            (0, 7, 4) => Some([225, 224, 228, 229]),
+            (0, 8, 4) => Some([225, 224, 228, 230]),
+            _ => None,
+        };
         for (i, tile) in tiles.iter_mut().enumerate().take(len) {
+            if let Some(path) = cross.filter(|_| !keep) {
+                *tile = path[if first < end { i } else { len - i - 1 }];
+                continue;
+            }
             // 短促动作在首拍内选帧，仍要露出动作本身的第一格。
             let offset = if keep && i == 0 {
                 0
@@ -99,6 +120,7 @@ impl Transition {
 pub(crate) struct Gait {
     start: u64,
     phase: u64,
+    lead_ms: u64,
 }
 
 impl Gait {
@@ -121,16 +143,25 @@ impl Gait {
     fn leg(action: Action, start: u64, end: u64) -> Self {
         // 小跑从 0 数起的 2、6、7 拍腾空。选取一拍支撑爪起步，末两拍
         // 连续触地，即便宿主错过最后一个极短的尾拍也能踏稳。
-        let phase = if action == Action::Run && end > start {
-            let last = (end - start - 1) * 24 / 1_000;
-            [0, 3, 1, 4, 5]
+        let (phase, lead_ms) = if action == Action::Run && end > start {
+            let duration = end - start;
+            let last = (duration - 1) * 24 / 1_000;
+            let phase = [0, 3, 1, 4, 5]
                 .into_iter()
                 .find(|offset| matches!((last + offset) % 8, 1 | 4 | 5))
-                .unwrap()
+                .unwrap();
+            // 尾拍可能只剩 1 ms。最多从首拍借 8 ms，使末两拍合计至少
+            // 50 ms，20 Hz 的调度也能看到触地。中途每步仍是原速 24 fps。
+            let planted = (last.saturating_sub(1) * 1_000).div_ceil(24);
+            (phase, (planted + 50).saturating_sub(duration).min(8))
         } else {
-            0
+            (0, 0)
         };
-        Self { start, phase }
+        Self {
+            start,
+            phase,
+            lead_ms,
+        }
     }
 
     pub fn current(self, action: Action, now: u64, trip: Trip) -> Self {
@@ -157,7 +188,7 @@ impl Gait {
             let (tile, delay) = turn_frame(leg.start - now, tick, false);
             return (tile, delay.min((end - now) as u32));
         }
-        let age = now - leg.start;
+        let age = now - leg.start + leg.lead_ms;
         let clip = CLIPS[action as usize - 1];
         let mut offset = (age * 24 / 1_000 + leg.phase) % u64::from(clip.count);
         // 只有窗沿突然缩短、原定落脚点消失时才需要提前踏地。

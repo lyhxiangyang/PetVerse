@@ -244,8 +244,8 @@ impl Pet {
         }
         let (limit, fps) = match mode {
             Mode::Still(_) if self.autonomous() => (4, 24),
+            Mode::Idle(Action::Rest | Action::Pounce | Action::StarPlay | Action::Look) => (4, 48),
             Mode::Idle(action) => match action.next_tile_ms(0) {
-                250 => (4, 24),
                 125 => (2, 24),
                 _ => (1, 24),
             },

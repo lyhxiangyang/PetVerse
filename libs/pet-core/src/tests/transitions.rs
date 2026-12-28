@@ -315,3 +315,64 @@ fn changing_window_width_does_not_restart_a_stride_or_replay_its_entry() {
         }
     }
 }
+
+// 用真实的自主决策切换，从正坐、趴卧各进入四种姿势，核验每个接缝。
+#[test]
+fn activities_meet_their_drawn_pose_without_standing_up_before_a_crouch() {
+    for size in [96, 104] {
+        let mut seen = [false; 8];
+        for seed in 0..16 {
+            let mut p = pet(seed);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            let mut f = p.frame();
+            let mut time = 0;
+            while time < 300_000 {
+                let prev = f;
+                time += f.next_ms;
+                f = step(&mut p, f.next_ms);
+                if matches!(prev.tile, 95..=110) && matches!(f.action, 9..=11 | 19) {
+                    let loaf = prev.action == 16;
+                    let (slot, first, path): (_, _, &[u32]) = match (f.action, loaf) {
+                        (9, false) => (0, 47, &[227, 228, 229]),
+                        (9, true) => (1, 47, &[225, 224, 228, 229]),
+                        (10, false) => (2, 55, &[223, 224]),
+                        (10, true) => (3, 55, &[226, 225, 224]),
+                        (11, false) => (4, 63, &[223, 224, 225, 226]),
+                        (11, true) => (5, 63, &[]),
+                        (19, false) => (6, 127, &[223, 224, 225, 226]),
+                        (19, true) => (7, 127, &[]),
+                        _ => unreachable!(),
+                    };
+                    seen[slot] = true;
+                    for &tile in path {
+                        assert_eq!((f.tile, f.next_ms), (tile, 21));
+                        time += f.next_ms;
+                        f = step(&mut p, f.next_ms);
+                    }
+                    assert_eq!(f.tile, first);
+                }
+                if prev.action != f.action {
+                    match prev.tile {
+                        54 => assert_eq!(f.tile, 229),
+                        62 => assert_eq!(f.tile, 224),
+                        70 | 134 => assert!(matches!(f.tile, 226 | 103)),
+                        174 | 186 | 198 | 210 | 222 => assert_eq!(f.tile, 95),
+                        _ => (),
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, [true; 8]);
+        for action in [Action::Walk, Action::Run] {
+            let mut p = placed(size, false, 410., false);
+            until_loaf(&mut p);
+            assert_eq!(step(&mut p, 250).tile, 104);
+            p.gesture(action);
+            assert_eq!(p.frame().tile, 225);
+            assert_eq!(step(&mut p, 21).tile, 229);
+        }
+    }
+}
