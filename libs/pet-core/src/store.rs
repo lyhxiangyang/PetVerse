@@ -185,10 +185,12 @@ impl Store {
         Ok(stored.map(|pet| (pet.profile, pet.life)))
     }
 
+    #[cfg(test)]
     pub fn load(&self) -> Result<Option<Profile>> {
         Ok(self.load_with_life()?.map(|(profile, _)| profile))
     }
 
+    #[cfg(test)]
     pub fn adopt(&mut self, name: &str) -> Result<Profile> {
         Ok(self.adopt_with_life(name, None)?.0)
     }
@@ -243,13 +245,6 @@ impl Store {
                 )
                 .ok()
                 == Some(1)
-    }
-
-    pub fn reward(&mut self, mood: u32, habit: u32) -> bool {
-        let Some(life) = self.expected.get_mut().as_ref().map(|p| p.life) else {
-            return false;
-        };
-        self.save_life(mood, habit, &life).is_ok()
     }
 
     pub fn save_life(&mut self, mood: u32, habit: u32, life: &LifeRecord) -> Result<()> {

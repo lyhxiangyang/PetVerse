@@ -11,6 +11,7 @@ impl Pet {
     pub fn interrupt(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.pending = None;
+        self.reunion_at = None;
     }
 
     pub(super) fn hover_eligible(&self) -> bool {
@@ -20,7 +21,7 @@ impl Pet {
             && matches!(
                 self.mode,
                 Mode::Still(_)
-                    | Mode::Show(_, Origin::Auto { .. })
+                    | Mode::Show(_, Origin::Auto { .. } | Origin::Reunion)
                     | Mode::Travel { manual: false, .. }
             )
     }
@@ -28,6 +29,9 @@ impl Pet {
     pub fn hover(&mut self, inside: bool) {
         if inside == self.hovering {
             return;
+        }
+        if inside {
+            self.cancel_reunion();
         }
         self.hovering = inside;
         if !inside {
@@ -70,10 +74,11 @@ impl Pet {
     }
 
     pub(super) fn grounded(&self) -> bool {
-        !matches!(
-            self.mode,
-            Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
-        )
+        !self.silent
+            && !matches!(
+                self.mode,
+                Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
+            )
     }
 
     pub(super) fn tappable(&self) -> bool {
@@ -128,6 +133,7 @@ impl Pet {
         if !self.tappable() {
             return None;
         }
+        self.reunion_at = None;
         match touch {
             Touch::Accept(id) => {
                 if self.accepting() != Some(id) {
@@ -197,11 +203,5 @@ impl Pet {
 
     pub fn reward_due(&self) -> bool {
         self.now >= self.reward_after
-    }
-
-    pub fn rewarded(&mut self, mood: u32, habit: u32) {
-        self.profile.mood = mood;
-        self.profile.habit = habit;
-        self.reward_after = self.now + 5000;
     }
 }

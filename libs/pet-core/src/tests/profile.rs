@@ -235,8 +235,9 @@ fn text_limits_use_scalars_and_reward_is_throttled() {
     assert!(nickname(&"🐾".repeat(25), Some("星月")).is_none());
     let mut s = Session::open(":memory:").unwrap();
     let profile = s.store.adopt("星月").unwrap();
-    s.pet = Some(Pet::new(
+    s.pet = Some(Pet::restore(
         profile,
+        s.store.load_with_life().unwrap().unwrap().1,
         Some(Bounds {
             left: 0.,
             top: 0.,
@@ -244,6 +245,7 @@ fn text_limits_use_scalars_and_reward_is_throttled() {
             bottom: 600.,
         }),
         false,
+        s.pack.clone(),
     ));
     s.event(1);
     for _ in 0..100 {

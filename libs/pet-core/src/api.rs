@@ -204,6 +204,7 @@ impl Session {
         // A verified press ends this visit before the click is classified.
         // The native leave event, if sent immediately afterward, is idempotent.
         pet.hover(false);
+        pet.cancel_reunion();
         Some(token)
     }
 }
@@ -242,7 +243,7 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
         let Some(pat) = pet.commit(t.touch) else {
             return REJECTED;
         };
-        s.reward();
+        s.reward(matches!(t.touch, Touch::Accept(_)));
         i32::from(pat)
     })
 }

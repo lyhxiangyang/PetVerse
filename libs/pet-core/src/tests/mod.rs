@@ -1,3 +1,4 @@
+mod behavior;
 mod climb;
 mod content;
 mod gestures;

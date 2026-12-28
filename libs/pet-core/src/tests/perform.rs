@@ -89,7 +89,14 @@ fn single_click_only_hits_a_raised_paw_and_never_restarts_feedback() {
 fn only_one_reward_is_saved_and_high_fives_share_the_pat_cooldown() {
     let mut s = Session::open(":memory:").unwrap();
     let saved = s.store.adopt("星月").unwrap();
-    s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
+    let life = s.store.load_with_life().unwrap().unwrap().1;
+    s.pet = Some(Pet::restore(
+        saved.clone(),
+        life,
+        Some(AREA),
+        false,
+        s.pack.clone(),
+    ));
     s.event(21);
     s.pet.as_mut().unwrap().advance(3_717);
     assert_eq!(s.store.load().unwrap().unwrap(), saved);
@@ -115,7 +122,14 @@ fn only_one_reward_is_saved_and_high_fives_share_the_pat_cooldown() {
 fn touch_zones_share_one_reward_with_pats_and_do_not_answer_a_later_invitation() {
     let mut s = Session::open(":memory:").unwrap();
     let saved = s.store.adopt("星月").unwrap();
-    s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
+    let life = s.store.load_with_life().unwrap().unwrap().1;
+    s.pet = Some(Pet::restore(
+        saved.clone(),
+        life,
+        Some(AREA),
+        false,
+        s.pack.clone(),
+    ));
     s.event(21);
     for dt in [416, 1, 2_882] {
         s.pet.as_mut().unwrap().advance(dt);
@@ -156,7 +170,14 @@ fn touch_zones_share_one_reward_with_pats_and_do_not_answer_a_later_invitation()
 fn chat_uses_the_normal_pat_and_drag_or_air_reject_delayed_zone_clicks() {
     let mut s = Session::open(":memory:").unwrap();
     let saved = s.store.adopt("星月").unwrap();
-    s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
+    let life = s.store.load_with_life().unwrap().unwrap().1;
+    s.pet = Some(Pet::restore(
+        saved.clone(),
+        life,
+        Some(AREA),
+        false,
+        s.pack.clone(),
+    ));
     for mode in [5, 6, 14, 12, 13] {
         let p = s.pet.as_mut().unwrap();
         match mode {
@@ -263,7 +284,7 @@ fn menu_switches_win_over_hover_and_the_pending_invitation() {
 fn hover_can_interrupt_each_automatic_activity_but_not_the_equivalent_menu_command() {
     let mut p = pet(57);
     let mut seen = 0u32;
-    for _ in 0..9 {
+    for _ in 0..40 {
         p.recover();
         let f = step(&mut p, 3_000);
         seen |= 1 << f.action;
