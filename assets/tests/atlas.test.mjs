@@ -41,9 +41,10 @@ test('only the three runtime files, checked sRGB RGBA8, one 24 MiB atlas and bla
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('all original RGBA pixels match 7a1b95a, independent of PNG compression', () => {
-  const original = Buffer.concat(frames.slice(0, 47).map(frame => frame.data))
-  assert.equal(sha256(original), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
+test('preserve the first 47 frames from 7a1b95a and all 95 from 26aee87, independent of PNG compression', () => {
+  const pixels = count => Buffer.concat(frames.slice(0, count).map(frame => frame.data))
+  assert.equal(sha256(pixels(47)), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
+  assert.equal(sha256(pixels(95)), '1e5612dcace05b2830d76c931493614bc5a3a51a913a8125cb41724fab96eb47')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
