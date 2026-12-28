@@ -215,6 +215,25 @@ void pv_pack_close(PvPack *pack); /* NULL is harmless */
 uint32_t pv_pack_text(const PvPack *pack, uint32_t field, uint32_t index,
                       char *buf, uint32_t capacity);
 
+/* Presentation of one welcome or reply. The host renders the returned
+ * style directly, independent of the text and the order of previous calls. */
+#define PV_BUBBLE_CLOUD            1u
+#define PV_BUBBLE_EARS             2u
+#define PV_BUBBLE_NIGHT            3u
+#define PV_BUBBLE_NOTE             4u
+#define PV_BUBBLE_BURST            5u
+#define PV_BUBBLE_MIST             6u
+
+/* Paired with PV_TEXT_WELCOME. Returns PV_BUBBLE_* or 0 for NULL. */
+uint32_t pv_pack_welcome_bubble(const PvPack *pack);
+/* Same categories, action and per-category cursor as pv_reply. Call one
+ * reply function per interaction. On success writes a NUL-terminated UTF-8
+ * string and PV_BUBBLE_* to a separate, required bubble_out. Returns the
+ * byte count excluding NUL. Failure returns 0, leaves bubble_out unchanged
+ * and neither advances the cursor nor starts an action. */
+uint32_t pv_reply_ex(void *ctx, uint32_t category, char *buf, uint32_t capacity,
+                     uint32_t *bubble_out);
+
 /* Shares immutable compiled data. Use existing pv_close on the session.
  * The session remains valid after pv_pack_close. NULL on failure. */
 void *pv_open_pack(const char *db_path_utf8, const PvPack *pack);
