@@ -26,7 +26,10 @@ std::wstring menuText(const std::wstring& text) {
 
 App::~App() {
     quitting_ = true;
-    core_.cancel(gesture_.cancel());
+    saveExit();
+    if (sessionNotification_) WTSUnRegisterSessionNotification(pet_);
+    if (displayNotification_) UnregisterPowerSettingNotification(displayNotification_);
+    if (shellNotification_) shellNotifications(false);
     setHand(false);
     panel_.close();
     tray(false);
@@ -35,11 +38,16 @@ App::~App() {
 }
 
 void App::start() {
-    screen_ = testing_ ? Monitor{nullptr, {0, 0, 1000, 720}, {96}} : monitorAt();
-    core_.bounds(screen_);
+    if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
+    else if (const auto screen = screenNear({0, 0})) screen_ = *screen;
+    else visibility_.noScreen = true;
+    visibility_.fullscreen = fullscreen();
+    core_.sync(calendar(), visibility_.mask());
+    if (!visibility_.noScreen) core_.bounds(screen_);
     if (preview_) {
+        core_.sync(calendar(), visibility_.mask());
         require(core_.namePet(false, L""), "preview adoption");
-        core_.event(Command::Find);
+        if (!visibility_.hidden()) core_.event(Command::Find);
     }
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW wc{};
@@ -59,10 +67,16 @@ void App::start() {
     effect_ = CreateWindowExW(petStyle | WS_EX_TRANSPARENT, L"STATIC", nullptr, WS_POPUP,
                               0, 0, 1, 1, pet_, nullptr, instance, nullptr);
     require(effect_ != nullptr, "feedback window");
-    if (!testing_) taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
+    if (!testing_) {
+        taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
+        sessionNotification_ = WTSRegisterSessionNotification(pet_, NOTIFY_FOR_THIS_SESSION) != FALSE;
+        displayNotification_ = RegisterPowerSettingNotification(
+            pet_, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
+        shellNotifications(true);
+    }
     step();
-    if (!frame_.adopted) show(View::Adoption);
-    else tray(true);
+    if (frame_.adopted) tray(true);
+    else if (!visibility_.hidden()) show(View::Adoption);
     check();
 }
 
@@ -87,37 +101,15 @@ int App::run() {
         dispatched_ = nullptr;
         check();
     }
+    if (!exitStarted_) saveExit();
+    check();
     return 0;
-}
-
-void App::sync(bool find) {
-    syncing_ = false;
-    leaveHover();
-    if (suspended_) return;
-    settleIdle();
-    if (!testing_) {
-        const int half = sprite_.width() / 2;
-        const auto previous = screen_.id;
-        const auto dpi = screen_.scale.dpi;
-        if (find || !frame_.adopted) screen_ = monitorAt();
-        else if (!gesture_.dragging()) screen_ = monitorAt({origin_.x + half, origin_.y + half});
-        if (MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id) {
-            if (const auto windowDpi = GetDpiForWindow(pet_)) screen_.scale.dpi = windowDpi;
-        }
-        if (gesture_.held() && (previous != screen_.id || dpi != screen_.scale.dpi)) speed_ = {};
-        if (previous != screen_.id && !gesture_.held()) find = true;
-    }
-    windows_.invalidate();
-    core_.bounds(screen_);
-    if (frame_.adopted && find) core_.event(Command::Find);
-    step();
-    panel_.position(screen_, origin_, sprite_.width());
 }
 
 // next_ms == 0 suppresses the timer, not the passage of time. Settle once
 // before an event changes the paused/chat state, while autonomy is still off.
 Time App::settleIdle() {
-    if (!frame_.adopted || frame_.next_ms || gesture_.held()) return 0;
+    if (!frame_.adopted || frame_.next_ms || gesture_.held() || visibility_.hidden()) return 0;
     const Time current = now();
     const Time elapsed = current - lastTick_;
     if (elapsed) frame_ = core_.step(elapsed);
@@ -126,6 +118,7 @@ Time App::settleIdle() {
 }
 
 void App::render() {
+    if (visibility_.hidden()) return;
     const auto scale = screen_.scale;
     const int side = scale.pixels(frame_.size);
     const bool pressed = gesture_.held() && !gesture_.dragging();
@@ -175,7 +168,7 @@ bool App::pendingHighFive() const {
 }
 
 Time App::nextWake(Time current) const {
-    if (!frame_.adopted || suspended_ || inMenu_) return 0;
+    if (!frame_.adopted || visibility_.hidden() || inMenu_) return 0;
     if (gesture_.held() && !gesture_.dragging())
         return windows_.delay(current, 0, core_.support() != 0, false);
     const Time frameDelay = pendingHighFive() ? 0 : animation_.remaining(current);
@@ -198,23 +191,24 @@ void App::schedule() {
 void App::serviceTimer() {
     // WM_TIMER has lower priority than input. Service an expired clock
     // after the current gesture, even in a continuous stream of messages.
-    if (!quitting_ && timer_.due(now())) step(true);
+    if (!quitting_ && !visibility_.hidden() && !inMenu_ && timer_.due(now())) step(true);
 }
 
 void App::step(bool advance) {
     const Time current = now();
     const bool pressed = gesture_.held() && !gesture_.dragging();
-    const Time delta = advance && !pressed && !pendingHighFive() ? current - lastTick_ : 0;
+    const Time delta = advance && !pressed && !pendingHighFive() && !visibility_.hidden()
+                           ? current - lastTick_ : 0;
     lastTick_ = current;
     const auto before = frame_;
     const auto ledge = (gesture_.waiting() || pressed) ? core_.support() : 0;
-    if (suspended_ || inMenu_ || (gesture_.held() && !ledge)) {
+    if (visibility_.hidden() || inMenu_ || (gesture_.held() && !ledge)) {
         frame_ = core_.step(delta);
     } else {
         frame_ = windows_.advance(core_, frame_.has(PV_FLAG_AIRBORNE), current, delta,
                                   [this] { refreshWindows(); });
     }
-    if (!frame_.adopted || suspended_) return;
+    if (!frame_.adopted || visibility_.hidden()) return;
     if (ledge && ledge != core_.support()) {
         // 窗沿被挡住或消失。收回待判定的单击，避免落地后补一次触摸。
         core_.cancel(gesture_.cancel());
@@ -239,7 +233,7 @@ void App::stopFeedback() {
 void App::feedback() {
     if (!feedback_) return;
     const auto elapsed = now() - effectStart_;
-    if (elapsed >= effectDuration || frame_.reduced || gesture_.dragging()) {
+    if (elapsed >= effectDuration || frame_.reduced || gesture_.dragging() || visibility_.hidden()) {
         stopFeedback();
         return;
     }
@@ -251,7 +245,7 @@ void App::feedback() {
 }
 
 void App::startFeedback() {
-    if (frame_.reduced || !frame_.has(PV_FLAG_PAT)) return;
+    if (visibility_.hidden() || frame_.reduced || !frame_.has(PV_FLAG_PAT)) return;
     effectStart_ = now();
     feedback_ = true;
     feedback();
@@ -290,7 +284,7 @@ bool App::trackLeave() {
 }
 
 bool App::cursorHit() const {
-    if (!frame_.adopted || inMenu_ || suspended_ || gesture_.dragging()) return false;
+    if (!frame_.adopted || inMenu_ || visibility_.hidden() || gesture_.dragging()) return false;
     if (testing_) return !testCovered_ && testPointer_ && hit(*testPointer_);
     return hit(lastHit_);
 }
@@ -312,7 +306,7 @@ bool App::hit(Point point) const {
 
 void App::leaveHover(bool resume) {
     if (!hover_.leave()) return;
-    const bool advance = resume && !suspended_ && !inMenu_ && !gesture_.held();
+    const bool advance = resume && !visibility_.hidden() && !inMenu_ && !gesture_.held();
     if (advance) step(true);
     core_.event(Command::Leave);
     if (advance) step();
@@ -329,9 +323,9 @@ void App::hover(Point point, WPARAM buttons) {
         leaveHover(true);
         return;
     }
-    if (!inMenu_ && !suspended_ && trackLeave()) setHand(true);
+    if (!inMenu_ && !visibility_.hidden() && trackLeave()) setHand(true);
     if (hover_.inside()) return;
-    if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || suspended_ ||
+    if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
         feedback_ || gesture_.waiting() || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
@@ -346,7 +340,7 @@ void App::hover(Point point, WPARAM buttons) {
 }
 
 void App::press(Point point) {
-    if (inMenu_ || suspended_ || !frame_.adopted || gesture_.held() || !hit(point)) return;
+    if (inMenu_ || visibility_.hidden() || !frame_.adopted || gesture_.held() || !hit(point)) return;
     // Capture intent on the displayed frame before a leave, tick, or a prior
     // independent tap can change its zone or invitation phase.
     const auto ticket = core_.probe(frame_, {point.x - origin_.x, point.y - origin_.y}, sprite_.width());
@@ -406,7 +400,16 @@ void App::move(Point point) {
     const auto dpi = screen_.scale.dpi;
     if (gesture_.dragging() && !testing_ && outside &&
         MonitorFromPoint({point.x, point.y}, MONITOR_DEFAULTTONEAREST) != screen_.id) {
-        screen_ = monitorAt(point);
+        const auto next = screenNear(point);
+        if (!next) {
+            cancel();
+            return;
+        }
+        screen_ = *next;
+        if (fullscreen()) {
+            sync(false, visibility_);
+            return;
+        }
         core_.bounds(screen_);
     }
     // Win32 screen coordinates already increase downwards. Sample the pointer
@@ -453,7 +456,7 @@ void App::cancel() {
     if (!testing_) KillTimer(pet_, clickTimer);
     releaseCapture();
     if (dragged) {
-        if (!suspended_) {
+        if (!visibility_.hidden()) {
             refreshWindows();
             windows_.sampled(now());
         }
@@ -488,10 +491,14 @@ void App::dismiss() {
 void App::quit() {
     setHand(false);
     quitting_ = true;
+    saveExit();
     if (!testing_) PostQuitMessage(0);
 }
 
 void App::command(Command code) {
+    if (visibility_.hidden() && code != Command::Find && code != Command::Exit &&
+        code != Command::Pause && code != Command::Resume && code != Command::Small &&
+        code != Command::Large && code != Command::Reduce && code != Command::Normal) return;
     leaveHover();
     settleIdle();
     switch (code) {
@@ -507,6 +514,7 @@ void App::command(Command code) {
     case Command::Save: {
         const bool rename = code == Command::Save;
         if (panel_.view() != (rename ? View::Rename : View::Adoption)) return;
+        if (!rename) core_.sync(calendar(), visibility_.mask());
         if (!core_.namePet(rename, panel_.nickname())) {
             panel_.invalid();
             return;
@@ -522,6 +530,7 @@ void App::command(Command code) {
     if (!frame_.adopted) return;
     switch (code) {
     case Command::Open:
+        core_.sync(calendar(), visibility_.mask());
         show(View::Chat);
         return;
     case Command::Rename:
@@ -543,8 +552,8 @@ void App::command(Command code) {
         cancel();
         stopFeedback();
         dismiss();
-        sync(true);
-        if (!testing_) {
+        sync(true, visibility_);
+        if (!testing_ && !visibility_.hidden()) {
             SetWindowPos(pet_, HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
@@ -608,6 +617,10 @@ HMENU App::menu() const {
     item(list, Command::Sit, L"坐下来(&S)");
     item(list, Command::Stand, L"站起来(&U)", frame_.has(PV_FLAG_STANDING));
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
+    if (visibility_.hidden()) {
+        for (auto code : {Command::Open, Command::Sit, Command::Stand})
+            EnableMenuItem(list, id(code), MF_BYCOMMAND | MF_GRAYED);
+    }
     if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
     else item(list, Command::Pause, L"暂停自主活动(&A)");
     item(list, Command::Rename, L"修改昵称…(&N)");
@@ -621,6 +634,10 @@ HMENU App::menu() const {
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
     item(list, Command::Find, L"找回伙伴(&F)");
     item(list, Command::Help, L"手势帮助(&H)");
+    if (visibility_.hidden()) {
+        for (auto code : {Command::Rename, Command::Help})
+            EnableMenuItem(list, id(code), MF_BYCOMMAND | MF_GRAYED);
+    }
     item(list, Command::Exit, preview_ ? L"结束预览(&X)" : L"退出 PetVerse(&X)");
     SetMenuDefaultItem(list, id(Command::Open), FALSE);
     return root.release();
@@ -641,7 +658,7 @@ bool App::dispatch(unsigned choice) {
     }
     const unsigned index = choice - performanceBase;
     if (index >= core_.info().menu_count || !frame_.has(PV_FLAG_CAN_PERFORM) ||
-        gesture_.held() || suspended_) return false;
+        gesture_.held() || visibility_.hidden()) return false;
     cancel();
     stopFeedback();
     dismiss();
@@ -664,7 +681,8 @@ bool App::endMenu(unsigned choice) {
 }
 
 void App::popup(Point point, bool fromTray) {
-    if (testing_ || !frame_.adopted || inMenu_ || suspended_) return;
+    if (testing_ || !frame_.adopted || inMenu_ ||
+        (visibility_.hidden() && (!fromTray || visibility_.sleeping()))) return;
     beginMenu();
     auto list = menu();
     // Keep the pet nonactivating even for a context menu. TPM_RETURNCMD keeps
@@ -723,9 +741,11 @@ LRESULT CALLBACK App::procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
 }
 
 LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
-    if (taskbarCreated_ && message == taskbarCreated_ && frame_.adopted) {
+    if (taskbarCreated_ && message == taskbarCreated_) {
+        shellNotifications(true);
         tray_ = false;
-        tray(true);
+        if (frame_.adopted) tray(true);
+        refreshVisibility();
         return 0;
     }
     const auto pointerPosition = [&] {
@@ -787,7 +807,12 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (!inMenu_) dispatch(LOWORD(wp));
         return 0;
     case WM_TIMER:
-        if (suspended_ || inMenu_) return 0;
+        if (wp == displayTimer) {
+            if (!testing_) KillTimer(window, displayTimer);
+            refreshVisibility();
+            return 0;
+        }
+        if (visibility_.hidden() || inMenu_) return 0;
         if (wp == clickTimer) {
             resolveClick();
         } else if (wp == effectTimer) {
@@ -802,26 +827,47 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         [[fallthrough]];
     case WM_DPICHANGED:
     case WM_SETTINGCHANGE:
-        if (!testing_ && pet_ && !syncing_) {
+        if (pet_ && !syncing_) {
             leaveHover(true);
             syncing_ = true;
-            PostMessageW(window, syncMessage, 0, 0);
+            if (testing_) sync(false, visibility_);
+            else PostMessageW(window, syncMessage, 0, 0);
         }
         return 0;
     case syncMessage:
-        sync(false);
+        sync(false, visibility_);
+        return 0;
+    case shellMessage:
+        if (wp == ABN_FULLSCREENAPP || wp == ABN_POSCHANGED) {
+            // The shell can notify before the compositor applies the final
+            // borderless frame. Coalesce a single trailing check per change.
+            refreshVisibility();
+            if (!testing_ && !visibility_.sleeping()) SetTimer(window, displayTimer, 300, nullptr);
+        }
+        return 0;
+    case WM_WTSSESSION_CHANGE:
+        if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK)
+            setSource(&Visibility::locked, wp == WTS_SESSION_LOCK);
         return 0;
     case WM_POWERBROADCAST:
-        if (wp == PBT_APMSUSPEND) {
-            suspended_ = true;
-            cancel();
-            stopFeedback();
-            schedule();
-        } else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
-            suspended_ = false;
-            sync(false);
+        if (wp == PBT_APMSUSPEND) setSource(&Visibility::asleep, true);
+        else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
+            setSource(&Visibility::asleep, false);
+        else if (wp == PBT_POWERSETTINGCHANGE && lp) {
+            const auto& setting = *reinterpret_cast<const POWERBROADCAST_SETTING*>(lp);
+            if (IsEqualGUID(setting.PowerSetting, GUID_SESSION_DISPLAY_STATUS) &&
+                setting.DataLength == sizeof(DWORD)) {
+                DWORD state{};
+                std::memcpy(&state, setting.Data, sizeof(state));
+                setSource(&Visibility::displayOff, state == 0);
+            }
         }
         return TRUE;
+    case WM_QUERYENDSESSION:
+        return TRUE;
+    case WM_ENDSESSION:
+        if (wp) quit();
+        return 0;
     case trayMessage:
         if (LOWORD(lp) == WM_CONTEXTMENU)
             popup({GET_X_LPARAM(wp), GET_Y_LPARAM(wp)}, true);
@@ -829,7 +875,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             command(Command::Find);
         return 0;
     case restoreMessage:
-        if (panel_.view() != View::Hidden) panel_.activate();
+        if (!visibility_.hidden() && panel_.view() != View::Hidden) panel_.activate();
         else command(Command::Find);
         return 0;
     case WM_CLOSE:

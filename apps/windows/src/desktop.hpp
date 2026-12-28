@@ -30,8 +30,18 @@ struct Visibility {
     bool locked = false;
     bool displayOff = false;
     bool fullscreen = false;
+    bool noScreen = false;
     bool sleeping() const { return asleep || locked || displayOff; }
-    bool hidden() const { return sleeping() || fullscreen; }
+    unsigned mask() const {
+        return (asleep ? PV_HOST_ASLEEP : 0u) | (fullscreen ? PV_HOST_FULLSCREEN : 0u) |
+               (locked || displayOff || noScreen ? PV_HOST_HIDDEN : 0u);
+    }
+    bool hidden() const { return mask() != 0; }
+};
+
+struct Calendar {
+    std::int64_t unixMs;
+    std::int32_t offsetMin;
 };
 
 // A snapshot lives only until pv_windows has copied it. The monitor's work

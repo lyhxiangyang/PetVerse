@@ -1124,7 +1124,7 @@ void SelfTest::settings() {
     send(WM_POWERBROADCAST, PBT_APMSUSPEND);
     app.testTime_ += 10000;
     send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
-    require(!app.suspended_, "power resume");
+    require(!app.visibility_.hidden(), "power resume");
     command(Command::Exit);
     require(app.quitting_, "exit command");
 }

@@ -90,14 +90,28 @@ inline Area pixelsOf(RECT rect) {
             static_cast<int>(rect.right), static_cast<int>(rect.bottom)};
 }
 
-inline Monitor monitorAt(Point p = {0, 0}) {
+inline std::optional<Monitor> screenNear(Point p) {
     auto monitor = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    require(GetMonitorInfoW(monitor, &info) != FALSE, "monitor work area");
+    if (!monitor || !GetMonitorInfoW(monitor, &info) ||
+        info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top) return {};
     UINT x = 96, y = 96;
     if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
-    return {monitor, pixelsOf(info.rcWork), {x}, pixelsOf(info.rcMonitor)};
+    return Monitor{monitor, pixelsOf(info.rcWork), {x}, pixelsOf(info.rcMonitor)};
+}
+
+inline Calendar systemCalendar() {
+    FILETIME utc{};
+    GetSystemTimeAsFileTime(&utc);
+    const auto ticks = (static_cast<std::uint64_t>(utc.dwHighDateTime) << 32) | utc.dwLowDateTime;
+    TIME_ZONE_INFORMATION zone{};
+    const auto mode = GetTimeZoneInformation(&zone);
+    const auto bias = mode == TIME_ZONE_ID_INVALID ? 0L : zone.Bias +
+                      (mode == TIME_ZONE_ID_DAYLIGHT ? zone.DaylightBias :
+                       mode == TIME_ZONE_ID_STANDARD ? zone.StandardBias : 0L);
+    return {static_cast<std::int64_t>(ticks / 10000) - 11644473600000LL,
+            static_cast<std::int32_t>(std::clamp(-bias, -720L, 840L))};
 }
 
 inline Point clientToScreen(HWND hwnd, LPARAM lp) {
@@ -111,6 +125,8 @@ static_assert(sizeof(PvWindow) == 40, "unexpected window ABI");
 
 static_assert(sizeof(PvPackInfo) == 104 && sizeof(PvFrameEx) == 72, "unexpected pack ABI");
 static_assert(offsetof(PvFrameEx, physical) == 56 && offsetof(PvFrameEx, zone_set) == 68);
+static_assert(sizeof(PvLifeSnapshot) == 48 && offsetof(PvLifeSnapshot, mood) == 16 &&
+              offsetof(PvLifeSnapshot, flags) == 36 && offsetof(PvLifeSnapshot, reward_left_ms) == 44);
 
 class Core {
     struct Free {
@@ -132,6 +148,8 @@ class Core {
     decltype(&pv_pack_uses_tile) used_ = bind<decltype(&pv_pack_uses_tile)>("pv_pack_uses_tile");
     decltype(&pv_pack_text) text_ = bind<decltype(&pv_pack_text)>("pv_pack_text");
     decltype(&pv_open_pack) open_ = bind<decltype(&pv_open_pack)>("pv_open_pack");
+    decltype(&pv_life_sync) sync_ = bind<decltype(&pv_life_sync)>("pv_life_sync");
+    decltype(&pv_life_snapshot) snapshot_ = bind<decltype(&pv_life_snapshot)>("pv_life_snapshot");
     decltype(&pv_perform) perform_ = bind<decltype(&pv_perform)>("pv_perform");
     decltype(&pv_probe_touch) probe_ = bind<decltype(&pv_probe_touch)>("pv_probe_touch");
     decltype(&pv_commit_touch) commit_ = bind<decltype(&pv_commit_touch)>("pv_commit_touch");
@@ -163,9 +181,10 @@ class Core {
 public:
     explicit Core(const fs::path& path) : dll_(load(path)) {
         require(version() == 1 && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
-                    PV_PACK_API_VERSION, "pet_core.dll ABI mismatch");
+                    PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
+    unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
     ~Core() {
         close();
         if (pack_) freePack_(pack_);
@@ -190,10 +209,21 @@ public:
     void close() {
         if (session_) close_(std::exchange(session_, nullptr));
     }
-    void open(const fs::path& file) {
+    bool tryOpen(const fs::path& file) {
         close();
         session_ = open_(utf8(file.wstring()).c_str(), pack_);
-        require(session_ != nullptr, "pv_open_pack");
+        return session_ != nullptr;
+    }
+    void open(const fs::path& file) { require(tryOpen(file), "pv_open_pack"); }
+    bool sync(Calendar clock, unsigned flags) {
+        const auto result = sync_(session_, clock.unixMs, clock.offsetMin, flags);
+        require(result == PV_PACK_OK || result == PV_LIFE_STORAGE, "pv_life_sync");
+        return result == PV_PACK_OK;
+    }
+    PvLifeSnapshot life() const {
+        PvLifeSnapshot result{};
+        require(snapshot_(session_, &result) == PV_PACK_OK, "pv_life_snapshot");
+        return result;
     }
     bool namePet(bool rename, const std::wstring& name) {
         return (rename ? rename_ : adopt_)(session_, utf8(name).c_str()) == 0;

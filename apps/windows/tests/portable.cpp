@@ -25,7 +25,8 @@ void checkPortable() {
     Visibility state;
     state.asleep = state.locked = state.displayOff = state.fullscreen = true;
     state.asleep = false;
-    check(state.sleeping(), "resume cleared lock");
+    check(state.sleeping() && state.mask() == (PV_HOST_HIDDEN | PV_HOST_FULLSCREEN),
+          "resume cleared lock");
     state.locked = false;
     check(state.sleeping(), "unlock cleared display power");
     state.displayOff = false;

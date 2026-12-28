@@ -576,9 +576,10 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             const auto& suggested = *reinterpret_cast<RECT*>(lp);
             const Point point{static_cast<int>(suggested.left), static_cast<int>(suggested.top)};
             if (view_ != View::Chat) {
-                const auto monitor = monitorAt(point);
-                position(monitor, {}, 0);
-                const auto origin = monitor.work.fit(point.x, point.y, background_.width(), background_.height());
+                const auto monitor = screenNear(point);
+                if (!monitor) return 0;
+                position(*monitor, {}, 0);
+                const auto origin = monitor->work.fit(point.x, point.y, background_.width(), background_.height());
                 SetWindowPos(window, nullptr, origin.x, origin.y, 0, 0,
                              SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
             }
