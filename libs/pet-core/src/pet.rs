@@ -120,7 +120,9 @@ impl Pet {
     fn refresh(&mut self) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
-                if (x, support.y) != (self.x, self.y) {
+                if (x, support.y) != (self.x, self.y)
+                    || (support.left, support.right) != (old.left, old.right)
+                {
                     self.pointer.clear();
                 }
                 self.support = Some(support);
@@ -414,7 +416,7 @@ impl Pet {
             && matches!(self.mode, Mode::Still)
             && matches!(self.routine.pose, Action::Front | Action::Loaf)
             && self.area.right - self.area.left >= self.size()
-            && self.y - self.area.top >= 0.1 * self.body()
+            && self.headroom(0.) >= 0.1 * self.body()
         {
             self.pointer.delay(self.now)
         } else {
@@ -422,15 +424,17 @@ impl Pet {
         }
     }
 
+    fn headroom(&self, dx: f64) -> f64 {
+        let screen = self.y - self.area.top;
+        self.support.map_or(screen, |s| {
+            screen.min(self.windows.headroom(s, self.size(), self.x, dx))
+        })
+    }
+
     fn safe_leap(&self, mut leap: Leap) -> Option<Leap> {
         let (left, right) = self.limits();
         leap.dx = leap.dx.clamp(left - self.x, right - self.x);
-        leap.rise = leap.rise.min(self.y - self.area.top);
-        if let Some(support) = self.support {
-            leap.rise = leap
-                .rise
-                .min(self.windows.headroom(support, self.size(), self.x, leap.dx));
-        }
+        leap.rise = leap.rise.min(self.headroom(leap.dx));
         (leap.rise >= 0.1 * self.body()).then_some(leap)
     }
 

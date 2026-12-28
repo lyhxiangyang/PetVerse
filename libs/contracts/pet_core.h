@@ -38,18 +38,19 @@ uint32_t pv_name(void *ctx, char *buf, uint32_t capacity);
 void pv_bounds(void *ctx, double left, double top, double right, double bottom);
 /* Visible normal windows, front to back, stable nonzero IDs. Use full,
  * unclipped rectangles in the bounds coordinate system. The core copies at
- * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in air
- * and on the desktop, otherwise it is the current supporting window ID.
- * On a window, y + size * 250/256 is the contact line. */
+ * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in
+ * free flight and on the desktop. A pointer chase keeps the launch window
+ * ID. At rest on a window, y + size * 250/256 is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
 /* Optional pointer observation, in absolute logical desktop coordinates.
  * After pv_step, query the full interval from the previous sample in ms.
- * Zero disables sampling. When due,
- * send the current position with valid=1, then pv_step(ctx, 0, &frame).
+ * Zero disables sampling. When due, send the current position with valid=1,
+ * then pv_step(ctx, 0, &frame). Distance >= 2.25 bodies counts as leaving.
  * valid=0 discards a candidate (e.g. button down or unavailable).
  * valid=2 reports a confirmed same-display departure beyond 3 body lengths.
- * Pass x=y=0 for 0 and 2. Only 2 counts as leaving, neither resets cooldown.
+ * Pass x=y=0 for 0 and 2. Invalid samples never count as leaving.
+ * No sample can shorten the 6 s chase cooldown. See POINTER.md for examples.
  * Never replay a history. Direct body enter/leave still use events 14/15. */
 void pv_pointer(void *ctx, double x, double y, uint32_t valid);
 uint32_t pv_pointer_delay(void *ctx);

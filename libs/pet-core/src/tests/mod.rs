@@ -1,3 +1,4 @@
+mod chase;
 mod gestures;
 mod manifest;
 mod motion;
