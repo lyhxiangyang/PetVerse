@@ -87,6 +87,7 @@ unsigned chase(Driver& driver) {
     sample(600); // Off this monitor. Unavailable input cannot re-arm a chase.
     for (int dx : {144, 122, 100}) sample(dx);
     check(driver.frame().action != 20, "unavailable sample counted as an exit");
+    sample(600); // Clear the candidate. A far sample still has to reach the core.
     sample(-420); // Same monitor, beyond 4 body lengths. Send only valid=2.
     for (int dx : {144, 122, 100}) sample(dx);
     check(driver.frame().action == 20 && !driver.frame().facing_left, "return visit did not launch right");

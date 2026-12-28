@@ -102,6 +102,10 @@ unsigned checkTiles(const Assets& assets) {
         }
         const bool peek = i >= starts[11] && i < starts[12];
         require(ink > (peek ? 280 : 800) && clear > 800, "missing or opaque atlas tile");
+        if (i >= starts[14] && i < starts[16]) {
+            require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
+                    "pointer visibility probe missed the body");
+        }
         ++checked;
     }
     return checked;
@@ -282,7 +286,7 @@ void SelfTest::gestures() {
     pointer(WM_MOUSEMOVE, {start.x + 1, start.y + 1}, 15);
     pointer(WM_LBUTTONUP, start, 15);
     mouse({start.x + 2, start.y});
-    require(!app.hover_.inside() && app.gesture_.waiting(), "hover stole a pending click");
+    require(!app.hover_.inside() && app.gesture_.waiting() && !pointerWake(), "pending click conflict");
     app.testTime_ += 450;
     send(WM_TIMER, clickTimer);
     require(!app.feedback_ && app.frame_.mood == mood, "pat fired before double-click deadline");
