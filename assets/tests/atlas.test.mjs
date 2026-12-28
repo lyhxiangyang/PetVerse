@@ -54,6 +54,9 @@ test('运行时只有三件套，图集为带校验的 56 MiB sRGB RGBA8', () =>
 })
 
 test('231 个逻辑格按顺序复用 7 个末帧，物理格 0–223 无空格、无重复', () => {
+  const clips = [...manifest.actions, ...manifest.transitions]
+  const used = clips.flatMap(({ start, count }) => Array.from({ length: count }, (_, i) => start + i))
+  assert.deepEqual(used, frames.map((_, i) => i), '每个逻辑格恰好属于一个动作或过渡')
   let next = 0
   const expected = Array.from({ length: 231 }, (_, i) => {
     if (i === 46) return 0
@@ -71,11 +74,10 @@ test('231 个逻辑格按顺序复用 7 个末帧，物理格 0–223 无空格�
   assert.equal(digests.size, next)
 })
 
-test('与 e222d16 相比仅改动 4–7、135–150，其余 203 帧和头像保留完整 RGBA', () => {
-  const pixels = (start, end) => sha256(Buffer.concat(frames.slice(start, end).map(frame => frame.data)))
-  assert.equal(pixels(0, 4), '6d79ae4a4e800263cd3a2616b06ed9fdb0c30bd50cc600825d3038e1b0fc6eda')
-  assert.equal(pixels(8, 135), '07a79c62dc5aa9ab59d23c1049c4450a53748106c2dbe6c385a866b3e3d00087')
-  assert.equal(pixels(151, 223), '4c2ff6f827c28f2996f50c513ae6efbc45207e90f13469153486eca29b46a337')
+test('保留 4a62ee7 的 27 行和头像 RGBA，末行锁定八张过渡原画', () => {
+  const end = 2048 * 6912 * 4
+  assert.equal(sha256(atlas.data.subarray(0, end)), '3c7534465ebb007fa7c5c4390a9bb53d0f8c1fce4993cb08c5e945d4d90a5c26')
+  assert.equal(sha256(atlas.data.subarray(end)), '853d3869f5845ce514f271486c02d6f6b03a0681edc9b3d1c5e5d0be1f574535')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -392,15 +394,86 @@ test('高扑从正坐转头，压低蓄力，向前腾跃，双爪捞合，落�
   assert(frames[150].data.equals(frames[95].data))
 })
 
+// 按源图区域的实际覆盖率重新采样，所得小图放在 256 格的左上角。
+function atSize(indices, size) {
+  const small = {}
+  for (const i of indices) small[i] = cut(frames[i], [0, 0, 256, 256], size / 256, 0, 0)
+  const sample = (i, box, match) =>
+    landmark(i, ...box.map(v => Math.round(v * size / 256)), match, small)
+  return { small, sample }
+}
+
 for (const size of [96, 104]) {
+  test(size + ' 点坐趴先伸爪再收后脚，视线逐拍下降，尾星留在右侧', () => {
+    const settle = [95, 223, 224, 225, 226, 103]
+    const { sample } = atSize(settle, size)
+    const pads = i => sample(i, [47, 218, 186, 246], peach).count
+    const paws = i => sample(i, [84, 228, 164, 248], lilac).count
+    let last
+    for (const [beat, i] of settle.entries()) {
+      const top = [90, 99, 119, 142, 163, 180][beat]
+      const left = sample(i, [76, top, 124, top + 34], amber)
+      const right = sample(i, [124, top, 171, top + 34], amber)
+      const star = sample(i, [184, 200, 243, 256], gold)
+      const body = sample(i, [0, 0, 256, 256], () => true)
+      assert(left.count >= 6 && right.count >= 6 && Math.abs(left.y - right.y) < 1, '双眼平视 ' + i)
+      assert(right.x - left.x > 17 && right.x - left.x < 24 && star.count > 60)
+      assert(beat < 2 ? paws(i) === 0 : paws(i) > 100, '前爪触地 ' + i)
+      assert(beat < 3 ? pads(i) > 60 : pads(i) === 0, '后脚收起 ' + i)
+      if (last) {
+        const drop = left.y - last.left.y
+        assert(drop > 4 && drop < 11, '脸高变化 ' + i)
+        assert(Math.hypot(star.x - last.star.x, star.y - last.star.y) < 1.6, '尾星跳变 ' + i)
+        assert(Math.abs(body.x - last.body.x) < 1 && body.y > last.body.y && body.y - last.body.y < 5.5)
+      }
+      last = { left, star, body }
+    }
+  })
+
+  test(size + ' 点转身先转头再撑起，尾星绕到左侧，同时衔接站立和首步', () => {
+    const turn = [95, 227, 228, 229, 230, 0, 8]
+    const all = [...turn, 223, 224, 225, 226, 103]
+    const { small, sample } = atSize(all, size)
+    // 取所有姿势共有的 68 × 68 实心区，缩小后只计完整落入其中的像素。
+    const side = size === 96 ? 25 : 27
+    for (const i of all) {
+      assert.equal(landmark(i, 90, 140, 158, 208, () => true).count, 68 * 68, '源图拖动区 ' + i)
+      const x = Math.ceil(90 * size / 256), y = Math.ceil(140 * size / 256)
+      assert.equal(landmark(i, x, y, x + side, y + side, () => true, small).count, side * side, '拖动区 ' + i)
+    }
+    assert.equal(new Set(all.map(i => sha256(small[i].data))).size, all.length)
+    const pupil = (r, g, b) => r < 75 && g < 52 && b < 74
+    const eyes = turn.map((i, beat) => {
+      const mid = [125, 146, 158, 174, 196, 209, 209][beat]
+      return [sample(i, [mid - 45, 90, mid, 142], pupil), sample(i, [mid, 90, mid + 39, 142], pupil)]
+    })
+    for (const [beat, pair] of eyes.entries()) {
+      if (!beat) continue
+      // 两种末姿都从 230 接出。远侧眼睛转窄，仍可看到瞳孔。
+      const previous = eyes[Math.min(beat - 1, 4)]
+      pair.forEach(({ x, y, count }, eye) => {
+        const dx = x - previous[eye].x
+        assert(count >= 4 && dx > 3 && dx < 10 && Math.abs(y - previous[eye].y) < 5, '视线 ' + turn[beat])
+      })
+    }
+    assert(sample(227, [47, 218, 186, 246], peach).count > 60)
+    assert(sample(228, [84, 228, 164, 248], lilac).count > 45)
+    const right = i => sample(i, [184, 172, 256, 256], gold)
+    const left = i => sample(i, [0, 46, 77, 205], gold)
+    assert(right(227).count > 35 && right(95).y - right(227).y > 7)
+    assert.equal(right(228).count + left(228).count, 0, '尾星藏在身后')
+    for (const i of [229, 230, 0, 8]) {
+      assert(left(i).count >= 35 && !right(i).count)
+      if (i === 229) continue
+      const rise = left(i === 230 ? 229 : 230).y - left(i).y
+      assert(rise > 9 && rise < 19, '尾尖上扬 ' + i)
+    }
+  })
+
   test(size + ' 点下低拨肉垫探出，高扑双爪伸向右上，起落衔接正坐', () => {
-    // 按源图区域的实际覆盖率重新采样，所得小图放在 256 格的左上角。
-    const small = {}
     const indices = [4, 5, 6, 7, ...Array.from({ length: 16 }, (_, i) => 135 + i)]
-    for (const i of [...indices, 95]) small[i] = cut(frames[i], [0, 0, 256, 256], size / 256, 0, 0)
+    const { small, sample } = atSize([...indices, 95], size)
     assert.equal(new Set(indices.map(i => sha256(small[i].data))).size, indices.length)
-    const sample = (i, box, match) =>
-      landmark(i, ...box.map(v => Math.round(v * size / 256)), match, small)
     const pad = i => sample(i, [202, 196, 255, 248], peach)
     assert.equal(pad(4).count + pad(7).count, 0)
     assert(pad(5).count >= 30 && pad(6).count >= 30)
@@ -441,17 +514,21 @@ for (const size of [96, 104]) {
   })
 }
 
-test('按清单采样轻拨和高扑，60 Hz 下间歇跳过一次刷新仍能按序取到每一格', () => {
+test('轻拨、高扑与双向过渡在 60 Hz 下间歇跳过一次刷新仍能按序取到每一格', () => {
   // 合成时钟。三个起始相位都跳过每三次刷新中的一次，最长间隔 33.4 ms。
-  for (const { start, count, fps } of [manifest.actions[1], manifest.actions[19]]) {
+  for (const { start, count, fps } of [manifest.actions[1], manifest.actions[19], ...manifest.transitions]) {
     const expected = manifest.cellMap.slice(start, start + count)
     for (let phase = 0; phase < 3; ++phase) {
       const played = new Set()
+      const reversed = new Set()
       for (let tick = 0; tick * fps < 60 * count; ++tick) {
         if (tick % 3 === phase) continue
-        played.add(manifest.cellMap[start + Math.floor(tick * fps / 60)])
+        const offset = Math.floor(tick * fps / 60)
+        played.add(manifest.cellMap[start + offset])
+        reversed.add(manifest.cellMap[start + count - 1 - offset])
       }
       assert.deepEqual([...played], expected)
+      assert.deepEqual([...reversed], expected.toReversed())
     }
   }
 })
