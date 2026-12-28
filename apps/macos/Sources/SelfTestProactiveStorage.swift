@@ -73,6 +73,11 @@ extension SelfTest {
                    host.nextWake.map { UInt32(($0*1000).rounded()) } == pat, "关主开关没有只留下原先的抚摸截止")
         f.advance(host,Int(pat))
         try expect(host.nextWake == nil && reads == f.idleReads, "原动作结束后仍有采样或唤醒")
+        try selectTalk("允许主动说话",on:host)
+        let feedback = try require(talkMenu(host), "写忙期间设置消失")
+        try expect(feedback.item(withTitle:"本次已停，设置待保存") != nil &&
+                   feedback.item(withTitle:"未保存，未开启") != nil && !host.proactive.active,
+                   "收紧仍待保存时没有同时提示放宽失败")
         try unlock()
         host.stop()
         let restored = try talkHost(f,file:file)

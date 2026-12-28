@@ -80,6 +80,39 @@ extension SelfTest {
         followup.closeButton.performClick(nil)
         try testEnvironmentGuards(in:temp)
         try testRescheduling(in:temp)
+        try testAutoHiddenBars(in:temp)
+    }
+
+    private func testAutoHiddenBars(in temp: URL) throws {
+        let frame = base.displays[0].frame
+        let display = Desktop.Display(id:1,frame:frame,usable:frame)
+        let desktop = Desktop(top:base.top,displays:[display])
+        let region = desktop.flip(frame)
+        let normal = PvWindow(id:10,rect:region.insetBy(dx:100,dy:100))
+        let full = PvWindow(id:11,rect:region)
+        let f = TalkFixture()
+        let host = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        defer { host.stop() }
+        f.cover = [full]
+        host.updateDisplays(desktop)
+        try enableTalk(host)
+        f.advance(host,180_000)
+        try expect(host.proactive.panel == nil && f.idleReads == 0 && host.nextWake == nil &&
+                   talkMenu(host)?.item(withTitle:"暂时无法确认显示条件，已暂停主动说话") != nil,
+                   "双隐藏时错误放行与整屏同大的窗口，或没有说明")
+        f.cover = [normal]
+        f.reliable = false
+        host.checkCoverage()
+        f.advance(host,60_000)
+        try expect(host.proactive.panel == nil && f.idleReads == 0, "双隐藏且快照不可用仍放行")
+        f.reliable = true
+        host.checkCoverage()
+        _ = try nextTalk(host,f,within:180_000)
+        try expect(!host.proactive.uncertain && f.idleReads == 2, "双隐藏时错误拦截可靠的普通桌面")
+        f.cover = [normal,full]
+        host.checkCoverage()
+        try expect(host.proactive.panel == nil && host.engine.proactive.missed == 0,
+                   "双隐藏时出现整屏遮挡未撤窗")
     }
 
     private func testRescheduling(in temp: URL) throws {
@@ -144,7 +177,7 @@ extension SelfTest {
         defer { app.stop() }
         try enableTalk(app)
         let area = base.displays[0].frame
-        for work in [area, CGRect(x:0,y:60,width:280,height:680), CGRect(x:0,y:60,width:440,height:185)] {
+        for work in [CGRect(x:0,y:60,width:280,height:680), CGRect(x:0,y:60,width:440,height:185)] {
             app.updateDisplays(Desktop(top:base.top,displays:[.init(id:1,frame:area,usable:work)]))
             f.advance(app,180_000)
             try expect(f.idleReads == 0 && app.proactive.panel == nil, "全屏判断有歧义或空间不足仍采样")

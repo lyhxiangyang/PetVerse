@@ -58,9 +58,18 @@ struct ProactiveSignals {
 extension Desktop {
     func gate(on display: Display, snapshot: WindowSnapshot.Result) -> UInt32 {
         let a = display.frame, b = display.usable
-        guard snapshot.reliable, a.contains(b), !b.isEmpty,
-              abs(a.minX-b.minX) > 1 || abs(a.minY-b.minY) > 1 ||
-              abs(a.maxX-b.maxX) > 1 || abs(a.maxY-b.maxY) > 1 else { return PV_PRO_UNKNOWN }
+        guard snapshot.reliable, a.contains(b), !b.isEmpty else { return PV_PRO_UNKNOWN }
+        // Auto-hiding both bars needn't exclude a normal desktop. A reliable
+        // snapshot with no covering window still distinguishes that case.
+        // A full-size rectangle could also be a maximized window. Fail closed.
+        if abs(a.minX-b.minX) <= 1 && abs(a.minY-b.minY) <= 1 &&
+           abs(a.maxX-b.maxX) <= 1 && abs(a.maxY-b.maxY) <= 1 {
+            let area = flip(a)
+            if snapshot.windows.contains(where: {
+                $0.left <= area.minX + 1 && $0.right >= area.maxX - 1 &&
+                $0.top <= area.minY + 1 && $0.bottom >= area.maxY - 1
+            }) { return PV_PRO_UNKNOWN }
+        }
         return covered(display, windows: { _ in snapshot.windows }) ? PV_PRO_BLOCKED : PV_PRO_UNAVAILABLE
     }
 }

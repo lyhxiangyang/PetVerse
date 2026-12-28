@@ -23,7 +23,7 @@ final class ProactivePanel: ActionPanel {
         // NSButton tracks in a nested run loop. Bind both edges to this view,
         // even if the press replaces it with an answer.
         let pressed = event.type == .leftMouseDown ? contentView as? ProactiveView : nil
-        pressed?.hold(PV_PRO_PRESS, true)
+        pressed?.beginPress(event)
         defer { pressed?.hold(PV_PRO_PRESS, false) }
         super.sendEvent(event)
     }
@@ -49,6 +49,7 @@ final class ProactiveView: NSView {
     private(set) var nextButton: PetButton?
     private let contrast: Bool
     private var focused = Set<ObjectIdentifier>()
+    private var hoverLocation: CGPoint?
     private var tracking: NSTrackingArea?
     private(set) var drawn = false
     private(set) var holds: UInt32 = 0
@@ -141,16 +142,49 @@ final class ProactiveView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeAlways],
-                                  owner: self, userInfo: nil)
+        var options: NSTrackingArea.Options = [.inVisibleRect, .mouseEnteredAndExited, .activeAlways]
+        if holds & PV_PRO_HOVER != 0 { options.insert(.assumeInside) }
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
 
-    override func mouseEntered(with event: NSEvent) { hold(PV_PRO_HOVER, true) }
-    override func mouseExited(with event: NSEvent) { hold(PV_PRO_HOVER, false) }
+    override func mouseEntered(with event: NSEvent) {
+        hoverLocation = event.locationInWindow
+        hold(PV_PRO_HOVER, true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoverLocation = nil
+        hold(PV_PRO_HOVER, false)
+    }
+
+    func beginPress(_ event: NSEvent) {
+        hoverLocation = event.locationInWindow
+        hold(PV_PRO_PRESS, true)
+    }
+
+    // Only events already delivered to our own panel are used. In particular,
+    // don't query the global pointer after replacing the button under it.
+    func inheritHover(from old: ProactiveView) {
+        guard old.holds & (PV_PRO_HOVER | PV_PRO_PRESS) != 0 else { return }
+        var local = old.hoverLocation
+        if old.holds & PV_PRO_PRESS != 0, let window = old.window, let event = window.currentEvent,
+           event.window === window && event.type == .leftMouseUp {
+            local = event.locationInWindow
+        }
+        guard let local else { return }
+        let offset = CGPoint(x: local.x + old.placement.rect.minX - placement.rect.minX,
+                             y: local.y + old.placement.rect.minY - placement.rect.minY)
+        if bounds.contains(offset) {
+            hoverLocation = offset
+            hold(PV_PRO_HOVER, true)
+            updateTrackingAreas()
+        }
+    }
 
     func revoke() {
+        hoverLocation = nil
         onAction = nil
         onRead = nil
         speech.onReaderFocus = nil

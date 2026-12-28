@@ -16,6 +16,7 @@ final class ProactiveSession {
     private var changing = false
     private var readerObservation: NSKeyValueObservation?
     private(set) var unsaved = false
+    private(set) var uncertain = false
 
     init(app: DesktopController, signals: ProactiveSignals) {
         self.app = app
@@ -170,6 +171,7 @@ final class ProactiveSession {
     private func ready() -> UInt32? {
         guard app.settleProactive() else { return nil }
         let result = gate()
+        uncertain = result == PV_PRO_UNKNOWN
         guard result == PV_PRO_CLEAR || result == PV_PRO_UNAVAILABLE else {
             engine.report(PV_PRO_ENV, gate: result)
             return nil
@@ -213,6 +215,12 @@ final class ProactiveSession {
         defer {
             engine.step(0)
             app.render()
+        }
+        // A pending write can get its own low-frequency wake from the core.
+        // Even if sync clears DIRTY, this callback is only for that write.
+        if engine.proactive.flags & PV_PRO_DIRTY != 0 {
+            app.settleProactive()
+            return
         }
         guard let candidate = assess(PV_PRO_POLL), candidate.phase == PV_PRO_PREPARED else { return }
         let ticket = candidate.token
@@ -269,6 +277,7 @@ final class ProactiveSession {
                 dismiss()
                 return
             }
+            answer.inheritHover(from: current)
             display(answer, ticket: state.token)
             if !readable { dismiss() }
             else if mask != holds { updateReading() }

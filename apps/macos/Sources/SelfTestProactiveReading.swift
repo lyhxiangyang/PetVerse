@@ -47,6 +47,7 @@ extension SelfTest {
         f.advance(app,1)
         try expect(app.proactive.view == nil && e.proactive.missed == 1, "停表后没有精确到期")
         report["paused_reading"] = held.remaining_ms == resumed.remaining_ms
+        try testAnswerHover(in:temp)
         for night in [false,true] {
             let fixture = TalkFixture()
             fixture.clock.advance((night ? 13 : 11)*3_600_000-181_000)
@@ -68,6 +69,48 @@ extension SelfTest {
                        host.engine.proactive.token == 0 && fixture.idleReads == 2,
                        "跨进 21 点或 23 点仍保留读屏气泡或多取样")
         }
+    }
+
+    func testAnswerHover(in temp: URL) throws {
+        let f = TalkFixture()
+        let host = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        defer { host.stop() }
+        try enableTalk(host)
+        let first = try nextTalk(host,f,within:180_000)
+        let panel = try require(first.window, "缺少邀请面板")
+        let key = first.choices[0]
+        let center = first.convert(CGPoint(x:key.frame.midX,y:key.frame.midY), to:nil)
+        func edge(_ enter: Bool, point: CGPoint? = nil) throws -> NSEvent {
+            try require(NSEvent.enterExitEvent(with:enter ? .mouseEntered : .mouseExited,
+                location:enter ? (point ?? center) : .zero, modifierFlags:[], timestamp:f.clock.uptime,
+                windowNumber:panel.windowNumber, context:nil, eventNumber:1, trackingNumber:1, userData:nil),
+                "无法构造本窗口悬停")
+        }
+        first.mouseEntered(with:try edge(true))
+        key.performClick(nil)
+        let answer = try require(host.proactive.view, "缺少悬停答语")
+        try expect(answer !== first && answer.holds & PV_PRO_HOVER != 0 &&
+                   host.engine.proactive.flags & PV_PRO_HELD != 0, "点按后原地悬停未交给短答")
+        f.advance(host,9000)
+        try expect(host.proactive.view === answer && host.engine.proactive.remaining_ms == 6000,
+                   "悬停答语自行收起")
+        answer.mouseExited(with:try edge(false))
+        try expect(host.nextWake == 6, "移出答语后未从剩余量恢复")
+        f.advance(host,6000)
+        try expect(host.proactive.panel == nil, "悬停移出后短答残留")
+
+        // With a downward placement the same button center is outside
+        // the shorter answer. It cannot leave behind a stale hover flag.
+        let area = base.displays[0].usable
+        let pet = CGRect(x:area.midX-48,y:area.maxY-96,width:96,height:96)
+        let below = try require(ProactiveView(line:first.line,manual:false,pet:pet,in:area,contrast:false),
+                                "倒尾邀请布局失败")
+        let short = try require(ProactiveView(line:answer.line,manual:false,pet:pet,in:area,contrast:false),
+                                "倒尾短答布局失败")
+        let point = CGPoint(x:below.choices[0].frame.midX, y:below.bounds.height-below.choices[0].frame.midY)
+        below.mouseEntered(with:try edge(true, point:point))
+        short.inheritHover(from:below)
+        try expect(!below.placement.above && short.holds == 0, "倒尾短答错误保留了区域外指针")
     }
 
     func testTalkInterruptions(in temp: URL, report: inout [String:Any]) throws {

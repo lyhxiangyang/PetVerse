@@ -111,7 +111,9 @@ extension DesktopController: NSMenuDelegate {
                 if engine.persistent {
                     if talk.flags & PV_PRO_DIRTY != 0 {
                         hint(talk.options != talk.saved_options ? "本次已停，设置待保存" : "记录待保存，暂不主动说话")
-                    } else if proactive.unsaved { hint("未保存，未开启") }
+                    }
+                    if proactive.unsaved { hint("未保存，未开启") }
+                    if proactive.active && proactive.uncertain { hint("暂时无法确认显示条件，已暂停主动说话") }
                     hint("仅在本机判断，系统专注可能不同步")
                     func toggle(_ title: String, _ flag: UInt32) {
                         item(title, .permission(flag), checked: talk.options & flag != 0,
