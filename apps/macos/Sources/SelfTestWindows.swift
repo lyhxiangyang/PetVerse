@@ -246,6 +246,8 @@ extension SelfTest {
         try mouse(.leftMouseUp, app, at: nose)
         try expect(app.gesture.pendingTouch == .touchFace, "窗沿上的待定分区没有保存")
         arrange(original, covered: true)
+        let deadline = try require(app.gesture.deadline, "窗沿上的待定单击期限缺失")
+        app.settleClick(at: deadline)
         try expectFall()
         try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "窗沿失效后仍有待定分区单击")
         arrange(original)

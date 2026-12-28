@@ -206,10 +206,10 @@ final class DesktopController: NSObject, PetInput {
     private func refreshWindows() {
         guard !dormant, let display else { return }
         let previous = engine.frame.rect
-        let pending = gesture.deadline != nil && engine.support != 0
+        let footing = engine.support
         engine.windows(readWindows(desktop.flip(display.usable)))
         lastSnapshot = now
-        if pending && engine.frame.flying { cancelGesture() }
+        if gesture.deadline != nil && footing != 0 && engine.support != footing { cancelGesture() }
         if engine.support != 0 && previous != engine.frame.rect {
             trackingUntil = now + 0.5
             resetPointer()
@@ -528,6 +528,11 @@ final class DesktopController: NSObject, PetInput {
     func settleClick(at time: TimeInterval) {
         singleClick?.invalidate()
         singleClick = nil
+        // 窗沿可能刚在上次采样之后消失。即使这次双击期限更短，也要先确认落脚点。
+        if let deadline = gesture.deadline, time >= deadline, engine.support != 0 {
+            refreshWindows()
+            if gesture.deadline == nil { render(); return }
+        }
         if case .touch(let event) = gesture.settle(at: time) { trigger(event) }
     }
 

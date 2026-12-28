@@ -198,7 +198,8 @@ extension SelfTest {
             func wave(high: Bool) throws {
                 let began = time
                 let center: CGFloat = high ? -68 : 14
-                for delta: CGFloat in [0, 10, -4, 8, -6, 8] where !playing() {
+                for i in 0..<14 where !playing() {
+                    let delta: CGFloat = i == 0 ? 0 : (i.isMultiple(of: 2) ? -4 : 8)
                     try sample(target(direction * 110, center + delta))
                 }
                 try expect(playing() && time - began < 1, "在身旁来回轻晃没有及时响应")
@@ -238,8 +239,18 @@ extension SelfTest {
                 try expect(!playing(), "静止时再次发起追逐")
             }
             try expect(engine.pointerDelay == 180, "追逐后静止未降频")
-            try wave(high: false)
-            try finishPlay(2, dx: 0)
+            var intervals: [Int] = []
+            // 同一方向连续轻晃时，两次轻拨间穿插一次短扑。每次都以新落点为中心。
+            let responses: [UInt32] = [2, 2, 20, 2, 2]
+            for code in responses {
+                let landed = time
+                try wave(high: false)
+                intervals.append(Int(((time - landed) * 1000).rounded()))
+                try finishPlay(code, dx: code == 20 ? direction * 14.4 : 0)
+            }
+            try expect(Array(intervals.suffix(4)) == [180, 480, 180, 180],
+                       "连续轻拨没有交替留出停顿，实测 \(intervals)")
+            facts["repeat_play_intervals_ms"] = intervals
             try sample(nil)
             try sample(CGPoint(x: 100, y: 100))
             for dx: CGFloat in [210, 96, -90, -208, -450] {
@@ -286,5 +297,63 @@ extension SelfTest {
         facts["chase_cases"] = ["near", "stationary", "left-96", "right-104-window", "repeat", "low", "high",
                                 "fast-pass", "same-screen-exit", "vertical", "moving-window", "ceiling", "short-ledge",
                                 "invalid", "sleep", "button", "menu", "chat", "hover", "double-click", "drag"]
+    }
+
+    /// 在手动放稳的五分钟中途换位，确认下一次自主散步仍按最初的落地时间安排。
+    func testQuietChase() throws {
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 720)
+        let desktop = Desktop(top: area.height, displays: [.init(id: 8, frame: area, usable: area)])
+        var time: TimeInterval = 100
+        var target: CGPoint?
+        var reads = 0
+        let input = DesktopController.PointerInput(buttonDown: { false }, location: { reads += 1; return target })
+        let engine = try Engine(storage: .memory, uptime: { time })
+        engine.bounds(area)
+        try expect(engine.save(name: "", renaming: false), "安静期逗玩测试未能领养")
+        let app = DesktopController(engine: engine, art: art, testDesktop: desktop, testPointer: input)
+        app.start()
+        defer { app.stop() }
+        app.trigger(.recover)
+        app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
+        app.panel.orderFrontRegardless()
+        app.panel.display()
+        func tick() throws {
+            time += try require(app.nextWake, "手动放稳后意外停表")
+            app.advanceFrame()
+        }
+        let box = desktop.flip(app.panel.frame)
+        let end = CGPoint(x: 448, y: 672)
+        try mouse(.leftMouseDown, app, at: CGPoint(x: box.midX, y: box.midY))
+        try mouse(.leftMouseDragged, app, at: end, after: 0.2)
+        try mouse(.leftMouseUp, app, at: end, after: 0.1)
+        for _ in 0..<32 where !engine.frame.idle { try tick() }
+        let placed = time
+        try expect(engine.frame.idle && engine.frame.x == 400 && engine.frame.y == 624, "没有手动放在目标位置")
+        for _ in 0..<5000 where time - placed < 150 {
+            try tick()
+            try expect(engine.frame.x == 400 && ![3, 18].contains(engine.frame.action), "明确逗玩前自行走开")
+        }
+        try expect(time - placed >= 150, "未跑到五分钟的中点")
+        app.trigger(.sit)
+        for dy: CGFloat in [-12, -36, -58] {
+            let before = reads
+            target = desktop.flip(CGPoint(x: end.x + 120, y: end.y + dy))
+            for _ in 0..<8 where reads == before { try tick() }
+            try expect(reads == before + 1, "手动放置后漏读近处指针")
+        }
+        try expect(engine.frame.action == 20, "手动放置后的五分钟不允许逗玩")
+        target = nil
+        for _ in 0..<40 where engine.frame.action == 20 { try tick() }
+        let landing = engine.frame.x
+        try expect(abs(landing - 443.2) < 0.01 && engine.frame.idle, "安静期内前扑没有落到新位置")
+        for _ in 0..<8000 {
+            try tick()
+            if [3, 18].contains(engine.frame.action) { break }
+            try expect(abs(engine.frame.x - landing) < 0.01, "逗玩后复位或擅自走开")
+        }
+        let elapsed = time - placed
+        try expect((300...350).contains(elapsed) && [3, 18].contains(engine.frame.action),
+                   "逗玩后原有五分钟计时被清空或重启")
+        facts["first_walk_after_placement_ms"] = Int((elapsed * 1000).rounded())
     }
 }

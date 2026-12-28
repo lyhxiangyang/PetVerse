@@ -52,6 +52,7 @@ final class SelfTest {
         try test.testGlide()
         try test.testPerformances()
         try test.testChase()
+        try test.testQuietChase()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
