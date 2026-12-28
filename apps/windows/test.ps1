@@ -39,9 +39,10 @@ try {
 $report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
 $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'rename', 'help', 'pet-150',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
-              'front', 'loaf', 'hover', 'run', 'pounce', 'window-landing', 'window-moved', 'window-occluded')
+              'front', 'loaf', 'hover', 'run', 'pounce', 'chase',
+              'window-landing', 'window-moved', 'window-occluded')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 19 -or $report.tiles -ne 135 -or $report.replies -lt 12 -or
+    $report.actions -ne 20 -or $report.tiles -ne 151 -or $report.chaseTiles -ne 16 -or $report.replies -lt 12 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
     $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or

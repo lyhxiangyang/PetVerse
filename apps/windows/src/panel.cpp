@@ -10,8 +10,8 @@ constexpr COLORREF purple = RGB(98, 64, 159);
 constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
-constexpr std::array<const wchar_t*, 6> gestures{
-    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"贴边轻放", L"窗口上沿"};
+constexpr std::array<const wchar_t*, 7> gestures{
+    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"贴边轻放", L"窗口上沿", L"逗我起跳"};
 
 HFONT makeFont(const wchar_t* family, int pixels, int weight) {
     return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -100,6 +100,10 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
     case 5:
         spark(graphics, -2, 1, 8, color);
         spark(graphics, 5, -5, 3, color);
+        break;
+    case 6:
+        graphics.DrawLine(&pen, -7, 7, 2, -2);
+        spark(graphics, 4, -4, 6, color);
         break;
     }
     graphics.Restore(saved);
@@ -226,13 +230,14 @@ void Panel::background() {
         label(dc, L"和龙猫一起玩", 109, 32, 245, 37, 22, ink, FW_BOLD, DT_LEFT);
         const wchar_t* details[]{L"移近我会抬头，轻点就有小心心。", L"打开气泡，听我说句话。",
                                  L"拖高松手会展翅，斜上甩能画弧线。", L"走几步、小跑、改名或暂停活动。",
-                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。"};
+                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。",
+                                 L"我坐着或趴着时，移近指针逗我。"};
         static_assert(std::size(details) == gestures.size());
         for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
             label(dc, gestures[i], 67, 89 + 32 * i, 79, 32, 15, ink, FW_BOLD, DT_LEFT);
             label(dc, details[i], 146, 89 + 32 * i, 255, 32, 14, muted, FW_NORMAL, DT_LEFT);
         }
-        label(dc, L"找不到我？点任务栏通知区域的龙猫图标。", 18, 288, 380, 36, 14, purple);
+        label(dc, L"找不到我？点任务栏通知区域的龙猫图标。", 18, 316, 380, 36, 14, purple);
     }
 }
 
@@ -338,7 +343,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
     layout_ = true;
     const bool chat = view_ == View::Chat;
     const int width = chat ? 372 : 416;
-    const int height = chat ? 213 : view_ == View::Adoption ? 523 : view_ == View::Rename ? 390 : 411;
+    const int height = chat ? 213 : view_ == View::Adoption ? 523 : view_ == View::Rename ? 390 : 443;
     const auto area = screen.work;
     const int fit = std::min((area.width() - 12) * 96 / width, (area.height() - 12) * 96 / height);
     scale_.dpi = std::min(screen.scale.dpi, static_cast<unsigned>(std::max(48, fit)));
@@ -373,7 +378,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
             const bool adopt = view_ == View::Adoption;
             place(id(adopt ? Command::Adopt : Command::Save), 30, adopt ? 441 : 302, 356, 54);
         } else {
-            place(id(Command::Close), 30, 336, 356, 51);
+            place(id(Command::Close), 30, 368, 356, 51);
         }
     }
     layout_ = false;

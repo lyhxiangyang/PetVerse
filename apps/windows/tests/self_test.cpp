@@ -111,6 +111,7 @@ struct Evidence {
     std::bitset<actionCount> actions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
+    unsigned chaseTiles = 0;
     Time idle = 0, activity = 0;
     Vector apex{}, landing{};
     bool hidden = true;
@@ -205,12 +206,17 @@ struct SelfTest {
     void falling();
     void play();
     void windows();
+    void chase();
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
     std::uint64_t support() const { return app.core_.support(); }
     unsigned reads() const { return app.testReads_; }
-    Time delay() const { return app.windows_.delay(app.now(), app.frame_.next_ms, support() != 0); }
+    Time delay() const { return app.nextWake(app.now()); }
+    Time pointerWake() const { return app.pointer_.remaining(app.now()); }
+    unsigned samples() const { return app.testSamples_; }
+    void target(Point point) { app.testPointer_ = point; }
+    void chaseImage() { capture(L"chase.png", app.sprite_); }
     void settings();
 };
 
@@ -587,6 +593,64 @@ void SelfTest::windows() {
     app.testWindows_ = nullptr;
 }
 
+void SelfTest::chase() {
+    app.testForeground_ = 1;
+    target({test::scale.pixels(-402), test::scale.pixels(-80)});
+    const auto initial = samples();
+    command(Command::Stand);
+    tick(360);
+    require(!pointerWake() && samples() == initial, "sampled while standing");
+    command(Command::Sit);
+    app.testButtons_ = true;
+    tick(180);
+    app.testButtons_ = false;
+    app.testForeground_ = 0;
+    tick(180);
+    require(samples() == initial, "read cursor with button down or inactive desktop");
+    app.testForeground_ = 1;
+    tick(180);
+    require(samples() == initial + 1 && pointerWake() == 60, "near pointer not sampled");
+    app.testForeground_ = 2;
+    tick(60);
+    require(samples() == initial + 1 && pointerWake() == 180, "foreground change retained a candidate");
+    send(WM_KILLFOCUS);
+    require(!pointerWake(), "lost focus retained a pointer deadline");
+    command(Command::Sit);
+    send(WM_RBUTTONDOWN);
+    require(!pointerWake(), "context menu retained a pointer deadline");
+    for (const auto mode : {Command::Pause, Command::Reduce, Command::Open}) {
+        command(mode);
+        require(!pointerWake() && !delay(), "quiet pointer wake");
+        tick(360);
+        require(samples() == initial + 1, "read pointer while quiet or in chat");
+        command(mode == Command::Pause ? Command::Resume :
+                mode == Command::Reduce ? Command::Normal : Command::Close);
+    }
+    send(WM_POWERBROADCAST, PBT_APMSUSPEND);
+    tick(360);
+    require(!delay() && samples() == initial + 1, "pointer during suspend");
+    send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
+
+    evidence.chaseTiles = test::chase(*this);
+    const auto before = samples();
+    tick(250);
+    const auto point = grip();
+    mouse(point);
+    require(!app.hover_.inside() && frame().action == 20, "jump over cursor fired hover");
+    pointer(WM_LBUTTONDOWN, point, 1);
+    const auto tile = frame().tile;
+    tick(125);
+    require(app.gesture_.held() && !delay() && frame().tile == tile, "press did not take over chase");
+    const Point moved{point.x - 65, point.y - 84};
+    pointer(WM_MOUSEMOVE, moved, 150);
+    require(app.gesture_.dragging() && frame().action == 5, "could not drag a jumping pet");
+    pointer(WM_LBUTTONUP, moved, 80);
+    require(!app.gesture_.waiting() && samples() == before && !app.feedback_, "drag became a pat");
+    app.testPointer_.reset();
+    app.testForeground_ = 0;
+    waitFor(15);
+}
+
 void SelfTest::settings() {
     command(Command::Rename);
     require(app.panel_.nickname() == L"小星团", "rename initial value");
@@ -640,6 +704,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.falling();
         test.play();
         test.windows();
+        test.chase();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
@@ -671,6 +736,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"flightTicks":)" << evidence.windows.flightTicks
            << R"(,"flightSamples":)" << evidence.windows.flightSamples
            << R"(,"floorSamples":)" << evidence.windows.floorSamples
+           << R"(,"chaseTiles":)" << evidence.chaseTiles
            << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
            << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
     require(report.good(), "test report");

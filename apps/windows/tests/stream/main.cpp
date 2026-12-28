@@ -10,6 +10,10 @@ class Driver {
     std::unique_ptr<void, decltype(&pv_close)> core_{pv_open(":memory:"), pv_close};
     WindowSnapshot& list_;
     WindowWatch watch_;
+    Deadline animation_;
+    PointerWatch pointer_;
+    std::optional<Point> target_;
+    unsigned samples_ = 0;
     Time now_ = 0;
     unsigned reads_ = 0;
     PvFrame frame_{};
@@ -37,9 +41,16 @@ public:
     }
     void tick(Time elapsed) {
         now_ += elapsed;
+        const auto before = frame_;
         frame_ = watch_.advance(*this, frame_.action, now_, elapsed, [this] { refresh(); });
+        pointer_.update(*this, frame_, now_, true, [this] {
+            ++samples_;
+            return target_ ? nearby(*target_, work, scale, frame_) : PointerSample{};
+        });
+        animation_.frame(now_, before, frame_);
     }
     void command(Command command) {
+        pointer_.clear(*this, frame_);
         pv_event(core_.get(), id(command));
         tick(0);
     }
@@ -54,6 +65,7 @@ public:
     }
     bool complete() const { return seen_.all(); }
     void drop(double x = dropX, double y = dropY) {
+        pointer_.clear(*this, frame_);
         pv_drag(core_.get(), x, y);
         frame_ = step(0);
         check(frame_.action == 5, "drag");
@@ -64,7 +76,17 @@ public:
     }
     std::uint64_t support() const { return pv_support(core_.get()); }
     unsigned reads() const { return reads_; }
-    Time delay() const { return watch_.delay(now_, frame_.next_ms, support() != 0); }
+    void pointer(PointerSample p) {
+        pv_pointer(core_.get(), p.point.x, p.point.y, static_cast<std::uint32_t>(p.kind));
+    }
+    Time pointerDelay() const { return pv_pointer_delay(core_.get()); }
+    Time pointerWake() const { return pointer_.remaining(now_); }
+    void target(Point p) { target_ = p; }
+    unsigned samples() const { return samples_; }
+    void chaseImage() const { std::cout << "Chase tile " << frame_.tile << '\n'; }
+    Time delay() const {
+        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()), support() != 0);
+    }
     const PvFrame& frame() const { return frame_; }
     void scene(const wchar_t*, const WindowSnapshot&) const {
         std::cout << "support=" << support() << " x=" << frame_.x << " y=" << frame_.y << '\n';
@@ -110,6 +132,7 @@ int main() {
         const auto result = pv::test::windows(driver, list);
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
+        pv::test::chase(driver);
         pv::test::actions(driver);
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {

@@ -2,6 +2,7 @@
 
 #include "../src/desktop.hpp"
 #include "../src/sprite.hpp"
+#include <bitset>
 
 namespace pv::test {
 
@@ -23,6 +24,74 @@ constexpr Area ledge{-1290, -540, -255, -72};
 constexpr Area occluder{-1461, -1020, -114, -45};
 constexpr int dropX = -620;
 constexpr int dropY = -650;
+
+// Move only a deterministic test pointer. Drive actual frame/poll deadlines,
+// including idle tile changes in between samples, instead of calling pv_pointer
+// directly or jumping to the desired animation.
+template<class Driver>
+unsigned chase(Driver& driver) {
+    driver.command(Command::Sit);
+    const auto home = driver.frame();
+    check(home.action == 15 && driver.pointerWake() == 180, "idle pointer schedule");
+    const auto sample = [&](int dx) {
+        driver.target({scale.pixels(home.x + home.size / 2 + dx),
+                       scale.pixels(home.y + home.size / 2 - 32)});
+        const auto before = driver.samples();
+        Time left = driver.pointerWake();
+        check(left > 0 && left <= 180, "pointer deadline not armed");
+        while (left) {
+            const Time wake = driver.delay();
+            check(wake && wake <= left, "frame or pointer starved");
+            driver.tick(wake);
+            left -= wake;
+        }
+        check(driver.samples() == before + 1, "missed or replayed pointer sample");
+    };
+    for (int i = 0; i < 5; ++i) sample(-124);
+    check(driver.frame().action == 15, "still pointer launched a chase");
+    sample(-264);
+    check(driver.pointerWake() == 180, "far pointer schedule");
+    sample(-192);
+    check(driver.pointerWake() == 60, "near pointer schedule");
+    sample(-166);
+    sample(-144);
+    check(driver.frame().action == 15, "premature chase");
+    sample(-124);
+    check(driver.frame().action == 20 && driver.frame().tile == 135 && driver.frame().facing_left,
+          "left chase must start with the crouch");
+
+    const auto count = driver.samples();
+    std::bitset<16> tiles;
+    Time duration = 0;
+    while (driver.frame().action == 20 && duration < 1000) {
+        const auto f = driver.frame();
+        checkFrame(f);
+        check(!driver.pointerWake() && f.next_ms && driver.delay() == f.next_ms, "busy chase schedule");
+        if (f.tile == 144 && !tiles.test(9)) {
+            check(f.x < home.x - 20 && f.y < home.y - 20, "chase did not jump towards the pointer");
+            driver.chaseImage();
+        }
+        tiles.set(f.tile - 135);
+        duration += driver.delay();
+        driver.tick(driver.delay());
+    }
+    check(tiles.all() && duration == 667 && driver.frame().x == home.x && driver.frame().y == home.y &&
+              driver.frame().mood == home.mood, "chase did not finish at its starting position");
+
+    driver.command(Command::Sit);
+    driver.tick(2500);
+    driver.tick(2800);
+    check(!driver.pointerWake() && driver.samples() == count, "pointer queried during cooldown");
+    driver.tick(33);
+    driver.command(Command::Sit);
+    sample(600); // Off this monitor. Unavailable input cannot re-arm a chase.
+    for (int dx : {144, 122, 100}) sample(dx);
+    check(driver.frame().action != 20, "unavailable sample counted as an exit");
+    sample(-420); // Same monitor, beyond 4 body lengths. Send only valid=2.
+    for (int dx : {144, 122, 100}) sample(dx);
+    check(driver.frame().action == 20 && !driver.frame().facing_left, "return visit did not launch right");
+    return static_cast<unsigned>(tiles.count());
+}
 
 struct WindowResults {
     unsigned flightTicks = 0;
