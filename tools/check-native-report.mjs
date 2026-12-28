@@ -27,7 +27,7 @@ expected.splice(46, 0, 0);
 for (const tile of [150, 162, 174, 186, 198, 210]) expected.splice(tile, 0, 94);
 assert.deepEqual(cellMap, expected);
 
-function checkAtlas(report, actionFrames) {
+function checkFrames(report, actionFrames) {
   assert.equal(actionFrames, frames);
   assert.equal(report.physical_tiles, tiles);
   assert.equal(report.transition_tiles, transitionTiles.length);
@@ -47,7 +47,8 @@ if (process.platform === 'win32') {
   assert.equal(report.passed, true);
   assert.equal(report.hidden, true);
   assert.equal(report.actions, actions.length);
-  checkAtlas(report, report.tiles);
+  checkFrames(report, report.tiles);
+  if ('chaseTiles' in report) assert.equal(report.chaseTiles, 16);
   assert.equal(report.reopens, 3);
 } else {
   assert.equal(process.platform, 'darwin');
@@ -56,6 +57,16 @@ if (process.platform === 'win32') {
   assert.ok(Number.isInteger(report.assertions) && report.assertions > 0);
   assert.equal(report.profile_reopens, 3);
   assert.equal(report.visible_windows_at_exit, 0);
-  checkAtlas(report, report.atlas_frames);
+  checkFrames(report, report.atlas_frames);
+  if ('chase_landing_dx_pt' in report) {
+    // 两档各自按靠近、反向上挑、两拨一小扑、头顶的顺序记相对位移。
+    const goals = [-61.6, -57.6, -14.4, 0, ...[61.6, -57.6, 14.4, 0].map(x => x * 104 / 96)];
+    const landings = report.chase_landing_dx_pt;
+    assert.ok(Array.isArray(landings) && landings.length === goals.length);
+    goals.forEach((goal, i) => {
+      assert.ok(Number.isFinite(landings[i]) && Math.abs(landings[i] - goal) < 0.01,
+        `chase_landing_dx_pt[${i}]`);
+    });
+  }
   if ('actions' in report) assert.deepEqual(report.actions, actions.map(a => a.code));
 }
