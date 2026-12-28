@@ -319,7 +319,7 @@ final class DesktopController: NSObject, PetInput {
     private func interruptReunion() {
         guard !dormant, let snapshot = engine.life,
               snapshot.flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE) != 0 else { return }
-        engine.send(.sit)
+        engine.send(engine.frame.has(PV_FLAG_STANDING) ? .stand : .sit)
         render()
     }
 

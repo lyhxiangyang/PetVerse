@@ -52,6 +52,7 @@ extension SelfTest {
         try testDisplaySleep(&report)
         try testLockedWake(in: temp, report: &report)
         try testReunionInput(in: temp, report: &report)
+        try testReunionMenu(in: temp)
         try testInterruptions(in: temp, report: &report)
         try testLifeStorage(in: temp, report: &report)
         try testStatus(in: temp, report: &report)
@@ -277,6 +278,60 @@ extension SelfTest {
         }
         try expect(greetings == [false, false, true], "息屏、隐藏唤醒或真正可见唤醒误判重逢")
         report["display_sleep_reunions"] = greetings
+    }
+
+    private func testReunionMenu(in temp: URL) throws {
+        for (standing, delay) in [(true, 749), (false, 749), (true, 850), (false, 850)] {
+            let clock = Clock()
+            let file = try legacyFile(in: temp, seed: 4)
+            let app = try lifeHost(clock, storage: .file(file))
+            defer { app.stop() }
+            let engine = app.engine
+            let seated = engine.frame.clip
+            if standing {
+                app.trigger(.stand)
+                for _ in 0..<8 where engine.frame.has(PV_FLAG_TRANSITION) {
+                    clock.advance(Int(engine.frame.next_ms))
+                    app.advanceFrame()
+                }
+            }
+            let before = engine.frame
+            let panel = app.panel.frame
+            try expect(before.idle && before.has(PV_FLAG_STANDING) == standing &&
+                       !before.has(PV_FLAG_TRANSITION), "休眠前没有完成手动换姿")
+            app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+            clock.advance(3_600_000)
+            app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+            clock.advance(delay)
+            app.advanceFrame()
+            let awake = try require(engine.life, "打开菜单前没有快照")
+            let pending = delay < 750
+            try expect(awake.flags == (pending ? PV_LIFE_REUNION_PENDING : PV_LIFE_REUNION_ACTIVE) &&
+                       (!pending || engine.frame.clip == before.clip), "打开菜单前的重逢状态或姿势错误")
+
+            func check() throws {
+                let after = try require(engine.life, "菜单打断后没有快照")
+                let frame = app.pet.displayed
+                try expect(frame.idle && frame.has(PV_FLAG_STANDING) == (pending && standing) &&
+                           frame.clip == (pending ? before.clip : seated) && !frame.has(PV_FLAG_TRANSITION),
+                           "仅开关菜单改变了原姿或未打断问候，站立 \(standing)，唤醒后 \(delay) 毫秒")
+                try expect(after.flags == 0 && frame.rect == before.rect && app.panel.frame == panel &&
+                           after.mood == awake.mood && after.energy == awake.energy &&
+                           after.calm_habit == awake.calm_habit && after.play_habit == awake.play_habit &&
+                           after.reward_left_ms == awake.reward_left_ms, "菜单打断后重逢补播、位置跳变或产生奖励")
+            }
+            let menu = NSMenu()
+            app.populate(menu, inMenuBar: false)
+            app.menuWillOpen(menu)
+            try check()
+            app.menuDidClose(menu)
+            try check()
+            for ms in [1, 749] {
+                clock.advance(ms)
+                app.advanceFrame()
+                try check()
+            }
+        }
     }
 
     private func testInterruptions(in temp: URL, report: inout [String: Any]) throws {
