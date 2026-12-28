@@ -180,6 +180,25 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     SpeechEvidence proof;
     const auto folder = output / L"proactive";
     std::wstring firstReply;
+    // Same session type and preview flag as --character-pack, using the
+    // bundled test input. Exercise the real submenu before any disk profile.
+    core.open(L":memory:");
+    {
+        App app(core, assets, true, true);
+        app.start();
+        const auto rootMenu = app.menu();
+        const bool readOnly = enabledItem(rootMenu, id(Command::Examples)) &&
+                              !enabledItem(rootMenu, id(Command::Speak)) &&
+                              !enabledItem(rootMenu, id(Command::IdleTime));
+        DestroyMenu(rootMenu);
+        require(readOnly && core.transient(), "external preview menu permissions");
+        PromptTest test{app, folder, proof};
+        test.examples(false);
+        test.advance(180000);
+        require(!app.prompt_.window() && !app.testSignals_.gates && !app.testSignals_.reads &&
+                !app.testSignals_.readers && !app.speech_.active() && !app.safety_.active() &&
+                !core.proactive().options, "external preview started monitoring");
+    }
     const auto scenario = [&](const wchar_t* name, auto exercise, Time start = 0) {
         test::fixedProfile(core, root / (std::wstring(name) + L".sqlite3"));
         App app(core, assets, true);
@@ -207,6 +226,18 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
         require(proof.manualUntouched, "invitation changed the greeting cursor");
     });
     scenario(L"阅读", [](PromptTest& test) { test.pause(); });
+    scenario(L"键盘回应", [](PromptTest& test) {
+        test.enable();
+        test.waitForDisplay();
+        const auto reads = test.app.testSignals_.reads;
+        test.key(Action::Accept, VK_RETURN);
+        const auto reply = test.app.core_.proactive();
+        require(reply.phase == PV_PRO_ANSWERED && !(reply.flags & PV_PRO_HELD) &&
+                reply.remaining_ms == 6000, "keyboard response invented a pointer");
+        test.advance(reply.remaining_ms);
+        require(!test.app.prompt_.window() && test.app.testSignals_.reads == reads,
+                "keyboard response did not expire cleanly");
+    });
     scenario(L"撤下", [](PromptTest& test) { test.interruption(); });
     scenario(L"降级", [](PromptTest& test) { test.environment(); });
     scenario(L"撤权", [](PromptTest& test) { test.revoke(); });
