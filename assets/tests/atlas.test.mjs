@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { decode, surface, tile } from '../tools/png.mjs'
 import { finalize, render } from '../tools/pack.mjs'
+import { newActions } from '../tools/curiosity.mjs'
+import { performances } from '../tools/performances.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))
@@ -11,12 +13,12 @@ const sha256 = data => createHash('sha256').update(data).digest('hex')
 const manifest = JSON.parse(read('manifest.json'))
 const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
-const frames = Array.from({ length: 95 }, (_, i) => tile(atlas, i))
+const frames = Array.from({ length: 223 }, (_, i) => tile(atlas, i))
 
-test('H.starmoon 0.2.0 — native action codes, absolute tiles and playback clocks', () => {
+test('H.starmoon 0.3.0 — native action codes, absolute tiles and playback clocks', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [1, 'H.starmoon', '0.2.0', 256, 8, 12, 250, 'right', 'alpha'])
+    [1, 'H.starmoon', '0.3.0', 256, 8, 28, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
     [1, 'idle.stand', 0, 4, 4, true], [2, 'idle.sit', 4, 4, 4, true],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
@@ -24,26 +26,35 @@ test('H.starmoon 0.2.0 — native action codes, absolute tiles and playback cloc
     [7, 'h.glide', 34, 8, 24, true], [8, 'land', 42, 5, 24, false],
     [9, 'idle.look', 47, 8, 8, false], [10, 'h.starplay', 55, 8, 8, false],
     [11, 'idle.rest', 63, 8, 4, false], [12, 'edge.peek', 71, 8, 4, true],
-    [13, 'edge.climb', 79, 8, 12, true], [14, 'edge.hang', 87, 8, 6, true]
+    [13, 'edge.climb', 79, 8, 12, true], [14, 'edge.hang', 87, 8, 6, true],
+    [15, 'idle.front', 95, 8, 4, true], [16, 'idle.loaf', 103, 8, 4, true],
+    [17, 'touch.hover', 111, 8, 8, false], [18, 'run.edge', 119, 8, 24, true],
+    [19, 'h.pounce', 127, 8, 8, false], [20, 'touch.chase', 135, 16, 24, false],
+    [21, 'touch.highfive', 151, 12, 12, false], [22, 'idle.wash', 163, 12, 8, false],
+    [23, 'idle.yawn', 175, 12, 8, false], [24, 'play.roll', 187, 12, 8, false],
+    [25, 'h.flutter', 199, 12, 12, false], [26, 'h.sneeze', 211, 12, 12, false]
   ])
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
 })
 
-test('only the three runtime files, checked sRGB RGBA8, one 24 MiB atlas and blank tile 95', () => {
+test('only the three runtime files, checked sRGB RGBA8, one 56 MiB atlas and blank tile 223', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 3072, 24 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7168, 56 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
-  assert(tile(atlas, 95).data.every(b => b === 0))
+  assert(tile(atlas, 223).data.every(b => b === 0))
   const damaged = read('atlas.png')
   damaged[Math.floor(damaged.length / 2)] ^= 1
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('all original RGBA pixels match 7a1b95a, independent of PNG compression', () => {
-  const original = Buffer.concat(frames.slice(0, 47).map(frame => frame.data))
-  assert.equal(sha256(original), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
+test('preserve RGBA frames 0–46 from 7a1b95a, 0–94 from 26aee87, 0–134 from 1322faa and 0–150 from 8cee5c8', () => {
+  const pixels = count => Buffer.concat(frames.slice(0, count).map(frame => frame.data))
+  assert.equal(sha256(pixels(47)), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
+  assert.equal(sha256(pixels(95)), '1e5612dcace05b2830d76c931493614bc5a3a51a913a8125cb41724fab96eb47')
+  assert.equal(sha256(pixels(135)), '2d2e58b130c31f91de63dd186036179195bbe561036acb59f67fc80591c6f622')
+  assert.equal(sha256(pixels(151)), '47965e4b0d51e51c673983bb9dbfbc83e0546c9766c19b25d201d8b505234bbd')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -119,7 +130,8 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const ground = i < 25 || (i >= 42 && i < 71)
+    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147) || (i >= 202 && i <= 208)
+    const ground = i < 25 || (i >= 42 && i < 71) || (i >= 95 && !airborne)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
     if (ground) assert.equal(last, 250, 'tile ' + i)
@@ -127,16 +139,19 @@ test('grounded feet meet y=250, airborne frames clear it, recovery meets idle wi
     if (i < 4 || (i >= 18 && i < 25) || (i >= 42 && i < 47)) {
       assert(Math.abs(pawCenter(frame, 130, 181) - 157) < 1.5, 'sliding paw on tile ' + i)
     }
-    if (i < 47) assert.equal(alpha(frame, 128, 150), 255, 'missing torso on tile ' + i)
+    if (i < 47 || i >= 95) assert.equal(alpha(frame, 128, 150), 255, 'missing torso on tile ' + i)
   }
   assert(frames[46].data.equals(frames[0].data))
 })
 
 test('new poses retain a solid 60 px drag target throughout each action', () => {
   // At 96 pt this leaves a stable 22.5 pt square, including the hidden pose.
-  for (const [start, left, top] of [[47, 121, 102], [55, 85, 90], [63, 123, 165],
-    [71, 5, 94], [79, 30, 45], [87, 97, 55]]) {
-    for (let i = start; i < start + 8; ++i) {
+  for (const [start, left, top, count = 8] of [[47, 121, 102], [55, 85, 90], [63, 123, 165],
+    [71, 5, 94], [79, 30, 45], [87, 97, 55], [95, 96, 91], [103, 95, 158],
+    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 95, 127, 16],
+    [151, 95, 143, 12], [163, 95, 142, 12], [175, 92, 150, 12], [187, 92, 162, 12],
+    [199, 98, 98, 12], [211, 101, 133, 12]]) {
+    for (let i = start; i < start + count; ++i) {
       for (let y = top; y < top + 60; ++y) for (let x = left; x < left + 60; ++x) {
         assert.equal(alpha(frames[i], x, y), 255, 'drag target on tile ' + i)
       }
@@ -144,7 +159,7 @@ test('new poses retain a solid 60 px drag target throughout each action', () => 
   }
 })
 
-test('only the intended gold sparkles are detached from the new silhouettes', () => {
+test('only the intended gold sparkles and toy are detached from the new silhouettes', () => {
   for (let i = 47; i < frames.length; i++) {
     const { data } = frames[i]
     const visible = new Set()
@@ -168,8 +183,9 @@ test('only the intended gold sparkles are detached from the new silhouettes', ()
       else {
         const x = first % 256, y = first >> 8
         const tap = i >= 58 && i <= 60 && x > 190 && y < 110
-        const hang = i >= 87 && (x < 45 || x > 205) && y < 50
-        assert((tap || hang) && size >= 9 && gold && core, 'stray pixels on tile ' + i)
+        const hang = i >= 87 && i < 95 && (x < 45 || x > 205) && y < 50
+        const pounce = i === 128 && x > 221 && y >= 139 && y < 171 && size > 400 && size < 550
+        assert((tap || hang || pounce) && size >= 9 && gold && core, 'stray pixels on tile ' + i)
       }
     }
     assert.equal(bodies, 1, 'disconnected body on tile ' + i)
@@ -241,6 +257,200 @@ test('front paws track the 80 pt/s walk on the 96 pt stage within one logical po
     const target = (near ? 155 : 194) * 96 / 256 + 2.5 * 80 / 24
     assert(Math.abs(world - target) < 1, 'sliding paw on tile ' + (i + 8))
   }
+})
+
+// Sample opaque color landmarks inside small anatomical regions. This also
+// catches a swapped pose, a mirrored side view, or a lost expression.
+function landmark(index, left, top, right, bottom, match) {
+  const { data } = frames[index]
+  let count = 0, sx = 0, sy = 0
+  for (let y = top; y < bottom; ++y) for (let x = left; x < right; ++x) {
+    const p = (y * 256 + x) * 4
+    if (data[p + 3] !== 255 || !match(data[p], data[p+1], data[p+2])) continue
+    ++count
+    sx += x
+    sy += y
+  }
+  return { count, x: sx / count, y: sy / count }
+}
+
+const peach = (r, g, b) => r > 192 && r - g > 34 && b > 110 && r - b > 23 && g < b + 18
+const amber = (r, g, b) => r > 136 && r < 230 && g > 59 && b < 76 && r > g + 45
+const violet = (r, g, b) => b > r + 20
+const lilac = (r, g, b) => r > 170 && b > 190 && b - r > 15 && r - g > 15
+const tongue = (r, g, b) => r > 185 && r - g > 65 && b > 97 && b - g > 10
+const gold = (r, g, b) => r > 229 && g > 140 && r - b > 70 && g - b > 40
+
+test('front poses keep their pads planted, loaf stays awake and hover perks both ears before tilting', () => {
+  for (let i = 95; i < 119; ++i) {
+    const loaf = i >= 103 && i < 111
+    const rest = loaf ? 103 : 95
+    for (let y = loaf ? 232 : 207; y <= 250; ++y) {
+      const pads = frame => frame.data.subarray((256*y + 64)*4, (256*y + 176)*4)
+      assert(pads(frames[i]).equals(pads(frames[rest])), 'shifted pads on tile ' + i)
+    }
+    const top = loaf ? 175 : 84
+    const left = landmark(i, 66, top, 123, top + 44, amber)
+    const right = landmark(i, 124, top, 178, top + 44, amber)
+    if (i === 100) {
+      assert.equal(left.count + right.count, 0, 'blink')
+      continue
+    }
+    assert(left.count > 24 && right.count > 24, 'both eyes open on tile ' + i)
+    assert(right.x - left.x > 42 && Math.abs((right.x + left.x) / 2 - 125) < 5)
+    if (i === 95 || i === 103 || i === 118) assert(Math.abs(left.y - right.y) < 3)
+    if (i === 115) assert(left.y - right.y > 10 && right.y < 95)
+  }
+  for (const [l, r] of [[39, 76], [178, 214]]) {
+    assert.equal(landmark(111, l, 8, r, 35, violet).count, 0)
+    assert(landmark(112, l, 8, r, 35, violet).count > 100)
+  }
+})
+
+test('gallop compensates 2.5 body lengths/s on both supports and stretches out in flight', () => {
+  for (const [start, count] of [[119, 2], [122, 3]]) {
+    const contact = pawCenter(frames[start], 0, 256) * 96 / 256
+    for (let i = 1; i < count; ++i) {
+      const world = pawCenter(frames[start+i], 0, 256) * 96 / 256 + i * 2.5 * 96 / 24
+      assert(Math.abs(world - contact) < 1, 'sliding paw on tile ' + (start+i))
+    }
+  }
+  // Tucked vs extended. Check both ends below the belly, clear of the tail.
+  for (const [l, r] of [[8, 50], [209, 247]]) {
+    const reach = i => landmark(i, l, 173, r, 220, () => true).count
+    assert(reach(125) > reach(121) + 300)
+  }
+})
+
+test('pounce sends one toy star from the floor to the paws, back down and up again', () => {
+  const gold = (r, g, b) => r > 224 && g > 142 && r - b > 77 && g - b > 46
+  const arc = [[237, 219], [237, 155], [229, 116], [217, 151], [210, 171], [200, 235], [209, 216], [237, 212]]
+  for (const [i, [x, y]] of arc.entries()) {
+    const star = landmark(127+i, x-15, y-15, x+15, y+15, gold)
+    assert(star.count > 200 && Math.hypot(star.x-x, star.y-y) < 4, 'missing star on beat ' + i)
+  }
+  const pads = (r, g, b) => r > 195 && r - g > 25 && r - b > 10
+  assert(landmark(130, 174, 132, 202, 168, pads).count > 50)
+  assert(landmark(130, 226, 132, 245, 168, pads).count > 20)
+})
+
+test('chase follows a high target with both paws, cups them, then recovers to the standing drawing', () => {
+  // Cell coordinates only. The build and tests never read a real pointer.
+  const target = { x: 265, y: 44 }
+  const distance = pad => Math.hypot(target.x - pad.x, target.y - pad.y)
+  const pink = (r, g, b) => r > 195 && r - g > 30 && b > 118 && b > g && r - b > 17
+  const forehead = i => landmark(i, 145, 15, 240, 170, gold)
+  assert(forehead(137).y > forehead(135).y + 30, 'lower the head to load the jump')
+  assert(forehead(139).y < forehead(137).y - 70, 'look up on take-off')
+
+  const far = i => landmark(i, 219, 45, 255, 138, pink)
+  const near = i => landmark(i, 173, 102, 207, 166, pink)
+  for (let i = 140; i <= 144; ++i) {
+    assert(near(i).count > 60 && far(i).count > 60, 'two raised paw pads on tile ' + i)
+    if (i > 140) assert(far(i).y < far(i-1).y, 'scoop upwards')
+  }
+  assert(distance(far(144)) + 24 < distance(far(140)))
+  assert(distance(near(144)) + 7 < distance(near(140)))
+  const cupped = i => landmark(i, 204, 86, 251, 128, pink).count
+  for (let i = 145; i <= 147; ++i) assert(cupped(i) > 275)
+  assert(cupped(148) < 125, 'retract the paws')
+  for (let i = 135; i <= 150; ++i) {
+    assert(landmark(i, 0, 0, 78, 200, gold).count > 300, 'tail star on tile ' + i)
+    assert.equal(landmark(i, 185, 200, 256, 256, gold).count, 0, 'no toy star')
+    if (i >= 138 && i <= 147) {
+      // The core moves the cell. Keep toes near the baseline during flight.
+      assert(landmark(i, 0, 231, 256, 246, () => true).count > 75)
+    }
+  }
+  assert(frames[150].data.equals(frames[0].data))
+})
+
+// Sample the same anatomical landmarks on the presets used for reduced motion.
+// No desktop state, pointer data or native rendering is needed to do this.
+test('high five raises a front pad to eye level before the invitation, then beams on contact', () => {
+  const paw = i => landmark(i, 161, 79, 220, 185, peach)
+  const eyes = i => landmark(i, 65, 90, 163, 125, amber)
+  assert(paw(151).count < 100)
+  for (let i = 153; i < 156; ++i) assert(paw(i).y > paw(i+1).y + 5)
+  assert(paw(156).count > 300 && Math.abs(paw(156).y - eyes(156).y) < 12)
+  assert(eyes(156).count > 90 && eyes(157).count === 0)
+  assert(paw(161).y > paw(156).y + 25 && paw(162).count < 100)
+  for (let i = 151; i <= 174; ++i) {
+    const seat = im => im.data.subarray(192 * 256 * 4)
+    assert(seat(frames[95]).equals(seat(frames[i])), 'fixed hind paws on tile ' + i)
+  }
+})
+
+test('wash licks the forepaws and presses both ears down while covering both eyes', () => {
+  assert(landmark(164, 108, 119, 140, 155, tongue).count > 70)
+  for (const [left, right] of [[28, 75], [179, 226]]) {
+    const ear = i => landmark(i, left, 26, right, 73, violet).count
+    assert(ear(165) > 550 && ear(167) === 0 && ear(168) > 200 && ear(169) === 0 && ear(171) > 550)
+  }
+  // Stay below the forehead freckles on the bowed head.
+  for (const [left, right] of [[77, 115], [136, 174]]) {
+    assert(landmark(164, left, 114, right, 142, amber).count > 24)
+    assert(landmark(169, left, 114, right, 142, lilac).count > 400)
+    assert.equal(landmark(169, left, 114, right, 142, amber).count, 0)
+  }
+})
+
+test('stretch sends both front paws along the floor and opens a large pink yawn', () => {
+  const near = i => landmark(i, 143, 218, 195, 251, peach)
+  const far = i => landmark(i, 204, 218, 251, 251, peach)
+  const mouth = i => landmark(i, 144, 112, 213, 197, tongue)
+  assert(near(178).x + 24 < near(181).x && far(178).x + 10 < far(181).x)
+  assert(near(181).count > 175 && far(181).count > 225)
+  assert(mouth(179).count < 60 && mouth(181).count > 440 && !mouth(183).count)
+})
+
+test('roll turns over a pale belly and four pink soles, then regains the seat', () => {
+  for (const [left, top, right, bottom] of [
+    [30, 107, 89, 170], [158, 107, 210, 170], [40, 43, 114, 106], [121, 43, 194, 106]
+  ]) {
+    assert(landmark(193, left, top, right, bottom, peach).count > 400)
+  }
+  assert(landmark(193, 92, 80, 142, 147, lilac).count > 1000)
+  assert(landmark(193, 75, 188, 155, 250, gold).count > 1100, 'upside-down horns')
+  for (const i of [162, 174, 186, 198, 210]) assert(frames[i].data.equals(frames[95].data))
+})
+
+test('flutter reaches above, out and down on both sides and lifts the feet inside the cell', () => {
+  for (const [left, right] of [[16, 54], [202, 240]]) {
+    const high = i => landmark(i, left, 33, right, 95, violet).count
+    const low = i => landmark(i, left, 160, right, 207, violet).count
+    assert(high(202) > 400 && low(204) > 600 && high(206) > 650 && low(207) > 400)
+    assert(landmark(205, left, 96, right, 139, violet).count > 500)
+  }
+  assert(!landmark(205, 0, 215, 256, 251, () => true).count)
+})
+
+test('sneeze tips up, snaps forward, sprays gold across the chest, then stares', () => {
+  const mouth = i => landmark(i, 123, 62, 193, 201, tongue)
+  const stars = i => landmark(i, 86, 185, 190, 243, gold)
+  assert(mouth(216).y + 80 < mouth(217).y)
+  assert(!stars(216).count && stars(217).count > 600 && stars(219).count > 340 && !stars(221).count)
+  assert(stars(217).x > stars(218).x && stars(218).x > stars(219).x)
+  assert(stars(217).y < stars(219).y && landmark(222, 84, 65, 195, 131, amber).count > 100)
+})
+
+test('only the two short bursts change colors and neither adds a single hit pixel', () => {
+  const source = decode(readFileSync(new URL('../source/poses.png', import.meta.url)))
+  const front = newActions(source)
+  const unlit = performances(front[0], front[5], false)
+  const changed = []
+  for (const [offset, frame] of unlit.entries()) {
+    const index = 151 + offset
+    const a = finalize(frame, 'unlit ' + index).data
+    const b = frames[index].data
+    if (a.equals(b)) continue
+    changed.push(index)
+    for (let p = 0; p < a.length; p += 4) {
+      if (a.readUInt32LE(p) === b.readUInt32LE(p)) continue
+      assert(a[p+3] === 255 && b[p+3] === 255, 'changed alpha or transparent fur on tile ' + index)
+    }
+  }
+  assert.deepEqual(changed, [157, 158, 159, 160, 217, 218, 219, 220])
 })
 
 test('distinct motion within each action, stable held head and a full wingbeat', () => {

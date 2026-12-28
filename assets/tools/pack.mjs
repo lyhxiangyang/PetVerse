@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url'
 import { copy, decode, encode, surface } from './png.mjs'
 import { animate } from './motion.mjs'
 import { extraActions } from './play.mjs'
+import { newActions } from './curiosity.mjs'
+import { performances } from './performances.mjs'
 
 // Generated plush interiors often peak at 252–253. PNG stores straight RGB:
 // restore only near-opaque coverage, never multiply or lighten the edge colors.
@@ -27,7 +29,11 @@ export function render() {
   assert.equal(frames.length, 47)
   frames.push(...extraActions(source))
   assert.equal(frames.length, 95)
-  const atlas = surface(2048, 3072)
+  frames.push(...newActions(source))
+  assert.equal(frames.length, 151)
+  frames.push(...performances(frames[95], frames[100]))
+  assert.equal(frames.length, 223)
+  const atlas = surface(2048, 7168)
   frames.forEach((frame, i) => {
     // Only the head and a paw may be visible while peeking from behind the edge.
     const partial = i >= 71 && i < 79
@@ -44,7 +50,13 @@ const actions = [
   ['h.glide', 34, 8, 24, true], ['land', 42, 5, 24, false],
   ['idle.look', 47, 8, 8, false], ['h.starplay', 55, 8, 8, false],
   ['idle.rest', 63, 8, 4, false], ['edge.peek', 71, 8, 4, true],
-  ['edge.climb', 79, 8, 12, true], ['edge.hang', 87, 8, 6, true]
+  ['edge.climb', 79, 8, 12, true], ['edge.hang', 87, 8, 6, true],
+  ['idle.front', 95, 8, 4, true], ['idle.loaf', 103, 8, 4, true],
+  ['touch.hover', 111, 8, 8, false], ['run.edge', 119, 8, 24, true],
+  ['h.pounce', 127, 8, 8, false], ['touch.chase', 135, 16, 24, false],
+  ['touch.highfive', 151, 12, 12, false], ['idle.wash', 163, 12, 8, false],
+  ['idle.yawn', 175, 12, 8, false], ['play.roll', 187, 12, 8, false],
+  ['h.flutter', 199, 12, 12, false], ['h.sneeze', 211, 12, 12, false]
 ].map(([id, start, count, fps, loop], i) => ({ id, code: i + 1, start, count, fps, loop }))
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -53,7 +65,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const png = encode(images.atlas)
   const portrait = encode(images.portrait)
   const manifest = {
-    schema: 1, id: 'H.starmoon', version: '0.2.0', cell: 256, columns: 8, rows: 12, actions,
+    schema: 1, id: 'H.starmoon', version: '0.3.0', cell: 256, columns: 8, rows: 28, actions,
     facing: 'right', baseline: 250, hit: 'alpha',
     durationMs: { 'touch.pat': 700, land: 350 },
     sha256: { 'atlas.png': hash(png), 'portrait.png': hash(portrait) }

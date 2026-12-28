@@ -16,6 +16,9 @@ enum PetError: LocalizedError {
 enum PetEvent: UInt32 {
     case pat = 1, walk, sit, stand, pause, resume, size96, size104
     case reduceMotion, normalMotion, openChat, closeChat, recover
+    case pointerEnter, pointerLeave, run
+    // Event codes 17...20 are reserved, independently of the sprite IDs.
+    case highFive = 21, wash, stretch, roll, flutter, sneeze
 }
 
 enum ReplyKind: UInt32, CaseIterable {
@@ -33,14 +36,16 @@ enum ReplyKind: UInt32, CaseIterable {
 extension PvFrame {
     var rect: CGRect { CGRect(x: x, y: y, width: size, height: size) }
     var hasPet: Bool { adopted != 0 }
-    var idle: Bool { action == 1 || action == 2 }
+    var idle: Bool { action == 1 || action == 2 || action == 15 || action == 16 }
+    var flying: Bool { action == 6 || action == 7 }
+    var awaitingHighFive: Bool { action == 21 && tile == 156 }
 }
 
 /// The handle, input events and wakeups all belong to AppKit's main actor.
 @MainActor
 final class Engine {
     private let handle: UnsafeMutableRawPointer
-    private let uptime: () -> TimeInterval
+    let uptime: () -> TimeInterval
     private var stationarySince: TimeInterval?
     private(set) var frame = PvFrame()
 
@@ -51,7 +56,7 @@ final class Engine {
 
     init(storage: Storage, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         self.uptime = uptime
-        guard pv_version() == 1, MemoryLayout<PvFrame>.size == 56 else {
+        guard pv_version() == 1, MemoryLayout<PvFrame>.size == 56, MemoryLayout<PvWindow>.size == 40 else {
             throw PetError.incompatibleCore
         }
         let path: String
@@ -115,6 +120,35 @@ final class Engine {
     func bounds(_ rect: CGRect) {
         settleIdle()
         pv_bounds(handle, rect.minX, rect.minY, rect.maxX, rect.maxY)
+        step(0)
+    }
+
+    var support: UInt64 { pv_support(handle) }
+
+    var pointerDelay: UInt32 { pv_pointer_delay(handle) }
+
+    enum PointerSample {
+        case unavailable, far, nearby(CGPoint)
+    }
+
+    /// The controller advances time before supplying a sample. A zero-time
+    /// read picks up the very first chase tile and its new frame deadline.
+    func pointer(_ sample: PointerSample) {
+        switch sample {
+        case .unavailable: pv_pointer(handle, 0, 0, 0)
+        case .far: pv_pointer(handle, 0, 0, 2)
+        case .nearby(let point): pv_pointer(handle, point.x, point.y, 1)
+        }
+        step(0)
+    }
+
+    func windows(_ snapshot: [PvWindow]) {
+        // A quiet pet can become airborne here. Settle passive time before
+        // changing its support so none of it gets charged to the new fall.
+        settleIdle()
+        snapshot.withUnsafeBufferPointer { buffer in
+            pv_windows(handle, buffer.isEmpty ? nil : buffer.baseAddress, UInt32(min(256, buffer.count)))
+        }
         step(0)
     }
 

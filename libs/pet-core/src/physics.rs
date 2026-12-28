@@ -26,14 +26,41 @@ impl Bounds {
 
 pub(crate) const SPREAD_MS: u64 = 167;
 
+/// Round forward to a tick. A fractional display origin can turn an exact
+/// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
+pub(crate) fn crossing_ms(seconds: f64) -> u64 {
+    if seconds > 0. {
+        (seconds * 1_000. - 1e-9).ceil().max(1.) as u64
+    } else {
+        0
+    }
+}
+
+fn drop_time(distance_in_bodies: f64, glide: bool) -> f64 {
+    let spread = SPREAD_MS as f64 / 1_000.;
+    if glide && distance_in_bodies > 10. * spread * spread {
+        spread + (distance_in_bodies - 10. * spread * spread) / 2.4
+    } else {
+        (distance_in_bodies / 10.).sqrt()
+    }
+}
+
 pub(crate) fn body(size: f64) -> f64 {
     size * 5. / 6.
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Path {
-    Drop { body: f64, vx: f64 },
-    Toss { dx: f64, vy: f64, gravity: f64 },
+    Drop {
+        body: f64,
+        vx: f64,
+    },
+    Toss {
+        dx: f64,
+        vy: f64,
+        gravity: f64,
+        time: f64,
+    },
 }
 
 /// Sample from the release point and elapsed time. Neither the arc nor its
@@ -51,12 +78,6 @@ impl Flight {
     /// The original horizontal release and straight, feathered descent.
     pub fn drop(start: (f64, f64), body: f64, height: f64, vx: f64, manual: bool) -> Self {
         let glide = height > 1.5 * body;
-        let spread = 10. * body * (SPREAD_MS as f64 / 1_000.).powi(2);
-        let time = if glide {
-            SPREAD_MS as f64 + 1_000. * (height - spread) / (2.4 * body)
-        } else {
-            1_000. * (height / (10. * body)).sqrt()
-        };
         let vx = if vx.is_finite() && vx.abs() >= 4. * body {
             vx.clamp(-8. * body, 8. * body)
         } else {
@@ -66,7 +87,7 @@ impl Flight {
             start,
             manual,
             glide,
-            duration_ms: time.ceil() as u64,
+            duration_ms: crossing_ms(drop_time(height / body, glide)),
             path: Path::Drop { body, vx },
         }
     }
@@ -80,15 +101,23 @@ impl Flight {
         let vy = vy.max(-(2. * gravity * (y - area.top)).sqrt());
         let rise = vy.min(0.).powi(2) / (2. * gravity);
         let time = ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity;
-        // Conserve a directional flick across the whole arc. Short throws
-        // also get a speed limit, even if the pointer was moving very fast.
-        let dx = (vx * 0.5 * time.min(0.25)).clamp(area.left - x, area.end(size) - x);
+        // Spread the available distance over the full arc, even near a wall.
+        // This keeps horizontal speed constant right up to contact.
+        let reach = 5. * body;
+        let dx = (vx * 0.8 * time)
+            .clamp(-reach, reach)
+            .clamp(area.left - x, area.end(size) - x);
         Self {
             start: (x, y),
             manual: true,
             glide: height + rise > 1.5 * body,
-            duration_ms: (time * 1_000.).ceil() as u64,
-            path: Path::Toss { dx, vy, gravity },
+            duration_ms: crossing_ms(time),
+            path: Path::Toss {
+                dx,
+                vy,
+                gravity,
+                time,
+            },
         }
     }
 
@@ -99,26 +128,111 @@ impl Flight {
         }
     }
 
+    /// Seconds from launch at the descending crossing of this frame origin.
+    /// The smaller root of a toss would catch the pet on its way up.
+    pub fn descent(self, y: f64) -> Option<f64> {
+        let height = y - self.start.1;
+        let t = match self.path {
+            Path::Drop { body, .. } => drop_time(height / body, self.glide),
+            Path::Toss { vy, gravity, .. } => {
+                ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity
+            }
+        };
+        (t >= 0.).then_some(t)
+    }
+
     pub fn position(self, ms: u64) -> (f64, f64) {
+        self.at(ms as f64 / 1_000.)
+    }
+
+    pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
             Path::Drop { body, vx } => {
-                let drift = ms.min(250) as f64 / 1_000.;
-                let free = if self.glide { ms.min(SPREAD_MS) } else { ms };
-                let t = free as f64 / 1_000.;
+                let drift = seconds.min(0.25);
+                let t = if self.glide {
+                    seconds.min(SPREAD_MS as f64 / 1_000.)
+                } else {
+                    seconds
+                };
                 (
                     vx * drift * (1. - 2. * drift),
-                    body * (10. * t * t + 2.4 * (ms - free) as f64 / 1_000.),
+                    body * (10. * t * t + 2.4 * (seconds - t)),
                 )
             }
-            Path::Toss { dx, vy, gravity } => {
-                let t = ms as f64 / 1_000.;
+            Path::Toss {
+                dx,
+                vy,
+                gravity,
+                time,
+            } => {
+                let t = seconds.min(time);
                 (
-                    dx * (ms as f64 / self.duration_ms as f64),
+                    if time > 0. { dx * (t / time) } else { 0. },
                     t * (vy + 0.5 * gravity * t),
                 )
             }
         };
         (self.start.0 + dx, self.start.1 + dy)
+    }
+}
+
+/// A short walk or run with at most one turnaround. Re-plan the remaining
+/// time when a supporting window moves or its exposed segment changes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Trip {
+    start: f64,
+    speed: f64,
+    room: f64,
+    distance: f64,
+    at: u64,
+    pub until: u64,
+}
+
+impl Trip {
+    pub fn translate(&mut self, dx: f64) {
+        self.start += dx;
+    }
+
+    pub fn new(
+        (x, mut left): (f64, bool),
+        (min, max): (f64, f64),
+        speed: f64,
+        now: u64,
+        ms: u64,
+    ) -> Option<Self> {
+        let a = x - min;
+        let b = max - x;
+        if a.max(b) < 1. || ms == 0 {
+            return None;
+        }
+        if (if left { a } else { b }) < speed * 0.4 {
+            left = a > b;
+        }
+        let room = if left { a } else { b };
+        let wanted = speed * ms as f64 / 1_000.;
+        let distance = if wanted > room + speed * 0.2 && max - min > speed * 0.4 {
+            wanted.min(room + max - min)
+        } else {
+            wanted.min(room)
+        };
+        Some(Self {
+            start: x,
+            speed: if left { -speed } else { speed },
+            room,
+            distance,
+            at: now,
+            until: now + ms.min(crossing_ms(distance / speed)),
+        })
+    }
+
+    pub fn sample(self, now: u64) -> (f64, bool) {
+        let dx = (self.speed.abs() * (now - self.at) as f64 / 1_000.).min(self.distance);
+        let turned = dx > self.room;
+        let progress = if turned { 2. * self.room - dx } else { dx };
+        (
+            self.start + self.speed.signum() * progress,
+            (self.speed < 0.) != turned,
+        )
     }
 }
 

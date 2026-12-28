@@ -7,11 +7,13 @@ final class SelfTest {
     let art: Artwork
     let output: URL
     var facts: [String: Any] = [:]
+    var liveTiles: [Int: CGImage] = [:]
+    var performanceTiles: [Int: CGImage] = [:]
     private var observedActions = Set<UInt32>()
     private var assertions = 0
     private var sequence = 0
     private var timestamp: TimeInterval = 100
-    private let base = Desktop(top: 800, displays: [
+    let base = Desktop(top: 800, displays: [
         .init(id: 1, frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
               usable: CGRect(x: 0, y: 60, width: 1200, height: 714)),
         .init(id: 2, frame: CGRect(x: -1280, y: -140, width: 1280, height: 900),
@@ -25,35 +27,50 @@ final class SelfTest {
         self.output = output
     }
 
-    static func run(output: URL) throws {
+    static func run(output: URL, windowsOnly: Bool) throws {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent("星月 自测-\(UUID())", isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: temp) }
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         let test = SelfTest(art: try Artwork.bundled(), output: output)
+        if windowsOnly {
+            try test.testWindows(native: true)
+            try test.finish("windowserver.json")
+            return
+        }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
         try test.testNativeHit()
+        try test.testWindowFilter()
+        try test.testWindows(native: false)
         try test.testGeometryAndInput()
         try test.testQuietTime()
         try test.testSprites()
         try test.testProfile(storage)
+        try test.testChase()
+        try test.testPerformances()
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
             reopens += 1
         }
-        try test.expect(test.observedActions.count == Artwork.clips.count, "动作覆盖不全")
-        try test.expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")
-        try test.expect(!NSApp.windows.contains(where: { $0.isVisible }), "自测遗留可见窗口")
-        test.facts["assertions"] = test.assertions
-        test.facts["result"] = "passed"
+        let missing = Set(1...UInt32(Artwork.clips.count)).subtracting(test.observedActions)
+        try test.expect(missing.isEmpty, "未实际触发动作 \(missing.sorted())")
+        try test.exportLiveTiles()
         test.facts["profile_reopens"] = reopens
-        test.facts["actions"] = test.observedActions.sorted()
-        test.facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
-        let json = try JSONSerialization.data(withJSONObject: test.facts, options: [.prettyPrinted, .sortedKeys])
-        try json.write(to: output.appendingPathComponent("results.json"), options: .atomic)
-        print("PetVerse 自测通过，共 \(test.assertions) 项断言。预览与结果位于 \(output.path)")
+        try test.finish("results.json")
+    }
+
+    private func finish(_ filename: String) throws {
+        try expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")
+        try expect(!NSApp.windows.contains(where: { $0.isVisible }), "自测遗留可见窗口")
+        facts["assertions"] = assertions
+        facts["result"] = "passed"
+        facts["actions"] = observedActions.sorted()
+        facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
+        let json = try JSONSerialization.data(withJSONObject: facts, options: [.prettyPrinted, .sortedKeys])
+        try json.write(to: output.appendingPathComponent(filename), options: .atomic)
+        print("PetVerse 自测通过，共 \(assertions) 项断言。预览与结果位于 \(output.path)")
     }
 
     func expect(_ ok: @autoclosure () -> Bool, _ error: String, line: Int = #line) throws {
@@ -66,7 +83,7 @@ final class SelfTest {
         return value
     }
 
-    private func observe(_ frame: PvFrame) throws {
+    func observe(_ frame: PvFrame) throws {
         guard frame.hasPet else { return }
         let index = Int(frame.action) - 1
         try expect(Artwork.clips.indices.contains(index) && Artwork.clips[index].tiles.contains(Int(frame.tile)),
@@ -170,7 +187,7 @@ final class SelfTest {
         try observe(app.engine.frame)
     }
 
-    private func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
+    func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
                        clicks: Int = 1, after delta: TimeInterval = 0.02) throws {
         timestamp += delta
         sequence += 1
@@ -206,6 +223,7 @@ final class SelfTest {
         try expect(app.panel.level.rawValue < Int(CGWindowLevelForKey(.desktopWindow)), "自测层级错误")
         app.panel.orderFrontRegardless()
         app.panel.display()
+        try testHoverAndRun(app)
         try testInteraction(app)
         try testPlay(app)
         try testDragging(app)
@@ -228,8 +246,9 @@ final class SelfTest {
         try export(help, "help")
         help.confirm.performClick(nil)
         try menu("暂停自主活动", on: app)
+        if engine.frame.idle && engine.frame.action != 1 { try menu("站起来", on: app) }
         try menu("坐下", on: app)
-        try expect(engine.frame.action == 2 && engine.frame.next_ms == 0, "暂停/坐下无效")
+        try expect(engine.frame.action == 15 && engine.frame.next_ms == 0, "暂停/坐下无效")
         try menu("站起来", on: app)
         try expect(engine.frame.action == 1, "站立命令无效")
         try menu("走几步", on: app)
@@ -256,6 +275,77 @@ final class SelfTest {
 }
 
 extension SelfTest {
+    private func testHoverAndRun(_ app: DesktopController) throws {
+        let engine = app.engine
+        app.trigger(.stand)
+        try menu("坐下", on: app)
+        for _ in 0..<8 {
+            try expect(engine.frame.action == 15, "坐下没有正面朝向")
+            try sampleLiveTile(app)
+            engine.step(250)
+        }
+        app.render()
+        let rect = app.desktop.flip(app.panel.frame)
+        let clear = CGPoint(x: rect.minX + 2, y: rect.minY + 2)
+        let body = CGPoint(x: rect.midX, y: rect.midY)
+        let mood = engine.frame.mood
+        try expect(app.panel.acceptsMouseMovedEvents && app.pet.trackingAreas.contains {
+            $0.owner === app.pet && $0.options.contains([.activeAlways, .mouseMoved, .mouseEnteredAndExited])
+        }, "非激活窗口缺少本地鼠标跟踪")
+        try mouse(.mouseMoved, app, at: clear)
+        try expect(app.hoverPoint == nil && engine.frame.action == 15, "透明区触发悬停")
+        try mouse(.mouseMoved, app, at: body)
+        try expect(engine.frame.action == 17 && app.hoverPoint != nil, "实体像素移入没有触发悬停")
+        for _ in 0..<8 {
+            try sampleLiveTile(app)
+            try mouse(.mouseMoved, app, at: body)
+            engine.step(125)
+        }
+        try expect(engine.frame.idle && engine.frame.mood == mood && app.interaction == nil &&
+                   !app.gesture.isDown && app.gesture.deadline == nil, "悬停重复、加心情或引发点击")
+        app.render()
+        try mouse(.mouseMoved, app, at: clear)
+        try expect(app.hoverPoint == nil, "移入透明区未解除悬停")
+        engine.step(250)
+        try expect(engine.frame.idle, "提前移出后仍然邀请击掌")
+        try mouse(.mouseMoved, app, at: body)
+        try expect(engine.frame.idle, "连续进出没有限流")
+        let exit = try require(NSEvent.enterExitEvent(with: .mouseExited,
+            location: CGPoint(x: -1, y: 48), modifierFlags: [], timestamp: timestamp,
+            windowNumber: app.panel.windowNumber, context: nil, eventNumber: 1,
+            trackingNumber: 1, userData: nil), "无法创建本地移出事件")
+        app.pet.mouseExited(with: exit)
+        try expect(app.hoverPoint == nil, "移出窗口没有解除悬停")
+        for mode in [PetEvent.pause, .reduceMotion, .openChat] {
+            if mode == .openChat { app.showInteraction() } else { app.trigger(mode) }
+            try mouse(.mouseMoved, app, at: body)
+            try expect(app.hoverPoint == nil && engine.frame.idle && app.nextWake == nil, "悬停打断安静模式或互动")
+            if mode == .openChat { app.closeInteraction() }
+            else { app.trigger(mode == .pause ? .resume : .normalMotion) }
+        }
+        try menu("小跑几步", on: app)
+        let x = engine.frame.x
+        let entry = try require(NSEvent.enterExitEvent(with: .mouseEntered,
+            location: CGPoint(x: 48, y: 48), modifierFlags: [], timestamp: timestamp,
+            windowNumber: app.panel.windowNumber, context: nil, eventNumber: 1,
+            trackingNumber: 1, userData: nil), "无法创建本地移入事件")
+        app.pet.mouseEntered(with: entry)
+        try expect(app.hoverPoint == nil && engine.frame.action == 18, "走过静止指针误触悬停")
+        try mouse(.mouseMoved, app, at: body)
+        for _ in 0..<24 {
+            try expect(engine.frame.action == 18, "手动小跑被打断")
+            try sampleLiveTile(app)
+            engine.step(16)
+        }
+        let speed = abs(engine.frame.x - x) / 0.384 / (engine.frame.size * 5 / 6)
+        try expect(abs(speed - 2.5) < 0.05, "小跑速度错误")
+        app.render()
+        try expect(app.hoverPoint == nil, "宠物跑离指针后悬停状态残留")
+        try settle(engine)
+        app.render()
+        facts["run_bodies_per_second"] = speed
+    }
+
     private func testInteraction(_ app: DesktopController) throws {
         let engine = app.engine
         func center() -> CGPoint { CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY) }
@@ -264,6 +354,8 @@ extension SelfTest {
         try expect(app.pet.pressed && engine.frame.mood == mood, "按下没有即时反馈或提前写入情绪")
         try mouse(.leftMouseUp, app, at: center())
         let deadline = try require(app.gesture.deadline, "未等待系统双击窗口")
+        try mouse(.mouseMoved, app, at: center())
+        try expect(app.hoverPoint == nil && app.gesture.deadline == deadline, "悬停覆盖待定单击")
         app.settleClick(at: deadline - 0.001)
         try expect(engine.frame.idle && app.interaction == nil, "轻点提前结算")
         app.settleClick(at: deadline + 0.001)
@@ -293,6 +385,7 @@ extension SelfTest {
             var replies = Set<String>()
             for n in 0..<4 {
                 button.performClick(nil)
+                try observe(engine.frame)
                 let text = bubble.view.message
                 try expect(!text.isEmpty && text != InteractionView.welcome, "互动无回应")
                 replies.insert(text)
@@ -356,14 +449,15 @@ extension SelfTest {
             if engine.frame.idle { break }
             engine.step(16)
         }
-        try expect(seen.isSuperset(of: [6, 7, 8]) && engine.frame.x > x && engine.frame.x - x <= engine.frame.size,
+        let driftLimit = 5 * engine.frame.size * 5 / 6
+        try expect(seen.isSuperset(of: [6, 7, 8]) && engine.frame.x > x && engine.frame.x - x <= driftLimit,
                    "高抛没有展翅、落地或惯性越界")
         app.render()
         try drag(to: CGPoint(x: 294, y: -670), horizontal: -60, rest: 0.01)
         try expect(app.display?.id == 3, "未切换到上方屏幕")
         let fromRight = engine.frame.x
         try settle(engine)
-        try expect(engine.frame.x < fromRight && fromRight - engine.frame.x <= engine.frame.size, "向左快甩方向错误")
+        try expect(engine.frame.x < fromRight && fromRight - engine.frame.x <= driftLimit, "向左快甩方向错误")
         app.render()
         let low = base.flip(base.displays[0].usable).maxY - engine.frame.size - 30
         try drag(to: CGPoint(x: 305, y: low), horizontal: 75, rest: 0.07)
@@ -433,33 +527,57 @@ extension SelfTest {
         try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
                    "释放位置没有包含最后一次位移")
         try advance(400)
-        try expect(abs(engine.frame.x - 440) < 1 && abs(engine.frame.y - floor + 128) < 1,
+        try expect(abs(engine.frame.x - 600) < 1 && abs(engine.frame.y - floor + 128) < 1,
                    "斜上甩未到达弧线顶点")
         facts["arc_apex"] = [engine.frame.x, engine.frame.y]
         try advance(401)
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 480) < 1 && engine.frame.y == floor,
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 800) < 1 && engine.frame.y == floor,
                    "斜甩落点错误")
         facts["arc_landing"] = [engine.frame.x, engine.frame.y]
         try settle(engine)
 
-        // Exercise real autonomous choices at simulated time. Each adoption
-        // has a different seed and may repeat a pose before showing all three.
+        // Separate autonomous choices from the single manual interruption.
+        // Hover, chasing and an invitation must never start on their own.
         var firstActivity: Int?
-        for i in 1...7200 {
-            try expect(engine.frame.next_ms > 0 && engine.step(250), "自主活动意外停表")
-            let frame = engine.frame
-            if i <= 1196 {
-                try expect(frame.action != 3 && abs(frame.x - 480) < 1 && frame.y == floor, "落稳后自行移动")
+        var autonomous = Set<UInt32>()
+        let washAt = 101
+        for i in 1...14400 {
+            if i == washAt {
+                app.trigger(.wash)
+                try expect(engine.frame.action == 22, "手动放稳后的安静期不能表演")
             }
-            if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
-                if firstActivity == nil { firstActivity = i * 250 }
+            try expect(engine.frame.next_ms > 0 && engine.step(125), "自主活动意外停表")
+            let frame = engine.frame
+            try expect(![17, 20, 21].contains(frame.action), "没有鼠标输入却发起了邀请或追逐")
+            if i <= 2392 {
+                try expect(frame.action != 3 && frame.action != 18 && abs(frame.x - 800) < 1 &&
+                           frame.y == floor, "落稳后自行移动")
+            }
+            if (22...26).contains(frame.action) && !(washAt..<washAt + 12).contains(i) {
+                if firstActivity == nil { firstActivity = i * 125 }
+                autonomous.insert(frame.action)
+                try observe(frame)
+            } else if (9...11).contains(frame.action) && !observedActions.contains(frame.action) {
+                if firstActivity == nil { firstActivity = i * 125 }
                 try observe(frame)
                 app.render()
                 try export(app.pet, Artwork.clips[Int(frame.action) - 1].id)
             }
-            if i >= 1196 && observedActions.isSuperset(of: [9, 10, 11]) { break }
+            if frame.action == 16 || frame.action == 19 {
+                if firstActivity == nil { firstActivity = i * 125 }
+                if frame.action == 16 && !observedActions.contains(16) {
+                    let menu = NSMenu()
+                    app.populate(menu, inMenuBar: false)
+                    try expect(menu.item(withTitle: "站起来") != nil, "趴下时无法手动站起")
+                }
+                try sampleLiveTile(app)
+            }
+            if i >= 2392 && autonomous.count == 5 && observedActions.isSuperset(of: [9, 10, 11]) &&
+                liveTiles.count == 40 { break }
         }
-        try expect(observedActions.isSuperset(of: [9, 10, 11]), "未观察到张望、拨星星和休息")
+        try expect(autonomous == Set(22...26), "未在静置时实际观察到五种自主表演")
+        facts["autonomous_performances"] = autonomous.sorted()
+        try expect(observedActions.isSuperset(of: [9, 10, 11, 16, 19]), "未观察到全部地面自主动作")
         facts["first_floor_activity_ms"] = firstActivity
 
         let high = try grab(450, 90)

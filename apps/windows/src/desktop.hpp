@@ -1,0 +1,147 @@
+#pragma once
+
+#include "interaction.hpp"
+#include "pet_core.h"
+#include <array>
+#include <optional>
+
+namespace pv {
+
+// A snapshot lives only until pv_windows has copied it. The monitor's work
+// area selects candidates, but clipping would change the window's anchor.
+class WindowSnapshot {
+    std::array<PvWindow, 256> entries_{};
+    std::uint32_t count_ = 0;
+
+public:
+    bool full() const { return count_ == entries_.size(); }
+    std::uint32_t count() const { return count_; }
+    const PvWindow* data() const { return count_ ? entries_.data() : nullptr; }
+
+    void add(std::uint64_t windowId, Area rect, Area work, Scale scale) {
+        if (full() || !windowId || rect.left >= rect.right || rect.top >= rect.bottom ||
+            rect.right <= work.left || rect.bottom <= work.top ||
+            rect.left >= work.right || rect.top >= work.bottom) return;
+        entries_[count_++] = {windowId, scale.points(rect.left), scale.points(rect.top),
+                              scale.points(rect.right), scale.points(rect.bottom)};
+    }
+};
+
+inline bool flying(unsigned action) { return action == 6 || action == 7; }
+
+inline Time earlier(Time a, Time b) { return a && b ? std::min(a, b) : a ? a : b; }
+
+// All sources use the same wrap-safe tick clock. An intervening wake for
+// another source must not restart an existing wait for the next tile.
+class Deadline {
+    Time start_ = 0;
+    Time delay_ = 0;
+
+public:
+    bool active() const { return delay_ != 0; }
+    bool due(Time now) const { return active() && now - start_ >= delay_; }
+    Time remaining(Time now) const {
+        if (!active()) return 0;
+        return due(now) ? 1 : delay_ - (now - start_);
+    }
+    void set(Time now, Time delay) { start_ = now; delay_ = delay; }
+    void frame(Time now, const PvFrame& before, const PvFrame& after) {
+        const bool pending = before.action == after.action && before.tile == after.tile &&
+                             after.next_ms && !due(now);
+        set(now, pending ? earlier(remaining(now), after.next_ms) : after.next_ms);
+    }
+};
+
+enum class PointerKind : std::uint32_t { Unavailable = 0, Nearby = 1, Far = 2 };
+
+struct PointerSample {
+    PointerKind kind = PointerKind::Unavailable;
+    Vector point{};
+};
+
+inline PointerSample nearby(Point p, Area work, Scale scale, const PvFrame& f) {
+    if (p.x < work.left || p.y < work.top || p.x >= work.right || p.y >= work.bottom)
+        return {};
+    const Vector v{scale.points(p.x), scale.points(p.y)};
+    const double dx = v.x - (f.x + f.size / 2), dy = v.y - (f.y + f.size / 2);
+    // A confirmed exit re-arms the next visit, without sharing a far position.
+    if (std::hypot(dx, dy) > 3 * f.size * 5 / 6) return {PointerKind::Far, {}};
+    return {PointerKind::Nearby, v};
+}
+
+// No pointer positions are kept here. The core's interval is measured from
+// the last sample. A late timer takes exactly one current sample, never a replay.
+class PointerWatch {
+    Deadline next_;
+    bool candidate_ = false;
+
+public:
+    Time remaining(Time now) const { return next_.remaining(now); }
+    template<class Session>
+    void clear(Session& core, PvFrame& frame) {
+        next_ = {};
+        if (!candidate_) return;
+        candidate_ = false;
+        core.pointer({});
+        frame = core.step(0);
+    }
+    template<class Session, class Read>
+    void update(Session& core, PvFrame& frame, Time now, bool allowed, Read read) {
+        const Time period = allowed ? core.pointerDelay() : 0;
+        if (!period) {
+            clear(core, frame);
+        } else if (!next_.active()) {
+            next_.set(now, period);
+        } else if (next_.due(now)) {
+            const auto point = read();
+            core.pointer(point);
+            frame = core.step(0);
+            next_.set(now, core.pointerDelay());
+            candidate_ = point.kind == PointerKind::Nearby && next_.active();
+        }
+    }
+};
+
+// Use the frame timer for all deadlines. A sleeping pet on a window still
+// needs geometry updates. A sleeping pet on the floor needs no timer at all.
+class WindowWatch {
+    static constexpr Time airMs = 96;
+    static constexpr Time supportedMs = 200;
+    Time sampled_ = 0;
+    bool fresh_ = false;
+
+public:
+    void invalidate() { fresh_ = false; }
+    void sampled(Time now) { sampled_ = now; fresh_ = true; }
+    bool due(Time now, unsigned action, bool supported) const {
+        if (!supported && !flying(action)) return false;
+        return !fresh_ || now - sampled_ >= (supported ? supportedMs : airMs);
+    }
+    Time delay(Time now, Time next, bool supported) const {
+        if (!supported) return next;
+        const Time elapsed = now - sampled_;
+        const Time poll = !fresh_ || elapsed >= supportedMs ? 1 : supportedMs - elapsed;
+        return next ? std::min(next, poll) : poll;
+    }
+
+    // In flight, refresh before crossing a ledge. On a ledge, advance the
+    // existing pose first. Time asleep must not become time spent falling
+    // when the window vanishes. Always read a fresh frame after a snapshot.
+    template<class Session, class Refresh>
+    PvFrame advance(Session& core, unsigned action, Time now, Time delta, Refresh refresh) {
+        if (delta && due(now, action, false)) {
+            refresh();
+            sampled(now);
+        }
+        auto frame = core.step(delta);
+        if (frame.adopted && due(now, frame.action, core.support() != 0)) {
+            refresh();
+            sampled(now);
+            frame = core.step(0);
+        }
+        if (!flying(frame.action) && !core.support()) invalidate();
+        return frame;
+    }
+};
+
+} // namespace pv

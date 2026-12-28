@@ -82,7 +82,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int count = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (!argv) return 2;
-    const bool testing = count >= 2 && lstrcmpW(argv[1], L"--self-test") == 0;
+    const bool testing = count >= 2 && (!lstrcmpW(argv[1], L"--self-test") || !lstrcmpW(argv[1], L"--smoke"));
     pv::fs::path output;
     if (testing && count == 3) output = argv[2];
     LocalFree(argv);

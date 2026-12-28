@@ -1,4 +1,5 @@
 #include "../src/app.hpp"
+#include "scenes.hpp"
 #include <bitset>
 #include <fstream>
 #include <set>
@@ -101,14 +102,25 @@ unsigned checkTiles(const Assets& assets) {
         }
         const bool peek = i >= starts[11] && i < starts[12];
         require(ink > (peek ? 280 : 800) && clear > 800, "missing or opaque atlas tile");
+        if (i >= starts[14] && i < starts[16]) {
+            require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
+                    "pointer visibility probe missed the body");
+        }
         ++checked;
+    }
+    for (int y = (rows - 1) * cell; y < rows * cell; ++y) {
+        const auto* blank = assets.atlas.data() + (y * columns + columns - 1) * cell;
+        require(std::all_of(blank, blank + cell, [](Pixel px) { return px.a == 0; }),
+                "reserved final tile is not transparent");
     }
     return checked;
 }
 
 struct Evidence {
     std::bitset<actionCount> actions;
+    test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
+    unsigned chaseTiles = 0, performanceTiles = 0;
     Time idle = 0, activity = 0;
     Vector apex{}, landing{};
     bool hidden = true;
@@ -140,8 +152,7 @@ struct SelfTest {
         require(evidence.hidden, "test exposed a window or tray icon");
         const auto& f = app.frame_;
         if (!f.adopted) return;
-        require(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
-                    f.tile < starts[f.action], "action/tile mismatch");
+        test::checkFrame(f);
         evidence.actions.set(f.action - 1);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
@@ -170,8 +181,24 @@ struct SelfTest {
         send(message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON,
              MAKELPARAM(absolute.x - app.origin_.x, absolute.y - app.origin_.y));
     }
+    void mouse(Point absolute) {
+        send(WM_MOUSEMOVE, 0, MAKELPARAM(absolute.x - app.origin_.x, absolute.y - app.origin_.y));
+    }
     Point center() const {
         return {app.origin_.x + app.sprite_.width() / 2, app.origin_.y + app.sprite_.height() / 2};
+    }
+    // Cropped and airborne poses can have a transparent tile center.
+    Point grip() {
+        const int n = app.sprite_.width();
+        for (int y = app.screen_.scale.pixels(36); y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                if (app.sprite_.pixels()[y * n + x].a < 220) continue;
+                const Point ink{app.origin_.x + x, app.origin_.y + y};
+                require(send(WM_NCHITTEST, 0, MAKELPARAM(ink.x, ink.y)) == HTCLIENT, "visible grip");
+                return ink;
+            }
+        }
+        throw std::runtime_error("no visible grip");
     }
     void tick(Time dt = 16) {
         app.testTime_ += dt;
@@ -182,10 +209,28 @@ struct SelfTest {
         require(app.frame_.action == action, "action timeout");
     }
     void adoption();
+    void hover();
     void gestures();
     void interaction();
     void falling();
     void play();
+    void windows();
+    void ledgeHighFive();
+    void chase();
+    void performances();
+    void perform(const test::Show& show);
+    void highFive();
+    void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
+    void drop(int x = test::dropX, int y = test::dropY);
+    void scene(const wchar_t* name, const WindowSnapshot& list);
+    const PvFrame& frame() const { return app.frame_; }
+    std::uint64_t support() const { return app.core_.support(); }
+    unsigned reads() const { return app.testReads_; }
+    Time delay() const { return app.nextWake(app.now()); }
+    Time pointerWake() const { return app.pointer_.remaining(app.now()); }
+    unsigned samples() const { return app.testSamples_; }
+    void target(Point point) { app.testPointer_ = point; }
+    void chaseImage() { capture(L"chase.png", app.sprite_); }
     void settings();
 };
 
@@ -201,7 +246,7 @@ void SelfTest::adoption() {
     require(app.frame_.adopted && app.panel_.view() == View::Hidden && app.core_.name() == L"小星团",
             "adopt nickname");
     require(!app.core_.namePet(false, L"重复") && app.core_.name() == L"小星团", "duplicate adoption");
-    waitFor(1);
+    waitFor(15);
     require(app.sprite_.width() == 96 && std::abs(app.frame_.y - 624) < .1, "first landing");
     capture(L"pet.png", app.sprite_);
     const auto style = GetWindowLongPtrW(app.pet_, GWL_EXSTYLE);
@@ -217,6 +262,31 @@ void SelfTest::adoption() {
     }
 }
 
+void SelfTest::hover() {
+    const auto body = center();
+    const auto mood = app.frame_.mood;
+    mouse(app.origin_);
+    require(!app.hover_.inside() && app.frame_.action == 15, "transparent hover");
+    mouse(body);
+    require(app.hover_.inside() && app.frame_.action == 17 && app.frame_.next_ms,
+            "pointer entry did not start hover");
+    tick(375);
+    require(app.frame_.action == 17 && app.frame_.tile > 111, "hover did not animate");
+    capture(L"hover.png", app.sprite_);
+    mouse({body.x + 1, body.y + 1});
+    tick(625);
+    mouse(body);
+    require(app.frame_.action != 17 && app.frame_.mood == mood && !app.feedback_ &&
+                !app.gesture_.held() && app.panel_.view() == View::Hidden, "hover became an interaction");
+    const auto before = samples();
+    send(WM_MOUSELEAVE);
+    require(!app.hover_.inside() && pointerWake() == 180 && delay() <= 180 && samples() == before,
+            "leave did not promptly re-arm the pointer clock");
+    mouse({body.x + 2, body.y});
+    require(app.frame_.action != 17, "immediate re-entry bypassed cooldown");
+    send(WM_MOUSELEAVE);
+}
+
 void SelfTest::gestures() {
     const auto start = center();
     const auto mood = app.frame_.mood;
@@ -227,6 +297,8 @@ void SelfTest::gestures() {
                 app.frame_.mood == mood && !app.feedback_, "press response without pat");
     pointer(WM_MOUSEMOVE, {start.x + 1, start.y + 1}, 15);
     pointer(WM_LBUTTONUP, start, 15);
+    mouse({start.x + 2, start.y});
+    require(!app.hover_.inside() && app.gesture_.waiting() && !pointerWake(), "pending click conflict");
     app.testTime_ += 450;
     send(WM_TIMER, clickTimer);
     require(!app.feedback_ && app.frame_.mood == mood, "pat fired before double-click deadline");
@@ -251,7 +323,7 @@ void SelfTest::gestures() {
     app.testTime_ += effectDuration;
     send(WM_TIMER, effectTimer);
     require(!app.feedback_, "feedback did not expire");
-    waitFor(1);
+    waitFor(15);
     pointer(WM_LBUTTONDOWN, start, 10);
     pointer(WM_LBUTTONUP, start, 30);
     send(WM_RBUTTONDOWN);
@@ -268,6 +340,8 @@ void SelfTest::interaction() {
     pointer(WM_LBUTTONUP, body, 20);
     require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting(),
             "double click must only open chat");
+    mouse({body.x - 2, body.y});
+    require(!app.hover_.inside() && !app.frame_.next_ms, "hover interrupted chat");
     for (int group = 0; group < 3; ++group) {
         std::set<std::wstring> lines;
         for (int i = 0; i < 4; ++i) {
@@ -277,8 +351,8 @@ void SelfTest::interaction() {
                 capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
                 // Only a stable chat pose should have no outstanding frame.
-                for (int n = 0; app.frame_.action > 2 && n < 120; ++n) tick();
-                require(app.frame_.action <= 2 && !app.frame_.next_ms, "chat should stop idle timer");
+                for (int n = 0; app.frame_.next_ms && n < 120; ++n) tick();
+                require(!app.frame_.next_ms, "chat should stop idle timer");
                 app.testTime_ += 360000;
                 evidence.idle = app.settleIdle();
                 require(evidence.idle == 360000 && !app.settleIdle(), "idle time counted incorrectly");
@@ -294,17 +368,33 @@ void SelfTest::interaction() {
     require(!app.panel_.window(), "explicit close");
     auto list = app.menu();
     const bool complete = GetMenuState(list, id(Command::Rename), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Walk), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Run), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Stand), MF_BYCOMMAND) != UINT(-1) &&
                           GetMenuState(list, id(Command::Find), MF_BYCOMMAND) != UINT(-1) &&
                           GetMenuState(list, id(Command::Exit), MF_BYCOMMAND) != UINT(-1);
     DestroyMenu(list);
     require(complete, "context menu commands");
     command(Command::Sit);
-    require(app.frame_.action == 2, "sit");
+    require(app.frame_.action == 15, "front sit");
+    tick(750);
+    capture(L"front.png", app.sprite_);
     command(Command::Stand);
     require(app.frame_.action == 1, "stand");
     command(Command::Walk);
     require(app.frame_.action == 3, "walk");
+    command(Command::Run);
+    const auto x = app.frame_.x;
+    tick(125);
+    require(app.frame_.action == 18 && std::abs(std::abs(app.frame_.x - x) - 25) < 1,
+            "manual run speed");
+    capture(L"run.png", app.sprite_);
+    const auto stationary = center();
+    mouse(stationary);
+    require(!app.hover_.inside() && app.frame_.action == 18, "running under mouse triggered hover");
     command(Command::Stand);
+    mouse(stationary);
+    require(!app.hover_.inside() && app.frame_.action == 1, "synthetic move after stopping");
 }
 
 void SelfTest::falling() {
@@ -320,27 +410,52 @@ void SelfTest::falling() {
         if (sign > 0) capture(L"glide.png", app.sprite_);
         waitFor(8);
         const double travel = (app.frame_.x - x) * sign;
-        require(travel > 0 && travel <= app.frame_.size * 5 / 6 + .1, "throw direction or limit");
-        waitFor(1);
+        require(travel > 0 && travel <= app.frame_.size * 25 / 6 + .1, "throw direction or limit");
+        waitFor(15);
     }
     // Sample real autonomous decisions, with extra simulated time for rare poses.
     const auto start = app.frame_.x;
-    const wchar_t* poses[]{L"look.png", L"starplay.png", L"rest.png"};
-    for (Time elapsed = 250; elapsed <= 1800000; elapsed += 250) {
-        const auto frame = app.core_.step(250);
-        require(frame.next_ms, "floor timer stopped unexpectedly");
+    std::bitset<actionCount> captured;
+    for (Time elapsed = 125; elapsed <= 3600000; elapsed += 125) {
+        const auto f = app.core_.step(125);
+        app.testTime_ += 125;
+        test::checkFrame(f);
+        require(f.next_ms, "floor timer stopped unexpectedly");
         if (elapsed <= 299000)
-            require(frame.action != 3 && frame.x == start && frame.y == 624, "walk within drag cooldown");
-        if (frame.action >= 9 && frame.action <= 11 && !evidence.actions.test(frame.action - 1)) {
-            if (!evidence.activity) evidence.activity = elapsed;
+            require(f.action != 3 && f.action != 18 && f.x == start && f.y == 624, "drag cooldown");
+        if (elapsed == 30000) {
             app.step();
-            observe();
-            capture(poses[frame.action - 9], app.sprite_);
+            command(Command::Roll);
+            require(frame().action == 24, "manual roll during drag cooldown");
+            continue;
         }
-        if (elapsed >= 299000 && evidence.actions.count() >= 11) break;
+        if (!evidence.activity && ((f.action >= 9 && f.action <= 11) || f.action == 16 ||
+                                   f.action == 19 || (f.action >= 22 && f.action <= 26)))
+            evidence.activity = elapsed;
+        const auto* file = f.action == 9 ? L"look.png" : f.action == 10 ? L"starplay.png" :
+                           f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
+                           f.action == 19 ? L"pounce.png" : nullptr;
+        if (file && !captured.test(f.action - 1)) {
+            if (f.tile >= starts[f.action - 1] + 3) {
+                app.step();
+                observe();
+                capture(file, app.sprite_);
+                captured.set(f.action - 1);
+                if (f.action == 9) {
+                    mouse(grip());
+                    require(frame().action == 17, "hover did not interrupt autonomous look");
+                    send(WM_MOUSELEAVE);
+                }
+                if (f.action == 16) {
+                    command(Command::Stand);
+                    require(app.frame_.action == 1, "stand from loaf");
+                }
+            }
+        }
+        if (elapsed >= 299000 && captured.count() == 5) break;
     }
     app.step();
-    require(evidence.actions.count() == 11, "missing original or autonomous actions");
+    require(captured.count() == 5, "missing autonomous actions");
     command(Command::Walk);
     require(app.frame_.action == 3, "manual walk during cooldown");
     pointer(WM_LBUTTONDOWN, center(), 10);
@@ -358,7 +473,7 @@ void SelfTest::falling() {
     }
     require(app.frame_.action == 8 && app.frame_.x == x && !app.gesture_.held(),
             "lost capture should stop inertia");
-    waitFor(1);
+    waitFor(15);
 }
 
 void SelfTest::play() {
@@ -368,22 +483,15 @@ void SelfTest::play() {
     command(Command::Find);
     const auto scale = app.screen_.scale;
     const auto grab = [&](int x, int y) {
-        const int n = app.sprite_.width();
-        for (int dy = scale.pixels(36); dy < n; ++dy) {
-            for (int dx = 0; dx < n; ++dx) {
-                if (app.sprite_.pixels()[dy * n + dx].a < 220) continue;
-                const Point ink{app.origin_.x + dx, app.origin_.y + dy};
-                require(send(WM_NCHITTEST, 0, MAKELPARAM(ink.x, ink.y)) == HTCLIENT, "visible grip");
-                pointer(WM_LBUTTONDOWN, ink, 1);
-                const Point target{scale.pixels(x) + dx, scale.pixels(y) + dy};
-                pointer(WM_MOUSEMOVE, target, 200);
-                require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
-                return target;
-            }
-        }
-        throw std::runtime_error("no visible grip");
+        const Point ink = grip();
+        const Point target{scale.pixels(x) + ink.x - app.origin_.x,
+                           scale.pixels(y) + ink.y - app.origin_.y};
+        pointer(WM_LBUTTONDOWN, ink, 1);
+        pointer(WM_MOUSEMOVE, target, 200);
+        require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
+        return target;
     };
-    const auto drop = [&](int x, int y) {
+    const auto dropAt = [&](int x, int y) {
         const auto point = grab(x, y);
         pointer(WM_LBUTTONUP, point, 80);
     };
@@ -395,19 +503,19 @@ void SelfTest::play() {
     require(app.frame_.action == 6 && app.origin_.x == 600 && app.origin_.y == 936, "release position");
     tick(400);
     evidence.apex = {app.frame_.x, app.frame_.y};
-    require(std::abs(evidence.apex.x - 440) < 1 && std::abs(evidence.apex.y - 496) < 1,
+    require(std::abs(evidence.apex.x - 600) < 1 && std::abs(evidence.apex.y - 496) < 1,
             "upward throw or DPI conversion");
     tick(401);
     evidence.landing = {app.frame_.x, app.frame_.y};
-    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 480) < 1 &&
+    require(app.frame_.action == 8 && std::abs(evidence.landing.x - 800) < 1 &&
                 evidence.landing.y == 624, "arc landing");
-    waitFor(1);
+    waitFor(15);
 
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
     require(app.frame_.x < 402 && app.frame_.y > 198, "downward throw lost vertical speed");
-    drop(400, 6);
+    dropAt(400, 6);
     tick(125);
     require(app.frame_.action == 14 && !app.origin_.y && app.frame_.next_ms, "ceiling attachment");
     tick(1150);
@@ -415,7 +523,7 @@ void SelfTest::play() {
     capture(L"hang.png", app.sprite_);
     for (bool right : {false, true}) {
         const int edge = right ? 1184 : 0;
-        drop(edge, 260);
+        dropAt(edge, 260);
         tick(750);
         require(app.frame_.action == 12 && app.frame_.facing_left == unsigned(right) &&
                     app.origin_.x == scale.pixels(edge) && app.frame_.next_ms, "peek orientation");
@@ -444,10 +552,267 @@ void SelfTest::play() {
     RECT bubble{};
     require(GetWindowRect(app.panel_.window(), &bubble) && bubble.top == app.sprite_.height(),
             "chat should open below a pet at the ceiling");
-    waitFor(1);
+    waitFor(15);
     require(GetWindowRect(app.panel_.window(), &bubble) && bubble.bottom == app.origin_.y &&
                 !app.frame_.next_ms, "chat should follow the fall and then stop its timer");
     click(Command::Dismiss);
+}
+
+void SelfTest::drop(int x, int y) {
+    const auto body = grip();
+    const Point release{test::scale.pixels(x) + body.x - app.origin_.x,
+                        test::scale.pixels(y) + body.y - app.origin_.y};
+    pointer(WM_LBUTTONDOWN, body, 1);
+    pointer(WM_MOUSEMOVE, release, 200);
+    require(app.gesture_.dragging(), "window test must drag from real ink");
+    pointer(WM_LBUTTONUP, release, 80);
+}
+
+void SelfTest::scene(const wchar_t* name, const WindowSnapshot& list) {
+    const auto area = app.screen_.work;
+    const auto scale = app.screen_.scale;
+    const int left = app.origin_.x - area.left, top = app.origin_.y - area.top;
+    const int side = app.sprite_.width();
+    Surface preview(area.width(), area.height());
+    {
+        auto image = preview.image();
+        g::Graphics graphics(&image);
+        graphics.Clear(g::Color(0, 0, 0, 0));
+        // Draw only our fixture rectangles and the DIB actually presented by
+        // App::render. Painting back to front makes the Z-order change visible.
+        for (auto n = list.count(); n; --n) {
+            const auto& rect = list.data()[n - 1];
+            const int x = scale.pixels(rect.left) - area.left;
+            const int y = scale.pixels(rect.top) - area.top;
+            const int w = scale.pixels(rect.right) - area.left - x;
+            const int h = scale.pixels(rect.bottom) - area.top - y;
+            const bool ledge = rect.id == test::ledgeId;
+            g::SolidBrush surface(ledge ? g::Color(255, 255, 248, 235) : g::Color(255, 239, 236, 250));
+            g::SolidBrush bar(ledge ? g::Color(255, 96, 64, 157) : g::Color(255, 62, 64, 105));
+            g::SolidBrush dot(g::Color(255, 255, 245, 217));
+            graphics.FillRectangle(&bar, x, y, w, h);
+            graphics.FillRectangle(&surface, x + 3, y + 45, w - 6, h - 48);
+            for (int i = 0; i < 3; ++i) graphics.FillEllipse(&dot, x + 20 + 24 * i, y + 16, 12, 12);
+        }
+        auto pet = app.sprite_.image();
+        graphics.DrawImage(&pet, left, top, side, side);
+    }
+    // A window behind the pet makes its antialiased outline fully opaque.
+    // Verify solid sprite pixels at the expected location in the composite;
+    // individual sprite exports still require both clear and soft alpha.
+    require(left >= 0 && top >= 0 && left + side <= preview.width() && top + side <= preview.height(),
+            "window preview outside work area");
+    int matched = 0;
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        const auto p = app.sprite_.pixels()[y * side + x];
+        const auto q = preview.pixels()[(top + y) * preview.width() + left + x];
+        if (p.a == 255 && !std::memcmp(&p, &q, sizeof(Pixel))) ++matched;
+    }
+    require(matched > side * side / 12, "missing pet in window preview");
+    savePng(preview, output / name, false);
+    ++evidence.pngs;
+}
+
+void SelfTest::windows() {
+    app.screen_ = {nullptr, test::work, test::scale};
+    command(Command::Find);
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    evidence.windows = test::windows(*this, list);
+    app.testWindows_ = nullptr;
+}
+
+void SelfTest::ledgeHighFive() {
+    // Wait for double-click disambiguation on a ledge. The paw must stay
+    // up until the click resolves, but the window beneath it can still move.
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    list.add(test::ledgeId, test::ledge, test::work, test::scale);
+    drop(test::dropX, -448);
+    perform(test::shows[0]);
+    tick(3000);
+    const auto raised = frame();
+    const auto point = grip();
+    pointer(WM_LBUTTONDOWN, point, 1);
+    pointer(WM_LBUTTONUP, point, 15);
+    require(raised.tile == 156 && app.pendingHighFive() && delay() && delay() <= 200,
+            "pending high-five disabled ledge checks");
+    list = {};
+    list.add(test::ledgeId, {-1170, -585, -135, -117}, test::work, test::scale);
+    tick(200);
+    tick(200);
+    require(support() == test::ledgeId && frame().x == raised.x + 80 &&
+                frame().y == raised.y - 30 && frame().tile == raised.tile, "pending hit lost its ledge");
+    app.testTime_ += 100;
+    send(WM_TIMER, clickTimer);
+    require(frame().tile == 157 && !app.feedback_, "ledge high-five did not complete");
+    command(Command::Find);
+    app.testWindows_ = nullptr;
+}
+
+void SelfTest::chase() {
+    app.testForeground_ = 1;
+    target({test::scale.pixels(-402), test::scale.pixels(-80)});
+    const auto initial = samples();
+    command(Command::Stand);
+    tick(360);
+    require(!pointerWake() && samples() == initial, "sampled while standing");
+    command(Command::Sit);
+    app.testButtons_ = true;
+    tick(180);
+    app.testButtons_ = false;
+    app.testForeground_ = 0;
+    tick(180);
+    require(samples() == initial, "read cursor with button down or inactive desktop");
+    app.testForeground_ = 1;
+    tick(180);
+    require(samples() == initial + 1 && pointerWake() == 60, "near pointer not sampled");
+    app.testForeground_ = 2;
+    tick(60);
+    require(samples() == initial + 1 && pointerWake() == 180, "foreground change retained a candidate");
+    send(WM_KILLFOCUS);
+    require(!pointerWake(), "lost focus retained a pointer deadline");
+    command(Command::Sit);
+    send(WM_RBUTTONDOWN);
+    require(!pointerWake(), "context menu retained a pointer deadline");
+    for (const auto mode : {Command::Pause, Command::Reduce, Command::Open}) {
+        command(mode);
+        require(!pointerWake() && !delay(), "quiet pointer wake");
+        tick(360);
+        require(samples() == initial + 1, "read pointer while quiet or in chat");
+        command(mode == Command::Pause ? Command::Resume :
+                mode == Command::Reduce ? Command::Normal : Command::Close);
+    }
+    send(WM_POWERBROADCAST, PBT_APMSUSPEND);
+    tick(360);
+    require(!delay() && samples() == initial + 1, "pointer during suspend");
+    send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
+
+    evidence.chaseTiles = test::chase(*this);
+    const auto before = samples();
+    tick(250);
+    const auto point = grip();
+    mouse(point);
+    require(!app.hover_.inside() && frame().action == 20, "jump over cursor fired hover");
+    pointer(WM_LBUTTONDOWN, point, 1);
+    const auto tile = frame().tile;
+    tick(125);
+    require(app.gesture_.held() && !delay() && frame().tile == tile, "press did not take over chase");
+    const Point moved{point.x - 65, point.y - 84};
+    pointer(WM_MOUSEMOVE, moved, 150);
+    require(app.gesture_.dragging() && frame().action == 5, "could not drag a jumping pet");
+    pointer(WM_LBUTTONUP, moved, 80);
+    require(!app.gesture_.waiting() && samples() == before && !app.feedback_, "drag became a pat");
+    app.testPointer_.reset();
+    app.testForeground_ = 0;
+    waitFor(15);
+}
+
+void SelfTest::perform(const test::Show& show) {
+    app.beginMenu();
+    const auto before = frame();
+    const auto count = samples();
+    command(Command::Stand); // An unrelated WM_COMMAND must not win the modal selection.
+    tick(4500);
+    require(!delay() && frame().action == before.action && frame().tile == before.tile &&
+                samples() == count, "menu did not pause native deadlines");
+
+    // Inspect only our own popup. Use the real ID returned by the submenu,
+    // then take the same path as TrackPopupMenuEx with TPM_RETURNCMD.
+    auto menu = app.menu();
+    int choice = 0;
+    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+        const auto submenu = GetSubMenu(menu, i);
+        if (!submenu) continue;
+        wchar_t label[48]{};
+        GetMenuStringW(menu, static_cast<UINT>(i), label, 48, MF_BYPOSITION);
+        if (std::wstring(label).find(L"表演") != 0 ||
+            GetMenuItemCount(submenu) != static_cast<int>(std::size(test::shows))) continue;
+        const int index = id(show.command) - id(Command::HighFive);
+        GetMenuStringW(submenu, static_cast<UINT>(index), label, 48, MF_BYPOSITION);
+        const auto state = GetMenuState(submenu, static_cast<UINT>(index), MF_BYPOSITION);
+        if (std::wstring(label) == show.label && !(state & (MF_GRAYED | MF_DISABLED)))
+            choice = static_cast<int>(GetMenuItemID(submenu, index));
+    }
+    DestroyMenu(menu);
+    require(choice == id(show.command), "missing or miswired performance submenu item");
+    app.endMenu(choice);
+    observe();
+}
+
+void SelfTest::highFive() {
+    const auto point = grip();
+    pointer(WM_LBUTTONDOWN, point, 10);
+    pointer(WM_LBUTTONUP, point, 20);
+    // The click landed before the invitation expired. Its double-click
+    // deadline is later, so a stale animation timer must not retract the paw.
+    tick(465);
+    require(app.pendingHighFive() && !delay() && !app.feedback_, "late high-five became a pat");
+    app.testTime_ += 20;
+    send(WM_TIMER, clickTimer);
+    require(frame().tile == 157 && !app.feedback_ && !app.gesture_.waiting(), "high-five click");
+}
+
+void SelfTest::performances() {
+    command(Command::Sit);
+    const auto point = center();
+    mouse(point);
+    require(frame().action == 17 && app.hover_.inside(), "no initial hover for invitation");
+    tick(1000);
+    require(frame().action == 15 && delay() && delay() <= 200, "long hover deadline");
+    tick(199);
+    require(frame().action != 21, "premature invitation");
+    tick(1);
+    require(frame().tile == 151 && !pointerWake(), "long hover did not invite a high-five");
+    tick(417);
+    require(frame().tile == 156, "missing raised paw");
+    const auto mood = frame().mood;
+    for (int i = 0; i < 2; ++i) {
+        pointer(WM_LBUTTONDOWN, point, 60);
+        pointer(WM_LBUTTONUP, point, 15);
+    }
+    send(WM_TIMER, clickTimer);
+    require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting() &&
+                frame().mood == mood, "double-click also committed a high-five");
+    click(Command::Dismiss);
+    tick(6500);
+    command(Command::Sit);
+    mouse({point.x + 1, point.y});
+    require(frame().action == 17, "normal hover blocked during invitation cooldown");
+    tick(1300);
+    require(frame().action != 21, "long hover invitation ignored its cooldown");
+    send(WM_MOUSELEAVE);
+    tick(39000);
+    command(Command::Sit);
+    mouse({point.x + 2, point.y});
+    tick(1200);
+    require(frame().action == 21, "invitation did not re-arm after a new visit");
+    send(WM_MOUSELEAVE);
+
+    evidence.performanceTiles = test::performances(*this);
+    perform(test::shows[0]);
+    tick(320);
+    require(frame().tile == 154, "expected a tap before the invitation");
+    const auto early = grip();
+    pointer(WM_LBUTTONDOWN, early, 10);
+    pointer(WM_LBUTTONUP, early, 20);
+    tick(485);
+    send(WM_TIMER, clickTimer);
+    require(frame().action == 4 && app.feedback_, "tap before the raised paw scored a high-five");
+    perform(test::shows[3]);
+    mouse(grip());
+    tick(300);
+    require(frame().action == 24 && !pointerWake(), "hover stole a manual roll");
+    perform(test::shows[1]);
+    require(frame().tile == 163, "could not switch performance");
+    for (const auto& show : test::shows) {
+        perform(show);
+        tick(500);
+        drop();
+        require(flying(frame().action) && !app.gesture_.waiting() && !app.feedback_,
+                "drag failed to take over a performance");
+        waitFor(15);
+    }
 }
 
 void SelfTest::settings() {
@@ -471,6 +836,8 @@ void SelfTest::settings() {
     require(app.origin_.x >= -1920 && app.origin_.x <= -156 && app.origin_.y == -156 &&
                 app.sprite_.width() == 156 && app.frame_.paused && app.frame_.reduced, "DPI recovery");
     capture(L"pet-150.png", app.sprite_);
+    mouse(center());
+    require(!app.hover_.inside() && !app.frame_.next_ms && !delay(), "quiet hover or floor wake");
     app.testTime_ += 361000;
     require(app.settleIdle() == 361000 && !app.settleIdle(), "pause clock");
     command(Command::Pat);
@@ -495,10 +862,15 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         app.start();
         SelfTest test{app, output, evidence};
         test.adoption();
+        test.hover();
         test.gestures();
         test.interaction();
         test.falling();
         test.play();
+        test.windows();
+        test.chase();
+        test.performances();
+        test.ledgeHighFive();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
@@ -526,6 +898,12 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
            << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs
            << R"(,"firstFloorActivityMs":)" << evidence.activity
+           << R"(,"windowLosses":)" << evidence.windows.losses
+           << R"(,"flightTicks":)" << evidence.windows.flightTicks
+           << R"(,"flightSamples":)" << evidence.windows.flightSamples
+           << R"(,"floorSamples":)" << evidence.windows.floorSamples
+           << R"(,"chaseTiles":)" << evidence.chaseTiles
+           << R"(,"performanceTiles":)" << evidence.performanceTiles
            << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
            << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
     require(report.good(), "test report");

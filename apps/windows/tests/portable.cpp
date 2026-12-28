@@ -1,4 +1,4 @@
-#include "../src/interaction.hpp"
+#include "../src/desktop.hpp"
 #include "../src/sprite.hpp"
 
 #include <array>
@@ -13,6 +13,72 @@ void checkPortable() {
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
     };
+    const Area desktop{-2400, -1080, -480, 0};
+    WindowSnapshot list;
+    check(!list.count() && !list.data(), "empty desktop clears support");
+    for (const Area bad : {Area{1, -300, 50, 0}, Area{-800, -1079, -800, 100},
+                           Area{-800, 0, -700, 30}, Area{-800, -1500, -600, -1080}}) {
+        list.add(1, bad, desktop, {144});
+    }
+    list.add(0, desktop, desktop, {144});
+    check(!list.count(), "invalid or out-of-monitor window");
+    constexpr std::uint64_t front = 0x1020304050607080ULL;
+    list.add(front, {-2700, -900, -1200, 300}, desktop, {144});
+    list.add(2, {-1800, -780, 300, -45}, desktop, {144});
+    check(list.count() == 2 && list.data()[0].id == front && list.data()[1].id == 2 &&
+              list.data()[0].left == -1800 && list.data()[0].top == -600 &&
+              list.data()[1].right == 200 && list.data()[0].bottom == 200,
+          "unclipped front-to-back geometry at 150 percent");
+    for (unsigned i = 3; i <= 300; ++i) list.add(i, desktop, desktop, {96});
+    check(list.full() && list.count() == 256 && list.data()[255].id == 256, "front 256 windows");
+
+    WindowWatch watch;
+    const Time epoch = 0xffffff90U;
+    check(watch.delay(epoch, 0, false) == 0 && watch.due(epoch, 6, false), "idle and first flight");
+    watch.sampled(epoch);
+    for (Time t = 0; t < 96; t += 16)
+        check(!watch.due(epoch + t, 6, false), "enumerated at frame rate");
+    check(watch.due(epoch + 96, 7, false), "glide refresh");
+    check(watch.delay(epoch, 0, true) == 200 && watch.delay(epoch, 42, true) == 42 &&
+              watch.delay(epoch + 150, 250, true) == 50 &&
+              !watch.due(epoch + 199, 15, true) && watch.due(epoch + 200, 16, true),
+          "support deadline, animation and clock wrap");
+    for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U,
+                            20U, 21U, 22U, 23U, 24U, 25U, 26U})
+        check(!watch.due(epoch + 5000, action, false), "floor must not enumerate");
+    watch.invalidate();
+    check(watch.due(epoch + 20, 1, true), "screen change needs fresh geometry");
+
+    PvFrame resting{};
+    resting.action = 15;
+    resting.tile = 95;
+    resting.next_ms = 250;
+    resting.size = 96;
+    resting.x = -800;
+    resting.y = -360;
+    const auto nearSample = nearby({-1308, -516}, desktop, {144}, resting);
+    check(nearSample.kind == PointerKind::Nearby && nearSample.point.x == -872 && nearSample.point.y == -344,
+          "logical pointer on negative monitor");
+    const auto farSample = nearby({-2200, -516}, desktop, {144}, resting);
+    const auto outside = nearby({-2500, -516}, desktop, {144}, resting);
+    check(farSample.kind == PointerKind::Far && outside.kind == PointerKind::Unavailable &&
+              farSample.point.x == 0 && farSample.point.y == 0 && outside.point.x == 0 && outside.point.y == 0,
+          "a same-display departure must be anonymous and distinct from unavailable");
+    Deadline animation;
+    animation.frame(epoch, {}, resting);
+    animation.frame(epoch + 180, resting, resting);
+    check(animation.remaining(epoch + 180) == 70, "pointer wake postponed idle frame");
+    PvFrame chase = resting;
+    chase.action = 20;
+    chase.tile = 135;
+    chase.next_ms = 42;
+    animation.frame(epoch + 245, resting, chase);
+    check(animation.remaining(epoch + 245) == 42, "old frame timer truncated chase wind-up");
+    watch.sampled(epoch);
+    check(watch.delay(epoch + 180, earlier(70, 60), true) == 20 &&
+              watch.delay(epoch + 180, earlier(70, 60), false) == 60 &&
+              earlier(0, 180) == 180 && !earlier(0, 0), "independent desktop deadlines");
+
     for (const Scale scale : {Scale{96}, Scale{120}, Scale{144}, Scale{192}, Scale{240}}) {
         for (int pixel = -3840; pixel <= 3840; ++pixel) {
             check(scale.pixels(scale.points(pixel)) == pixel, "negative monitor conversion");
@@ -31,6 +97,12 @@ void checkPortable() {
             }
         }
     }
+
+    Hover hover;
+    hover.ignore({-10, 30});
+    check(!hover.enter({-10, 30}) && !hover.leave(), "walked under stationary pointer");
+    check(hover.enter({-11, 30}) && !hover.enter({-12, 33}) && hover.inside(), "single hover");
+    check(hover.leave() && !hover.leave() && hover.enter({-12, 33}), "hover leave and reentry");
 
     Gesture gesture;
     for (auto ms : {250U, 500U, 900U, 2000U}) {

@@ -44,13 +44,14 @@ final class Artwork {
             let loop: Bool
         }
         let id, version, facing, hit: String
-        let schema, cell, columns, rows: Int
+        let schema, cell, columns, rows, baseline: Int
         let actions: [Action]
 
         @MainActor func validate() throws {
-            guard schema == 1, id == "H.starmoon", version == "0.2.0",
+            guard schema == 1, id == "H.starmoon", version == "0.3.0",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 12, actions.count == Artwork.clips.count else {
+                  cell == 256, columns == 8, rows == 28, baseline == 250,
+                  actions.count == Artwork.clips.count else {
                 throw PetError.invalidArt
             }
             for (index, action) in actions.sorted(by: { $0.code < $1.code }).enumerated() {
@@ -69,7 +70,13 @@ final class Artwork {
         ("h.glide", 34..<42, 24, true), ("land", 42..<47, 24, false),
         ("idle.look", 47..<55, 8, false), ("h.starplay", 55..<63, 8, false),
         ("idle.rest", 63..<71, 4, false), ("edge.peek", 71..<79, 4, true),
-        ("edge.climb", 79..<87, 12, true), ("edge.hang", 87..<95, 6, true)
+        ("edge.climb", 79..<87, 12, true), ("edge.hang", 87..<95, 6, true),
+        ("idle.front", 95..<103, 4, true), ("idle.loaf", 103..<111, 4, true),
+        ("touch.hover", 111..<119, 8, false), ("run.edge", 119..<127, 24, true),
+        ("h.pounce", 127..<135, 8, false), ("touch.chase", 135..<151, 24, false),
+        ("touch.highfive", 151..<163, 12, false), ("idle.wash", 163..<175, 8, false),
+        ("idle.yawn", 175..<187, 8, false), ("play.roll", 187..<199, 8, false),
+        ("h.flutter", 199..<211, 12, false), ("h.sneeze", 211..<223, 12, false)
     ]
     static let tileCount = clips.last!.tiles.upperBound
     let portrait: NSImage
@@ -90,6 +97,9 @@ final class Artwork {
                                           kCGImageSourceThumbnailMaxPixelSize: 600,
                                           kCGImageSourceShouldCacheImmediately: true]
         guard let atlasFile = source("atlas.png"),
+              let properties = CGImageSourceCopyPropertiesAtIndex(atlasFile, 0, nil) as? [CFString: Any],
+              properties[kCGImagePropertyPixelWidth] as? Int == manifest.cell * manifest.columns,
+              properties[kCGImagePropertyPixelHeight] as? Int == manifest.cell * manifest.rows,
               let sheet = CGImageSourceCreateImageAtIndex(atlasFile, 0, nil),
               sheet.width == manifest.cell * manifest.columns, sheet.height == manifest.cell * manifest.rows,
               let portraitFile = source("portrait.png"),
@@ -111,6 +121,11 @@ final class Artwork {
         return Int(frame.tile)
     }
 
+    func sourceCell(_ tile: Int) -> CGImage? {
+        let rect = CGRect(x: (tile % 8) * 256, y: (tile / 8) * 256, width: 256, height: 256)
+        return atlas.cropping(to: rect)
+    }
+
     func sprite(tile: Int, pixels: Int) -> Sprite? {
         guard (0..<Self.tileCount).contains(tile), (1...512).contains(pixels) else { return nil }
         if pixelSide != pixels {
@@ -118,8 +133,7 @@ final class Artwork {
             pixelSide = pixels
         }
         if let cached = sprites[tile] { return cached }
-        let rect = CGRect(x: (tile % 8) * 256, y: (tile / 8) * 256, width: 256, height: 256)
-        guard let cell = atlas.cropping(to: rect), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
+        guard let cell = sourceCell(tile), let sprite = Sprite(tile: cell, side: pixels) else { return nil }
         sprites[tile] = sprite
         return sprite
     }

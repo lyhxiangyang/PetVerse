@@ -7,6 +7,11 @@ final class DesktopController: NSObject, PetInput {
         let view: View
     }
 
+    struct PointerInput {
+        let buttonDown: () -> Bool
+        let location: () -> CGPoint?
+    }
+
     let engine: Engine
     let art: Artwork
     let pet = PetView()
@@ -14,11 +19,20 @@ final class DesktopController: NSObject, PetInput {
     let feedback = Feedback()
     let offscreen: Bool
     private let smoke: SmokeProbe?
+    private let readWindows: (CGRect) -> [PvWindow]
+    private let pointerInput: PointerInput?
+    private var pointerDeadline: TimeInterval?
+    private var sentPoint = false
+    private var trackingMenu = false
+    private var animationDeadline: TimeInterval?
+    private var lastSnapshot: TimeInterval?
+    private var trackingUntil: TimeInterval = 0
     private(set) var desktop: Desktop
     private(set) var display: Desktop.Display?
     private(set) var interaction: Surface<InteractionView>?
     private(set) var profile: Surface<ProfileCard>?
     private(set) var gesture = PetGesture()
+    private(set) var hoverPoint: CGPoint?
     private var menuBar: NSStatusItem?
     private var tick: Timer?
     private var singleClick: Timer?
@@ -31,24 +45,34 @@ final class DesktopController: NSObject, PetInput {
     private var stopped = false
     private var dormant: Bool { sleeping || inactiveSession || stopped || display == nil }
     var ticking: Bool { tick?.isValid == true }
-    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private var now: TimeInterval { engine.uptime() }
 
     /// The test harness supplies a synthetic desktop and never presents a surface.
-    init(engine: Engine, art: Artwork, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil) {
+    init(engine: Engine, art: Artwork, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
+         testPointer: PointerInput? = nil,
+         testWindows: ((CGRect) -> [PvWindow])? = nil) {
         self.engine = engine
         self.art = art
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
+        if offscreen || smoke != nil {
+            readWindows = testWindows ?? { _ in [] }
+            pointerInput = offscreen ? testPointer : nil
+        } else {
+            readWindows = { WindowSnapshot.current(in: $0) }
+            pointerInput = PointerInput(buttonDown: { NSEvent.pressedMouseButtons != 0 },
+                                        location: { NSEvent.mouseLocation })
+        }
         desktop = testDesktop ?? .current()
         super.init()
         pet.input = self
         pet.setAccessibilityLabel(engine.name)
         if let smoke {
             pet.onDraw = { smoke.draws += 1 }
+            panel.ignoresMouseEvents = true
             if smoke.active {
                 panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)
-                panel.ignoresMouseEvents = true
                 panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             }
         }
@@ -80,6 +104,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func updateDisplays(_ replacement: Desktop, recover: Bool = false) {
+        resetPointer()
         let previous = display?.id
         let wanted = recover ? nil : previous
         let next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
@@ -94,6 +119,8 @@ final class DesktopController: NSObject, PetInput {
         if engine.frame.hasPet && (recover || (previous != nil && previous != next.id)) {
             engine.send(.recover)
         }
+        // A Space or display change can invalidate a support while next_ms is 0.
+        lastSnapshot = nil
         if let profile {
             let frame = profile.panel.frame
             if !desktop.displays.contains(where: { $0.usable.contains(frame) }) {
@@ -103,10 +130,15 @@ final class DesktopController: NSObject, PetInput {
         render()
     }
 
-    /// Render only changed pose/scale/position. The core alone decides whether
-    /// another wakeup is needed. Retain an existing animation timer during drags.
-    func render(keepClock: Bool = false) {
+    /// Render only changed pose/scale/position. Retain the animation timer during drags.
+    func render(keepClock: Bool = false, advancedAt: TimeInterval? = nil) {
         guard !dormant, engine.frame.hasPet else { stopClock(); return }
+        if windowInterval != nil {
+            if lastSnapshot == nil { refreshWindows() }
+        } else {
+            lastSnapshot = nil
+            trackingUntil = 0
+        }
         let state = engine.frame
         var target = desktop.flip(state.rect)
         if smoke?.active == true {
@@ -116,6 +148,7 @@ final class DesktopController: NSObject, PetInput {
         }
         target.origin.x.round()
         target.origin.y.round()
+        let moved = target != panel.frame
         if target.size != panel.frame.size {
             panel.setFrame(target, display: false)
         } else if target.origin != panel.frame.origin {
@@ -127,13 +160,17 @@ final class DesktopController: NSObject, PetInput {
             if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
             pet.display(sprite: sprite, left: state.facing_left != 0)
         }
+        // The ears move away from a stationary pointer while looking up.
+        // Only real pointer or panel movement can change that initial hit.
+        if moved { endHover() }
+        pet.awaitingHighFive = state.awaitingHighFive
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
         }
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
-        if !keepClock || !ticking { startClock() }
+        if !keepClock || !ticking { startClock(advancedAt: advancedAt) }
     }
 
     private func stopClock() {
@@ -143,12 +180,54 @@ final class DesktopController: NSObject, PetInput {
 
     private var canAnimate: Bool { smoke?.active == true || panel.occlusionState.contains(.visible) }
 
-    private func startClock() {
+    // Resolve a tap against the pose that was clicked, even at either end
+    // of the invitation. Ledge samples can still interrupt a pending tap.
+    private var resolvingHighFive: Bool { gesture.deadline != nil && engine.frame.action == 21 }
+
+    // Share one wakeup with animation. Flat ground adds no timer. While riding
+    // a window, briefly sample faster after it actually moved under the pet.
+    private var windowInterval: TimeInterval? {
+        if engine.frame.flying { return 0.1 }
+        guard engine.support != 0 else { return nil }
+        return now < trackingUntil ? 0.1 : 0.25
+    }
+
+    private func refreshWindows() {
+        guard !dormant, let display else { return }
+        let previous = engine.frame.rect
+        let pending = resolvingHighFive
+        engine.windows(readWindows(desktop.flip(display.usable)))
+        lastSnapshot = now
+        if pending && engine.frame.flying { cancelGesture() }
+        if engine.support != 0 && previous != engine.frame.rect {
+            trackingUntil = now + 0.5
+            resetPointer()
+        }
+    }
+
+    // All three deadlines are independent. A nearby pointer must not restart
+    // a slow animation or defer a support check, and vice versa.
+    var nextWake: TimeInterval? {
+        guard !dormant, engine.frame.hasPet, !gesture.isDown || gesture.dragging else { return nil }
+        var deadline = min(animationDeadline ?? .infinity, pointerDeadline ?? .infinity)
+        if let interval = windowInterval, let lastSnapshot {
+            deadline = min(deadline, lastSnapshot + interval)
+        }
+        return deadline.isFinite ? max(0.001, deadline - now) : nil
+    }
+
+    private func startClock(advancedAt: TimeInterval? = nil) {
         stopClock()
-        guard !offscreen, !dormant, engine.frame.hasPet, engine.frame.next_ms > 0,
-              !gesture.isDown || gesture.dragging, canAnimate else { return }
-        lastStep = now
-        let interval = Double(engine.frame.next_ms) / 1000
+        lastStep = advancedAt ?? now
+        if advancedAt == nil { animationDeadline = nil }
+        if engine.frame.next_ms == 0 || resolvingHighFive {
+            animationDeadline = nil
+        } else {
+            let next = lastStep + Double(engine.frame.next_ms) / 1000
+            animationDeadline = min(animationDeadline ?? .infinity, next)
+        }
+        schedulePointer(at: lastStep)
+        guard !offscreen, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: nil, repeats: false)
         timer.tolerance = interval >= 0.2 ? 0.015 : 0.001
@@ -158,20 +237,125 @@ final class DesktopController: NSObject, PetInput {
 
     @objc private func advance() {
         tick = nil
-        guard !dormant, canAnimate else { return }
+        guard !dormant, canAnimate else { resetPointer(); return }
         smoke?.advances += 1
-        let dt = max(0, min((now - lastStep) * 1000, Double(UInt32.max)))
-        engine.step(UInt32(dt.rounded()))
-        render()
+        advanceFrame()
+    }
+
+    func advanceFrame() {
+        guard nextWake != nil else { return }
+        let time = now
+        let prior = engine.frame
+        let dt = max(0, min((time - lastStep) * 1000, Double(UInt32.max)))
+        // Update airborne obstacles before crossing the ledge. On a support,
+        // advance the old pose first so a newly triggered fall starts at t=0.
+        let due = windowInterval.map { time + 0.0005 >= (lastSnapshot ?? 0) + $0 } ?? false
+        let pointerDue = time + 0.0005 >= (pointerDeadline ?? .infinity)
+        let airborne = engine.frame.flying
+        if due && airborne { refreshWindows() }
+        if (engine.frame.next_ms > 0 && !resolvingHighFive) || pointerDue {
+            guard engine.step(UInt32(dt.rounded())) else { stopClock(); return }
+        }
+        if due && !airborne { refreshWindows() }
+        if pointerDue && pointerDeadline != nil { samplePointer() }
+        if time + 0.0005 >= (animationDeadline ?? .infinity) ||
+            prior.action != engine.frame.action || prior.tile != engine.frame.tile {
+            animationDeadline = nil
+        }
+        render(advancedAt: time)
+    }
+
+    // MARK: Nearby movement
+
+    private var pointerAllowed: Bool {
+        guard let pointerInput, !dormant, !trackingMenu, profile == nil, interaction == nil,
+              hoverPoint == nil, !gesture.isDown, gesture.deadline == nil,
+              engine.pointerDelay != 0 else { return false }
+        // The pet never needs to activate its application. Visibility in the
+        // current Space matters, as do buttons held outside the pet panel.
+        guard offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace &&
+                            !NSApp.isHidden && NSApp.modalWindow == nil) else { return false }
+        return !pointerInput.buttonDown()
+    }
+
+    private func schedulePointer(at time: TimeInterval) {
+        guard pointerAllowed else { clearCandidate(); return }
+        // The core supplies a full interval after the last observation.
+        if pointerDeadline == nil {
+            pointerDeadline = time + Double(engine.pointerDelay) / 1000
+        }
+    }
+
+    private func samplePointer() {
+        pointerDeadline = nil
+        guard pointerAllowed, let display, let point = pointerInput?.location(),
+              display.usable.contains(point) else { clearCandidate(); return }
+        let current = desktop.flip(point)
+        let rect = engine.frame.rect
+        // Inside the sprite frame the local view owns hover/click semantics.
+        // Sampling a clear corner must not turn it into a chase target.
+        guard !rect.contains(current) else { clearCandidate(); return }
+        guard hypot(current.x - rect.midX, current.y - rect.midY) <= 3 * rect.width * 5 / 6 else {
+            // Even the first observation after a cooldown can be a real exit.
+            // Convey that fact without passing the distant coordinates.
+            engine.pointer(.far)
+            sentPoint = false
+            return
+        }
+        engine.pointer(.nearby(current))
+        sentPoint = engine.pointerDelay != 0
+    }
+
+    private func clearCandidate() {
+        pointerDeadline = nil
+        if sentPoint { engine.pointer(.unavailable); sentPoint = false }
+    }
+
+    @objc private func resetPointer() {
+        clearCandidate()
+        endHover()
+    }
+
+    func trackMenu(_ open: Bool) {
+        trackingMenu = open
+        if open { resetPointer() }
     }
 
     // MARK: Gestures
+
+    private func endHover() {
+        guard hoverPoint != nil else { return }
+        hoverPoint = nil
+        engine.send(.pointerLeave)
+    }
+
+    private func mouseMoved(to screenPoint: CGPoint) {
+        guard hoverPoint != screenPoint else { return }
+        let local = pet.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+        guard !gesture.isDown, gesture.deadline == nil, interaction == nil, profile == nil,
+              !trackingMenu, engine.frame.action != 20,
+              engine.frame.paused == 0, engine.frame.reduced == 0, pet.containsBody(local) else {
+            endHover()
+            return
+        }
+        let entering = hoverPoint == nil
+        hoverPoint = screenPoint
+        guard entering else { return }
+        clearCandidate()
+        let previous = engine.frame.action
+        engine.send(.pointerEnter)
+        if engine.frame.action != previous { render() }
+    }
 
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint) {
         guard !dormant, engine.frame.hasPet else { return }
         let point = desktop.flip(screenPoint)
         switch event.type {
+        case .mouseMoved: mouseMoved(to: screenPoint)
+        case .mouseExited:
+            if hoverPoint != screenPoint { endHover() }
         case .leftMouseDown:
+            resetPointer()
             if gesture.isDown { cancelGesture() }
             singleClick?.invalidate()
             singleClick = nil
@@ -228,12 +412,14 @@ final class DesktopController: NSObject, PetInput {
             engine.drag(to: origin)
             render(keepClock: continuing)
         case .release(let velocity):
+            refreshWindows()
             engine.release(velocity: velocity)
             render()
         }
     }
 
     func cancelGesture() {
+        resetPointer()
         captureCheck?.invalidate()
         captureCheck = nil
         releaseFlash?.invalidate()
@@ -241,11 +427,12 @@ final class DesktopController: NSObject, PetInput {
         singleClick?.invalidate()
         singleClick = nil
         pet.pressed = false
-        let wasDown = gesture.isDown
+        let resumeClock = gesture.isDown || resolvingHighFive
         if gesture.cancel() {
+            refreshWindows()
             engine.cancelDrag()
             render()
-        } else if wasDown {
+        } else if resumeClock {
             startClock()
         }
     }
@@ -291,14 +478,26 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func trigger(_ event: PetEvent) {
+        resetPointer()
         if event == .recover {
             closeInteraction()
             updateDisplays(offscreen ? desktop : .current(), recover: true)
             return
         }
+        let highFive = engine.frame.awaitingHighFive
         engine.send(event)
         render()
-        if event == .pat { sparkle(heart: true) }
+        if event == .pat && !highFive { sparkle(heart: true) }
+    }
+
+    func activatePet() {
+        guard !dormant, !gesture.isDown else { return }
+        if engine.frame.awaitingHighFive {
+            cancelGesture()
+            trigger(.pat)
+        } else {
+            showInteraction()
+        }
     }
 
     private func sparkle(heart: Bool) {
@@ -419,7 +618,11 @@ final class DesktopController: NSObject, PetInput {
                            name: NSWindow.didChangeOcclusionStateNotification, object: panel)
         system.addObserver(self, selector: #selector(backingChanged),
                            name: NSWindow.didChangeBackingPropertiesNotification, object: panel)
+        system.addObserver(self, selector: #selector(resetPointer),
+                           name: NSApplication.didResignActiveNotification, object: nil)
         let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(resetPointer),
+                              name: NSWorkspace.didActivateApplicationNotification, object: nil)
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
@@ -428,7 +631,7 @@ final class DesktopController: NSObject, PetInput {
         }
     }
 
-    @objc private func refreshDisplays() { updateDisplays(.current()) }
+    @objc private func refreshDisplays() { updateDisplays(offscreen ? desktop : .current()) }
 
     @objc private func backingChanged() { render(keepClock: true) }
 
@@ -436,6 +639,7 @@ final class DesktopController: NSObject, PetInput {
         if canAnimate {
             startClock()
         } else {
+            resetPointer()
             stopClock()
             feedback.stop()
         }
@@ -449,7 +653,7 @@ final class DesktopController: NSObject, PetInput {
         panel.orderOut(nil)
     }
 
-    @objc private func environmentChanged(_ note: Notification) {
+    @objc func environmentChanged(_ note: Notification) {
         switch note.name {
         case NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification: sleeping = true
         case NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification: sleeping = false

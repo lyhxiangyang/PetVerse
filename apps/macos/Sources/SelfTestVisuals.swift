@@ -34,6 +34,62 @@ extension SelfTest {
         try write(capture(view, dark: dark), name)
     }
 
+    /// No tile selection here. The running core chooses a pose, the controller
+    /// renders it, and the test retains the first actual drawing of each tile.
+    private func capturePose(_ app: DesktopController) throws -> NSBitmapImageRep {
+        let frame = app.engine.frame
+        try observe(frame)
+        let pixels = Int((frame.size * app.panel.backingScaleFactor).rounded())
+        try expect(app.pet.sprite === art.sprite(tile: Int(frame.tile), pixels: pixels) &&
+                   app.pet.facingLeft == (frame.facing_left != 0), "实际绘制与引擎帧不一致")
+        return try capture(app.pet)
+    }
+
+    func sampleLiveTile(_ app: DesktopController, rendered: Bool = false) throws {
+        let frame = app.engine.frame
+        let tile = Int(frame.tile)
+        guard liveTiles[tile] == nil else { return }
+        try expect((15...20).contains(frame.action), "新动作意外中断")
+        if !rendered { app.render() }
+        let image = try capturePose(app)
+        liveTiles[tile] = try require(image.cgImage, "实际动作绘制失败")
+        let clip = Artwork.clips[Int(frame.action) - 1]
+        let pose = frame.action == 20 ? 8 : 3
+        if tile == clip.tiles.lowerBound + pose { try write(image, clip.id) }
+    }
+
+    func samplePerformance(_ app: DesktopController) throws {
+        let frame = app.engine.frame
+        let tile = Int(frame.tile)
+        guard performanceTiles[tile] == nil else { return }
+        try expect((21...26).contains(frame.action) && frame.size == 96, "表演中断或尺寸不对")
+        let image = try capturePose(app)
+        performanceTiles[tile] = try require(image.cgImage, "无法导出表演姿势")
+        let clip = Artwork.clips[Int(frame.action) - 1]
+        if tile == clip.tiles.lowerBound + (frame.action == 21 ? 5 : 6) {
+            try write(image, clip.id)
+        }
+    }
+
+    private func exportGrid(_ images: [Int: CGImage], _ range: Range<Int>, columns: Int, name: String) throws {
+        let rows = range.count / columns
+        let sheet = try bitmap(CGSize(width: columns * 108, height: rows * 108))
+        let context = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制实际动作预览")
+        for (index, tile) in range.enumerated() {
+            let image = try require(images[tile], "未实际播放图块 \(tile)")
+            let origin = CGPoint(x: index % columns * 108 + 6, y: (rows - 1 - index / columns) * 108 + 6)
+            context.cgContext.draw(image, in: CGRect(origin: origin, size: CGSize(width: 96, height: 96)))
+        }
+        try write(sheet, name)
+    }
+
+    func exportLiveTiles() throws {
+        try exportGrid(liveTiles, 95..<151, columns: 8, name: "live-actions")
+        try exportGrid(performanceTiles, 151..<223, columns: 12, name: "performances")
+        facts["live_tiles"] = liveTiles.keys.sorted()
+        facts["performance_tiles"] = performanceTiles.keys.sorted()
+    }
+
     func exportScene(_ bubble: InteractionView, pet: PetView) throws {
         let speech = try require(capture(bubble).cgImage, "互动视图绘制失败")
         let animal = try require(capture(pet).cgImage, "宠物视图绘制失败")
@@ -45,12 +101,48 @@ extension SelfTest {
         try write(canvas, "interaction-with-pet")
     }
 
+    /// A schematic of the simulated ledges with the actual rendered pose.
+    func exportWindow(_ pet: PetView, frame: PvFrame, windows: [PvWindow], reference: CGRect, name: String) throws {
+        let animal = try require(capture(pet).cgImage, "窗口场景桌宠绘制失败")
+        let canvas = try bitmap(CGSize(width: 600, height: 360))
+        let context = try require(NSGraphicsContext(bitmapImageRep: canvas), "窗口场景预览失败")
+        let cg = context.cgContext
+        func local(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX - reference.minX + 54, y: 210 - (rect.maxY - reference.minY),
+                   width: rect.width, height: rect.height)
+        }
+        cg.setFillColor(NSColor(hex: 0xF1ECFA).cgColor)
+        cg.fill(CGRect(origin: .zero, size: canvas.size))
+        for (index, window) in windows.reversed().enumerated() {
+            let rect = local(CGRect(x: window.left, y: window.top, width: window.right - window.left,
+                                    height: window.bottom - window.top))
+            let outline = CGPath(roundedRect: rect, cornerWidth: 12, cornerHeight: 12, transform: nil)
+            cg.addPath(outline)
+            cg.setFillColor(NSColor(hex: index == 0 ? 0xFFFDF7 : 0xEEEFFA).cgColor)
+            cg.setStrokeColor(NSColor(hex: 0x9283B4).cgColor)
+            cg.drawPath(using: .fillStroke)
+            for (i, color) in [0xDE797E, 0xF4BA59, 0x6EBE99].enumerated() {
+                cg.setFillColor(NSColor(hex: color).cgColor)
+                cg.fillEllipse(in: CGRect(x: rect.minX + 15 + CGFloat(i * 18), y: rect.maxY - 22,
+                                          width: 10, height: 10))
+            }
+        }
+        cg.draw(animal, in: local(frame.rect))
+        try write(canvas, name)
+    }
+
     func testSprites() throws {
         var unknown = PvFrame()
         unknown.action = 99
-        unknown.tile = 94
+        unknown.tile = 222
         try expect(Artwork.tile(for: unknown) == 0, "未知帧未回退到待机")
-        try expect(art.sprite(tile: 95, pixels: 96) == nil, "空白图格不可用于动画")
+        try expect(art.sprite(tile: 223, pixels: 96) == nil, "空白图格不可用于动画")
+        try expect(art.sprite(tile: 222, pixels: 513) == nil, "异常缩放越过位图尺寸上限")
+        let lastCell = try require(art.sourceCell(223), "图集末格缺失")
+        let padding = try require(Sprite(tile: lastCell, side: 256), "图集末格解码失败")
+        try expect((0..<256).allSatisfy { y in
+            (0..<256).allSatisfy { padding.alpha(column: $0, row: y) == 0 }
+        }, "图集末格不是完全透明的")
         let sheet = try bitmap(CGSize(width: Artwork.clips.count * 118, height: 240))
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
@@ -96,7 +188,7 @@ extension SelfTest {
             }
         }
         try write(sheet, "actions")
-        try expect(checked.count == 95, "图集帧数错误")
+        try expect(checked.count == 223, "图集帧数错误")
         facts["atlas_frames"] = checked.count
         facts["sizes_pt"] = [96, 104]
         facts["render_scales"] = [1, 2]
@@ -159,10 +251,11 @@ extension SelfTest {
         }
         facts["windowserver_control_samples"] = points.count
         let scale = upper.backingScaleFactor
-        let sprite = try require(art.sprite(tile: 0, pixels: Int(96 * scale)), "命中检测图块缺失")
         var transparent = 0
         var opaque = 0
-        for left in [false, true] {
+        let poses = [0, 114, 156, 193].flatMap { [($0, false), ($0, true)] }
+        for (tile, left) in poses {
+            let sprite = try require(art.sprite(tile: tile, pixels: Int(96 * scale)), "命中检测图块缺失")
             pet.display(sprite: sprite, left: left)
             upper.display()
             if !upper.isVisible { upper.orderFrontRegardless() }
@@ -176,7 +269,7 @@ extension SelfTest {
                     let owner = actual == upper.windowNumber ? "桌宠" : (actual == lower.windowNumber ?
                         "下层自有窗口" : (actual == 0 ? "未命中任何窗口" : "未命中自有窗口"))
                     try expect(actual == (body ? upper : lower).windowNumber,
-                               "\(body ? "身体" : "透明区")意外命中结果为\(owner)，样本 \(i)，镜像 \(left)")
+                               "\(body ? "身体" : "透明区")意外命中结果为\(owner)，帧 \(tile)，样本 \(i)，镜像 \(left)")
                     if body { opaque += 1 } else { transparent += 1 }
                 }
             }
@@ -186,7 +279,7 @@ extension SelfTest {
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
         var compared = 0
-        for tile in [0] + Array(71..<Artwork.tileCount) {
+        for tile in 0..<Artwork.tileCount {
             let retina = try require(art.sprite(tile: tile, pixels: 192), "2x 图块缺失")
             for left in [false, true] {
                 pet.display(sprite: retina, left: left)

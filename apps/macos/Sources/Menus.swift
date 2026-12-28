@@ -22,11 +22,16 @@ extension DesktopController: NSMenuDelegate {
         populate(menu, inMenuBar: true)
     }
 
+    func menuWillOpen(_ menu: NSMenu) { trackMenu(true) }
+    func menuDidClose(_ menu: NSMenu) { trackMenu(false) }
+
     func showContextMenu(_ event: NSEvent) {
         cancelGesture()
         guard !offscreen else { return }
         let menu = NSMenu()
         populate(menu, inMenuBar: false)
+        trackMenu(true)
+        defer { trackMenu(false) }
         NSMenu.popUpContextMenu(menu, with: event, for: pet)
     }
 
@@ -51,9 +56,25 @@ extension DesktopController: NSMenuDelegate {
         } else {
             if inMenuBar { item("找回龙猫", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right")
-            item("摸摸头", .event(.pat), symbol: "heart")
+            item(state.awaitingHighFive ? "回应击掌" : "摸摸头", .event(.pat),
+                 symbol: state.awaitingHighFive ? "hand.raised" : "heart")
+            let show = NSMenuItem(title: "表演", action: nil, keyEquivalent: "")
+            show.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+            show.isEnabled = interaction == nil && !(5...7).contains(state.action) &&
+                !(12...14).contains(state.action)
+            let acts = NSMenu(title: "表演")
+            acts.autoenablesItems = false
+            item("击掌", .event(.highFive), parent: acts)
+            item("洗脸", .event(.wash), parent: acts)
+            item("伸懒腰", .event(.stretch), parent: acts)
+            item("打滚", .event(.roll), parent: acts)
+            item("扇翅膀", .event(.flutter), parent: acts)
+            item("星星喷嚏", .event(.sneeze), parent: acts)
+            show.submenu = acts
+            menu.addItem(show)
             item("走几步", .event(.walk), symbol: "pawprint")
-            if state.action == 2 {
+            item("小跑几步", .event(.run), symbol: "figure.run")
+            if state.idle && state.action != 1 {
                 item("站起来", .event(.stand), symbol: "arrow.up")
             } else {
                 item("坐下", .event(.sit), symbol: "arrow.down")

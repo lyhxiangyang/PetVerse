@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "id": "H.starmoon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "cell": 256,
   "columns": 8,
-  "rows": 12,
+  "rows": 28,
   "actions": [
     {
       "id": "idle.stand",
@@ -117,6 +117,102 @@
       "count": 8,
       "fps": 6,
       "loop": true
+    },
+    {
+      "id": "idle.front",
+      "code": 15,
+      "start": 95,
+      "count": 8,
+      "fps": 4,
+      "loop": true
+    },
+    {
+      "id": "idle.loaf",
+      "code": 16,
+      "start": 103,
+      "count": 8,
+      "fps": 4,
+      "loop": true
+    },
+    {
+      "id": "touch.hover",
+      "code": 17,
+      "start": 111,
+      "count": 8,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "run.edge",
+      "code": 18,
+      "start": 119,
+      "count": 8,
+      "fps": 24,
+      "loop": true
+    },
+    {
+      "id": "h.pounce",
+      "code": 19,
+      "start": 127,
+      "count": 8,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "touch.chase",
+      "code": 20,
+      "start": 135,
+      "count": 16,
+      "fps": 24,
+      "loop": false
+    },
+    {
+      "id": "touch.highfive",
+      "code": 21,
+      "start": 151,
+      "count": 12,
+      "fps": 12,
+      "loop": false
+    },
+    {
+      "id": "idle.wash",
+      "code": 22,
+      "start": 163,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "idle.yawn",
+      "code": 23,
+      "start": 175,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "play.roll",
+      "code": 24,
+      "start": 187,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "h.flutter",
+      "code": 25,
+      "start": 199,
+      "count": 12,
+      "fps": 12,
+      "loop": false
+    },
+    {
+      "id": "h.sneeze",
+      "code": 26,
+      "start": 211,
+      "count": 12,
+      "fps": 12,
+      "loop": false
     }
   ],
   "facing": "right",
@@ -127,7 +223,7 @@
     "land": 350
   },
   "sha256": {
-    "atlas.png": "65b2a7c5a45c66fc013d34cedf9d56f85ae1a35ede9d2c761acf4402403f092c",
+    "atlas.png": "c88a9c992ee05423efd91cb1f919c783074faacb34fb2021150f655b4c680b79",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }

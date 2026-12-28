@@ -3,9 +3,12 @@
 mod action;
 mod pet;
 mod physics;
+mod pointer;
+mod routine;
 mod store;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -15,6 +18,7 @@ use action::Action;
 use pet::Pet;
 use physics::Bounds;
 use store::{Store, nickname};
+use windows::{MAX_WINDOWS, PvWindow, Windows};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,6 +40,7 @@ struct Session {
     store: Store,
     pet: Option<Pet>,
     area: Option<Bounds>,
+    pending_windows: Windows,
 }
 
 impl Session {
@@ -49,6 +54,7 @@ impl Session {
             store,
             pet,
             area: None,
+            pending_windows: Windows::default(),
         })
     }
 
@@ -56,7 +62,7 @@ impl Session {
         let Some(pet) = self.pet.as_mut() else { return };
         match kind {
             1 => {
-                if pet.gesture(Action::Pat) && pet.reward_due() {
+                if pet.pat() && pet.reward_due() {
                     let mood = (pet.profile.mood + 5).min(100);
                     let habit = (pet.profile.habit + 1).min(20);
                     if (mood != pet.profile.mood || habit != pet.profile.habit)
@@ -68,7 +74,7 @@ impl Session {
                 }
             }
             2..=4 => {
-                pet.gesture([Action::Walk, Action::Sit, Action::Stand][kind as usize - 2]);
+                pet.gesture([Action::Walk, Action::Front, Action::Stand][kind as usize - 2]);
             }
             5..=10 => {
                 let mut prefs = pet.profile.prefs;
@@ -83,6 +89,21 @@ impl Session {
             }
             11 | 12 => pet.chat(kind == 11),
             13 => pet.recover(),
+            14 | 15 => pet.hover(kind == 14),
+            16 => {
+                pet.gesture(Action::Run);
+            }
+            21..=26 => {
+                let shows = [
+                    Action::HighFive,
+                    Action::Wash,
+                    Action::Yawn,
+                    Action::Roll,
+                    Action::Flutter,
+                    Action::Sneeze,
+                ];
+                pet.gesture(shows[kind as usize - 21]);
+            }
             _ => (),
         }
     }
@@ -93,7 +114,7 @@ const REPLIES: [[(&str, Action); 4]; 3] = [
         ("我叫{}。我的尾巴也想跟你打个招呼！", Action::Pat),
         ("嗨，给你留了个位置，挨着我的小翅膀。", Action::Sit),
         ("听见啦！两只耳朵一起答的。", Action::Pat),
-        ("你好呀。今天的第一颗星，咱们一起找吧。", Action::Stand),
+        ("你好呀。今天的第一颗星，咱们一起找吧。", Action::Front),
     ],
     [
         ("头顶还有一小撮毛，想让你顺一顺。", Action::Pat),
@@ -102,7 +123,7 @@ const REPLIES: [[(&str, Action); 4]; 3] = [
         ("我把爪子捂热了，分你一只。", Action::Sit),
     ],
     [
-        ("我以为月亮是块饼，咬了一口……月牙就有啦！", Action::Stand),
+        ("我以为月亮是块饼，咬了一口……月牙就有啦！", Action::Front),
         ("我给影子放了一天假。它非要跟我去玩。", Action::Sit),
         ("月亮问我几斤重。我说，得先把月光抖掉。", Action::Pat),
         ("我数羊数到一半，羊说，轮到我数龙猫了。", Action::Sit),
@@ -180,7 +201,9 @@ unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
         let Ok(profile) = s.store.adopt(name) else {
             return -1;
         };
-        s.pet = Some(Pet::new(profile, s.area, true));
+        let mut pet = Pet::new(profile, s.area, true);
+        pet.set_windows(std::mem::take(&mut s.pending_windows));
+        s.pet = Some(pet);
         0
     })
 }
@@ -224,6 +247,43 @@ unsafe extern "C" fn pv_bounds(ctx: Handle, left: f64, top: f64, right: f64, bot
             }
         }
     })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u32) {
+    with_session(ctx, (), |s| {
+        let snapshot = if windows.is_null() || count == 0 {
+            &[]
+        } else {
+            // SAFETY: Caller provides this many initialized rectangles for
+            // the duration of the call. The session keeps only owned copies.
+            unsafe { std::slice::from_raw_parts(windows, (count as usize).min(MAX_WINDOWS)) }
+        };
+        if let Some(p) = &mut s.pet {
+            p.windows(snapshot);
+        } else {
+            s.pending_windows.update(snapshot);
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_support(ctx: Handle) -> u64 {
+    with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::support))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_pointer(ctx: Handle, x: f64, y: f64, valid: u32) {
+    with_session(ctx, (), |s| {
+        if let Some(pet) = &mut s.pet {
+            pet.pointer(x, y, valid);
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_pointer_delay(ctx: Handle) -> u32 {
+    with_session(ctx, 0, |s| s.pet.as_ref().map_or(0, Pet::pointer_delay))
 }
 
 #[unsafe(no_mangle)]

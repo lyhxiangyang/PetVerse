@@ -35,9 +35,8 @@ using std::min;
 #include <utility>
 #include <vector>
 
-#include "interaction.hpp"
+#include "desktop.hpp"
 #include "sprite.hpp"
-#include "pet_core.h"
 
 namespace pv {
 namespace fs = std::filesystem;
@@ -82,16 +81,18 @@ struct Monitor {
     Scale scale{};
 };
 
+WindowSnapshot desktopWindows(const Monitor& screen);
+
 inline Monitor monitorAt(Point p = {0, 0}) {
-    auto id = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
+    auto monitor = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    require(GetMonitorInfoW(id, &info) != FALSE, "monitor work area");
+    require(GetMonitorInfoW(monitor, &info) != FALSE, "monitor work area");
     UINT x = 96, y = 96;
-    if (FAILED(GetDpiForMonitor(id, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
+    if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
     auto r = info.rcWork;
-    return {id, {static_cast<int>(r.left), static_cast<int>(r.top),
-                 static_cast<int>(r.right), static_cast<int>(r.bottom)}, {x}};
+    return {monitor, {static_cast<int>(r.left), static_cast<int>(r.top),
+                      static_cast<int>(r.right), static_cast<int>(r.bottom)}, {x}};
 }
 
 inline Point clientToScreen(HWND hwnd, LPARAM lp) {
@@ -100,14 +101,8 @@ inline Point clientToScreen(HWND hwnd, LPARAM lp) {
     return {static_cast<int>(p.x), static_cast<int>(p.y)};
 }
 
-enum class Command : int {
-    Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
-    Rename = 20, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
-};
-
-constexpr int id(Command command) { return static_cast<int>(command); }
-
 static_assert(sizeof(void*) == 8 && sizeof(PvFrame) == 56, "PetVerse requires the 64-bit v1 ABI");
+static_assert(sizeof(PvWindow) == 40, "unexpected window ABI");
 
 class Core {
     struct Free {
@@ -130,6 +125,10 @@ class Core {
     decltype(&pv_rename) rename_ = bind<decltype(&pv_rename)>("pv_rename");
     decltype(&pv_name) name_ = bind<decltype(&pv_name)>("pv_name");
     decltype(&pv_bounds) bounds_ = bind<decltype(&pv_bounds)>("pv_bounds");
+    decltype(&pv_windows) windows_ = bind<decltype(&pv_windows)>("pv_windows");
+    decltype(&pv_support) support_ = bind<decltype(&pv_support)>("pv_support");
+    decltype(&pv_pointer) pointer_ = bind<decltype(&pv_pointer)>("pv_pointer");
+    decltype(&pv_pointer_delay) pointerDelay_ = bind<decltype(&pv_pointer_delay)>("pv_pointer_delay");
     decltype(&pv_drag) drag_ = bind<decltype(&pv_drag)>("pv_drag");
     decltype(&pv_release) release_ = bind<decltype(&pv_release)>("pv_release");
     decltype(&pv_release_2d) release2d_ = bind<decltype(&pv_release_2d)>("pv_release_2d");
@@ -179,6 +178,12 @@ public:
         auto area = screen.work;
         bounds_(session_, s.points(area.left), s.points(area.top),
                 s.points(area.right), s.points(area.bottom));
+    }
+    void windows(const WindowSnapshot& list) { windows_(session_, list.data(), list.count()); }
+    std::uint64_t support() const { return support_(session_); }
+    Time pointerDelay() const { return pointerDelay_(session_); }
+    void pointer(PointerSample p) {
+        pointer_(session_, p.point.x, p.point.y, static_cast<std::uint32_t>(p.kind));
     }
     void event(Command cmd) { event_(session_, id(cmd)); }
     void drag(double x, double y) { drag_(session_, x, y); }
