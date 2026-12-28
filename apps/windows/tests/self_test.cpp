@@ -1,5 +1,6 @@
 #include "../src/app.hpp"
 #include "motion.hpp"
+#include "life.hpp"
 #include "menu.hpp"
 #include "upgrade.hpp"
 #include <bitset>
@@ -134,6 +135,7 @@ unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
 }
 
 struct Evidence {
+    test::LifeEvidence life;
     std::bitset<actionCount> actions;
     std::set<unsigned> transitions;
     test::WindowResults windows;
@@ -256,7 +258,40 @@ struct SelfTest {
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const Frame& frame() const { return app.frame_; }
-    PvLifeSnapshot life() const { return app.core_.life(); }
+    PvLifeSnapshot life() const {
+        const auto snapshot = app.core_.life();
+        require(snapshot.days && snapshot.mood == frame().mood, "missing or stale Life snapshot");
+        return snapshot;
+    }
+    void sleep() { send(WM_POWERBROADCAST, PBT_APMSUSPEND); }
+    void gap(Time ms) {
+        const auto samples = reads();
+        app.testTime_ += ms;
+        app.testCalendar_.unixMs += ms;
+        send(WM_TIMER, tickTimer);
+        send(WM_TIMER, clickTimer);
+        app.serviceTimer();
+        require(app.visibility_.hidden() && !delay() && !app.timer_.active() && reads() == samples &&
+                !app.feedback_ && !app.gesture_.ticket() && !app.gesture_.held() && !app.gesture_.waiting(),
+                "timer, click or geometry during silence");
+    }
+    void wake() {
+        send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
+        send(WM_POWERBROADCAST, PBT_APMRESUMESUSPEND);
+    }
+    void dateAt(std::int64_t elapsed) {
+        app.testCalendar_ = {1704067200000LL + elapsed, -300};
+        command(Command::Open);
+        require(app.panel_.status_ == statusLine(life()), "stale date on chat open");
+        click(Command::Dismiss);
+    }
+    void visibility();
+    void bubbles();
+    void rewards();
+    void reunion() {
+        test::oneReunion(*this, evidence.life);
+        require(app.panel_.view() == View::Hidden && !app.feedback_, "automatic UI on reunion");
+    }
     std::uint64_t support() const { return app.core_.support(); }
     bool handActive() const { return app.handActive_; }
     unsigned reads() const { return app.testReads_; }
@@ -1130,12 +1165,205 @@ void SelfTest::settings() {
     require(app.quitting_, "exit command");
 }
 
+void SelfTest::visibility() {
+    auto& report = evidence.life;
+    const auto bounds = app.screen_.bounds;
+    const auto foreground = [&](Foreground sample) {
+        app.testForeground_ = sample;
+        send(shellMessage, ABN_FULLSCREENAPP);
+        send(WM_TIMER, displayTimer);
+    };
+    const auto silent = [&] {
+        return app.visibility_.hidden() && !frame().next_ms && !delay() &&
+               (life().flags & PV_LIFE_SILENT) && !frame().has(PV_FLAG_TAPPABLE | PV_FLAG_TRANSITION);
+    };
+    foreground({bounds, false});
+    report.otherScreen = !app.visibility_.hidden() && !(life().flags & PV_LIFE_SILENT);
+    foreground({bounds, true, true, true});
+    report.maximized = !app.visibility_.hidden() && !(life().flags & PV_LIFE_SILENT);
+    foreground({app.screen_.work, true});
+    require(report.otherScreen && report.maximized && !app.visibility_.hidden(), "false fullscreen");
+    send(WM_ACTIVATEAPP, FALSE);
+    require(!app.visibility_.hidden(), "ordinary focus loss hid pet");
+    const auto home = frame();
+    pointer(WM_LBUTTONDOWN, grip(), 1);
+    pointer(WM_LBUTTONUP, grip(), 10);
+    require(app.gesture_.waiting(), "pending click fixture");
+    foreground({bounds, true});
+    report.fullscreen = silent();
+    require(report.fullscreen && !frame().paused, "missed fullscreen or changed pause preference");
+    gap(test::fourHours);
+    command(Command::Find);
+    require(silent(), "find bypassed fullscreen");
+    foreground({});
+    report.resumed = !app.visibility_.hidden() && !(life().flags & PV_LIFE_SILENT) && delay() &&
+                     frame().x == home.x && frame().y == home.y && frame().mood == home.mood;
+    require(report.resumed && app.lastTick_ == app.now(), "fullscreen did not resume in place");
+    for (int n = 0; n < 100; ++n) {
+        tick(20);
+        if (life().flags & test::reunion) ++report.hiddenCount;
+    }
+    require(!report.hiddenCount, "fullscreen alone triggered reunion");
+
+    // Clear sources in a different order. A true sleep interval overlaps
+    // lock, display power, a full-screen foreground and a display change.
+    POWERBROADCAST_SETTING display{};
+    display.PowerSetting = GUID_SESSION_DISPLAY_STATUS;
+    display.DataLength = sizeof(DWORD);
+    const auto displayPower = [&](bool on) {
+        display.Data[0] = static_cast<BYTE>(on);
+        send(WM_POWERBROADCAST, PBT_POWERSETTINGCHANGE, reinterpret_cast<LPARAM>(&display));
+    };
+    send(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
+    displayPower(false);
+    sleep();
+    sleep();
+    gap(test::fourHours);
+    wake();
+    require(silent() && !app.visibility_.asleep, "resume woke locked desktop");
+    send(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
+    require(silent() && app.visibility_.displayOff, "unlock woke powered-off screen");
+    app.testForeground_ = {bounds, true};
+    displayPower(true);
+    require(silent() && app.visibility_.fullscreen, "screen wake bypassed fullscreen");
+    app.screen_ = {nullptr, test::work, test::scale, {-1500, -1080, 0, 60}};
+    app.testForeground_.onMonitor = false;
+    send(WM_DISPLAYCHANGE);
+    tick(800);
+    require(!app.visibility_.hidden() && !(life().flags & test::reunion) && app.origin_.x < 0 &&
+            app.sprite_.width() == 144, "screen change replayed a hidden reunion");
+
+    WindowSnapshot list;
+    app.testWindows_ = &list;
+    list.add(test::ledgeId, test::ledge, test::work, test::scale);
+    drop(test::dropX, -448);
+    tick(350);
+    require(support() == test::ledgeId, "sleeping ledge setup");
+    const auto y = frame().y;
+    command(Command::Pause);
+    sleep();
+    list = {};
+    gap(60000);
+    wake();
+    require(!support() && frame().paused && frame().has(PV_FLAG_AIRBORNE) && frame().y == y &&
+            app.lastTick_ == app.now(), "resume did not start unsupported fall at zero elapsed");
+    waitFor(15);
+    require(!delay() && frame().paused, "paused landing restarted autonomy");
+    app.testWindows_ = nullptr;
+    send(WM_QUERYENDSESSION);
+    send(WM_ENDSESSION, FALSE);
+    require(!app.quitting_, "cancelled shutdown ended session");
+    send(WM_ENDSESSION, TRUE);
+    require(app.quitting_ && app.exitSaved_, "system shutdown did not flush");
+}
+
+void SelfTest::bubbles() {
+    auto& panel = app.panel_;
+    const auto variants = output / L"scales";
+    fs::create_directories(variants);
+    for (const bool longName : {false, true}) {
+        if (longName) {
+            command(Command::Rename);
+            SetWindowTextW(panel.edit(), L"住在星河尽头最喜欢收集月光和橘子糖的小小星月团子");
+            click(Command::Save);
+            require(app.core_.name().size() == 24, "long nickname fixture");
+        }
+        for (const unsigned dpi : {96u, 144u, 192u}) {
+            const Scale scale{dpi};
+            app.screen_ = {nullptr, {0, 0, 1200, 800}, scale, {0, 0, 1200, 840}};
+            send(WM_DISPLAYCHANGE);
+            command(longName ? Command::Large : Command::Small);
+            command(Command::Find);
+            const auto point = grip();
+            for (int i = 0; i < 2; ++i) {
+                pointer(WM_LBUTTONDOWN, point, 40);
+                pointer(WM_LBUTTONUP, point, 10);
+            }
+            require(panel.view() == View::Chat && panel.scale_.dpi == dpi &&
+                    panel.status_ == statusLine(life()) && panel.statusFits_ &&
+                    panel.name_ == app.core_.name() && panel.nameFits_ != longName,
+                    "chat status or nickname bounds");
+            RECT card{}, button{};
+            require(GetWindowRect(panel.window(), &card) && card.left >= 0 && card.right <= 1200 &&
+                    card.top >= 0 && card.bottom == app.origin_.y &&
+                    card.left + panel.tailX_ == app.origin_.x + app.sprite_.width() / 2 &&
+                    GetWindowRect(GetDlgItem(panel.window(), id(Command::Greet)), &button) &&
+                    button.top >= card.top + scale.pixels(168) && button.bottom < card.bottom,
+                    "chat card, reply or button overlap");
+            if (longName && dpi == 192) {
+                evidence.life.longName = true;
+                capture(L"life.png");
+            } else {
+                const auto name = (longName ? L"long-" : L"short-") + std::to_wstring(dpi) + L".png";
+                savePanel(panel, variants / name);
+            }
+            const auto old = life();
+            app.testCalendar_.unixMs = 1704067200000LL + old.days * test::dayMs;
+            click(Command::Affection);
+            require(life().days == old.days + 1 && panel.status_ == statusLine(life()) && panel.statusFits_,
+                    "button did not update local status");
+            // Also flip the real panel beneath the top-right corner of a
+            // small artificial work area, with a seven-digit calendar day.
+            if (longName && dpi == 192) {
+                app.testCalendar_.unixMs = 253402300799999LL;
+                click(Command::Joke);
+                const Monitor small{nullptr, {0, 0, 360, 480}, scale};
+                panel.position(small, {256, 0}, 104);
+                require(life().days >= 1000000 && panel.below_ && panel.statusFits_ &&
+                        !panel.nameFits_ && GetWindowRect(panel.window(), &card) &&
+                        card.top == 104 && card.bottom <= 480 && card.right <= 360 &&
+                        card.left + panel.tailX_ == 308, "small-screen chat layout");
+                savePanel(panel, variants / L"small.png");
+            }
+            click(Command::Dismiss);
+        }
+    }
+}
+
+void SelfTest::rewards() {
+    command(Command::Pause);
+    const auto initial = life();
+    for (int i = 0; i < 20; ++i) command(Command::Pat);
+    const auto first = life();
+    require(first.reward_left_ms == 5000 && first.mood == initial.mood + 5 &&
+            first.calm_habit == 1 && first.play_habit == 0, "twenty pats bypassed cooldown");
+    tick(4999);
+    command(Command::Pat);
+    require(life().reward_left_ms == 1 && frame().mood == first.mood, "early reward");
+    tick(1);
+    command(Command::Pat);
+    require(life().calm_habit == 2 && frame().mood == first.mood + 5, "missing reward at 5 seconds");
+    tick(5000);
+    perform(test::shows[0]);
+    tick(417);
+    highFive();
+    require(life().play_habit == 1 && life().calm_habit == 2, "confirmed high-five preference");
+}
+
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        core.open(L":memory:");
+        App app(core, assets, true);
+        app.start();
+        SelfTest test{app, output, evidence};
+        test.click(Command::Adopt);
+        test.waitFor(15);
+        switch (scenario) {
+        case 0:
+            test::dates(test, evidence.life);
+            test.bubbles();
+            break;
+        case 1: test.reunion(); break;
+        case 2: test::quietAndInterrupt(test); break;
+        case 3: test.visibility(); break;
+        case 4: test.rewards(); break;
+        }
+    }
     test::Autonomy routine;
     for (int run = 0; run < 2; ++run) {
         test::fixedProfile(core, profiles.root / (std::to_wstring(run) + L".sqlite3"));
@@ -1216,6 +1444,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto& arc = evidence.paths.front();
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version() << ',';
     test::writeReport(report, checked, evidence.transitions, evidence.glides, evidence.gate, evidence.pointerDelay);
+    evidence.life.report(report, core.lifeVersion());
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"upgraded":)" << upgraded
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens

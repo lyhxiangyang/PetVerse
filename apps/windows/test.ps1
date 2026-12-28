@@ -54,7 +54,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
               'front', 'loaf', 'hover', 'run', 'pounce', 'swat',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
-              'window-landing', 'window-moved', 'window-occluded', 'transitions')
+              'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     $report.actions -ne 25 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
@@ -66,8 +66,30 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     [math]::Abs($report.glideSpeed - 176) -gt 1 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
-    $report.panels -ne 4 -or $report.autonomousShows -lt 15 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
+    $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     -not $report.upgraded -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$life = $report.life
+if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,91,365,366,366' -or
+    ($life.phases -join ',') -ne '1,1,2,2,3,3' -or $life.reunion_count -ne 1 -or
+    [math]::Abs($life.reunion_dx) -gt 1e-6 -or $life.silent_next_ms -ne 0 -or
+    $life.hidden_reunion_count -ne 0 -or -not $life.other_screen_visible -or -not $life.maximized_visible -or
+    -not $life.current_fullscreen_hidden -or -not $life.resumed -or -not $life.long_name_fits) {
+    throw 'Incomplete Life API, calendar, visibility or reunion evidence.'
+}
+foreach ($name in 'scales/short-96', 'scales/short-144', 'scales/short-192', 'scales/long-96',
+                  'scales/long-144', 'life', 'scales/small') {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
+    $width = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 16))
+    $height = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt32($bytes, 20))
+    if ($name -eq 'scales/small') {
+        if ($width -gt 360 -or $height -gt 376) { throw 'Small screen bubble overflow.' }
+    } else {
+        $dpi = if ($name -eq 'life') { 192 } else { [int]($name.Split('-')[-1]) }
+        if ($width -ne 372 * $dpi / 96 -or $height -ne [math]::Floor(247 * $dpi / 96 + 0.5)) {
+            throw "Incorrect DPI for $name.png"
+        }
+    }
+}
 $tails = 35.72233, 35.72233, 38.62977, 38.62977
 for ($i = 0; $i -lt 4; ++$i) {
     if ([math]::Abs($report.glide_tail_pt[$i] - $tails[$i]) -gt 0.001 -or
