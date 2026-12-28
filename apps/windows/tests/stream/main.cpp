@@ -25,13 +25,16 @@ class Driver {
     }
 
 public:
-    Driver(WindowSnapshot& list, const Pack& pack) : pack_(pack), list_(list) {
-        core_.reset(pv_open_pack(":memory:", pack_.handle.get()));
+    Driver(WindowSnapshot& list, const Pack& pack, const FixedProfile& fixed) : pack_(pack), list_(list) {
+        core_.reset(pv_open_pack(fixed.path.string().c_str(), pack_.handle.get()));
         check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open pack");
+        syncLife(core_.get());
         area(work);
-        check(!pv_adopt(core_.get(), ""), "adoption");
+        check(life().days == 1, "fixed adoption");
         command(Command::Find);
     }
+    void finish() { syncLife(core_.get(), PV_HOST_EXIT); }
+    PvLifeSnapshot life() const { return snapshotOf(core_.get()); }
     void area(Area screen) {
         pv_bounds(core_.get(), scale.points(screen.left), scale.points(screen.top),
                   scale.points(screen.right), scale.points(screen.bottom));
@@ -214,13 +217,22 @@ int main(int argc, char** argv) {
         fixture(Pack(argc >= 4 ? argv[3] : "assets/tests/fixtures/grid-a.json"), false);
         fixture(Pack(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json"), true);
         pv::WindowSnapshot list;
-        {
-            Driver fresh(list, pack);
-            const auto showsSeen = autonomy(fresh);
-            std::cout << showsSeen << " autonomous clips, nine different debuts and five-minute hold\n";
+        const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
+            std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
+        Autonomy routine;
+        for (const auto prefix : {"first", "second"}) {
+            FixedProfile fixed(input, prefix);
+            Driver fresh(list, pack, fixed);
+            auto stream = autonomy(fresh);
+            fresh.finish();
+            if (routine.shows) check(routine.samples == stream.samples, "non-deterministic replay");
+            routine = std::move(stream);
         }
+        std::cout << routine.shows << " autonomous clips, nine distinct actions, five-minute hold and "
+                  << routine.samples.size() << " matching samples\n";
         {
-            pv::test::Driver transitionDriver(list, pack);
+            FixedProfile fixed(input, "transitions");
+            pv::test::Driver transitionDriver(list, pack, fixed);
             pv::test::Timeline timeline;
             for (const int size : {96, 104})
                 pv::test::transitions(transitionDriver, list, timeline, size);
@@ -249,8 +261,10 @@ int main(int argc, char** argv) {
             std::cout << '{';
             pv::test::writeReport(std::cout, pv::actionTiles, seen, glides, gate, delay);
             std::cout << '}' << std::endl;
+            transitionDriver.finish();
         }
-        pv::test::Driver driver(list, pack);
+        FixedProfile fixed(input, "actions");
+        pv::test::Driver driver(list, pack, fixed);
         pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);
         for (std::size_t i = 0; i < paths.size(); ++i) {
@@ -264,6 +278,7 @@ int main(int argc, char** argv) {
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);
+        driver.finish();
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

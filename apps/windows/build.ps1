@@ -45,6 +45,8 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
+    & node.exe --experimental-sqlite "$PSScriptRoot/tests/profile.mjs" $obj
+    if ($LASTEXITCODE) { throw 'Could not create the v2 self-test database.' }
     & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
     if ($LASTEXITCODE) { throw "rc.exe failed with code $LASTEXITCODE" }
     Set-Location -LiteralPath $obj

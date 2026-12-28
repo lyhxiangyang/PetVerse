@@ -1,8 +1,23 @@
 #pragma once
 
 #include "../src/windows.hpp"
+#include <fstream>
 
 namespace pv::test {
+
+inline void fixedProfile(Core& core, const fs::path& file) {
+    const auto module = GetModuleHandleW(nullptr);
+    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(2), RT_RCDATA);
+    require(resource && !fs::exists(file), "v2 test fixture");
+    const auto data = LockResource(LoadResource(module, resource));
+    const auto bytes = SizeofResource(module, resource);
+    require(data && bytes, "empty fixture resource");
+    std::ofstream out(file, std::ios::binary);
+    out.write(static_cast<const char*>(data), bytes);
+    out.close();
+    require(out.good(), "write isolated fixture");
+    core.open(file);
+}
 
 // Use Windows' SQLite only to construct and inspect a fictional old file.
 // All migration, rename and reopen operations go through production Core.

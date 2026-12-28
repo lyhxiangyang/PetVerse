@@ -1,6 +1,7 @@
 #include <winver.h>
 
 1 24 "PetVerse.manifest"
+2 10 "test-profile.sqlite3"
 #ifdef PV_HAS_ICON
 1 ICON "PetVerse.ico"
 #endif

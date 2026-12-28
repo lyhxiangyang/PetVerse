@@ -2,11 +2,39 @@
 
 #include "../motion.hpp"
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
 
 namespace pv::test {
+
+constexpr std::int64_t adoption = 1704067200000LL;
+
+inline void syncLife(void* session, unsigned mask = 0, std::int64_t when = adoption) {
+    check(pv_life_api_version() == PV_LIFE_API_VERSION && sizeof(PvLifeSnapshot) == 48 &&
+          pv_life_sync(session, when, 480, mask) == PV_PACK_OK, "Life API");
+}
+
+inline PvLifeSnapshot snapshotOf(void* session) {
+    PvLifeSnapshot life{};
+    check(!pv_life_snapshot(session, &life) && life.days && life.play_habit + life.calm_habit <= 20 &&
+          life.mood <= 100 && life.energy <= 100 && life.mind <= PV_MIND_RESTING, "life snapshot");
+    return life;
+}
+
+// Every run starts from a new private copy. The input remains unchanged.
+struct FixedProfile {
+    std::filesystem::path path;
+    explicit FixedProfile(const std::filesystem::path& input, const char* prefix) {
+        path = input.parent_path() / (std::string(prefix) + "-stream.sqlite3");
+        check(std::filesystem::copy_file(input, path), "fixed seed profile");
+    }
+    ~FixedProfile() {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+};
 
 struct Pack {
     std::unique_ptr<PvPack, decltype(&pv_pack_close)> handle{nullptr, pv_pack_close};
@@ -49,12 +77,15 @@ inline void fixture(const Pack& pack, bool expanded) {
         return f;
     };
     const auto sit = [&] {
+        if (session) syncLife(session.get(), PV_HOST_EXIT);
         session.reset(pv_open_pack(":memory:", pack.handle.get()));
+        syncLife(session.get());
         check(session && !step(0).adopted, "fixture pre-adoption");
         pv_bounds(session.get(), 0, 0, 1000, 720);
         check(!pv_adopt(session.get(), ""), "fixture adoption");
         pv_event(session.get(), id(Command::Find));
         const auto f = step(0);
+        check(snapshotOf(session.get()).mood == f.mood, "grid status");
         check(f.physical == 0 && f.has(PV_FLAG_IDLE) && !f.has(PV_FLAG_CAN_WALK | PV_FLAG_CAN_RUN) &&
               f.has(PV_FLAG_TAPPABLE) && f.has(PV_FLAG_CAN_PERFORM), "idle fallback flags");
         return f;
@@ -136,6 +167,7 @@ inline void fixture(const Pack& pack, bool expanded) {
         if (!f.has(PV_FLAG_IDLE)) activities.insert(f.clip);
     }
     check(activities.size() == (expanded ? 2U : 1U), "fixture autonomy");
+    syncLife(session.get(), PV_HOST_EXIT);
     std::cout << "PASS grid " << pack.text(PV_TEXT_VERSION, 0)
               << " menus, touch mirrors, reduced motion, replies, support, autonomy and hold\n";
 }

@@ -256,6 +256,7 @@ struct SelfTest {
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const Frame& frame() const { return app.frame_; }
+    PvLifeSnapshot life() const { return app.core_.life(); }
     std::uint64_t support() const { return app.core_.support(); }
     bool handActive() const { return app.handActive_; }
     unsigned reads() const { return app.testReads_; }
@@ -1135,31 +1136,48 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     Evidence evidence;
     Profiles profiles(core, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
-    core.open(L":memory:");
-    {
-        App app(core, assets, true, true);
+    test::Autonomy routine;
+    for (int run = 0; run < 2; ++run) {
+        test::fixedProfile(core, profiles.root / (std::to_wstring(run) + L".sqlite3"));
+        App app(core, assets, true);
         app.start();
         SelfTest test{app, output, evidence};
         test.area(test::work);
-        evidence.autonomous = test::autonomy(test);
+        auto stream = test::autonomy(test);
+        if (run) require(stream.samples == routine.samples, "fixed adoption replay mismatch");
+        else routine = std::move(stream);
+        evidence.autonomous = routine.shows;
     }
-    core.open(L":memory:");
+    test::fixedProfile(core, profiles.root / L"过渡.sqlite3");
     {
         App app(core, assets, true);
         app.start();
         SelfTest test{app, output, evidence};
-        test.click(Command::Adopt);
         test.transitions();
         require(evidence.transitions.size() == transitionTiles, "incomplete transition coverage");
         evidence.actions.reset(); // 原有回归仍须独立覆盖全部 25 个动作。
     }
-    const auto file = profiles.root / L"星月档案.sqlite3";
-    core.open(file);
+    const auto fresh = profiles.root / L"新领养.sqlite3";
+    core.open(fresh);
     {
         App app(core, assets, true);
         app.start();
         SelfTest test{app, output, evidence};
         test.adoption();
+    }
+    core.open(fresh);
+    {
+        App app(core, assets, true);
+        app.start();
+        require(core.name() == L"小星团" && core.life().days == 1, "new adoption reopen");
+    }
+    const auto file = profiles.root / L"星月档案.sqlite3";
+    test::fixedProfile(core, file);
+    {
+        App app(core, assets, true);
+        app.start();
+        SelfTest test{app, output, evidence};
+        test.waitFor(15);
         test.hover();
         test.gestures();
         test.interaction();
