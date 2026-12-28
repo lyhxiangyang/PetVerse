@@ -92,12 +92,15 @@ int App::run() {
         check();
         require(status != -1, "message loop");
         if (!status) break;
+        dispatched_ = &message;
         if (!panel_.translate(message)) {
             TranslateMessage(&message);
-            dispatched_ = &message;
             DispatchMessageW(&message);
-            dispatched_ = nullptr;
         }
+        // WM_TIMER has lower priority than input. Service an expired clock
+        // after the current gesture, even in a continuous stream of messages.
+        if (!quitting_ && timer_.due(now())) step(true);
+        dispatched_ = nullptr;
         check();
     }
     return 0;
@@ -187,9 +190,24 @@ void App::clearPointer() {
 }
 
 PointerSample App::readPointer() {
+    // 遮挡检测针对屏幕上已经显示的实心像素。跃起、侧跑时原先
+    // 固定的腹部坐标可能透明，此时从本窗位图中就近选取可见点。
     const auto side = sprite_.width();
-    const Point body{origin_.x + side / 2, origin_.y + side * 2 / 3};
-    const auto scene = testing_ ? testForeground_ : foregroundScene(pet_, body);
+    int pixel = side * (side * 2 / 3) + side / 2;
+    if (side && sprite_.pixels()[pixel].a < 220) {
+        int closest = side * side * 2;
+        for (int i = 0; i < side * side; ++i) {
+            if (sprite_.pixels()[i].a < 220) continue;
+            const int dx = i % side - side / 2, dy = i / side - side * 2 / 3;
+            if (dx * dx + dy * dy < closest) {
+                closest = dx * dx + dy * dy;
+                pixel = i;
+            }
+        }
+    }
+    if (!side || sprite_.pixels()[pixel].a < 220) return {};
+    const Point body{origin_.x + pixel % side, origin_.y + pixel / side};
+    const auto scene = testing_ ? (testCovered_ ? 0 : testForeground_) : foregroundScene(pet_, body);
     const auto previous = std::exchange(foreground_, scene);
     if (!scene || (previous && scene != previous) || (testing_ ? testButtons_ : mouseDown()))
         return {};
@@ -203,7 +221,6 @@ PointerSample App::readPointer() {
         if (!GetCursorPos(&pos)) return {};
         p = {static_cast<int>(pos.x), static_cast<int>(pos.y)};
     }
-    if (hit(p)) return {}; // Body entry belongs to WM_MOUSEMOVE.
     return nearby(p, screen_.work, screen_.scale, frame_);
 }
 
@@ -217,7 +234,8 @@ bool App::pendingHighFive() const {
 Time App::nextWake(Time current) const {
     if (!frame_.adopted || suspended_ || inMenu_ || (gesture_.held() && !gesture_.dragging())) return 0;
     const Time frameDelay = pendingHighFive() ? 0 : animation_.remaining(current);
-    return windows_.delay(current, earlier(frameDelay, pointer_.remaining(current)), core_.support() != 0);
+    return windows_.delay(current, earlier(frameDelay, pointer_.remaining(current)),
+                          core_.support() != 0, frame_.action);
 }
 
 void App::schedule() {
@@ -227,7 +245,7 @@ void App::schedule() {
     if (!delay) {
         KillTimer(pet_, tickTimer);
     } else {
-        if (!timer_.due(current) && timer_.remaining(current) == delay) return;
+        if (timer_.remaining(current) == delay) return;
         require(SetTimer(pet_, tickTimer, delay, nullptr) != 0, "pet timer");
     }
     timer_.set(current, delay);
@@ -247,7 +265,7 @@ void App::step(bool advance) {
         gesture_.cancel();
         if (!testing_) KillTimer(pet_, clickTimer);
     }
-    if (before.x != frame_.x || before.y != frame_.y || before.size != frame_.size) clearPointer();
+    if (before.size != frame_.size) clearPointer();
     const bool allowed = !syncing_ && !inMenu_ && !gesture_.held() && !gesture_.waiting() &&
                          !hover_.inside() && !feedback_ && panel_.view() == View::Hidden &&
                          !frame_.paused && !frame_.reduced;

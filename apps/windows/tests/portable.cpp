@@ -34,19 +34,21 @@ void checkPortable() {
 
     WindowWatch watch;
     const Time epoch = 0xffffff90U;
-    check(watch.delay(epoch, 0, false) == 0 && watch.due(epoch, 6, false), "idle and first flight");
+    check(watch.delay(epoch, 0, false, 15) == 0 && watch.due(epoch, 6, false), "idle and first flight");
     watch.sampled(epoch);
     for (Time t = 0; t < 96; t += 16)
         check(!watch.due(epoch + t, 6, false), "enumerated at frame rate");
     check(watch.due(epoch + 96, 7, false), "glide refresh");
-    check(watch.delay(epoch, 0, true) == 200 && watch.delay(epoch, 42, true) == 42 &&
-              watch.delay(epoch + 150, 250, true) == 50 &&
+    check(watch.delay(epoch, 0, true, 15) == 200 && watch.delay(epoch, 42, true, 15) == 42 &&
+              watch.delay(epoch + 150, 250, true, 15) == 50 &&
               !watch.due(epoch + 199, 15, true) && watch.due(epoch + 200, 16, true),
           "support deadline, animation and clock wrap");
+    check(watch.delay(epoch, 0, true, 20) == 96 && watch.delay(epoch + 90, 42, false, 20) == 6 &&
+              watch.due(epoch + 96, 20, false), "lost window clock between jump and fall");
+    watch.invalidate();
     for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U,
                             20U, 21U, 22U, 23U, 24U, 25U, 26U})
         check(!watch.due(epoch + 5000, action, false), "floor must not enumerate");
-    watch.invalidate();
     check(watch.due(epoch + 20, 1, true), "screen change needs fresh geometry");
 
     PvFrame resting{};
@@ -64,6 +66,19 @@ void checkPortable() {
     check(farSample.kind == PointerKind::Far && outside.kind == PointerKind::Unavailable &&
               farSample.point.x == 0 && farSample.point.y == 0 && outside.point.x == 0 && outside.point.y == 0,
           "a same-display departure must be anonymous and distinct from unavailable");
+    check(nearby({-1608, -468}, desktop, {144}, resting).kind == PointerKind::Nearby &&
+              nearby({-1609, -468}, desktop, {144}, resting).kind == PointerKind::Far,
+          "4B radius at 150 percent");
+    for (const auto corner : {Point{-1200, -540}, Point{-1057, -397}}) {
+        const auto body = nearby(corner, desktop, {144}, resting);
+        check(body.kind == PointerKind::Unavailable && !body.point.x && !body.point.y,
+              "transparent corner entered the play detector");
+    }
+    auto moved = resting;
+    moved.x += 120;
+    check(nearby({-1128, -468}, desktop, {144}, moved).kind == PointerKind::Nearby &&
+              nearby({-1020, -540}, desktop, {144}, moved).kind == PointerKind::Unavailable,
+          "pointer used stale sprite coordinates");
     Deadline animation;
     animation.frame(epoch, {}, resting);
     animation.frame(epoch + 180, resting, resting);
@@ -89,8 +104,8 @@ void checkPortable() {
     animation.frame(epoch + 33, reflected, quiet);
     check(!animation.active(), "stale transition timer");
     watch.sampled(epoch);
-    check(watch.delay(epoch + 180, earlier(70, 60), true) == 20 &&
-              watch.delay(epoch + 180, earlier(70, 60), false) == 60 &&
+    check(watch.delay(epoch + 180, earlier(70, 60), true, 15) == 20 &&
+              watch.delay(epoch + 180, earlier(70, 60), false, 15) == 60 &&
               earlier(0, 180) == 180 && !earlier(0, 0), "independent desktop deadlines");
 
     for (const Scale scale : {Scale{96}, Scale{120}, Scale{144}, Scale{192}, Scale{240}}) {

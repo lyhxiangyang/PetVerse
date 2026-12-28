@@ -106,7 +106,8 @@ public:
     void highFive() { command(Command::Pat); }
     void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
     Time delay() const {
-        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()), support() != 0);
+        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()),
+                            support() != 0, frame_.action);
     }
     const PvFrame& frame() const { return frame_; }
     void enter() { command(Command::Hover); }

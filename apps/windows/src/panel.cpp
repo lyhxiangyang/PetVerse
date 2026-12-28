@@ -10,10 +10,11 @@ constexpr COLORREF purple = RGB(98, 64, 159);
 constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
-constexpr std::array<const wchar_t*, 10> gestures{
+constexpr std::array<const wchar_t*, 12> gestures{
     L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"摸脸揉肚",
-    L"碰翅点爪", L"贴边轻放", L"窗口上沿", L"来回逗我", L"和我击掌"};
-constexpr int helpFooter = 92 + 32 * static_cast<int>(gestures.size());
+    L"碰翅点爪", L"贴边轻放", L"窗口上沿", L"低处轻晃", L"抬高远扑", L"窗角扑空", L"和我击掌"};
+constexpr int helpRow = 30;
+constexpr int helpFooter = 92 + helpRow * static_cast<int>(gestures.size());
 
 HFONT makeFont(const wchar_t* family, int pixels, int weight) {
     return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -105,11 +106,23 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
         spark(graphics, 5, -5, 3, color);
         break;
     case 8:
+        graphics.DrawLine(&pen, -8, 3, 5, 3);
+        graphics.DrawLine(&pen, 2, 0, 5, 3);
+        graphics.DrawLine(&pen, 2, 6, 5, 3);
+        spark(graphics, -4, -4, 4, color);
+        break;
+    case 9:
         graphics.DrawLine(&pen, -7, 7, 2, -2);
         spark(graphics, 4, -4, 6, color);
         break;
+    case 10:
+        graphics.DrawLine(&pen, -8, -2, -2, -2);
+        graphics.DrawLine(&pen, -2, -2, -2, 7);
+        graphics.DrawBezier(&pen, -6, -6, 2, -12, 7, -4, 7, 6);
+        graphics.DrawLine(&pen, 4, 3, 7, 6);
+        break;
     case 5:
-    case 9: {
+    case 11: {
         g::SolidBrush paw(color);
         graphics.FillEllipse(&paw, -5, -1, 10, 8);
         for (int offset : {-6, 0, 6})
@@ -216,7 +229,7 @@ void Panel::background() {
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
             for (int i = 0; i < static_cast<int>(gestures.size()); ++i)
-                symbol(graphics, i, 44, static_cast<float>(105 + 32 * i), g::Color(255, 121, 80, 180));
+                symbol(graphics, i, 44, static_cast<float>(104 + helpRow * i), g::Color(255, 121, 80, 180));
         }
     }
 
@@ -243,11 +256,12 @@ void Panel::background() {
                                  L"斜上甩会展翅滑翔，碰墙再爬下。", L"「表演」里有击掌、打滚等六招。",
                                  L"点脸打星星喷嚏，揉肚子会打滚。", L"点翅膀会扑扇，碰爪子会轻拨。",
                                  L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。",
-                                 L"坐趴时晃指针，低处拨，高处向前扑。", L"指针停在我身上，等我抬爪再单击。"};
+                                 L"贴地晃指针，近了伸爪，远了追跑。", L"隔三身位往上引，换边我会转身追。",
+                                 L"往窗外引，我会滑到下层窗或底边。", L"悬停 1.2 秒，等我抬爪再单击。"};
         static_assert(std::size(details) == gestures.size());
         for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
-            label(dc, gestures[i], 67, 89 + 32 * i, 79, 32, 15, ink, FW_BOLD, DT_LEFT);
-            label(dc, details[i], 146, 89 + 32 * i, 255, 32, 14, muted, FW_NORMAL, DT_LEFT);
+            label(dc, gestures[i], 67, 89 + helpRow * i, 79, helpRow, 15, ink, FW_BOLD, DT_LEFT);
+            label(dc, details[i], 146, 89 + helpRow * i, 255, helpRow, 14, muted, FW_NORMAL, DT_LEFT);
         }
         label(dc, L"找不到我？点任务栏通知区域的龙猫图标。", 18, helpFooter, 380, 36, 14, purple);
     }
