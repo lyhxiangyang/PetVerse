@@ -143,6 +143,34 @@ Tease tease(Driver& driver, WindowSnapshot& list, Timeline& log) {
         driver.tick(740);
         check(f.x == home.x && f.y == home.y && f.mood == home.mood, "cancelled leap moved or scored");
 
+        place();
+        for (const int x : {152, 168, 152}) aim(x, 8);
+        check(f.action == 18, "missing run before cancellation");
+        sampleAt(driver, {-1, 300});
+        const auto stoppedX = f.x;
+        check(f.action == 15 && stoppedX > home.x && stoppedX < home.x + 30 * k,
+              "lost cursor did not stop a run in progress");
+        driver.tick(500);
+        check(f.x == stoppedX && f.mood == home.mood, "cancelled run moved or scored");
+
+        // 近处反复低晃，第三次才短扑。每一轮都从新落点算绝对目标，
+        // 动作中照常按时采样，不在落下时重启观察时钟。
+        for (const int distance : {-110, -96, 96, 110}) {
+            place();
+            for (const unsigned action : {2U, 2U, 20U, 2U, 2U}) {
+                home = f;
+                for (int i = 0; i < 10 && f.action == 15; ++i)
+                    aim(distance, i == 0 ? 14 : i % 2 ? 22 : 10);
+                check(f.action == action, "wrong order of repeated low swats and short hop");
+                const int end = action == 2 ? 400 : 667;
+                for (int t = 0; t < end; t += advance(end - t))
+                    check(f.action == action && f.mood == home.mood, "interrupted or rewarded low play");
+                const double dx = action == 2 ? 0 : std::copysign(14.4 * k, distance);
+                check(f.action == 15 && f.y == home.y && std::abs(f.x - home.x - dx) < .01,
+                      "low hop turned into a regular chase");
+            }
+        }
+
         // 常用的 1.50、1.55 身位上挑与原 1.9 身位分界两侧。固定指针
         // 与新落点应相隔约 0.78 身位，避免跨过分界时突然多跳一段。
         double previousDx = 0;
