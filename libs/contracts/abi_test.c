@@ -28,6 +28,13 @@ CHECK_LAYOUT(offsetof(PvPackInfo, baseline) == 16, "baseline");
 CHECK_LAYOUT(offsetof(PvPackInfo, atlas_sha256) == 40, "atlas");
 CHECK_LAYOUT(offsetof(PvPackInfo, portrait_sha256) == 72, "portrait");
 
+CHECK_LAYOUT(sizeof(PvLifeSnapshot) == 48, "life snapshot v1");
+CHECK_LAYOUT(offsetof(PvLifeSnapshot, activity) == 8, "activity");
+CHECK_LAYOUT(offsetof(PvLifeSnapshot, mood) == 16, "mood");
+CHECK_LAYOUT(offsetof(PvLifeSnapshot, play_habit) == 28, "play habit");
+CHECK_LAYOUT(offsetof(PvLifeSnapshot, flags) == 36, "life flags");
+CHECK_LAYOUT(offsetof(PvLifeSnapshot, reward_left_ms) == 44, "reward cooldown");
+
 static unsigned char seen[215];
 
 static void test_atlas_helpers(void) {
@@ -290,13 +297,26 @@ static void test_motion(void *s) {
         f = read_frame(s, f.next_ms);
         assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 21);
     }
-    for (size_t i = 147; i < 215; ++i) assert(seen[i]);
     /* 旧侧坐回复也使用正坐，回复不算单击。 */
     char reply[512];
     assert(pv_reply(s, 0, reply, sizeof reply));
     assert(pv_reply(s, 0, reply, sizeof reply));
     sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
+    /* The activity mix can differ during one placement. Keep the same
+     * adoption and observe beyond the eligible absence bound. */
+    for (int block = 0; block < 3; ++block) {
+        pv_drag(s, -500, 624);
+        pv_release_2d(s, 0, 0);
+        f = read_frame(s, 350);
+        for (uint32_t t = 0; t < 240000;) {
+            assert(f.next_ms && f.next_ms <= 250);
+            t += f.next_ms;
+            f = read_frame(s, f.next_ms);
+            assert(f.x == -500 && f.y == 624);
+        }
+    }
+    for (size_t i = 147; i < 215; ++i) assert(seen[i]);
 }
 
 /* 按两种尺寸、两个朝向检查 4 拍与落点。静止时同一时刻重读不能推进。 */
@@ -949,6 +969,88 @@ static void test_real_press(void) {
     pv_close(s);
 }
 
+static PvLifeSnapshot status_of(void *s) {
+    PvLifeSnapshot life;
+    assert(!pv_life_snapshot(s, &life));
+    assert(life.days >= 1 && life.phase >= 1 && life.phase <= 3);
+    assert(life.activity <= 100 && life.curiosity <= 100);
+    assert(life.energy <= 100 && life.mood == step_ex(s, 0).base.mood);
+    assert(life.calm_habit + life.play_habit <= 20 && life.mind <= PV_MIND_RESTING);
+    assert(life.flags < 16 && life.quiet_left_ms <= 300350 && life.reward_left_ms <= 5000);
+    return life;
+}
+
+static void test_life(void) {
+    const int64_t start = INT64_C(1704067200000);
+    const int64_t day = INT64_C(86400000);
+    const int64_t wake = start + INT64_C(14400000);
+    PvLifeSnapshot life, zero;
+    void *s = pv_open(":memory:");
+    assert(s && pv_life_api_version() == PV_LIFE_API_VERSION);
+    memset(&zero, 0, sizeof zero);
+    memset(&life, 0xff, sizeof life);
+    assert(pv_life_snapshot(NULL, &life) == PV_PACK_INVALID_ARG);
+    assert(!memcmp(&life, &zero, sizeof life));
+    memset(&life, 0xff, sizeof life);
+    assert(pv_life_snapshot(s, &life) == PV_PACK_REJECTED);
+    assert(!memcmp(&life, &zero, sizeof life));
+    assert(pv_life_snapshot(s, NULL) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(NULL, start, 0, 0) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, 999, 0, 0) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, INT64_C(253402300800000), 0, 0) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, -721, 0) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, 841, 0) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, 0, 16) == PV_PACK_INVALID_ARG);
+    assert(pv_life_sync(s, start, 0, PV_HOST_EXIT | PV_HOST_ASLEEP) == PV_PACK_INVALID_ARG);
+    assert(!pv_life_sync(s, start, 480, 0));
+    assert(!pv_adopt(s, ""));
+    pv_bounds(s, 0, 0, 1400, 800);
+    pv_event(s, 13);
+    life = status_of(s);
+    assert(life.days == 1 && life.phase == 1 && life.mood == 65 && life.energy == 75);
+    const PvFrameEx before = step_ex(s, 0);
+    const uint64_t ticket = pv_probe_touch(s, &before, .5, .3);
+    assert(ticket && !pv_life_sync(s, start, 480, PV_HOST_ASLEEP));
+    assert(!pv_life_sync(s, wake, 480, PV_HOST_ASLEEP | PV_HOST_HIDDEN));
+    assert(pv_commit_touch(s, ticket) == PV_PACK_REJECTED);
+    assert(status_of(s).flags == PV_LIFE_SILENT);
+    const PvFrameEx frozen = step_ex(s, UINT32_MAX);
+    assert(!frozen.base.next_ms && !frozen.flags && frozen.base.x == before.base.x);
+    assert(!pv_life_sync(s, wake, 480, 0) && !pv_life_sync(s, wake, 480, 0));
+    life = status_of(s);
+    assert(life.flags == PV_LIFE_REUNION_PENDING && life.mood == 65 && life.energy == 100);
+    assert(step_ex(s, 749).base.next_ms == 1);
+    assert(status_of(s).flags == PV_LIFE_REUNION_PENDING);
+    assert(step_ex(s, 1).base.x == before.base.x);
+    assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
+    pv_event(s, 1);
+    life = status_of(s);
+    assert(!life.flags && life.calm_habit == 1 && life.mood == 70 && life.reward_left_ms == 5000);
+    for (int i = 0; i < 20; ++i) pv_event(s, 1);
+    assert(step_ex(s, 4999).base.mood == 70);
+    pv_event(s, 1);
+    assert(status_of(s).reward_left_ms == 1);
+    step_ex(s, 1);
+    pv_event(s, 1);
+    assert(status_of(s).mood == 75);
+    assert(!pv_life_sync(s, wake, 0, PV_HOST_FULLSCREEN));
+    assert(!pv_life_sync(s, wake + day, -720, PV_HOST_HIDDEN));
+    assert(!pv_life_sync(s, wake + 2 * day, 840, 0));
+    life = status_of(s);
+    assert(!life.flags && life.days == 3 && life.reward_left_ms == 5000);
+    const uint32_t days[] = {90, 91, 365, 366, 1};
+    const uint32_t phases[] = {1, 2, 2, 3, 3};
+    for (size_t i = 0; i < sizeof days / sizeof days[0]; ++i) {
+        assert(!pv_life_sync(s, start + (days[i] - 1) * day, -720, 0));
+        life = status_of(s);
+        assert(life.days == (i == 4 ? 366 : days[i]) && life.phase == phases[i]);
+    }
+    assert(!pv_life_sync(s, start, 0, PV_HOST_EXIT));
+    assert(!pv_life_sync(s, start + day, 0, PV_HOST_EXIT));
+    assert(pv_life_sync(s, start, 0, 0) == PV_PACK_REJECTED);
+    pv_close(s);
+}
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -956,6 +1058,7 @@ int main(void) {
     PvFrame f;
     assert(pv_version() == 1);
     test_atlas_helpers();
+    test_life();
     test_pack_errors();
     test_grid("assets/tests/fixtures/grid-a.json", 0);
     test_grid("assets/tests/fixtures/grid-b.json", 1);
@@ -1051,6 +1154,6 @@ int main(void) {
         test_transitions(104, side);
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 + pack API v1 OK (28 functions, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
+    puts("C ABI v1 + pack API v1 + life API v1 OK (31 functions, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
     return 0;
 }
