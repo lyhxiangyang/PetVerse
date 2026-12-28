@@ -215,7 +215,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if ProactiveRecord::read(&tx, pet, false)?.revision != expected_revision {
+        let revision = ProactiveRecord::read(&tx, pet, false)?.revision;
+        // A saturated revision cannot be committed by SHOWN.
+        if revision != expected_revision || revision == i64::MAX {
             return Err(Error::InvalidQuery);
         }
         tx.commit()
