@@ -127,6 +127,8 @@ class Core {
     decltype(&pv_bounds) bounds_ = bind<decltype(&pv_bounds)>("pv_bounds");
     decltype(&pv_windows) windows_ = bind<decltype(&pv_windows)>("pv_windows");
     decltype(&pv_support) support_ = bind<decltype(&pv_support)>("pv_support");
+    decltype(&pv_pointer) pointer_ = bind<decltype(&pv_pointer)>("pv_pointer");
+    decltype(&pv_pointer_delay) pointerDelay_ = bind<decltype(&pv_pointer_delay)>("pv_pointer_delay");
     decltype(&pv_drag) drag_ = bind<decltype(&pv_drag)>("pv_drag");
     decltype(&pv_release) release_ = bind<decltype(&pv_release)>("pv_release");
     decltype(&pv_release_2d) release2d_ = bind<decltype(&pv_release_2d)>("pv_release_2d");
@@ -179,6 +181,10 @@ public:
     }
     void windows(const WindowSnapshot& list) { windows_(session_, list.data(), list.count()); }
     std::uint64_t support() const { return support_(session_); }
+    Time pointerDelay() const { return pointerDelay_(session_); }
+    void pointer(PointerSample p) {
+        pointer_(session_, p.point.x, p.point.y, static_cast<std::uint32_t>(p.kind));
+    }
     void event(Command cmd) { event_(session_, id(cmd)); }
     void drag(double x, double y) { drag_(session_, x, y); }
     void release(Vector velocity) { release2d_(session_, velocity.x, velocity.y); }

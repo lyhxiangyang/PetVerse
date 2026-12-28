@@ -48,6 +48,36 @@ void checkPortable() {
     watch.invalidate();
     check(watch.due(epoch + 20, 1, true), "screen change needs fresh geometry");
 
+    PvFrame resting{};
+    resting.action = 15;
+    resting.tile = 95;
+    resting.next_ms = 250;
+    resting.size = 96;
+    resting.x = -800;
+    resting.y = -360;
+    const auto nearSample = nearby({-1308, -516}, desktop, {144}, resting);
+    check(nearSample.kind == PointerKind::Nearby && nearSample.point.x == -872 && nearSample.point.y == -344,
+          "logical pointer on negative monitor");
+    const auto farSample = nearby({-2200, -516}, desktop, {144}, resting);
+    const auto outside = nearby({-2500, -516}, desktop, {144}, resting);
+    check(farSample.kind == PointerKind::Far && outside.kind == PointerKind::Unavailable &&
+              farSample.point.x == 0 && farSample.point.y == 0 && outside.point.x == 0 && outside.point.y == 0,
+          "a same-display departure must be anonymous and distinct from unavailable");
+    Deadline animation;
+    animation.frame(epoch, {}, resting);
+    animation.frame(epoch + 180, resting, resting);
+    check(animation.remaining(epoch + 180) == 70, "pointer wake postponed idle frame");
+    PvFrame chase = resting;
+    chase.action = 20;
+    chase.tile = 135;
+    chase.next_ms = 42;
+    animation.frame(epoch + 245, resting, chase);
+    check(animation.remaining(epoch + 245) == 42, "old frame timer truncated chase wind-up");
+    watch.sampled(epoch);
+    check(watch.delay(epoch + 180, earlier(70, 60), true) == 20 &&
+              watch.delay(epoch + 180, earlier(70, 60), false) == 60 &&
+              earlier(0, 180) == 180 && !earlier(0, 0), "independent desktop deadlines");
+
     for (const Scale scale : {Scale{96}, Scale{120}, Scale{144}, Scale{192}, Scale{240}}) {
         for (int pixel = -3840; pixel <= 3840; ++pixel) {
             check(scale.pixels(scale.points(pixel)) == pixel, "negative monitor conversion");

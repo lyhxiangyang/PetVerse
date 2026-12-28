@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <dwmapi.h>
 
 namespace pv {
 namespace {
@@ -11,6 +12,28 @@ Limits inputLimits(Scale scale) {
     };
     return {GetDoubleClickTime(), metric(SM_CXDOUBLECLK, 4) / 2, metric(SM_CYDOUBLECLK, 4) / 2,
             metric(SM_CXDRAG, 6), metric(SM_CYDRAG, 6)};
+}
+
+// The pet is deliberately nonactivating. Check the interactive foreground
+// scene and a point on our own body without enumerating any desktop windows.
+std::uintptr_t foregroundScene(HWND pet, Point body) {
+    const HWND active = GetForegroundWindow();
+    if (GetSystemMetrics(SM_REMOTESESSION) || !active || !IsWindowVisible(active) ||
+        IsIconic(active) || !IsWindowVisible(pet) || IsIconic(pet)) return 0;
+    GUITHREADINFO gui{};
+    gui.cbSize = sizeof(gui);
+    if (!GetGUIThreadInfo(0, &gui) || gui.hwndCapture ||
+        (gui.flags & (GUI_INMOVESIZE | GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE))) return 0;
+    DWORD cloaked = 0;
+    if (FAILED(DwmGetWindowAttribute(pet, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) ||
+        cloaked || WindowFromPoint({body.x, body.y}) != pet) return 0;
+    return reinterpret_cast<std::uintptr_t>(active);
+}
+
+bool mouseDown() {
+    for (int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+        if (GetAsyncKeyState(button) & 0x8000) return true;
+    return false;
 }
 } // namespace
 
@@ -62,7 +85,9 @@ int App::run() {
         if (!status) break;
         if (!panel_.translate(message)) {
             TranslateMessage(&message);
+            dispatched_ = &message;
             DispatchMessageW(&message);
+            dispatched_ = nullptr;
         }
         check();
     }
@@ -71,6 +96,7 @@ int App::run() {
 
 void App::sync(bool find) {
     syncing_ = false;
+    clearPointer();
     if (suspended_) return;
     settleIdle();
     if (!testing_) {
@@ -108,10 +134,11 @@ void App::render() {
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
     const bool moved = origin_.x != point.x || origin_.y != point.y;
     const auto key = std::make_tuple(side, frame_.tile, left, pressed);
-    if (!testing_ && (moved || key != painted_)) {
-        // Use only this message's pointer position. Do not poll the cursor.
-        const auto pos = GetMessagePos();
-        const Point cursor{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
+    if (dispatched_ && (moved || key != painted_)) {
+        // Only suppress synthetic hover using the already-dispatched message.
+        // Never feed this point to the chase detector.
+        const auto pos = dispatched_->pt;
+        const Point cursor{static_cast<int>(pos.x), static_cast<int>(pos.y)};
         if ((moved || !hit(cursor)) && cursor.x >= point.x && cursor.x < point.x + side &&
             cursor.y >= point.y && cursor.y < point.y + side) hover_.ignore(cursor);
     }
@@ -138,17 +165,67 @@ void App::refreshWindows() {
     }
 }
 
-void App::step(Time delta) {
-    lastTick_ = now();
-    frame_ = suspended_ || inMenu_ || gesture_.held() ? core_.step(delta) :
-             windows_.advance(core_, frame_.action, lastTick_, delta, [this] { refreshWindows(); });
-    if (!frame_.adopted || suspended_) return;
-    render();
+void App::clearPointer() {
+    pointer_.clear(core_, frame_);
+    foreground_ = 0;
+}
+
+PointerSample App::readPointer() {
+    const auto side = sprite_.width();
+    const Point body{origin_.x + side / 2, origin_.y + side * 2 / 3};
+    const auto scene = testing_ ? testForeground_ : foregroundScene(pet_, body);
+    const auto previous = std::exchange(foreground_, scene);
+    if (!scene || (previous && scene != previous) || (testing_ ? testButtons_ : mouseDown()))
+        return {};
+    Point p{};
+    if (testing_) {
+        ++testSamples_;
+        if (!testPointer_) return {};
+        p = *testPointer_;
+    } else {
+        POINT pos{};
+        if (!GetCursorPos(&pos)) return {};
+        p = {static_cast<int>(pos.x), static_cast<int>(pos.y)};
+    }
+    if (hit(p)) return {}; // Body entry belongs to WM_MOUSEMOVE.
+    return nearby(p, screen_.work, screen_.scale, frame_);
+}
+
+Time App::nextWake(Time current) const {
+    if (!frame_.adopted || suspended_ || inMenu_ || (gesture_.held() && !gesture_.dragging())) return 0;
+    return windows_.delay(current, earlier(animation_.remaining(current), pointer_.remaining(current)),
+                          core_.support() != 0);
+}
+
+void App::schedule() {
     if (testing_) return;
-    KillTimer(pet_, tickTimer);
-    const auto delay = windows_.delay(now(), frame_.next_ms, core_.support() != 0);
-    if (delay && !inMenu_ && (!gesture_.held() || gesture_.dragging()))
-        SetTimer(pet_, tickTimer, delay, nullptr);
+    const Time current = now();
+    const Time delay = nextWake(current);
+    if (!delay) {
+        KillTimer(pet_, tickTimer);
+    } else {
+        if (!timer_.due(current) && timer_.remaining(current) == delay) return;
+        require(SetTimer(pet_, tickTimer, delay, nullptr) != 0, "pet timer");
+    }
+    timer_.set(current, delay);
+}
+
+void App::step(bool advance) {
+    const Time current = now();
+    const Time delta = advance ? current - lastTick_ : 0;
+    lastTick_ = current;
+    const auto before = frame_;
+    frame_ = suspended_ || inMenu_ || gesture_.held() ? core_.step(delta) :
+             windows_.advance(core_, frame_.action, current, delta, [this] { refreshWindows(); });
+    if (!frame_.adopted || suspended_) return;
+    if (before.x != frame_.x || before.y != frame_.y || before.size != frame_.size) clearPointer();
+    const bool allowed = !syncing_ && !inMenu_ && !gesture_.held() && !gesture_.waiting() &&
+                         !hover_.inside() && !feedback_ && panel_.view() == View::Hidden &&
+                         !frame_.paused && !frame_.reduced;
+    pointer_.update(core_, frame_, current, allowed, [this] { return readPointer(); });
+    animation_.frame(current, before, frame_);
+    render();
+    schedule();
 }
 
 void App::stopFeedback() {
@@ -194,6 +271,11 @@ void App::leaveHover() {
 }
 
 void App::hover(Point point, WPARAM buttons) {
+    if (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) {
+        clearPointer();
+        hover_.ignore(point);
+        return;
+    }
     if (!hit(point)) {
         leaveHover();
         return;
@@ -202,12 +284,12 @@ void App::hover(Point point, WPARAM buttons) {
         return frame_.action == 1 || frame_.action == 2 || frame_.action == 15 || frame_.action == 16;
     };
     if (!resting() || !frame_.adopted || frame_.paused || frame_.reduced || inMenu_ ||
-        suspended_ || feedback_ || gesture_.waiting() || panel_.view() != View::Hidden ||
-        (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2))) {
+        suspended_ || feedback_ || gesture_.waiting() || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
     }
     if (!hover_.enter(point)) return;
+    clearPointer();
     TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, pet_, 0};
     if (!testing_ && !TrackMouseEvent(&tracking)) {
         hover_.leave();
@@ -221,6 +303,7 @@ void App::hover(Point point, WPARAM buttons) {
 }
 
 void App::press(Point point) {
+    clearPointer();
     if (!frame_.adopted || gesture_.held() || !hit(point)) return;
     leaveHover();
     hover_.ignore(point);
@@ -255,7 +338,7 @@ void App::move(Point point) {
     else speed_.add(eventTime(), cursor);
     if (!gesture_.dragging()) return;
     core_.drag(cursor.x - grabX_, cursor.y - grabY_);
-    step(wasDragging ? now() - lastTick_ : 0);
+    step(wasDragging);
 }
 
 void App::release(Point point) {
@@ -278,6 +361,7 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    clearPointer();
     leaveHover();
     const bool dragged = gesture_.dragging();
     const bool held = gesture_.held();
@@ -325,6 +409,7 @@ void App::quit() {
 }
 
 void App::command(Command code) {
+    clearPointer();
     leaveHover();
     settleIdle();
     switch (code) {
@@ -437,7 +522,7 @@ void App::popup(Point point, bool fromTray) {
     if (testing_ || !frame_.adopted || inMenu_) return;
     cancel();
     inMenu_ = true;
-    KillTimer(pet_, tickTimer);
+    schedule();
     auto list = menu();
     // Keep the pet nonactivating even for a context menu. TPM_RETURNCMD keeps
     // the native modal loop and the application command path separate.
@@ -527,7 +612,13 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
     case WM_KILLFOCUS:
+        clearPointer();
         if (gesture_.held()) cancel();
+        break;
+    case WM_ACTIVATEAPP:
+    case WM_MBUTTONDOWN:
+    case WM_XBUTTONDOWN:
+        clearPointer();
         break;
     case WM_RBUTTONDOWN:
         cancel();
@@ -547,14 +638,15 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         } else if (wp == effectTimer) {
             feedback();
         } else if (wp == tickTimer && !inMenu_ && (!gesture_.held() || gesture_.dragging())) {
-            const auto elapsed = now() - lastTick_;
-            step(elapsed);
+            timer_ = {};
+            step(true);
         }
         return 0;
     case WM_DPICHANGED:
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
         if (!testing_ && pet_ && !syncing_) {
+            clearPointer();
             syncing_ = true;
             PostMessageW(window, syncMessage, 0, 0);
         }
@@ -567,7 +659,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             suspended_ = true;
             cancel();
             stopFeedback();
-            if (!testing_) KillTimer(window, tickTimer);
+            schedule();
         } else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
             suspended_ = false;
             sync(false);
