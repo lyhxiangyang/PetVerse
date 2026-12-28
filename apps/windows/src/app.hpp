@@ -65,6 +65,7 @@ class App {
     void refreshWindows();
     void render();
     void step(bool advance = false);
+    bool pendingHighFive() const;
     Time nextWake(Time current) const;
     void schedule();
     void clearPointer();
@@ -84,6 +85,8 @@ class App {
     void dismiss();
     void command(Command code);
     HMENU menu() const;
+    void beginMenu();
+    void endMenu(int choice);
     void popup(Point point, bool fromTray);
     void tray(bool enable);
     void quit();

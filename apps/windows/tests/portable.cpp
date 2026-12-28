@@ -43,7 +43,8 @@ void checkPortable() {
               watch.delay(epoch + 150, 250, true) == 50 &&
               !watch.due(epoch + 199, 15, true) && watch.due(epoch + 200, 16, true),
           "support deadline, animation and clock wrap");
-    for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U})
+    for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U,
+                            20U, 21U, 22U, 23U, 24U, 25U, 26U})
         check(!watch.due(epoch + 5000, action, false), "floor must not enumerate");
     watch.invalidate();
     check(watch.due(epoch + 20, 1, true), "screen change needs fresh geometry");

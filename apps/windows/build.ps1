@@ -18,10 +18,19 @@ foreach ($file in @("$include/pet_core.h", $dll, "$assets/manifest.json", "$asse
 }
 $manifest = Get-Content -LiteralPath "$assets/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
 if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.version -cne '0.3.0' -or
-    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 19 -or $manifest.baseline -ne 250 -or
-    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 20 -or
-    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 151) {
+    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 28 -or $manifest.baseline -ne 250 -or
+    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 26 -or
+    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 223) {
     throw 'Unexpected starmoon manifest. Run the assets:verify target.'
+}
+$shows = @('touch.highfive', 'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze')
+for ($i = 0; $i -lt $shows.Count; ++$i) {
+    $action = $manifest.actions[20 + $i]
+    $fps = if ($i -in 1..3) { 8 } else { 12 }
+    if ($action.id -cne $shows[$i] -or $action.code -ne (21 + $i) -or $action.count -ne 12 -or
+        $action.start -ne (151 + 12 * $i) -or $action.fps -ne $fps -or $action.loop -ne $false) {
+        throw "Unexpected performance in the starmoon manifest at index $i."
+    }
 }
 
 # Also work from a regular PowerShell prompt on a Windows build agent. Import

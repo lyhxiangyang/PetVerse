@@ -10,10 +10,13 @@ namespace pv {
 enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
     Hover = 14, Leave, Run,
-    Rename = 20, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
+    HighFive = 21, Wash, Yawn, Roll, Flutter, Sneeze,
+    // Native panel and tray commands must never overlap public core events.
+    Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
 };
 
 constexpr int id(Command command) { return static_cast<int>(command); }
+constexpr bool performance(Command code) { return code >= Command::HighFive && code <= Command::Sneeze; }
 
 // Only a single monitor's work area is sent to the core at a time. Both the
 // absolute origin (which may be negative) and the pointer use this same scale.

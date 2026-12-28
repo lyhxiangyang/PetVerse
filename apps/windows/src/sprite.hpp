@@ -16,9 +16,9 @@ static_assert(sizeof(Pixel) == 4, "Expected BGRA8");
 
 constexpr int cell = 256;
 constexpr int columns = 8;
-constexpr int rows = 19;
+constexpr int rows = 28;
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
-                            103, 111, 119, 127, 135, 151};
+                            103, 111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223};
 constexpr unsigned actionCount = std::size(starts) - 1;
 constexpr unsigned tileCount = starts[actionCount];
 static_assert(tileCount + 1 == columns * rows);
