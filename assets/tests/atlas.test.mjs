@@ -11,12 +11,12 @@ const sha256 = data => createHash('sha256').update(data).digest('hex')
 const manifest = JSON.parse(read('manifest.json'))
 const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
-const frames = Array.from({ length: 151 }, (_, i) => tile(atlas, i))
+const frames = Array.from({ length: 223 }, (_, i) => tile(atlas, i))
 
 test('H.starmoon 0.3.0 — native action codes, absolute tiles and playback clocks', () => {
   const { schema, id, version, cell, columns, rows, baseline, facing, hit } = manifest
   assert.deepEqual([schema, id, version, cell, columns, rows, baseline, facing, hit],
-    [1, 'H.starmoon', '0.3.0', 256, 8, 19, 250, 'right', 'alpha'])
+    [1, 'H.starmoon', '0.3.0', 256, 8, 28, 250, 'right', 'alpha'])
   assert.deepEqual(manifest.actions.map(a => [a.code, a.id, a.start, a.count, a.fps, a.loop]), [
     [1, 'idle.stand', 0, 4, 4, true], [2, 'idle.sit', 4, 4, 4, true],
     [3, 'walk.edge', 8, 10, 24, true], [4, 'touch.pat', 18, 7, 24, false],
@@ -27,28 +27,32 @@ test('H.starmoon 0.3.0 — native action codes, absolute tiles and playback cloc
     [13, 'edge.climb', 79, 8, 12, true], [14, 'edge.hang', 87, 8, 6, true],
     [15, 'idle.front', 95, 8, 4, true], [16, 'idle.loaf', 103, 8, 4, true],
     [17, 'touch.hover', 111, 8, 8, false], [18, 'run.edge', 119, 8, 24, true],
-    [19, 'h.pounce', 127, 8, 8, false], [20, 'touch.chase', 135, 16, 24, false]
+    [19, 'h.pounce', 127, 8, 8, false], [20, 'touch.chase', 135, 16, 24, false],
+    [21, 'touch.highfive', 151, 12, 12, false], [22, 'idle.wash', 163, 12, 8, false],
+    [23, 'idle.yawn', 175, 12, 8, false], [24, 'play.roll', 187, 12, 8, false],
+    [25, 'h.flutter', 199, 12, 12, false], [26, 'h.sneeze', 211, 12, 12, false]
   ])
   assert.deepEqual(manifest.durationMs, { 'touch.pat': 700, land: 350 })
 })
 
-test('only the three runtime files, checked sRGB RGBA8, one 38 MiB atlas and blank tile 151', () => {
+test('only the three runtime files, checked sRGB RGBA8, one 56 MiB atlas and blank tile 223', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 4864, 38 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2048, 7168, 56 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
-  assert(tile(atlas, 151).data.every(b => b === 0))
+  assert(tile(atlas, 223).data.every(b => b === 0))
   const damaged = read('atlas.png')
   damaged[Math.floor(damaged.length / 2)] ^= 1
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('preserve RGBA frames 0–46 from 7a1b95a, 0–94 from 26aee87 and 0–134 from 1322faa', () => {
+test('preserve RGBA frames 0–46 from 7a1b95a, 0–94 from 26aee87, 0–134 from 1322faa and 0–150 from 8cee5c8', () => {
   const pixels = count => Buffer.concat(frames.slice(0, count).map(frame => frame.data))
   assert.equal(sha256(pixels(47)), 'da246906fbb39bed1a0b1a786f5a305d30222d45d40fe54754c60655a3a95ac9')
   assert.equal(sha256(pixels(95)), '1e5612dcace05b2830d76c931493614bc5a3a51a913a8125cb41724fab96eb47')
   assert.equal(sha256(pixels(135)), '2d2e58b130c31f91de63dd186036179195bbe561036acb59f67fc80591c6f622')
+  assert.equal(sha256(pixels(151)), '47965e4b0d51e51c673983bb9dbfbc83e0546c9766c19b25d201d8b505234bbd')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
@@ -124,7 +128,7 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147)
+    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 138 && i <= 147) || (i >= 202 && i <= 208)
     const ground = i < 25 || (i >= 42 && i < 71) || (i >= 95 && !airborne)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
@@ -142,7 +146,9 @@ test('new poses retain a solid 60 px drag target throughout each action', () => 
   // At 96 pt this leaves a stable 22.5 pt square, including the hidden pose.
   for (const [start, left, top, count = 8] of [[47, 121, 102], [55, 85, 90], [63, 123, 165],
     [71, 5, 94], [79, 30, 45], [87, 97, 55], [95, 96, 91], [103, 95, 158],
-    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 95, 127, 16]]) {
+    [111, 96, 91], [119, 128, 113], [127, 84, 149], [135, 95, 127, 16],
+    [151, 95, 143, 12], [163, 95, 142, 12], [175, 92, 150, 12], [187, 92, 162, 12],
+    [199, 98, 98, 12], [211, 101, 133, 12]]) {
     for (let i = start; i < start + count; ++i) {
       for (let y = top; y < top + 60; ++y) for (let x = left; x < left + 60; ++x) {
         assert.equal(alpha(frames[i], x, y), 255, 'drag target on tile ' + i)

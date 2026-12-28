@@ -4,7 +4,7 @@
   "version": "0.3.0",
   "cell": 256,
   "columns": 8,
-  "rows": 19,
+  "rows": 28,
   "actions": [
     {
       "id": "idle.stand",
@@ -165,6 +165,54 @@
       "count": 16,
       "fps": 24,
       "loop": false
+    },
+    {
+      "id": "touch.highfive",
+      "code": 21,
+      "start": 151,
+      "count": 12,
+      "fps": 12,
+      "loop": false
+    },
+    {
+      "id": "idle.wash",
+      "code": 22,
+      "start": 163,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "idle.yawn",
+      "code": 23,
+      "start": 175,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "play.roll",
+      "code": 24,
+      "start": 187,
+      "count": 12,
+      "fps": 8,
+      "loop": false
+    },
+    {
+      "id": "h.flutter",
+      "code": 25,
+      "start": 199,
+      "count": 12,
+      "fps": 12,
+      "loop": false
+    },
+    {
+      "id": "h.sneeze",
+      "code": 26,
+      "start": 211,
+      "count": 12,
+      "fps": 12,
+      "loop": false
     }
   ],
   "facing": "right",
@@ -175,7 +223,7 @@
     "land": 350
   },
   "sha256": {
-    "atlas.png": "e022f55c3e092da1f4d7423634380f3399eb710caf3b9cf36c67b07343d09ff8",
+    "atlas.png": "c88a9c992ee05423efd91cb1f919c783074faacb34fb2021150f655b4c680b79",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }

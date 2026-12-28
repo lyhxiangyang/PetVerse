@@ -25,7 +25,7 @@ export function decode(png, requireSRGB = true) {
     if (type === 'IHDR') {
       assert(!target && i === 33, 'Expected one 13-byte header')
       const width = bytes.readUInt32BE(0), height = bytes.readUInt32BE(4)
-      assert(width > 0 && height > 0 && width <= 2048 && height <= 4864, 'PNG dimensions outside budget')
+      assert(width > 0 && height > 0 && width <= 2048 && height <= 7168, 'PNG dimensions outside budget')
       assert.deepEqual([...bytes.subarray(8)], [8, 6, 0, 0, 0], 'Expected non-interlaced RGBA8')
       target = surface(width, height)
     } else if (type === 'sRGB') {
