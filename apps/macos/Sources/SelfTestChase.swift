@@ -181,7 +181,10 @@ extension SelfTest {
                     try expect(abs(end.x - goal) < 0.01 && abs(previousX - end.x) < 0.01 &&
                                (goal == 0 || app.pet.facingLeft == (goal < 0)),
                                "收爪后复位或丢失朝向，实际前移 \(end.x)，期望 \(goal)")
-                    if abs(dx) == 47.2 { try expect(abs(rise - 48.64 * scale) < 0.1, "前扑高度不符合缩放") }
+                    if abs(dx) >= 57.6 {
+                        try expect(rise >= 40 * scale && rise <= origin.minY - area.minY,
+                                   "近距高扑过低或超出上方净空")
+                    }
                     if carry { try expect(sampledLedge.top == base.top + 15, "前扑时漏掉窗沿平移") }
                     landings.append(end.x)
                     facts["chase_duration_ms"] = ms
@@ -216,7 +219,7 @@ extension SelfTest {
             try expect(engine.frame.action == 20 && engine.frame.tile == 135 &&
                        engine.frame.facing_left == (left ? 1 : 0) && reads == before + 5, "靠近没有触发正确方向的蓄力首帧")
             facts["chase_input_reads"] = reads - before
-            try finishPlay(20, dx: direction * 47.2)
+            try finishPlay(20, dx: direction * 61.6)
             try expect(windowReads - windowsBefore == (left ? 7 : 8),
                        "追逐期间漏查承托或额外枚举窗口")
 
@@ -224,7 +227,7 @@ extension SelfTest {
             for dx: CGFloat in [120, 108, 96, 84] { try sample(target(dx, 8), after: dx == 120 ? 53 : 60) }
             try finishPlay(2, dx: 0)
             for dy: CGFloat in [-12, -36, -58, -80] { try sample(target(-120, dy), after: dy == -12 ? 20 : 60) }
-            try finishPlay(20, dx: -43.2, carry: !left)
+            try finishPlay(20, dx: -57.6, carry: !left)
             if !left {
                 let landed = origin
                 ledge.left -= 12
@@ -349,14 +352,14 @@ extension SelfTest {
         for _ in 0..<80 where engine.frame.action == 20 { try tick() }
         target = nil
         let landing = engine.frame.x
-        try expect(abs(landing - 443.2) < 0.01 && engine.frame.idle, "安静期内前扑没有落到新位置")
+        try expect(abs(landing - 457.6) < 0.01 && engine.frame.idle, "安静期内前扑没有落到新位置")
         for _ in 0..<8000 {
             try tick()
             if [3, 18].contains(engine.frame.action) { break }
             try expect(abs(engine.frame.x - landing) < 0.01, "逗玩后复位或擅自走开")
         }
         let elapsed = time - placed
-        try expect((300...350).contains(elapsed) && [3, 18].contains(engine.frame.action),
+        try expect((312...328).contains(elapsed) && [3, 18].contains(engine.frame.action),
                    "逗玩后首次自主行走于 \(elapsed) 秒，动作 \(engine.frame.action)")
         facts["first_walk_after_placement_ms"] = Int((elapsed * 1000).rounded())
     }
