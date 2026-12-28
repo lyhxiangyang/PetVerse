@@ -6,8 +6,8 @@
 #endif
 
 1 VERSIONINFO
- FILEVERSION 0,6,0,7
- PRODUCTVERSION 0,6,0,7
+ FILEVERSION 0,7,0,8
+ PRODUCTVERSION 0,7,0,8
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -16,11 +16,11 @@ BEGIN
         BLOCK "080404B0"
         BEGIN
             VALUE "FileDescription", "PetVerse\0"
-            VALUE "FileVersion", "0.6.0\0"
+            VALUE "FileVersion", "0.7.0\0"
             VALUE "InternalName", "PetVerse\0"
             VALUE "OriginalFilename", "PetVerse.exe\0"
             VALUE "ProductName", "PetVerse\0"
-            VALUE "ProductVersion", "0.6.0\0"
+            VALUE "ProductVersion", "0.7.0\0"
         END
     END
     BLOCK "VarFileInfo"

@@ -14,6 +14,24 @@ void checkPortable() {
         if (!ok) throw std::runtime_error(reason);
     };
     const Area desktop{-2400, -1080, -480, 0};
+    check(Foreground{desktop, true}.fullscreen(desktop), "borderless full monitor");
+    check(!Foreground{desktop, false}.fullscreen(desktop) &&
+          !Foreground{desktop, true, true}.fullscreen(desktop) &&
+          !Foreground{desktop, true, false, true}.fullscreen(desktop) &&
+          !Foreground{desktop, true}.fullscreen({}) &&
+          !Foreground{{-2400, -1080, -480, -1}, true}.fullscreen(desktop) &&
+          !Foreground{{-2400, -1080, -480, -40}, true}.fullscreen(desktop),
+          "other monitor, caption, maximize, auto-hide taskbar or work area hid pet");
+    Visibility state;
+    state.asleep = state.locked = state.displayOff = state.fullscreen = true;
+    state.asleep = false;
+    check(state.sleeping(), "resume cleared lock");
+    state.locked = false;
+    check(state.sleeping(), "unlock cleared display power");
+    state.displayOff = false;
+    check(state.hidden() && !state.sleeping(), "display wake cleared fullscreen");
+    state.fullscreen = false;
+    check(!state.hidden(), "missed final resume");
     WindowSnapshot list;
     check(!list.count() && !list.data(), "empty desktop clears support");
     for (const Area bad : {Area{1, -300, 50, 0}, Area{-800, -1079, -800, 100},

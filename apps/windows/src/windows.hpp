@@ -79,9 +79,16 @@ struct Monitor {
     HMONITOR id{};
     Area work{};
     Scale scale{};
+    Area bounds{};
 };
 
 WindowSnapshot desktopWindows(const Monitor& screen);
+Foreground foregroundWindow(const Monitor& screen);
+
+inline Area pixelsOf(RECT rect) {
+    return {static_cast<int>(rect.left), static_cast<int>(rect.top),
+            static_cast<int>(rect.right), static_cast<int>(rect.bottom)};
+}
 
 inline Monitor monitorAt(Point p = {0, 0}) {
     auto monitor = MonitorFromPoint({p.x, p.y}, MONITOR_DEFAULTTONEAREST);
@@ -90,9 +97,7 @@ inline Monitor monitorAt(Point p = {0, 0}) {
     require(GetMonitorInfoW(monitor, &info) != FALSE, "monitor work area");
     UINT x = 96, y = 96;
     if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) || !x) x = 96;
-    auto r = info.rcWork;
-    return {monitor, {static_cast<int>(r.left), static_cast<int>(r.top),
-                      static_cast<int>(r.right), static_cast<int>(r.bottom)}, {x}};
+    return {monitor, pixelsOf(info.rcWork), {x}, pixelsOf(info.rcMonitor)};
 }
 
 inline Point clientToScreen(HWND hwnd, LPARAM lp) {
