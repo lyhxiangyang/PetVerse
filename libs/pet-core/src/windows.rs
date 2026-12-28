@@ -3,6 +3,9 @@
 use crate::physics::{Bounds, Flight, body, crossing_ms};
 
 pub(crate) const MAX_WINDOWS: usize = 256;
+// 104 点的半个身位是循环小数。同一实际边界经中心、宽度或边距换算
+// 会相差几个 ulp。仅合并重合端点，不借用轻放的 8 点纵向余量。
+const EDGE_EPS: f64 = 1e-9;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,10 +53,10 @@ impl Support {
     pub fn free_end(self, left: bool, area: Bounds, size: f64) -> bool {
         let inset = (size - body(size)) / 2.;
         if left {
-            self.left > area.left && (self.left - (self.window.left - inset)).abs() < 1e-6
+            self.left > area.left && (self.left - (self.window.left - inset)).abs() < EDGE_EPS
         } else {
             self.right < area.end(size)
-                && (self.right - (self.window.right - size + inset)).abs() < 1e-6
+                && (self.right - (self.window.right - size + inset)).abs() < EDGE_EPS
         }
     }
 }
@@ -99,9 +102,16 @@ impl Windows {
         // The entire body must fit on one exposed segment. The transparent
         // margins can overhang a window, but the frame stays on screen.
         let inset = (size - body(size)) / 2.;
-        let mut left = area.left.max(window.left - inset);
-        let right = area.end(size).min(window.right - (size - inset));
-        if left > right || left > target + reach || right < target - reach {
+        let snap = |edge: f64| {
+            if (edge - target).abs() <= EDGE_EPS {
+                target
+            } else {
+                edge
+            }
+        };
+        let mut left = area.left.max(snap(window.left - inset));
+        let right = area.end(size).min(snap(window.right - (size - inset)));
+        if left > right + EDGE_EPS || left > target + reach || right < target - reach {
             return None;
         }
 
@@ -111,8 +121,8 @@ impl Windows {
         let mut blocked = Vec::new();
         for w in &self.0[..index] {
             if w.top <= window.top && w.bottom > y {
-                let start = w.left - (size - inset);
-                let end = w.right - inset;
+                let start = snap(w.left - (size - inset));
+                let end = snap(w.right - inset);
                 if end > left && start < right {
                     if start < target - reach && end > target + reach {
                         return None;
@@ -125,11 +135,17 @@ impl Windows {
         let mut best = None;
         let mut distance = reach;
         for (start, end) in blocked.into_iter().chain([(right, right)]) {
-            if left <= start {
+            if left <= start + EDGE_EPS {
+                let (min, max) = if left > start {
+                    let point = left.clamp(area.left, area.end(size));
+                    (point, point)
+                } else {
+                    (left, start)
+                };
                 let lane = Support {
                     window,
-                    left,
-                    right: start,
+                    left: min,
+                    right: max,
                     y,
                 };
                 let delta = (lane.nearest(target) - target).abs();

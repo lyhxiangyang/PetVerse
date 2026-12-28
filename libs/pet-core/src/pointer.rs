@@ -26,6 +26,43 @@ struct Motion {
     segments: u8,
 }
 
+impl Motion {
+    fn confirms(
+        self,
+        prior: Self,
+        dx: f64,
+        dy: f64,
+        close: bool,
+        outside: bool,
+        following: bool,
+    ) -> bool {
+        let dot = self.unit.0 * prior.unit.0 + self.unit.1 * prior.unit.1;
+        let peak = self.speed.max(prior.speed);
+        let vertical = self.unit.1.abs() > 0.55 && prior.unit.1.abs() > 0.55;
+        // 允许快速画弧、折返和上挑。单向急扫不能只因经过几个采样点就起扑。
+        if dot < 0.4
+            || (dot < 0.87 && self.unit.1.abs().max(prior.unit.1.abs()) > 0.55)
+            || (vertical && (peak <= 8.5 || outside))
+        {
+            return true;
+        }
+        if following && peak <= 4.5 {
+            return true;
+        }
+        if self.retreat && prior.retreat && self.unit.0 * dx > 0. {
+            return outside
+                || (dx.abs() >= 1.65 && peak <= 4.5)
+                || (self.segments >= 3 && peak <= 4.);
+        }
+        let slowing = self.speed + 0.3 < prior.speed;
+        !self.retreat
+            && ((outside && self.speed <= 4.)
+                || (dy <= -0.6 && self.speed <= 3.5)
+                || (close
+                    && (self.speed < 4.25 || slowing || (self.segments == 2 && self.speed <= 4.5))))
+    }
+}
+
 #[derive(Default)]
 struct Rhythm {
     swats: u8,
@@ -160,10 +197,8 @@ impl Pointer {
             }
             let speed = step * 1_000. / elapsed as f64;
             let outward = outside && delta.0 * dx > 0. && (last.x - cx) * dx > 0.;
-            let max_speed = if outward {
+            let max_speed = if outward || delta.1.abs() > step * 0.45 {
                 12.
-            } else if outside && delta.1.abs() > delta.0.abs() {
-                9.
             } else {
                 6.25
             };
@@ -177,37 +212,29 @@ impl Pointer {
                 let retreat = radius - previous > 0.65 * step;
                 let unit = (delta.0 / step, delta.1 / step);
                 let segments = last.motion.map_or(1, |m| m.segments.saturating_add(1));
-                sample.motion = Some(Motion {
+                let motion = Motion {
                     unit,
                     retreat,
                     speed,
                     segments,
-                });
-                if !self.playing && self.stalk(now).is_none() {
+                };
+                sample.motion = Some(motion);
+                if !self.playing && self.landed.is_none() && self.stalk(now).is_none() {
                     self.stalk = Some((now, dx < 0.));
                 }
                 if let Some(prior) = last.motion {
-                    let turn = unit.0 * prior.unit.0 + unit.1 * prior.unit.1 < 0.4;
-                    let vertical = unit.1.abs() > 0.55 && prior.unit.1.abs() > 0.55;
                     let close = radius.max(previous) <= 1.9;
                     let following = self.landed.is_some() || self.playing;
-                    let guided =
-                        retreat && prior.retreat && (outward || (segments >= 3 && speed <= 4.));
-                    // 保留近距适速靠近。外圈的横穿即使经过多个采样点也不追。
-                    let approach = !retreat
-                        && (speed < 4.25
-                            || speed + 0.3 < prior.speed
-                            || (segments == 2 && speed <= 4.5))
-                        && (close || (dy <= -0.6 && speed <= 3.5));
-                    let confirmed = turn
-                        || vertical
-                        || guided
-                        || approach
-                        || (following && speed <= 4.)
-                        || (outside && !retreat && speed <= 4.);
-                    let ready = self.landed.is_none_or(|t| now - t >= self.rhythm.rest());
-                    if confirmed && ready {
-                        let high = dy <= -0.35 || speed >= 4.25;
+                    let rest = if dx.abs() >= 2.2 {
+                        self.rhythm.rest().min(60)
+                    } else {
+                        self.rhythm.rest()
+                    };
+                    if self.landed.is_none_or(|t| now - t >= rest)
+                        && motion.confirms(prior, dx, dy, close, outside, following)
+                    {
+                        let high = dy <= -0.35
+                            || (speed >= 4.25 && (unit.1.abs() > 0.5 || dx.abs() < 1.65));
                         play = Some(Play::towards(dx, dy, body, high, outside, &self.rhythm));
                     }
                 }
@@ -234,7 +261,7 @@ pub(crate) struct Play {
 impl Play {
     fn towards(dx: f64, dy: f64, body: f64, high: bool, outside: bool, rhythm: &Rhythm) -> Self {
         let distance = dx.abs();
-        let overhead = distance < -dy && !outside;
+        let overhead = distance < -dy && (!outside || distance < SAFETY);
         let eager = rhythm.swats >= 2;
         let run = !outside && !high && (1.65..2.5).contains(&distance);
         let jump = outside
@@ -270,9 +297,11 @@ impl Play {
                 reach = 0.;
             }
         }
+        // 同侧高低摆动中，已经抵近也能在安全线外收爪再纵身，不必挤向鼠标。
+        let spring = rhythm.swats > 0 && dy <= -0.5 && distance >= SAFETY;
         let action = if run {
             Action::Run
-        } else if jump && (reach >= 0.05 || overhead || outside) {
+        } else if jump && (reach >= 0.05 || overhead || outside || spring) {
             Action::Chase
         } else {
             Action::Swat
