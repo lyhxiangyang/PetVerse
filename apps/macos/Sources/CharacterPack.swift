@@ -49,6 +49,10 @@ final class CharacterPack {
 
     init(_ directory: PackDirectory) throws {
         guard pv_version() == 1, pv_pack_api_version() == PV_PACK_API_VERSION,
+              pv_life_api_version() == PV_LIFE_API_VERSION, MemoryLayout<PvLifeSnapshot>.size == 48,
+              MemoryLayout<PvLifeSnapshot>.offset(of: \.mood) == 16,
+              MemoryLayout<PvLifeSnapshot>.offset(of: \.flags) == 36,
+              MemoryLayout<PvLifeSnapshot>.offset(of: \.reward_left_ms) == 44,
               MemoryLayout<PvFrame>.size == 56, MemoryLayout<PvWindow>.size == 40,
               MemoryLayout<PvPackInfo>.size == 104, MemoryLayout<PvFrameEx>.size == 72 else {
             throw PetError.incompatibleCore

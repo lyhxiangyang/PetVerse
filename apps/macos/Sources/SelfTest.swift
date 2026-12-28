@@ -54,6 +54,7 @@ final class SelfTest {
         try test.testGeometryAndInput()
         try test.testVelocity()
         try test.testQuietTime()
+        try test.testLife()
         try test.testMigration(in: temp)
         try test.testRoutine()
         try test.testSprites()
@@ -188,7 +189,7 @@ final class SelfTest {
 
     private func testQuietTime() throws {
         var clock: TimeInterval = 100
-        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+        let engine = try makeEngine(storage: .memory, uptime: { clock })
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "时钟", renaming: false), "内存领养失败")
         engine.drag(to: CGPoint(x: 220, y: 555))
@@ -256,7 +257,7 @@ final class SelfTest {
     }
 
     private func testProfile(_ storage: Engine.Storage) throws {
-        let engine = try Engine(art: art, storage: storage, uptime: { 10 })
+        let engine = try makeEngine(storage: storage, uptime: { 10 })
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }
@@ -331,7 +332,7 @@ final class SelfTest {
     }
 
     private func testReopen(_ storage: Engine.Storage) throws {
-        let engine = try Engine(art: art, storage: storage, uptime: { 10 })
+        let engine = try makeEngine(storage: storage, uptime: { 10 })
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }

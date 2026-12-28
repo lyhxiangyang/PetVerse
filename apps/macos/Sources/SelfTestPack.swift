@@ -10,9 +10,9 @@ extension SelfTest {
         var clock: TimeInterval = 100
         let edge = PvWindow(id: 1, left: 180, top: 360, right: 920, bottom: 600)
         func scene() throws -> DesktopController {
-            let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+            let engine = try makeEngine(storage: .memory, uptime: { clock })
             try expect(engine.save(name: "", renaming: false), "内存领养失败")
-            let app = DesktopController(engine: engine, testDesktop: base) { _ in [edge] }
+            let app = DesktopController(engine: engine, testDesktop: base, testWindows: { _ in [edge] })
             app.start(recover: true)
             try expect(engine.frame.idle && engine.frame.size == 96 && app.profile == nil &&
                        !app.panel.isVisible && !app.ticking, "预览未在隐藏窗口中坐稳")

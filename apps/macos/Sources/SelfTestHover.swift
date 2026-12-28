@@ -3,7 +3,7 @@ import AppKit
 extension SelfTest {
     func testHoverGate() throws {
         var clock: TimeInterval = 100
-        let engine = try Engine(art: art, storage: .memory, uptime: { clock })
+        let engine = try makeEngine(storage: .memory, uptime: { clock })
         try expect(engine.save(name: "", renaming: false), "实体停留自测领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start(recover: true)

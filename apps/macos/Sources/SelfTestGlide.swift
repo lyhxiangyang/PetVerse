@@ -68,10 +68,10 @@ extension SelfTest {
         let desktop = Desktop(top: 720, displays: [.init(id: 7, frame: area, usable: area)])
         var time: TimeInterval = 10
         var windows: [PvWindow] = []
-        let engine = try Engine(art: art, storage: .memory, uptime: { time })
+        let engine = try makeEngine(storage: .memory, uptime: { time })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "滑翔测试领养失败")
-        let app = DesktopController(engine: engine, testDesktop: desktop) { _ in windows }
+        let app = DesktopController(engine: engine, testDesktop: desktop, testWindows: { _ in windows })
         app.start()
         defer { app.stop() }
         app.panel.level = NSWindow.Level(Int(CGWindowLevelForKey(.minimumWindow)) + 1)

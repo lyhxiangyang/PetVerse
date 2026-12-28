@@ -18,7 +18,7 @@ extension SelfTest {
         let view = PetView()
         let panel = PetPanel(view: view)
         defer { panel.close() }
-        let engine = try Engine(art: art, storage: .memory, uptime: { 0 })
+        let engine = try makeEngine(storage: .memory, uptime: { 0 })
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "", renaming: false), "分区领养失败")
         var samples = 0
@@ -70,7 +70,7 @@ extension SelfTest {
     func testTouches() throws {
         try testTouchPixels()
         let area = base.flip(base.displays[0].usable)
-        let engine = try Engine(art: art, storage: .memory, uptime: { 100 })
+        let engine = try makeEngine(storage: .memory, uptime: { 100 })
         engine.bounds(area)
         try expect(engine.save(name: "", renaming: false), "分区测试领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)

@@ -28,6 +28,20 @@ struct Desktop {
         CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// Native full-screen Spaces already exclude the pet panel. Supplement that
+    /// signal only for an unambiguous borderless window on this display. If both
+    /// the Dock and menu bar auto-hide, a maximized window can look identical.
+    func covered(_ display: Display, windows: (CGRect) -> [PvWindow]) -> Bool {
+        guard display.usable != display.frame else { return false }
+        let area = flip(display.frame)
+        for window in windows(area) {
+            let rect = CGRect(x: window.left, y: window.top, width: window.right - window.left,
+                              height: window.bottom - window.top)
+            if !rect.intersection(area).isEmpty { return rect == area }
+        }
+        return false
+    }
+
     func display(at point: CGPoint, preferred id: UInt32? = nil) -> Display? {
         displays.first { $0.frame.contains(point) }
             ?? displays.first { $0.id == id }

@@ -61,10 +61,15 @@ struct TouchTicket: Equatable {
 /// The handle, input events and wakeups all belong to AppKit's main actor.
 @MainActor
 final class Engine {
+    typealias CalendarClock = () -> (unixMS: Int64, offsetMinutes: Int32)
+
     let handle: UnsafeMutableRawPointer
     let art: Artwork
     let uptime: () -> TimeInterval
+    private let calendarClock: CalendarClock
     private var stationarySince: TimeInterval?
+    private(set) var hostFlags: UInt32?
+    private(set) var savePending = false
     private(set) var frame = PvFrameEx()
 
     enum Storage {
@@ -72,8 +77,15 @@ final class Engine {
         case file(URL)
     }
 
-    init(art: Artwork, storage: Storage, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
+    init(art: Artwork, storage: Storage,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         calendarClock: @escaping CalendarClock = {
+             let date = Date()
+             return (Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
+                     Int32(TimeZone.current.secondsFromGMT(for: date) / 60))
+         }) throws {
         self.uptime = uptime
+        self.calendarClock = calendarClock
         self.art = art
         let path: String
         switch storage {
@@ -93,6 +105,34 @@ final class Engine {
 
     deinit { pv_close(handle) }
 
+    /// Calendar boundaries never advance animation. A busy store still accepts
+    /// the supplied host mask. Retry only on the next event, never on a timer.
+    @discardableResult
+    func sync(_ flags: UInt32) -> Bool {
+        let clock = calendarClock()
+        let status = pv_life_sync(handle, clock.unixMS, clock.offsetMinutes, flags)
+        guard status == PV_PACK_OK || status == PV_LIFE_STORAGE else { return false }
+        if flags != hostFlags { stationarySince = nil }
+        hostFlags = flags
+        savePending = status == PV_LIFE_STORAGE
+        return (flags == PV_HOST_EXIT || step(0)) && !savePending
+    }
+
+    var life: PvLifeSnapshot? {
+        var value = PvLifeSnapshot()
+        guard pv_life_snapshot(handle, &value) == PV_PACK_OK, value.days >= 1 else { return nil }
+        return value
+    }
+
+    private func retrySave() {
+        if savePending, hostFlags == 0 { sync(0) }
+    }
+
+    /// Subtract absolute millisecond readings so fractional ticks don't drift.
+    static func elapsed(from start: TimeInterval, to end: TimeInterval) -> UInt32 {
+        UInt32(clamping: Int64((end * 1000).rounded()) - Int64((start * 1000).rounded()))
+    }
+
     @discardableResult
     func step(_ milliseconds: UInt32) -> Bool {
         var newFrame = PvFrameEx()
@@ -107,7 +147,7 @@ final class Engine {
             return false
         }
         frame = newFrame
-        if frame.hasPet && frame.idle && frame.next_ms == 0 {
+        if frame.hasPet && frame.idle && frame.next_ms == 0 && (hostFlags ?? 0) == 0 {
             if stationarySince == nil || milliseconds > 0 { stationarySince = uptime() }
         } else {
             stationarySince = nil
@@ -121,8 +161,7 @@ final class Engine {
     @discardableResult
     func settleIdle() -> UInt32 {
         guard let start = stationarySince else { return 0 }
-        let elapsed = min(max(0, (uptime() - start) * 1000), Double(UInt32.max))
-        let delta = UInt32(elapsed)
+        let delta = Self.elapsed(from: start, to: uptime())
         if delta > 0 { step(delta) }
         return delta
     }
@@ -132,12 +171,14 @@ final class Engine {
     func save(name: String, renaming: Bool) -> Bool {
         guard !name.utf8.contains(0) else { return false }
         settleIdle()
+        if !renaming && !sync(hostFlags ?? 0) { return false }
         let result = name.withCString { renaming ? pv_rename(handle, $0) : pv_adopt(handle, $0) }
         step(0)
         return result == 0
     }
 
     func bounds(_ rect: CGRect) {
+        if hostFlags == nil { sync(0) }
         settleIdle()
         pv_bounds(handle, rect.minX, rect.minY, rect.maxX, rect.maxY)
         step(0)
@@ -148,6 +189,7 @@ final class Engine {
     @discardableResult
     func perform(_ index: UInt32) -> Bool {
         settleIdle()
+        retrySave()
         let result = pv_perform(handle, index)
         return step(0) && result == PV_PACK_OK
     }
@@ -166,6 +208,7 @@ final class Engine {
 
     func commit(_ ticket: TouchTicket) -> Int32 {
         settleIdle()
+        retrySave()
         let result = pv_commit_touch(handle, ticket.token)
         step(0)
         return result
@@ -199,6 +242,7 @@ final class Engine {
 
     func send(_ event: PetEvent) {
         settleIdle()
+        if event != .pointerEnter && event != .pointerLeave { retrySave() }
         pv_event(handle, event.rawValue)
         step(0)
     }

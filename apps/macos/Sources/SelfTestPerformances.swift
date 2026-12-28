@@ -55,7 +55,7 @@ extension SelfTest {
     /// as the live pet. Only the clock and the desktop input are simulated.
     func testPerformances() throws {
         var time: TimeInterval = 100
-        let engine = try Engine(art: art, storage: .memory, uptime: { time })
+        let engine = try makeEngine(storage: .memory, uptime: { time })
         engine.bounds(base.flip(base.displays[0].usable))
         try expect(engine.save(name: "", renaming: false), "表演自测领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)

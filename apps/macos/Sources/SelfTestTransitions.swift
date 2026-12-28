@@ -44,7 +44,7 @@ extension SelfTest {
                                  traces: inout [[String: Any]], presses: inout Int) throws -> Set<Int> {
         var time: TimeInterval = 100
         var ms: Int { Int(((time - 100) * 1000).rounded()) }
-        let engine = try Engine(art: art, storage: .memory, uptime: { time })
+        let engine = try makeEngine(storage: .memory, uptime: { time })
         let area = base.flip(base.displays[0].usable)
         engine.bounds(area)
         try expect(engine.save(name: "星月", renaming: false), "过渡自测领养失败")

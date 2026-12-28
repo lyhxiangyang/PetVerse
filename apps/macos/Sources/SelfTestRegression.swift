@@ -22,7 +22,7 @@ extension SelfTest {
             PRAGMA user_version=1;
             """)
         do {
-            let engine = try Engine(art: art, storage: .file(file), uptime: { 0 })
+            let engine = try makeEngine(storage: .file(file), uptime: { 0 })
             try expect(engine.name == "团团" && engine.frame.mood == 73 && engine.frame.size == 96 &&
                        engine.frame.paused == 0 && engine.frame.reduced == 0, "旧档升级更改了原有信息")
             try execute("BEGIN IMMEDIATE")
@@ -34,7 +34,7 @@ extension SelfTest {
             engine.send(.reduceMotion)
         }
         for _ in 0..<3 {
-            let engine = try Engine(art: art, storage: .file(file), uptime: { 0 })
+            let engine = try makeEngine(storage: .file(file), uptime: { 0 })
             try expect(engine.frame.hasPet && engine.name == "团子" && engine.frame.mood == 73 &&
                        engine.frame.size == 104 && engine.frame.paused == 1 && engine.frame.reduced == 1,
                        "已升级档案重开时丢失信息")
@@ -54,7 +54,7 @@ extension SelfTest {
     func testRoutine() throws {
         var walks: [Int] = [], intervals: [Int] = []
         for size in [96, 104] {
-            let engine = try Engine(art: art, storage: .memory, uptime: { 0 })
+            let engine = try makeEngine(storage: .memory, uptime: { 0 })
             engine.bounds(base.flip(base.displays[0].usable))
             try expect(engine.save(name: "", renaming: false), "自主测试领养失败")
             engine.send(size == 96 ? .size96 : .size104)
