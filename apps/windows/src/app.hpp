@@ -36,6 +36,8 @@ class App {
     bool speechBusy_ = false;
     bool speechBlocked_ = false;
     bool speechSaveFailed_ = false;
+    Ticket scheduledTicket_ = 0;
+    bool scheduledHold_ = false;
     Point speechAnchor_{};
     unsigned previewIndex_ = 0;
     struct SyntheticSignals {

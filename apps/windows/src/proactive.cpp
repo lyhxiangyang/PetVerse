@@ -30,7 +30,7 @@ void App::withdrawSpeech() {
 // next_ms is relative to the time already advanced in the core. An unrelated
 // repaint, hover, or shell callback must not restart a relative deadline.
 void App::updateSpeech(bool refreshGate) {
-    speech_ = {};
+    const auto previous = std::exchange(speech_, {});
     if (!frame_.adopted || preview_ || core_.transient() || exitStarted_) return;
     if (!speechEnabled_ && !refreshGate) return;
     auto state = core_.proactive();
@@ -51,7 +51,15 @@ void App::updateSpeech(bool refreshGate) {
     } else if (speechBlocked_ && (state.options & PV_PRO_IDLE)) {
         if (!safety_.active()) safety_.set(now(), blockedRecheck);
     } else safety_ = {};
-    if (!speechBlocked_) speech_.set(lastTick_, state.next_ms);
+    if (!speechBlocked_) {
+        auto delay = state.next_ms;
+        const bool held = (state.flags & PV_PRO_HELD) != 0;
+        if (delay && !refreshGate && scheduledTicket_ == state.token && scheduledHold_ == held)
+            delay = earlier(delay, previous.remaining(lastTick_));
+        scheduledTicket_ = state.token;
+        scheduledHold_ = held;
+        speech_.set(lastTick_, delay);
+    }
 }
 
 // The UI loop is serial. Reconfirm time, support, consent and notification
@@ -115,6 +123,7 @@ void App::serviceSpeech(bool due, bool recheck) {
         return;
     }
     Busy busy(speechBusy_);
+    if (due) speech_ = {};
     if (recheck) safety_ = {};
     auto state = core_.proactive();
     if (prompt_.ticket()) {

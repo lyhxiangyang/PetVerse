@@ -114,11 +114,14 @@ LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN:
         // The stock BUTTON proc calls SetFocus on a mouse press, even with
         // WS_EX_NOACTIVATE on its owner. Keep the full press path local.
-        pressed_ = window;
-        if (!owner_.testing_) SetCapture(window);
         hover(window);
-        if (window_ && pressed_) InvalidateRect(window, nullptr, FALSE);
-        reading(before);
+        if (window_ && hovered_ == window) {
+            const auto previous = hold();
+            pressed_ = window;
+            if (!owner_.testing_) SetCapture(window);
+            InvalidateRect(window, nullptr, FALSE);
+            reading(previous);
+        }
         return 0;
     case WM_LBUTTONUP: {
         if (pressed_ != window) return 0;

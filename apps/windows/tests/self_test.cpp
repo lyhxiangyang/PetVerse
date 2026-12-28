@@ -1669,7 +1669,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
-    PromptTest::run(core, assets, profiles.root, output);
+    const auto speech = PromptTest::run(core, assets, profiles.root, output);
     const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
     SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
     for (int scenario = 0; scenario < 8; ++scenario) {
@@ -1775,6 +1775,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     test::writeReport(report, checked, evidence.transitions, evidence.glides, evidence.gate, evidence.pointerDelay);
     evidence.life.report(report, core.lifeVersion());
     evidence.dialogue.report(report);
+    speech.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"upgraded":)" << upgraded

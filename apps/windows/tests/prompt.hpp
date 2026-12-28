@@ -32,7 +32,7 @@ struct PromptTest {
     void advance(Time ms);
     void enable();
     void waitForDisplay();
-    void dismiss();
+    std::wstring doubleClick();
     void accept();
     void pause();
     void revoke();

@@ -112,6 +112,7 @@ bool Prompt::prepare(PvProactiveExample entry, Ticket token, PromptLayout layout
     if (window_ && layout.preview != layout_.preview) close();
     changing_ = true;
     failed_ = presented_ = false;
+    inside_ = false;
     clearChildren();
     ticket_ = token;
     entry_ = entry;
