@@ -11,6 +11,19 @@
 
 0.7 可以读取没有这两个字段的旧包。省略 `reunion` 时，核心尝试复用 `hover.greet` 绑定的合规片段，缺少或不合规就跳过重逢。0.6 会拒绝包含新字段的包，回退应用时请使用原配的角色包。
 
+## 为每句话选气泡
+
+在清单顶层用 `welcomeBubble` 指定欢迎语的外观，在 `replies` 的每条回复中用 `bubble` 指定这句话的外观。例如，将一条回复的 `bubble` 改为 `"night"`，它的文字和手势保持不变。调换回复顺序时，气泡跟着对应的条目一起移动。
+
+| 台词 | 星月清单中的顺序 | 省略时的默认值 |
+| --- | --- | --- |
+| 欢迎语 | `cloud` | `cloud` |
+| 打招呼 `greet` | `cloud`、`mist`、`burst`、`night` | `cloud` |
+| 撒个娇 `affection` | `ears`、`mist`、`note`、`ears` | `ears` |
+| 讲笑话 `joke` | `burst`、`note`、`burst`、`night` | `burst` |
+
+六个可选字符串分别对应奶油云（`cloud`）、猫耳（`ears`）、星夜（`night`）、悄悄话（`note`）、惊喜（`burst`）和薄雾（`mist`）。仅使用这些小写名称。包内无需附加图片或字体。旧的 schema 3 包可省略两个字段，单条回复也可单独省略。
+
 ## 为新图片生成布局和摘要
 
 把两张 PNG 放进同一目录，运行 `node assets/tools/pack-info.mjs <角色包目录> <格边长>`。格边长以源像素计，取 16–512 的整数。工具只读所选目录的 `atlas.png` 和 `portrait.png`，即使还没有清单也可以运行。

@@ -130,13 +130,28 @@ test('星月 0.7 保留九项自主节目的精力变化，重逢只复用短时
 })
 
 test('原有三组十二句保留文字、昵称占位、轮换顺序和对应手势', () => {
+  assert.equal(manifest.welcome, '你来啦！我刚好攒了一尾巴的故事。')
   const { greet, affection, joke } = manifest.replies
+  assert.ok(greet[0].text.includes('{name}'))
   const pat = 'touch.pat', sit = 'pose.sit'
   assert.deepEqual([greet, affection, joke].map(group => group.map(r => r.gesture)),
     [[pat, sit, pat, sit], [pat, sit, pat, sit], [sit, sit, pat, sit]])
   const lines = [...greet, ...affection, ...joke].map(r => r.text.replace('{name}', '{}'))
   // b1a0a8f REPLIES, separated by one LF.
   assert.equal(sha256(lines.join('\n')), '8c420b58f4fb416d2a8c454705faba35098018985aebd01a9ddd3ada3c1c6f02')
+})
+
+test('星月欢迎语和十二句回复逐句指定气泡，每种外观至少出现两次', () => {
+  const { welcomeBubble, replies } = manifest
+  assert.equal(welcomeBubble, 'cloud')
+  const groups = ['greet', 'affection', 'joke'].map(key => replies[key].map(line => line.bubble))
+  assert.deepEqual(groups, [
+    ['cloud', 'mist', 'burst', 'night'],
+    ['ears', 'mist', 'note', 'ears'],
+    ['burst', 'note', 'burst', 'night'],
+  ])
+  const all = [welcomeBubble, ...groups.flat()]
+  for (const style of new Set(all)) assert.ok(all.filter(name => name === style).length >= 2, style)
 })
 
 test('运行时只有三件套，图集为带校验的 52.25 MiB sRGB RGBA8', () => {

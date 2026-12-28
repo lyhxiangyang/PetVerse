@@ -5,6 +5,7 @@
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "welcome": "你来啦！我刚好攒了一尾巴的故事。",
+  "welcomeBubble": "cloud",
   "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。",
   "patLabel": "摸摸头",
   "acceptLabel": "回应击掌",
@@ -481,54 +482,66 @@
     "greet": [
       {
         "text": "我叫{name}。我的尾巴也想跟你打个招呼！",
+        "bubble": "cloud",
         "gesture": "touch.pat"
       },
       {
         "text": "嗨，给你留了个位置，挨着我的小翅膀。",
+        "bubble": "mist",
         "gesture": "pose.sit"
       },
       {
         "text": "听见啦！两只耳朵一起答的。",
+        "bubble": "burst",
         "gesture": "touch.pat"
       },
       {
         "text": "你好呀。今天的第一颗星，咱们一起找吧。",
+        "bubble": "night",
         "gesture": "pose.sit"
       }
     ],
     "affection": [
       {
         "text": "头顶还有一小撮毛，想让你顺一顺。",
+        "bubble": "ears",
         "gesture": "touch.pat"
       },
       {
         "text": "挨着你坐会儿，尾巴就不乱跑啦。",
+        "bubble": "mist",
         "gesture": "pose.sit"
       },
       {
         "text": "嘘，听见呼噜声了吗？是我偷偷开的。",
+        "bubble": "note",
         "gesture": "touch.pat"
       },
       {
         "text": "我把爪子捂热了，分你一只。",
+        "bubble": "ears",
         "gesture": "pose.sit"
       }
     ],
     "joke": [
       {
         "text": "我以为月亮是块饼，咬了一口……月牙就有啦！",
+        "bubble": "burst",
         "gesture": "pose.sit"
       },
       {
         "text": "我给影子放了一天假。它非要跟我去玩。",
+        "bubble": "note",
         "gesture": "pose.sit"
       },
       {
         "text": "月亮问我几斤重。我说，得先把月光抖掉。",
+        "bubble": "burst",
         "gesture": "touch.pat"
       },
       {
         "text": "我数羊数到一半，羊说，轮到我数龙猫了。",
+        "bubble": "night",
         "gesture": "pose.sit"
       }
     ]
