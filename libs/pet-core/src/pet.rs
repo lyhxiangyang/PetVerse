@@ -533,6 +533,9 @@ impl Pet {
 
     // 按下时尚未举爪的分区单击，不能在延迟确认时替用户接掌或打断击掌反馈。
     pub fn touch(&mut self, action: Action) -> bool {
+        if self.chat {
+            return self.pat();
+        }
         !matches!(self.mode, Mode::HighFive(_)) && self.gesture(action)
     }
 

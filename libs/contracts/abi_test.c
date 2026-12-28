@@ -40,7 +40,7 @@ static void test_atlas_helpers(void) {
         const int loaf = tile >= 103 && tile <= 110;
         const double spots[][3] = {
             {.50, loaf ? .54 : .22, 1}, {.50, loaf ? .73 : .44, 28},
-            {.50, loaf ? .89 : .74, 29}, {.18, loaf ? .81 : .59, 30},
+            {.50, loaf ? .89 : .74, loaf ? 31. : 29.}, {.18, loaf ? .81 : .59, 30},
             {.78, loaf ? .72 : .58, 30}, {.36, loaf ? .92 : .89, 31},
             {.64, loaf ? .92 : .89, 31}, {.81, .90, 1}
         };
@@ -50,6 +50,10 @@ static void test_atlas_helpers(void) {
             assert(pv_touch_event(tile, 1, 1 - u, v) == (uint32_t)spots[i][2]);
         }
     }
+    for (uint32_t tile = 103; tile <= 110; ++tile)
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 100; ++x)
+                assert(pv_touch_event(tile, 0, .01 * x, .01 * y) != 29);
     assert(pv_touch_event(95, 1, NAN, .55) == 1);
     assert(pv_touch_event(103, 0, .50, INFINITY) == 1);
     assert(pv_touch_event(111, 0, 1., .60) == 1);

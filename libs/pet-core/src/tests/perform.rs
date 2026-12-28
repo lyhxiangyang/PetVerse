@@ -162,18 +162,14 @@ fn touch_zones_share_one_reward_with_pats_and_do_not_answer_a_later_invitation()
 }
 
 #[test]
-fn chat_drag_and_airborne_modes_reject_delayed_zone_clicks() {
+fn chat_uses_the_normal_pat_and_drag_or_air_reject_delayed_zone_clicks() {
     let mut s = Session::open(":memory:").unwrap();
     let saved = s.store.adopt("星月").unwrap();
     s.pet = Some(Pet::new(saved.clone(), Some(AREA), false));
-    for mode in [15, 5, 6, 14, 12, 13] {
+    for mode in [5, 6, 14, 12, 13] {
         let p = s.pet.as_mut().unwrap();
         match mode {
-            15 => p.chat(true),
-            5 => {
-                p.chat(false);
-                p.drag(400., 150.);
-            }
+            5 => p.drag(400., 150.),
             6 => p.release_2d(0., 0.),
             14 | 12 => {
                 p.drag(0., if mode == 14 { 0. } else { 150. });
@@ -189,6 +185,15 @@ fn chat_drag_and_airborne_modes_reject_delayed_zone_clicks() {
         }
         assert_eq!(s.store.load().unwrap().unwrap(), saved);
     }
+    s.event(13);
+    s.event(11);
+    for code in 28..=31 {
+        s.event(code);
+        let p = s.pet.as_mut().unwrap();
+        assert_eq!(p.frame().action, 4);
+        assert_eq!(step(p, 700).next_ms, 0);
+    }
+    assert_eq!(s.store.load().unwrap().unwrap().habit, 1);
 }
 
 #[test]

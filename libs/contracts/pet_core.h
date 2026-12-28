@@ -38,8 +38,7 @@ static inline uint32_t pv_touch_event(uint32_t tile, uint32_t facing_left, doubl
     if (facing_left) u = 1 - u;
     if (tile >= 103 && tile <= 110) {
         /* 趴卧的下巴贴着前爪，右侧翅尖比左侧略高，往下是星尾。 */
-        if (u >= .27 && u <= .71 && v >= .86)
-            return u > .45 && u < .54 ? 29 : 31;
+        if (u >= .25 && u <= .72 && v >= .86) return 31;
         if ((u < .23 && v >= .74 && v < .87) ||
             (u > .73 && v >= .65 && v < .77)) return 30;
         if (u >= .29 && u <= .69 && v >= .61 && v < .86) return 28;
@@ -102,7 +101,8 @@ void pv_release_2d(void *ctx, double vx, double vy);
  * 17..20 and 27 reserved. Perform once in place with 21 high five, 22 wash,
  * 23 stretch, 24 roll, 25 flutter, 26 star sneeze. Single click events
  * 28 face, 29 belly, 30 wings and 31 paws share the pat reward timer.
- * They play actions 26, 24, 25 and 2 respectively. A single pat (1)
+ * They play actions 26, 24, 25 and 2 (reduced tile 6) respectively, or
+ * an ordinary pat when chat is open. A single pat (1)
  * during the raised paw (tile 156) completes the high five. Leaving
  * after the invitation begins does not cancel it. A continuous eligible
  * hover can invite after 1200 ms. Automatic invitations require a fresh
