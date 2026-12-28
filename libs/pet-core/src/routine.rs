@@ -396,4 +396,94 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn preference_is_one_bounded_bonus_for_each_eligible_category() {
+        let mut r = Routine::new(3, crate::pack::bundled().unwrap());
+        for energy in [0, 24, 45, 75, 100] {
+            for mood in [0, 65, 100] {
+                r.life.energy = energy;
+                r.refresh_mind(mood);
+                for play in 0..=20 {
+                    r.life.play_habit = 0;
+                    let base: Vec<_> = (0..r.gaps.len()).map(|i| r.weight(i, mood, 0)).collect();
+                    r.life.play_habit = play;
+                    for (i, &u) in base.iter().enumerate() {
+                        let h = if r.pack.activities[i].category == Category::Play {
+                            play
+                        } else {
+                            20 - play
+                        };
+                        let w = r.weight(i, mood, 20);
+                        assert_eq!(w, u + u * u64::from(h) / 100);
+                        assert!(w >= u && 100 * (w - u) <= 20 * u);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn training_changes_activity_and_reunion_draws_at_fixed_temperament_and_energy() {
+        use crate::pack::BUNDLED;
+        use serde_json::{Value, json};
+        let mut v: Value = serde_json::from_slice(BUNDLED).unwrap();
+        // The old bundled pack has a single fallback, so supply both choices
+        // in this fixture. Changing the role binding alone must swap the clip.
+        v["reunion"] = json!({"calm":"idle.yawn","play":"h.flutter"});
+        let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
+        let [quiet, lively] = pack.reunion.unwrap();
+        assert_ne!(quiet, lively);
+        let draws = |seed, play| {
+            let mut active = 0;
+            let mut greeting = 0;
+            let mut r = Routine::new(seed, pack.clone());
+            for stream in 1..=4096 {
+                r.life = LifeRecord::new(stream, 1);
+                r.life.play_habit = play;
+                r.refresh_mind(65);
+                r.gaps.fill(2);
+                let i = r.activity(65, 20).unwrap();
+                active += u32::from(r.pack.activities[i].category == Category::Play);
+                r.life.rng_state = stream;
+                greeting += u32::from(r.reunion(20) == Some(lively));
+            }
+            (active, greeting)
+        };
+        let pats = draws(3, 0);
+        let hits = draws(3, 20);
+        println!("paired first draws, pats {pats:?}, hits {hits:?} across 4096 streams");
+        assert!(hits.0 > pats.0 && hits.1 > pats.1);
+        assert!(draws(20, 0).1 > draws(11, 20).1);
+        v["reunion"] = json!({"calm":"h.flutter","play":"idle.yawn"});
+        let swapped = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
+        let mut a = Routine::new(3, pack);
+        let mut b = Routine::new(3, swapped);
+        for _ in 0..100 {
+            assert_ne!(a.reunion(0), b.reunion(0));
+        }
+    }
+
+    #[test]
+    fn a_resting_pet_skips_ineligible_draws_until_recovery_even_if_overdue() {
+        use crate::pack::BUNDLED;
+        let mut v: serde_json::Value = serde_json::from_slice(BUNDLED).unwrap();
+        for item in v["autonomy"].as_array_mut().unwrap() {
+            item["energyDelta"] = (-10).into();
+        }
+        let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
+        let mut r = Routine::new(3, pack);
+        r.gaps.fill(40);
+        r.life.energy = 20;
+        r.refresh_mind(65);
+        assert_eq!(r.life.mind, RESTING);
+        let state = r.life.rng_state;
+        assert_eq!(r.activity(65, 20), None);
+        assert_eq!(r.life.rng_state, state);
+        r.spend(24, 65);
+        assert_eq!(r.life.mind, RESTING);
+        r.spend(1, 65);
+        assert_ne!(r.life.mind, RESTING);
+        assert!(r.activity(65, 20).is_some());
+    }
 }

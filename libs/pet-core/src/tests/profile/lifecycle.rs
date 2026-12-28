@@ -358,3 +358,64 @@ fn failed_exit_retries_only_the_original_departure() {
         pv_close(wake);
     }
 }
+
+#[test]
+fn seeded_script_is_identical_across_sleep_restart_and_render_rates() {
+    fn script(scheduled: bool) -> Vec<(PvFrameEx, PvLifeSnapshot, crate::store::LifeRecord)> {
+        let file = FileDb::new();
+        fixed_seed(&file);
+        let mut trace = Vec::new();
+        let mut advance = |ctx: Handle, mut dt: u32| {
+            if scheduled {
+                while dt > 0 {
+                    let f = step(ctx, 0);
+                    let life = snapshot(ctx);
+                    assert_eq!(step(ctx, 0), f);
+                    assert_eq!(snapshot(ctx), life);
+                    let next = if f.base.next_ms == 0 {
+                        dt
+                    } else {
+                        dt.min(f.base.next_ms)
+                    };
+                    step(ctx, next);
+                    dt -= next;
+                }
+            }
+            let f = step(ctx, dt);
+            let r = with_session(ctx, None, |s| s.pet.as_ref().map(|p| p.record())).unwrap();
+            trace.push((f, snapshot(ctx), r));
+        };
+        let ctx = open(&file, T);
+        unsafe {
+            advance(ctx, 154_079);
+            for _ in 0..20 {
+                pv_event(ctx, 1);
+            }
+            advance(ctx, 4_999);
+            pv_event(ctx, 1);
+            advance(ctx, 1);
+            contact(ctx, true);
+            placed(ctx);
+            advance(ctx, 99_999);
+            pv_event(ctx, 5);
+            advance(ctx, 700_000);
+            pv_event(ctx, 6);
+            assert_eq!(pv_life_sync(ctx, T + 1_000_000, 0, ASLEEP), 0);
+            advance(ctx, 9_999_999);
+            let now = T + 1_000_000 + FOUR_HOURS;
+            assert_eq!(pv_life_sync(ctx, now, 0, 0), 0);
+            for dt in [749, 1, 1700, 613_417] {
+                advance(ctx, dt);
+            }
+            assert_eq!(pv_life_sync(ctx, now + 620_000, 0, EXIT), 0);
+            pv_close(ctx);
+            let next = open(&file, now + 620_000 + FOUR_HOURS);
+            for dt in [0, 749, 1, 333_333, 600_001] {
+                advance(next, dt);
+            }
+            pv_close(next);
+        }
+        trace
+    }
+    assert_eq!(script(true), script(false));
+}

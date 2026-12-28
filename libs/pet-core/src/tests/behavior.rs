@@ -100,3 +100,99 @@ fn paired_twenty_minute_desktops_separate_natural_temperaments() {
     assert!(quiet.sleep_ms >= active.sleep_ms + 12_000_000);
     assert!(mid.recovered > 0);
 }
+
+#[test]
+fn fifty_actual_shows_per_adoption_repeat_on_identical_inputs() {
+    fn replay(seed: u64) -> (Vec<(u32, u32, u32)>, u32, u32) {
+        let mut p = desktop(seed, seed);
+        let mut started = Vec::new();
+        let mut play = 0;
+        let mut moves = 0;
+        let mut now = 0;
+        let mut previous = 0;
+        while started.len() < 50 {
+            let f = p.display();
+            let dt = f.base.next_ms;
+            assert!(dt > 0 && now < 1_500_000);
+            if previous != f.base.action {
+                if let Some(it) = p
+                    .pack
+                    .activities
+                    .iter()
+                    .find(|it| it.clip == f.clip as usize)
+                {
+                    started.push((now, f.base.action, p.record().energy));
+                    play += u32::from(it.category == Category::Play);
+                }
+                moves += u32::from(matches!(f.base.action, 3 | 18));
+            }
+            previous = f.base.action;
+            now += dt;
+            p.advance(dt);
+        }
+        (started, play, moves)
+    }
+    let active = replay(20);
+    let quiet = replay(11);
+    assert_eq!(active, replay(20));
+    assert_eq!(quiet, replay(11));
+    println!(
+        "50 shows each: {} vs {} play, {} vs {} moves",
+        active.1, quiet.1, active.2, quiet.2
+    );
+    assert!(active.1 > quiet.1 && active.2 > quiet.2);
+}
+
+#[test]
+fn low_energy_alone_can_defer_a_trip_then_recovers_without_input() {
+    fn first_trip(stream: u64, energy: u32) -> u32 {
+        let p = pet(20);
+        let life = LifeRecord {
+            energy,
+            rng_state: stream,
+            ..LifeRecord::new(20, 1)
+        };
+        let mut p = Pet::restore(p.profile, life, Some(AREA), false, p.pack);
+        let mut now = 0;
+        loop {
+            let before = p.record();
+            let dt = p.frame().next_ms;
+            assert!(dt > 0 && now < 120_000);
+            now += dt;
+            p.advance(dt);
+            if matches!(p.frame().action, 3 | 18) {
+                // Reconstruct the energy at launch from its one cost.
+                let cost = if p.frame().action == 3 { 8 } else { 12 };
+                if before.mind == RESTING {
+                    assert!(p.record().energy + cost >= 45);
+                }
+                return now;
+            }
+        }
+    }
+    let delayed = (1..=50)
+        .filter(|&stream| first_trip(stream, 0) > first_trip(stream, 75))
+        .count();
+    assert!(delayed >= 40, "{delayed} delayed first trips");
+}
+
+#[test]
+fn active_time_relaxes_only_excess_mood_and_pause_never_advances_it() {
+    for mood in [40, 65, 66, 100] {
+        let mut p = desktop(3, 7);
+        p.profile.mood = mood;
+        p.chat(true);
+        p.advance(3_600_000);
+        assert_eq!(p.profile.mood, mood);
+        p.chat(false);
+        p.advance(899_999);
+        p.accrue();
+        assert_eq!(p.profile.mood, mood);
+        p.advance(1);
+        p.accrue();
+        assert_eq!(p.profile.mood, mood - u32::from(mood > 65));
+        p.advance(9 * 3_600_000);
+        p.accrue();
+        assert_eq!(p.profile.mood, mood.min(65));
+    }
+}
