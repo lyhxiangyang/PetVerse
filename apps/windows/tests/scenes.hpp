@@ -94,6 +94,86 @@ unsigned chase(Driver& driver) {
     return static_cast<unsigned>(tiles.count());
 }
 
+struct Show {
+    Command command;
+    const wchar_t* label;
+    const wchar_t* image;
+    unsigned still;
+};
+
+constexpr Show shows[]{
+    {Command::HighFive, L"击掌", L"highfive.png", 156},
+    {Command::Wash, L"洗脸", L"wash.png", 169},
+    {Command::Yawn, L"伸懒腰", L"yawn.png", 181},
+    {Command::Roll, L"打滚", L"roll.png", 193},
+    {Command::Flutter, L"扇翅膀", L"flutter.png", 205},
+    {Command::Sneeze, L"星星喷嚏", L"sneeze.png", 217},
+};
+
+// Follow actual native deadlines. The high-five invitation needs a real
+// gesture (event 1) before the second half of the sheet can become visible.
+template<class Driver>
+unsigned performances(Driver& driver) {
+    driver.command(Command::Sit);
+    const auto home = driver.frame();
+    unsigned seen = 0;
+    for (const auto& show : shows) {
+        driver.perform(show);
+        const auto code = static_cast<unsigned>(id(show.command));
+        const bool highFive = show.command == Command::HighFive;
+        for (unsigned offset = 0; offset < 12; ++offset) {
+            const auto f = driver.frame();
+            check(f.action == code && f.tile == 151 + seen && f.x == home.x && f.y == home.y,
+                  "performance skipped a tile or moved the pet");
+            check(f.next_ms && driver.delay() == f.next_ms && !driver.pointerWake(), "performance clock");
+            if (offset == (highFive ? 7U : 6U)) driver.showImage(show);
+            if (highFive && offset == 5) {
+                driver.tick(2700);
+                check(driver.frame().tile == 156, "raised paw not held");
+                driver.highFive();
+            } else {
+                driver.tick(driver.delay());
+            }
+            ++seen;
+        }
+        check(driver.frame().action != code && driver.frame().x == home.x && driver.frame().y == home.y,
+              "performance looped or shifted its landing");
+    }
+
+    const auto mood = driver.frame().mood;
+    driver.perform(shows[0]);
+    driver.tick(3299);
+    check(driver.frame().tile == 156, "early high-five timeout");
+    driver.tick(1);
+    check(driver.frame().tile == 155, "unanswered high-five did not withdraw");
+    driver.tick(416);
+    check(driver.frame().tile == 151, "unanswered high-five skipped the return");
+    driver.tick(1);
+    check(driver.frame().action != 21 && driver.frame().mood == mood, "high-five timeout penalty");
+
+    driver.command(Command::Pause);
+    for (const bool reduced : {false, true}) {
+        if (reduced) driver.command(Command::Reduce);
+        for (const auto& show : shows) {
+            driver.perform(show);
+            const auto code = static_cast<unsigned>(id(show.command));
+            const auto f = driver.frame();
+            check(f.paused && f.action == code && f.tile == (reduced ? show.still : starts[code - 1]) &&
+                      driver.delay() && !driver.pointerWake(), "manual performance while paused");
+            driver.tick(500);
+            check(driver.frame().action == code && driver.frame().paused &&
+                      (reduced ? driver.frame().tile == show.still : driver.frame().tile != f.tile),
+                  "reduced or paused pose");
+            driver.tick(4000);
+            check(driver.frame().action != code && driver.frame().paused && !driver.delay(),
+                  "paused performance did not return to sleep");
+        }
+    }
+    driver.command(Command::Normal);
+    driver.command(Command::Resume);
+    return seen;
+}
+
 struct WindowResults {
     unsigned flightTicks = 0;
     unsigned flightSamples = 0;
@@ -186,6 +266,9 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     floor();
 
     land();
+    driver.command(Command::Flutter);
+    driver.tick(250);
+    check(perched(dropX, -360) && driver.frame().action == 25, "performance left the window");
     list = {};
     list.add(7, occluder, work, scale);
     list.add(ledgeId, ledge, work, scale);

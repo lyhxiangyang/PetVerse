@@ -84,6 +84,9 @@ public:
     void target(Point p) { target_ = p; }
     unsigned samples() const { return samples_; }
     void chaseImage() const { std::cout << "Chase tile " << frame_.tile << '\n'; }
+    void perform(const Show& show) { command(show.command); }
+    void highFive() { command(Command::Pat); }
+    void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
     Time delay() const {
         return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()), support() != 0);
     }
@@ -133,6 +136,8 @@ int main() {
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         pv::test::chase(driver);
+        driver.tick(667);
+        pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {

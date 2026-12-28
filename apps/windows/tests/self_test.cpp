@@ -108,6 +108,11 @@ unsigned checkTiles(const Assets& assets) {
         }
         ++checked;
     }
+    for (int y = (rows - 1) * cell; y < rows * cell; ++y) {
+        const auto* blank = assets.atlas.data() + (y * columns + columns - 1) * cell;
+        require(std::all_of(blank, blank + cell, [](Pixel px) { return px.a == 0; }),
+                "reserved final tile is not transparent");
+    }
     return checked;
 }
 
@@ -115,7 +120,7 @@ struct Evidence {
     std::bitset<actionCount> actions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
-    unsigned chaseTiles = 0;
+    unsigned chaseTiles = 0, performanceTiles = 0;
     Time idle = 0, activity = 0;
     Vector apex{}, landing{};
     bool hidden = true;
@@ -211,6 +216,10 @@ struct SelfTest {
     void play();
     void windows();
     void chase();
+    void performances();
+    void perform(const test::Show& show);
+    void highFive();
+    void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
     void drop(int x = test::dropX, int y = test::dropY);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const PvFrame& frame() const { return app.frame_; }
@@ -411,16 +420,23 @@ void SelfTest::falling() {
         require(f.next_ms, "floor timer stopped unexpectedly");
         if (elapsed <= 299000)
             require(f.action != 3 && f.action != 18 && f.x == start && f.y == 624, "drag cooldown");
+        if (!evidence.activity && ((f.action >= 9 && f.action <= 11) || f.action == 16 ||
+                                   f.action == 19 || (f.action >= 22 && f.action <= 26)))
+            evidence.activity = elapsed;
         const auto* file = f.action == 9 ? L"look.png" : f.action == 10 ? L"starplay.png" :
                            f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
                            f.action == 19 ? L"pounce.png" : nullptr;
         if (file && !captured.test(f.action - 1)) {
-            if (!evidence.activity) evidence.activity = elapsed;
             if (f.tile >= starts[f.action - 1] + 3) {
                 app.step();
                 observe();
                 capture(file, app.sprite_);
                 captured.set(f.action - 1);
+                if (f.action == 9) {
+                    mouse(grip());
+                    require(frame().action == 17, "hover did not interrupt autonomous look");
+                    send(WM_MOUSELEAVE);
+                }
                 if (f.action == 16) {
                     command(Command::Stand);
                     require(app.frame_.action == 1, "stand from loaf");
@@ -655,6 +671,96 @@ void SelfTest::chase() {
     waitFor(15);
 }
 
+void SelfTest::perform(const test::Show& show) {
+    app.beginMenu();
+    const auto before = frame();
+    const auto count = samples();
+    command(Command::Stand); // An unrelated WM_COMMAND must not win the modal selection.
+    tick(4500);
+    require(!delay() && frame().action == before.action && frame().tile == before.tile &&
+                samples() == count, "menu did not pause native deadlines");
+
+    // Inspect only our own popup. Use the real ID returned by the submenu,
+    // then take the same path as TrackPopupMenuEx with TPM_RETURNCMD.
+    auto menu = app.menu();
+    int choice = 0;
+    for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+        const auto submenu = GetSubMenu(menu, i);
+        if (!submenu) continue;
+        wchar_t label[48]{};
+        GetMenuStringW(menu, static_cast<UINT>(i), label, 48, MF_BYPOSITION);
+        if (std::wstring(label).find(L"表演") != 0 ||
+            GetMenuItemCount(submenu) != static_cast<int>(std::size(test::shows))) continue;
+        const int index = id(show.command) - id(Command::HighFive);
+        GetMenuStringW(submenu, static_cast<UINT>(index), label, 48, MF_BYPOSITION);
+        const auto state = GetMenuState(submenu, static_cast<UINT>(index), MF_BYPOSITION);
+        if (std::wstring(label) == show.label && !(state & (MF_GRAYED | MF_DISABLED)))
+            choice = static_cast<int>(GetMenuItemID(submenu, index));
+    }
+    DestroyMenu(menu);
+    require(choice == id(show.command), "missing or miswired performance submenu item");
+    app.endMenu(choice);
+    observe();
+}
+
+void SelfTest::highFive() {
+    const auto point = grip();
+    pointer(WM_LBUTTONDOWN, point, 10);
+    pointer(WM_LBUTTONUP, point, 20);
+    // The click landed before the invitation expired. Its double-click
+    // deadline is later, so a stale animation timer must not retract the paw.
+    tick(465);
+    require(app.pendingHighFive() && !delay() && !app.feedback_, "late high-five became a pat");
+    app.testTime_ += 20;
+    send(WM_TIMER, clickTimer);
+    require(frame().tile == 157 && !app.feedback_ && !app.gesture_.waiting(), "high-five click");
+}
+
+void SelfTest::performances() {
+    command(Command::Sit);
+    const auto point = center();
+    mouse(point);
+    require(frame().action == 17 && app.hover_.inside(), "no initial hover for invitation");
+    tick(1000);
+    require(frame().action == 15 && delay() && delay() <= 200, "long hover deadline");
+    tick(199);
+    require(frame().action != 21, "premature invitation");
+    tick(1);
+    require(frame().tile == 151 && !pointerWake(), "long hover did not invite a high-five");
+    tick(417);
+    require(frame().tile == 156, "missing raised paw");
+    const auto mood = frame().mood;
+    for (int i = 0; i < 2; ++i) {
+        pointer(WM_LBUTTONDOWN, point, 60);
+        pointer(WM_LBUTTONUP, point, 15);
+    }
+    send(WM_TIMER, clickTimer);
+    require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting() &&
+                frame().mood == mood, "double-click also committed a high-five");
+    click(Command::Dismiss);
+    command(Command::Sit);
+    mouse({point.x + 1, point.y});
+    tick(1300);
+    require(frame().action != 21, "long hover invitation ignored its cooldown");
+    send(WM_MOUSELEAVE);
+
+    evidence.performanceTiles = test::performances(*this);
+    perform(test::shows[3]);
+    mouse(grip());
+    tick(300);
+    require(frame().action == 24 && !pointerWake(), "hover stole a manual roll");
+    perform(test::shows[1]);
+    require(frame().tile == 163, "could not switch performance");
+    for (const auto& show : test::shows) {
+        perform(show);
+        tick(500);
+        drop();
+        require(flying(frame().action) && !app.gesture_.waiting() && !app.feedback_,
+                "drag failed to take over a performance");
+        waitFor(15);
+    }
+}
+
 void SelfTest::settings() {
     command(Command::Rename);
     require(app.panel_.nickname() == L"小星团", "rename initial value");
@@ -709,6 +815,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.play();
         test.windows();
         test.chase();
+        test.performances();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
     }
@@ -741,6 +848,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
            << R"(,"flightSamples":)" << evidence.windows.flightSamples
            << R"(,"floorSamples":)" << evidence.windows.floorSamples
            << R"(,"chaseTiles":)" << evidence.chaseTiles
+           << R"(,"performanceTiles":)" << evidence.performanceTiles
            << R"(,"arcApex":[)" << evidence.apex.x << ',' << evidence.apex.y
            << R"(],"arcLanding":[)" << evidence.landing.x << ',' << evidence.landing.y << "]}" << std::endl;
     require(report.good(), "test report");
