@@ -273,7 +273,9 @@ fn same_events_replay_identically_at_different_render_rates() {
         trace
     }
     let expected = replay(&[1]);
-    for action in [3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19] {
+    for action in [
+        3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 22, 23, 24, 25, 26,
+    ] {
         assert!(
             expected.iter().any(|f| f.action == action),
             "action {action}"
@@ -301,26 +303,26 @@ fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
         release(&mut p, 400., 624., 0., 0.);
         assert_eq!(step(&mut p, 3_349).action, 15);
         let mut f = step(&mut p, 1);
-        assert!(matches!(f.action, 9..=11 | 19));
-        let mut last = 0;
+        assert!(matches!(f.action, 9..=11 | 19 | 22..=26));
+        let mut recent = [0; 2];
         let mut previous = 0;
-        let mut seen = 0;
+        let mut seen = 0u32;
         let mut gap = 0;
         for _ in 0..2_375 {
             assert_eq!((f.x, f.y, f.mood), (400., 624., profile.mood));
-            assert!(matches!(f.action, 15 | 16 | 9..=11 | 19));
-            if matches!(f.action, 9..=11 | 19) && f.action != previous {
-                assert_ne!(last, f.action);
-                last = f.action;
+            assert!(matches!(f.action, 15 | 16 | 9..=11 | 19 | 22..=26));
+            if !matches!(f.action, 15 | 16) && f.action != previous {
+                assert!(!recent.contains(&f.action));
+                recent = [recent[1], f.action];
                 seen |= 1 << f.action;
                 gap = 0;
             }
             gap += 125;
-            assert!(gap <= 33_125, "no idle gesture for {gap}ms");
+            assert!(gap <= 20_125, "no idle gesture for {gap}ms");
             previous = f.action;
             f = step(&mut p, 125);
         }
-        assert_eq!(seen, (1 << 9) | (1 << 10) | (1 << 11) | (1 << 19));
+        assert_eq!(seen.count_ones(), 9);
         assert_eq!(p.profile, profile);
         assert_eq!(p.replies, [0; 3]);
         assert!(p.reward_due());
@@ -345,12 +347,12 @@ fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
         ..p.profile.prefs
     });
     f = step(&mut p, 3_000);
-    assert!(matches!(f.action, 9..=11 | 19));
+    assert!(matches!(f.action, 9..=11 | 19 | 22..=26));
     let mut clips = 0;
     for _ in 0..2_000 {
-        if matches!(f.action, 9..=11 | 19) {
-            let start = crate::action::CLIPS[f.action as usize - 1].start;
-            for tile in start..start + 8 {
+        if matches!(f.action, 9..=11 | 19 | 22..=26) {
+            let clip = crate::action::CLIPS[f.action as usize - 1];
+            for tile in clip.start..clip.start + clip.count {
                 assert_eq!(f.tile, tile);
                 f = step(&mut p, f.next_ms);
             }
@@ -407,7 +409,7 @@ fn paused_reduced_and_chat_sessions_cancel_edge_and_idle_timers() {
             let mut p = pet(2);
             release(&mut p, x, y, 0., 0.);
             let before = step(&mut p, age);
-            assert!(matches!(before.action, 9..=14 | 19));
+            assert!(matches!(before.action, 9..=14 | 19 | 22..=26));
             if kind == 2 {
                 p.chat(true);
             } else {

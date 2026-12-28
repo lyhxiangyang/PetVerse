@@ -65,7 +65,11 @@ void pv_release(void *ctx, double vx);
 void pv_release_2d(void *ctx, double vx, double vy);
 /* 1 pat, 2 walk, 3 front sit, 4 stand, 5/6 pause/resume autonomy,
  * 7/8 size 96/104, 9/10 reduced/normal motion, 11/12 open/close chat,
- * 13 return to a safe spot, 14/15 pointer enter/leave, 16 run. */
+ * 13 return to a safe spot, 14/15 pointer enter/leave, 16 run.
+ * 17..20 reserved. Perform once in place with 21 high five, 22 wash,
+ * 23 stretch, 24 roll, 25 flutter, 26 star sneeze. A single pat (1)
+ * during the raised paw (tile 156) completes the high five. Leaving
+ * after the invitation begins does not cancel it. */
 void pv_event(void *ctx, uint32_t kind);
 /* 0 greeting, 1 affection, 2 joke. */
 uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
@@ -73,8 +77,12 @@ uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
  * peek, climb and hang (eight tiles each, starting at 47). Actions 15..19
  * are front sit, loaf, hover, run and pounce (eight tiles each, starting
  * at 95, 103, 111, 119 and 127 respectively). Action 20 is a pointer
- * chase (135..150 at 24 fps, once). Mirror the sprite
- * when facing_left == 1, including on the right edge.
+ * chase (135..150 at 24 fps, once). Actions 21..26 use 12 tiles each,
+ * starting at 151, 163, 175, 187, 199 and 211 (12, 8, 8, 8, 12, 12 fps).
+ * All six are one-shots. High five holds tile 156 from 417 to 3299 ms,
+ * then withdraws by 3717 ms or plays 157..162 for 500 ms on a hit.
+ * With reduced motion, show 156, 169, 181, 193, 205 or 217 only.
+ * Mirror the sprite when facing_left == 1, including on the right edge.
  * Advance by a delta in ms. Zero reads the current state. Returns zero on
  * success. next_ms == 0 means wait for an external event before ticking. */
 int32_t pv_step(void *ctx, uint32_t elapsed_ms, PvFrame *out);

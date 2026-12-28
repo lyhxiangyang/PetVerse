@@ -17,14 +17,15 @@ CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-static unsigned char seen[151];
+static unsigned char seen[223];
 
 static PvFrame read_frame(void *s, uint32_t ms) {
     PvFrame f;
     static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87,
-                                     95, 103, 111, 119, 127, 135, 151};
+                                     95, 103, 111, 119, 127, 135, 151, 163, 175, 187,
+                                     199, 211, 223};
     assert(pv_step(s, ms, &f) == 0);
-    assert(f.action >= 1 && f.action <= 20);
+    assert(f.action >= 1 && f.action <= 26);
     assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     if (f.adopted) seen[f.tile] = 1;
@@ -101,14 +102,16 @@ static void test_motion(void *s) {
     }
 
     /* Every adoption has a different seed, but the bounded gap guarantees
-     * coverage of all four stationary activities. Follow advertised wakeups. */
+     * coverage of all nine stationary activities. Follow advertised wakeups. */
     pv_event(s, 13);
     f = read_frame(s, 0);
-    for (uint32_t t = 0; t < 240000; t += f.next_ms) {
+    for (uint32_t t = 0; t < 240000;) {
         assert(f.next_ms && f.next_ms <= 250);
+        t += f.next_ms;
         f = read_frame(s, f.next_ms);
-        assert(f.y == 624 && f.action != 3 && f.action != 18);
+        assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 21);
     }
+    for (size_t i = 163; i < sizeof seen; ++i) assert(seen[i]);
     /* Legacy side sit is still used as a chat reply. */
     char reply[512];
     assert(pv_reply(s, 0, reply, sizeof reply));
@@ -253,6 +256,86 @@ static void test_hover_and_manual_overrides(void *s) {
     assert(read_frame(s, 0).mood == start.mood);
 }
 
+static void test_perform(void) {
+    void *s = pv_open(":memory:");
+    assert(s && !pv_adopt(s, "星月"));
+    pv_bounds(s, -1000, -30, 0, 720);
+    pv_event(s, 13);
+    const PvFrame start = read_frame(s, 0);
+    for (uint32_t code = 17; code <= 20; ++code) {
+        pv_event(s, code);
+        assert(read_frame(s, 0).action == 15);
+    }
+    pv_event(s, 14);
+    assert(read_frame(s, 0).action == 17);
+    PvFrame f = read_frame(s, 1000);
+    assert(f.action == 15 && f.next_ms == 200);
+    f = read_frame(s, f.next_ms);
+    assert(f.action == 21 && f.tile == 151);
+    pv_event(s, 15); /* Button-down leave must preserve the raised paw. */
+    for (uint32_t tile = 151; tile < 156; ++tile) {
+        assert(f.tile == tile && f.next_ms && f.next_ms <= 84);
+        f = read_frame(s, f.next_ms);
+    }
+    assert(f.tile == 156 && f.mood == start.mood);
+    pv_event(s, 1);
+    f = read_frame(s, 0);
+    for (uint32_t tile = 157; tile <= 162; ++tile) {
+        assert(f.action == 21 && f.tile == tile && f.mood == start.mood + 5);
+        assert(f.next_ms && f.next_ms <= 84);
+        pv_event(s, 1); /* A duplicate must neither restart nor reward. */
+        f = read_frame(s, f.next_ms);
+    }
+    assert(f.action == 15 && f.mood == start.mood + 5);
+
+    pv_event(s, 21); /* The menu bypasses the automatic invitation cooldown. */
+    assert(read_frame(s, 416).tile == 155);
+    assert(read_frame(s, 1).tile == 156);
+    f = read_frame(s, 2882);
+    assert(f.tile == 156 && f.next_ms == 1);
+    f = read_frame(s, f.next_ms);
+    for (uint32_t tile = 155; tile >= 151; --tile) {
+        assert(f.action == 21 && f.tile == tile && f.next_ms && f.next_ms <= 84);
+        f = read_frame(s, f.next_ms);
+    }
+    assert(f.action == 15 && f.mood == start.mood + 5);
+
+    for (uint32_t code = 22; code <= 26; ++code) {
+        pv_event(s, code);
+        pv_event(s, 14);
+        pv_event(s, 15);
+        f = read_frame(s, 0);
+        uint32_t elapsed = 0;
+        for (uint32_t beat = 0; beat < 12; ++beat) {
+            assert(f.action == code && f.tile == 163 + (code - 22) * 12 + beat);
+            assert(f.next_ms && f.next_ms <= 125 && !pv_pointer_delay(s));
+            assert(f.x == start.x && f.y == start.y && f.facing_left == start.facing_left);
+            elapsed += f.next_ms;
+            f = read_frame(s, f.next_ms);
+        }
+        assert(f.action == 15 && elapsed == (code <= 24 ? 1500u : 1000u));
+    }
+
+    pv_event(s, 5);
+    pv_event(s, 9);
+    for (uint32_t code = 21; code <= 26; ++code) {
+        static const uint32_t still[] = {156, 169, 181, 193, 205, 217};
+        pv_event(s, code);
+        f = read_frame(s, 0);
+        uint32_t elapsed = 0;
+        while (f.action == code) {
+            assert(f.tile == still[code - 21] && f.next_ms && f.next_ms <= 250);
+            assert(f.reduced && f.paused && !pv_pointer_delay(s));
+            elapsed += f.next_ms;
+            assert(elapsed <= 2800);
+            f = read_frame(s, f.next_ms);
+        }
+        assert(elapsed == (code == 21 ? 2800u : (code <= 24 ? 1500u : 1000u)));
+        assert(f.action == 15 && !f.next_ms && f.mood == start.mood + 5);
+    }
+    pv_close(s);
+}
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -337,7 +420,8 @@ int main(void) {
     test_hover_and_manual_overrides(s);
     pv_close(s);
     test_snapshot_limits();
+    test_perform();
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 OK (17 functions, 20 actions, 151 tiles, 12 replies)");
+    puts("C ABI v1 OK (17 functions, 26 actions, 223 tiles, 12 replies)");
     return 0;
 }

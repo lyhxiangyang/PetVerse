@@ -1,5 +1,5 @@
 use crate::PvFrame;
-use crate::action::Action;
+use crate::action::{Action, HighFive};
 use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, Trip, body};
 use crate::pointer::{Leap, Pointer};
 use crate::routine::Routine;
@@ -9,6 +9,8 @@ use crate::windows::{Contact, PvWindow, Support, Windows};
 const LAND_MS: u64 = 350;
 const QUIET_MS: u64 = 300_000;
 const HOVER_COOLDOWN_MS: u64 = 6_000;
+const INVITE_COOLDOWN_MS: u64 = 45_000;
+const DWELL_MS: u64 = 200; // After the one-second greeting.
 const EDGE: f64 = 10.;
 const ATTACH_MS: u64 = 125;
 const HANG_MS: u64 = 4_000;
@@ -26,6 +28,12 @@ enum Mode {
     Air(Flight, Option<Contact>),
     Land,
     Idle(Action),
+    Perform(Action),
+    Hover {
+        invite: bool,
+    },
+    Dwell,
+    HighFive(HighFive),
     Chase(Leap),
     Peek(f64),
     Climb(Climb),
@@ -48,6 +56,7 @@ pub(crate) struct Pet {
     routine: Routine,
     reward_after: u64,
     hover_after: u64,
+    invite_after: u64,
     hovering: bool,
     pointer: Pointer,
     chat: bool,
@@ -76,6 +85,7 @@ impl Pet {
             since: 0,
             reward_after: 0,
             hover_after: 0,
+            invite_after: 0,
             hovering: false,
             pointer: Pointer::default(),
             chat: false,
@@ -373,7 +383,13 @@ impl Pet {
             self.routine.settle(self.now, self.profile.habit);
         } else {
             match self.mode {
-                Mode::Travel { manual: false, .. } | Mode::Idle(_) | Mode::Chase(_) => self.rest(),
+                Mode::Travel { manual: false, .. }
+                | Mode::Idle(_)
+                | Mode::Chase(_)
+                | Mode::Hover { .. }
+                | Mode::Dwell
+                | Mode::Perform(_)
+                | Mode::HighFive(_) => self.rest(),
                 Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
                 _ => (),
             }
@@ -382,6 +398,12 @@ impl Pet {
 
     pub fn preferences(&mut self, prefs: Preferences) {
         let active = self.autonomous();
+        let before = self.profile.prefs;
+        if (before.paused != prefs.paused || before.reduced != prefs.reduced)
+            && matches!(self.mode, Mode::Perform(_) | Mode::HighFive(_))
+        {
+            self.rest();
+        }
         let delta = self.size() - f64::from(prefs.size);
         self.profile.prefs = prefs;
         if delta != 0. {
@@ -467,7 +489,15 @@ impl Pet {
         }
         self.hovering = inside;
         self.pointer.clear();
-        if !inside || !self.autonomous() || self.now < self.hover_after {
+        if !inside {
+            match &mut self.mode {
+                Mode::Hover { invite } => *invite = false,
+                Mode::Dwell => self.rest(),
+                _ => (),
+            }
+            return;
+        }
+        if !self.autonomous() || self.now < self.hover_after {
             return;
         }
         if matches!(
@@ -475,8 +505,30 @@ impl Pet {
             Mode::Still | Mode::Idle(_) | Mode::Chase(_) | Mode::Travel { manual: false, .. }
         ) {
             self.hover_after = self.now + HOVER_COOLDOWN_MS;
-            self.set_mode(Mode::Idle(Action::Hover));
+            self.set_mode(Mode::Hover {
+                invite: self.now >= self.invite_after,
+            });
         }
+    }
+
+    // Only a physical single click can answer the invitation. Reply animations
+    // may use Pat too and must not count as either a hit or a reward.
+    pub fn pat(&mut self) -> bool {
+        match self.mode {
+            Mode::HighFive(HighFive::Hit) => false,
+            Mode::HighFive(HighFive::Offer)
+                if HighFive::waiting(self.now - self.since, self.profile.prefs.reduced) =>
+            {
+                self.set_mode(Mode::HighFive(HighFive::Hit));
+                true
+            }
+            _ => self.gesture(Action::Pat),
+        }
+    }
+
+    fn invite(&mut self) {
+        self.invite_after = self.now + INVITE_COOLDOWN_MS;
+        self.set_mode(Mode::HighFive(HighFive::Offer));
     }
 
     pub fn gesture(&mut self, action: Action) -> bool {
@@ -494,6 +546,12 @@ impl Pet {
                 self.set_mode(Mode::Still);
             }
             Action::Walk | Action::Run => self.start_trip(action, true),
+            Action::HighFive if !self.chat => self.invite(),
+            Action::Wash | Action::Yawn | Action::Roll | Action::Flutter | Action::Sneeze
+                if !self.chat =>
+            {
+                self.set_mode(Mode::Perform(action))
+            }
             _ => return false,
         }
         true
@@ -553,7 +611,10 @@ impl Pet {
                 Mode::Hang(_) => self.since + HANG_MS,
                 Mode::Peek(_) => self.since + Action::Peek.cycle_ms(),
                 Mode::Climb(c) => self.since + c.duration_ms,
-                Mode::Idle(action) => self.since + action.cycle_ms(),
+                Mode::Idle(action) | Mode::Perform(action) => self.since + action.cycle_ms(),
+                Mode::Hover { .. } => self.since + Action::Hover.cycle_ms(),
+                Mode::Dwell => self.since + DWELL_MS,
+                Mode::HighFive(phase) => self.since + phase.duration(self.profile.prefs.reduced),
                 Mode::Chase(_) => self.since + Action::Chase.cycle_ms(),
             };
             let next = target.min(boundary);
@@ -612,7 +673,21 @@ impl Pet {
                         self.rest();
                     }
                 }
-                Mode::Idle(_) | Mode::Chase(_) | Mode::Pat if next == boundary => self.rest(),
+                Mode::Hover { invite: true } if next == boundary => {
+                    self.routine.rest(self.now);
+                    self.set_mode(Mode::Dwell);
+                }
+                Mode::Dwell if next == boundary => self.invite(),
+                Mode::Idle(_)
+                | Mode::Perform(_)
+                | Mode::HighFive(_)
+                | Mode::Hover { .. }
+                | Mode::Chase(_)
+                | Mode::Pat
+                    if next == boundary =>
+                {
+                    self.rest()
+                }
                 Mode::Land if next == boundary => self.settle(),
                 Mode::Still if next == boundary => self.decide(),
                 _ => (),
@@ -630,6 +705,7 @@ impl Pet {
         } else {
             0
         };
+        let mut special_tile = None;
         let (action, next_ms) = match self.mode {
             Mode::Still => (self.routine.pose, idle_ms),
             Mode::Travel { action, .. } => (action, 16),
@@ -641,7 +717,17 @@ impl Pet {
             }
             Mode::Air(..) => (Action::Fall, 16),
             Mode::Land => (Action::Land, 42),
-            Mode::Idle(action) => (action, action.next_tile_ms(age)),
+            Mode::Perform(action) if prefs.reduced => {
+                (action, (action.cycle_ms() - age).min(250) as u32)
+            }
+            Mode::Idle(action) | Mode::Perform(action) => (action, action.next_tile_ms(age)),
+            Mode::Hover { .. } => (Action::Hover, Action::Hover.next_tile_ms(age)),
+            Mode::Dwell => (self.routine.pose, (DWELL_MS - age) as u32),
+            Mode::HighFive(phase) => {
+                let (tile, delay) = phase.frame(age, prefs.reduced);
+                special_tile = Some(tile);
+                (Action::HighFive, delay)
+            }
             Mode::Chase(leap) => {
                 let (dx, dy) = leap.offset(age);
                 x += dx;
@@ -668,7 +754,7 @@ impl Pet {
             y,
             size: self.size(),
             action: action as u32,
-            tile: action.tile(age, prefs.reduced || next_ms == 0),
+            tile: special_tile.unwrap_or_else(|| action.tile(age, prefs.reduced || next_ms == 0)),
             facing_left: left.into(),
             next_ms,
             mood: self.profile.mood,

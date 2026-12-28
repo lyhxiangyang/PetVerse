@@ -62,7 +62,7 @@ impl Session {
         let Some(pet) = self.pet.as_mut() else { return };
         match kind {
             1 => {
-                if pet.gesture(Action::Pat) && pet.reward_due() {
+                if pet.pat() && pet.reward_due() {
                     let mood = (pet.profile.mood + 5).min(100);
                     let habit = (pet.profile.habit + 1).min(20);
                     if (mood != pet.profile.mood || habit != pet.profile.habit)
@@ -92,6 +92,17 @@ impl Session {
             14 | 15 => pet.hover(kind == 14),
             16 => {
                 pet.gesture(Action::Run);
+            }
+            21..=26 => {
+                let shows = [
+                    Action::HighFive,
+                    Action::Wash,
+                    Action::Yawn,
+                    Action::Roll,
+                    Action::Flutter,
+                    Action::Sneeze,
+                ];
+                pet.gesture(shows[kind as usize - 21]);
             }
             _ => (),
         }

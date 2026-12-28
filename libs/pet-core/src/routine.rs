@@ -2,6 +2,8 @@
 //! trips have independent clocks. Rendering and pointer sampling never draw.
 use crate::{action::Action, store::Profile};
 
+const MAX_GAP: u8 = 12;
+
 pub(crate) struct Routine {
     rng: u64,
     pub pose: Action,
@@ -10,7 +12,7 @@ pub(crate) struct Routine {
     move_at: u64,
     quiet_until: u64,
     walks_before_run: u32,
-    gaps: [u8; 4],
+    gaps: [u8; 9],
     energy: u32,
 }
 
@@ -24,7 +26,7 @@ impl Routine {
             move_at: u64::MAX,
             quiet_until: 0,
             walks_before_run: 1 + (seed % 3) as u32,
-            gaps: [1; 4],
+            gaps: [MAX_GAP; 9],
             energy: 75,
         }
     }
@@ -82,7 +84,7 @@ impl Routine {
             return Action::Walk;
         }
         if self.play_at <= now {
-            self.play_at = now + 18_000 + u64::from(self.random(10_001));
+            self.play_at = now + 14_000 + u64::from(self.random(6_001));
             return self.activity(profile.mood);
         }
         let pose = if self.pose == Action::Front {
@@ -100,12 +102,18 @@ impl Routine {
             (Action::Look, 32),
             (Action::StarPlay, 10 + self.energy / 6 + mood / 3),
             (Action::Rest, 14 + (100 - self.energy) / 3),
-            (Action::Pounce, 18 + mood / 10),
+            (Action::Pounce, 14 + mood / 8 + self.energy / 5),
+            (Action::Wash, 20 + (100 - self.energy) / 6),
+            (Action::Yawn, 12 + (100 - self.energy) / 4),
+            (Action::Roll, 12 + mood / 5 + self.energy / 6),
+            (Action::Flutter, 12 + self.energy / 4 + mood / 10),
+            (Action::Sneeze, 20),
         ];
         let oldest = *self.gaps.iter().max().unwrap();
         for ((_, weight), gap) in choices.iter_mut().zip(self.gaps) {
-            // No immediate repeats, and every clip gets a turn.
-            if gap == 0 || (oldest >= 5 && gap < oldest) {
+            // Unseen clips go first, in a weighted random order. After the
+            // opening round, protect long absences and exclude the last two.
+            if gap < 2 || (oldest >= MAX_GAP && gap < oldest) {
                 *weight = 0;
             }
         }
@@ -115,8 +123,10 @@ impl Routine {
                 self.gaps = self.gaps.map(|n| n + 1);
                 self.gaps[index] = 0;
                 self.energy = match action {
-                    Action::StarPlay | Action::Pounce => self.energy.saturating_sub(12),
-                    Action::Rest => (self.energy + 20).min(100),
+                    Action::StarPlay | Action::Pounce | Action::Roll | Action::Flutter => {
+                        self.energy.saturating_sub(12)
+                    }
+                    Action::Rest | Action::Yawn => (self.energy + 20).min(100),
                     _ => self.energy,
                 };
                 return action;

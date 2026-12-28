@@ -63,7 +63,7 @@ fn five_minute_activity_distribution_across_adoptions() {
                             first_run.get_or_insert(t);
                         }
                     }
-                    15 | 16 | 9..=11 | 19 => {
+                    15 | 16 | 9..=11 | 19 | 22..=26 => {
                         stationary += 1;
                         assert!(f.next_ms > 0 && f.next_ms <= 250);
                         if f.action == 19 {
