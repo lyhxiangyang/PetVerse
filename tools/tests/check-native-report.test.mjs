@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
-import { checkDefault, checkGrid } from '../check-native-report.mjs';
+import { checkDefault, checkGrid, proactiveLines } from '../check-native-report.mjs';
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 const commonLife = {
@@ -22,8 +22,15 @@ const bubbles = {
   welcome: 1, replies: [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]],
   buttons_stable: true, long_text_fits: true,
 };
+const proactive = {
+  variants: 6, lines: 36, invitations: 16,
+  default_off: true, preview_clean: true, focus_kept: true, manual_untouched: true,
+  paused_reading: true, interrupted: true, cooldown_reopened: true, reply_once: true,
+  signals_revoked: true, hidden_clean: true, disabled_idle_reads: 0, idle_reads: 2,
+  durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
+};
 const common = {
-  bubbles, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
+  bubbles, proactive, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
@@ -106,6 +113,35 @@ function lineImage(i) {
 }
 const linePngs = lineNames.map((_, i) => encode(lineImage(i)));
 
+// Generate a fixed, independent 36 + 16 set. Seven marks stand in for glyphs,
+// so the same theme can have different prompts, replies and a marked preview.
+const invitations = [7, 8, 9, 11, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 35];
+function proactiveImage(n, code = n, scale = 1) {
+  const style = Math.floor((n - 1) / 6);
+  const image = bubbleImage(style, scale);
+  for (let bit = 0; bit < 7; bit++) {
+    const top = code & (1 << bit) ? 27 : 55;
+    const left = 33 + bit * 9;
+    for (let y = top * scale; y < (top + 7) * scale; y++) {
+      for (let x = left * scale; x < (left + 5) * scale; x++) {
+        image.data.writeUInt32BE(style === 2 ? 0xfff1ccff : 0x181326ff, 4 * (y * image.width + x));
+      }
+    }
+  }
+  return image;
+}
+const proactivePngs = new Map();
+for (const n of range(1, 37)) {
+  const key = 'lines/B' + String(n).padStart(2, '0');
+  proactivePngs.set(key, encode(proactiveImage(n)));
+  if (invitations.includes(n)) proactivePngs.set(key + '-yes', encode(proactiveImage(n, n + 36)));
+}
+for (const [i, id] of ['B03', 'B07', 'B13', 'B19', 'B26', 'B33'].entries()) {
+  proactivePngs.set(styles[i], proactivePngs.get('lines/' + id));
+}
+proactivePngs.set('accept', proactivePngs.get('lines/B21-yes'));
+proactivePngs.set('preview', encode(proactiveImage(19, 91)));
+
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -121,19 +157,50 @@ function fixture(t, mac) {
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
   const lineFile = name => join(dir, 'bubbles', 'lines', name + '.png');
   lineNames.forEach((name, i) => writeFileSync(lineFile(name), linePngs[i]));
+  mkdirSync(join(dir, 'proactive', 'lines'), { recursive: true });
+  const proactiveFile = name => join(dir, 'proactive', name + '.png');
+  for (const [key, png] of proactivePngs) writeFileSync(proactiveFile(key), png);
   const check = (changes = {}) => {
     writeFileSync(file, JSON.stringify({ ...(mac ? macReport : winReport), ...changes }));
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png, bubbleFile, lineFile };
+  return { check, dir, png, bubbleFile, lineFile, proactiveFile };
 }
 
-test('星月与根包、锁文件均为 0.7.0', () => {
+test('星月与根包、锁文件均为 0.8.0', () => {
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
   const lock = read('package-lock.json');
   for (const item of [read('assets/starmoon/manifest.json'), read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.7.0');
+    assert.equal(item.version, '0.8.0');
+  }
+});
+
+test('正式包的编号与数组顺序无关，不能借错号、改授权或撤掉选项来减少必交证据', () => {
+  const pack = JSON.parse(readFileSync('assets/starmoon/manifest.json', 'utf8'));
+  const expected = proactiveLines(pack);
+  pack.proactive.lines.reverse();
+  assert.deepEqual(proactiveLines(pack), expected);
+  for (const version of [undefined, 0, 2, '1', true]) {
+    assert.throws(() => proactiveLines({ ...pack, proactive: { ...pack.proactive, version } }), /version/);
+  }
+  for (const lines of [undefined, {}, expected.slice(1), [...expected, expected[0]]]) {
+    assert.throws(() => proactiveLines({ ...pack, proactive: { version: 1, lines } }), /lines/);
+  }
+  for (const [n, change] of [
+    [1, { id: 'B02' }], [2, { id: 'B2' }], [3, { example: 1 }], [7, { bubble: 'cloud' }],
+    [8, { invite: null }], [9, { invite: { ...expected[8].invite, later: expected[8].invite.accept } }],
+    [10, { invite: expected[8].invite }], [11, { invite: { ...expected[10].invite, reply: ' ' } }],
+    [13, { when: 'settled' }], [20, { text: expected[0].text }], [25, { minDay: 1 }],
+    [26, { invite: { ...expected[25].invite, clip: 'idle.wash' } }], [30, { minDay: 91 }],
+    [35, { example: true }], [36, { topic: 'quiet' }],
+  ]) {
+    const lines = expected.with(n - 1, { ...expected[n - 1], ...change });
+    assert.throws(() => proactiveLines({ ...pack, proactive: { version: 1, lines } }));
+  }
+  for (const change of [{ loop: true }, { fps: 1 }]) {
+    const actions = pack.actions.map(a => a.id === 'touch.pat' ? { ...a, ...change } : a);
+    assert.throws(() => proactiveLines({ ...pack, actions }), /B07/);
   }
 });
 
@@ -173,6 +240,93 @@ for (const stage of ['a', 'b']) {
 }
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 主动交流须实测开关、非抢焦、独立示例、撤权、停表与正负空闲取样', t => {
+    const { check } = fixture(t, mac);
+    check({ proactive: { ...proactive, idle_reads: 1 } });
+    for (const invalid of [undefined, false, 1, 'true', null, []]) {
+      assert.throws(() => check({ proactive: invalid }), /proactive object/);
+    }
+    for (const [key, value] of Object.entries(proactive)) {
+      if (Array.isArray(value)) continue;
+      const invalid = typeof value === 'boolean' ? [false, 0, 1, 'true'] :
+        [-1, value + 0.5, String(value), true, key === 'idle_reads' ? 0 : value + 1, 2 ** 53];
+      for (const wrong of [undefined, null, ...invalid]) {
+        assert.throws(() => check({ proactive: { ...proactive, [key]: wrong } }), new RegExp('proactive\\.' + key));
+      }
+    }
+  });
+
+  test(name + ' 主动计时、两次未回应夹普通句和重开后恢复的顺序、类型、边界必须精确', t => {
+    const { check } = fixture(t, mac);
+    for (const key of ['durations_ms', 'unanswered', 'intervals_ms']) {
+      const values = proactive[key];
+      const reject = wrong => assert.throws(
+        () => check({ proactive: { ...proactive, [key]: wrong } }), new RegExp('proactive\\.' + key));
+      for (const wrong of [undefined, null, values.join(','), values.slice(1), [...values, 0],
+        [...values.slice(1), values[0]]]) reject(wrong);
+      for (const [i, value] of values.entries()) {
+        for (const wrong of [null, true, String(value), -1, value - 1, value + 1]) reject(values.with(i, wrong));
+      }
+    }
+  });
+
+  test(name + ' 主动六款、真实短答、设置示例和逐句 36 + 16 张缺一不可，错号也不行', t => {
+    const { check, proactiveFile } = fixture(t, mac);
+    assert.equal(proactivePngs.size, 60);
+    for (const [key, png] of proactivePngs) {
+      const file = proactiveFile(key);
+      rmSync(file);
+      assert.throws(check, new RegExp(key.split('/').at(-1) + '\\.png'));
+      writeFileSync(file, png);
+    }
+    writeFileSync(proactiveFile('lines/B36-yes'), proactivePngs.get('accept'));
+    assert.throws(check, /unexpected line images.*B36-yes\.png/);
+  });
+
+  test(name + ' 主动证据逐张解码，拒绝破损、过小、畸形、透明、纯色及不透明边角', t => {
+    const { check, proactiveFile, png } = fixture(t, mac);
+    const damaged = Buffer.from(proactivePngs.get('accept'));
+    damaged[damaged.length - 1] ^= 1;
+    const opaque = surface(128, 96);
+    opaque.data.fill(255);
+    const corner = proactiveImage(7);
+    corner.data.writeUInt32BE(0xffffffff, corner.data.length - 4);
+    const invalid = [damaged, Buffer.alloc(0), png, encode(surface(96, 160)), encode(surface(128, 96)),
+      encode(opaque), encode(bubbleImage(0, 1, 0x181326ff)), encode(corner)];
+    for (const key of ['accept', 'preview', 'lines/B01', 'lines/B07-yes']) {
+      for (const bytes of invalid) {
+        writeFileSync(proactiveFile(key), bytes);
+        assert.throws(check, new RegExp(key.split('/').at(-1) + '\\.png'));
+      }
+      writeFileSync(proactiveFile(key), proactivePngs.get(key));
+    }
+  });
+
+  test(name + ' 拒绝用旧图、缩放或局部改色替换主动图，代表图只可重用相应主句或短答', t => {
+    const { check, proactiveFile } = fixture(t, mac);
+    const almost = proactiveImage(7, 43);
+    almost.data.writeUInt32BE(0xff0088ff, 4 * (42 * almost.width + 46));
+    const padding = proactiveImage(3);
+    for (let i = 0; i < padding.data.length; i += 4) {
+      if (!padding.data[i + 3]) padding.data.writeUInt32BE(0xffffff00, i);
+    }
+    for (const [key, source] of [
+      ['cloud', 'ears'], ['accept', 'preview'], ['preview', 'lines/B24'], ['accept', 'lines/B01'],
+      ['ears', 'lines/B10'], ['note', 'lines/B21-yes'], ['night', 'lines/B02'],
+      ['lines/B04', 'lines/B01'], ['lines/B07-yes', 'lines/B07'], ['lines/B35-yes', 'lines/B25-yes'],
+      ['preview', bubblePngs[3]], ['lines/B24', linePngs[9]],
+      ['lines/B11', encode(proactiveImage(8, 8, 2))], ['lines/B08-yes', encode(almost, { filtered: true })],
+      ['preview', encode(padding)],
+    ]) {
+      writeFileSync(proactiveFile(key), typeof source === 'string' ? proactivePngs.get(source) : source);
+      assert.throws(check, /too similar/);
+      writeFileSync(proactiveFile(key), proactivePngs.get(key));
+    }
+    writeFileSync(proactiveFile('accept'), proactivePngs.get('lines/B35-yes'));
+    writeFileSync(proactiveFile('cloud'), proactivePngs.get('lines/B01'));
+    check();
+  });
+
   test(name + ' 气泡实报须按顺序匹配欢迎语和十二句回复，布局结果须为布尔真值', t => {
     const { check } = fixture(t, mac);
     check({ bubbles: { ...bubbles, theme_fonts: ['example'], extra: true } });
@@ -367,6 +521,7 @@ test('Windows 不接受缺少升级证据、降级的演出计数或不匹配的
   })) {
     for (const value of invalid) assert.throws(() => check({ [key]: value }), new RegExp(key));
   }
+  assert.throws(() => check({ upgraded: false, wine: true }), /upgraded/);
   writeFileSync(join(dir, 'extra.png'), png);
   assert.throws(check, /root PNG count/);
 });

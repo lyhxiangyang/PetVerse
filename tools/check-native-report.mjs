@@ -66,7 +66,7 @@ function pack(file) {
 function starmoon() {
   const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
   fields(m, {
-    id: 'H.starmoon', version: '0.7.0', displayName: '星月龙猫', defaultName: '星月',
+    id: 'H.starmoon', version: '0.8.0', displayName: '星月龙猫', defaultName: '星月',
     cell: 256, columns: 11, rows: 19, baseline: 250, facing: 'right', hit: 'alpha',
     reunion: { calm: 'idle.yawn', play: 'h.flutter' },
   });
@@ -109,8 +109,71 @@ function starmoon() {
     replies: groups.map(group => group.map(line => bubbleNames.indexOf(line.bubble) + 1)),
   };
   assert.deepEqual(bubbles, { welcome: 1, replies: [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]] }, 'starmoon bubbles');
-  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies, bubbles,
+  return { codes, actionFrames, transitions, used, shows, manual, automatic, replies, bubbles, proactive: proactiveLines(m),
     live: frames([...live, pounce]), swats: frames([event('touch.paw')]) };
+}
+
+// Audit this release's fixture independently of the host's totals. The ID, not
+// array position, associates a sentence and its optional response with a PNG.
+export function proactiveLines(m) {
+  const library = m.proactive;
+  assert.equal(library?.version, 1, 'manifest proactive.version');
+  assert.ok(Array.isArray(library.lines) && library.lines.length === 36, 'manifest proactive.lines');
+  const byId = new Map(library.lines.map(line => [line?.id, line]));
+  const lines = [];
+  const examples = ['B03', 'B07', 'B13', 'B19', 'B26', 'B33'];
+  const topics = ['daily', 'affection', 'night', 'secret', 'surprise', 'quiet'];
+  const clips = {
+    B07: 'touch.pat', B08: 'idle.wash', B09: 'h.flutter', B11: 'touch.pat',
+    B19: 'h.starplay', B20: 'idle.look', B21: 'touch.swat', B22: 'touch.hover', B23: 'idle.rest',
+    B25: 'h.sneeze', B26: 'h.starplay', B27: 'h.flutter', B28: 'h.pounce', B29: 'play.roll',
+    B30: 'idle.wash', B35: 'idle.yawn',
+  };
+  const texts = new Set();
+  for (const n of range(1, 37)) {
+    const id = 'B' + String(n).padStart(2, '0');
+    const line = byId.get(id);
+    assert.ok(line, `manifest missing ${id}`);
+    lines.push(line);
+    const style = Math.floor((n - 1) / 6), topic = n >= 35 ? 'break' : topics[style];
+    const when = ['night', 'break'].includes(topic) ? topic :
+      ({ B01: 'evening', B02: 'morning', B34: 'evening' })[id] ?? 'settled';
+    const minDay = ({ B25: 91, B27: 366, B29: 91, B30: 366 })[id] ?? 1;
+    fields(line, { bubble: bubbleNames[style], topic, when, minDay,
+      example: examples.includes(id) ? true : undefined }, `manifest ${id}.`);
+    const checkText = (value, key) => {
+      assert.ok(typeof value === 'string' && value.trim().length > 0, `manifest ${id}.${key}`);
+    };
+    checkText(line.text, 'text');
+    texts.add(line.text);
+    assert.equal('invite' in line, id in clips, `manifest ${id}.invite`);
+    if (!(id in clips)) continue;
+    const invite = line.invite;
+    assert.equal(invite?.clip, clips[id], `manifest ${id}.invite.clip`);
+    for (const key of ['accept', 'later', 'reply']) checkText(invite[key], 'invite.' + key);
+    assert.notEqual(invite.accept, invite.later, `manifest ${id} buttons`);
+    texts.add(invite.reply);
+    const action = m.actions.find(a => a.id === invite.clip);
+    assert.equal(action?.loop, false, `manifest ${id} non-looping clip`);
+    const duration = action.ms ? action.ms.reduce((sum, t) => sum + t, 0) :
+      Math.ceil(action.frames.length * 1000 / action.fps);
+    assert.ok(duration > 0 && duration <= 2000, `manifest ${id} clip duration`);
+  }
+  assert.equal(texts.size, 52, 'expected 36 distinct sentences and 16 distinct responses');
+  return lines;
+}
+
+function checkProactive(actual, lines) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a proactive object');
+  fields(actual, {
+    variants: lines.filter(line => line.example).length, lines: lines.length,
+    invitations: lines.filter(line => line.invite).length,
+    default_off: true, preview_clean: true, focus_kept: true, manual_untouched: true,
+    paused_reading: true, interrupted: true, cooldown_reopened: true, reply_once: true,
+    signals_revoked: true, hidden_clean: true, disabled_idle_reads: 0,
+    durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
+  }, 'proactive.');
+  assert.ok(Number.isSafeInteger(actual.idle_reads) && actual.idle_reads > 0, 'proactive.idle_reads');
 }
 
 function near(actual, expected, tolerance, field) {
@@ -178,9 +241,9 @@ const winPreviews = `
   hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
   window-occluded transitions`.trim().split(/\s+/);
 
-function readPreview(file) {
+function readPreview(file, checkDimensions) {
   try {
-    return decode(readFileSync(file), false);
+    return decode(readFileSync(file), false, checkDimensions);
   } catch (error) {
     throw new Error(`${file}: ${error.message}`, { cause: error });
   }
@@ -200,10 +263,19 @@ function checkPreviews(directory, names) {
 
 // Compare at the same relative positions across DPI settings. Discard RGB
 // outside the silhouette so transparent padding cannot make copies distinct.
-function sampleBubble(file, lines) {
-  const { data, width, height } = readPreview(file);
+function sampleBubble(file, { lines = false, proactive = false }) {
+  const { data, width, height } = readPreview(file, proactive ? (w, h) => {
+    assert.ok(w >= h && w <= 5 * h && w <= 2048 && h <= 1536, 'unexpected proactive bubble dimensions');
+  } : undefined);
   const columns = 96, rows = 64;
   assert.ok(width >= columns && height >= rows, `${file}: too small for a full bubble`);
+  if (proactive) {
+    for (const x of [0, width - 1]) {
+      for (const y of [0, height - 1]) {
+        assert.equal(data[4 * (y * width + x) + 3], 0, `${file}: expected transparent corners`);
+      }
+    }
+  }
   const pixels = Buffer.alloc(columns * rows * 4);
   let count = 0, sum = 0, squares = 0;
   for (let y = 0; y < rows; y++) {
@@ -220,10 +292,28 @@ function sampleBubble(file, lines) {
     }
   }
   const coverage = count / (columns * rows);
-  assert.ok(coverage >= 0.25 && (lines || coverage <= 0.995), `${file}: missing bubble silhouette`);
+  assert.ok(coverage >= 0.25 && ((lines && !proactive) || coverage <= 0.995), `${file}: missing bubble silhouette`);
   // Look for contrast inside the artwork, independently of the transparent margin.
   assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat bubble interior`);
   return { pixels, width, height };
+}
+
+// Lines can share a theme, in which case only the text may differ. A recolor
+// or a few changed pixels cannot stand in for a separate theme.
+function distinct(file, pixels, other, previous, differentThemes = false) {
+  const total = pixels.length / 4;
+  const minOutline = differentThemes ? total * 0.005 : 0;
+  const minChanges = total * (differentThemes ? 0.02 : 0.001);
+  let outline = 0, changed = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (!!pixels[i + 3] !== !!previous[i + 3]) {
+      outline++;
+      changed++;
+    } else if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]),
+      Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) changed++;
+    if (outline >= minOutline && changed >= minChanges) return;
+  }
+  assert.fail(`${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
 }
 
 function checkBubbleImages(directory, names, { lines }) {
@@ -231,28 +321,15 @@ function checkBubbleImages(directory, names, { lines }) {
   let size;
   for (const name of names) {
     const file = join(directory, name + '.png');
-    const { pixels, width, height } = sampleBubble(file, lines);
+    const { pixels, width, height } = sampleBubble(file, { lines });
     if (lines) {
       size ??= [width, height];
       assert.deepEqual([width, height], size, `${file}: inconsistent line dimensions`);
     }
-    for (const [other, previous] of seen) {
-      let outline = 0, changed = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        if (!!pixels[i + 3] !== !!previous[i + 3]) {
-          outline++;
-          changed++;
-        } else if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]),
-          Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) changed++;
-      }
-      // Lines can share a theme, in which case only the text may differ.
-      // A recolor or a few changed pixels cannot stand in for a separate theme.
-      const total = pixels.length / 4;
-      assert.ok(lines ? changed / total >= 0.001 : outline / total >= 0.005 && changed / total >= 0.02,
-        `${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
-    }
+    for (const [other, previous] of seen) distinct(file, pixels, other, previous, !lines);
     seen.set(name, pixels);
   }
+  return seen;
 }
 
 function checkBubbles(directory, actual, expected) {
@@ -260,8 +337,56 @@ function checkBubbles(directory, actual, expected) {
   fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
   const names = ['welcome', ...replyGroups.flatMap((group, i) =>
     expected.replies[i].map((_, j) => `${group}-${j + 1}`))];
-  checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
-  checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
+  const themes = checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
+  const lines = checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
+  return new Map([...themes, ...lines]);
+}
+
+function pngNames(directory) {
+  return new Set(readdirSync(directory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.png$/i.test(entry.name)).map(entry => entry.name));
+}
+
+function checkProactiveImages(directory, lines, manual) {
+  const folder = join(directory, 'lines');
+  const files = pngNames(folder);
+  const targets = new Map();
+  for (const { id, bubble, invite } of lines) {
+    const needsButtons = ['ears', 'note', 'burst'].includes(bubble);
+    targets.set(id, needsButtons && !invite ? null : bubble);
+    if (invite) targets.set(id + '-yes', 'accept');
+  }
+  for (const name of targets.keys()) {
+    assert.ok(files.delete(name + '.png'), `${join(folder, name)}.png: missing line image`);
+  }
+  assert.equal(files.size, 0, `${folder}: unexpected line images ${[...files].join(', ')}`);
+
+  const readImage = file => {
+    const { pixels } = sampleBubble(file, { proactive: true });
+    for (const [name, previous] of manual) distinct(file, pixels, 'bubbles/' + name, previous);
+    return pixels;
+  };
+  const examples = new Map(), available = pngNames(directory);
+  for (const name of [...bubbleNames, 'accept', 'preview']) {
+    const file = join(directory, name + '.png');
+    assert.ok(available.has(name + '.png'), `${file}: missing representative image`);
+    const pixels = readImage(file);
+    for (const [other, previous] of examples) distinct(file, pixels, other, previous, bubbleNames.includes(name));
+    examples.set(name, pixels);
+  }
+
+  // A representative may also be its own full-size line. A preview, a
+  // different theme, or a response in place of the prompt may never be.
+  const seen = new Map();
+  for (const [name, allowed] of targets) {
+    const file = join(folder, name + '.png');
+    const pixels = readImage(file);
+    for (const [other, previous] of seen) distinct(file, pixels, other, previous);
+    for (const [other, previous] of examples) {
+      if (other !== allowed) distinct(file, pixels, other, previous);
+    }
+    seen.set(name, pixels);
+  }
 }
 
 export function checkDefault(file, mac) {
@@ -273,7 +398,8 @@ export function checkDefault(file, mac) {
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
   checkLife(r.life, mac);
-  checkBubbles(directory, r.bubbles, s.bubbles);
+  checkProactive(r.proactive, s.proactive);
+  const manual = checkBubbles(directory, r.bubbles, s.bubbles);
   checkGlide(r, mac);
   if (mac) {
     fields(r, {
@@ -308,10 +434,8 @@ export function checkDefault(file, mac) {
       r.flightSamples > 0 && r.flightSamples * 3 < r.flightTicks, 'flightSamples');
   }
   checkPreviews(directory, mac ? macPreviews : winPreviews);
-  if (!mac) {
-    const pngs = readdirSync(directory, { withFileTypes: true }).filter(f => f.isFile() && /\.png$/i.test(f.name));
-    assert.equal(pngs.length, r.pngs, 'Windows root PNG count');
-  }
+  if (!mac) assert.equal(pngNames(directory).size, r.pngs, 'Windows root PNG count');
+  checkProactiveImages(join(directory, 'proactive'), s.proactive, manual);
 }
 
 const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
@@ -360,6 +484,7 @@ function checkGridImage(file, color) {
 export function checkGrid(stage, mac, directory = join('dist/pack-test', stage)) {
   const grid = pack(`assets/tests/fixtures/grid-${stage}.json`);
   const { m, event, manual, physical } = grid;
+  assert.ok(!('proactive' in m), 'test.grid must remain a legacy pack without proactive lines');
   const expanded = stage === 'b';
   fields(m, {
     id: 'test.grid', defaultName: '校验', displayName: '校验', version: expanded ? '1.1.0' : '1.0.0',
