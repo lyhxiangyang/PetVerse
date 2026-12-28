@@ -17,10 +17,10 @@ foreach ($file in @("$include/pet_core.h", $dll, "$assets/manifest.json", "$asse
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build input: $file" }
 }
 $manifest = Get-Content -LiteralPath "$assets/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
-if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.version -cne '0.2.0' -or
-    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 12 -or
-    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 14 -or
-    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 95) {
+if ($manifest.schema -ne 1 -or $manifest.id -cne 'H.starmoon' -or $manifest.version -cne '0.3.0' -or
+    $manifest.cell -ne 256 -or $manifest.columns -ne 8 -or $manifest.rows -ne 17 -or
+    $manifest.facing -cne 'right' -or $manifest.hit -cne 'alpha' -or $manifest.actions.Count -ne 19 -or
+    ($manifest.actions | Measure-Object -Property count -Sum).Sum -ne 135) {
     throw 'Unexpected starmoon manifest. Run the assets:verify target.'
 }
 
@@ -56,7 +56,7 @@ try {
     & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
     if ($LASTEXITCODE) { throw "rc.exe failed with code $LASTEXITCODE" }
     Set-Location -LiteralPath $obj
-    $options = @('/nologo', '/std:c++17', '/permissive-', '/EHsc', '/utf-8', '/W4', '/O2', '/MT',
+    $options = @('/nologo', '/std:c++17', '/permissive-', '/EHsc', '/utf-8', '/W4', '/WX', '/O2', '/MT',
                  '/DUNICODE', '/D_UNICODE', '/D_WIN32_WINNT=0x0A00', "/I$include", "/Fe$exe")
     $link = @('/link', '/SUBSYSTEM:WINDOWS', '/MACHINE:X64', '/MANIFEST:NO', '/INCREMENTAL:NO',
               'gdiplus.lib', 'comctl32.lib', 'shcore.lib', 'shell32.lib', 'ole32.lib', 'uuid.lib',

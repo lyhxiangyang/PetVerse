@@ -108,6 +108,13 @@ void App::render() {
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
     const bool moved = origin_.x != point.x || origin_.y != point.y;
     const auto key = std::make_tuple(side, frame_.tile, left, pressed);
+    if (!testing_ && (moved || key != painted_)) {
+        // Use only this message's pointer position. Do not poll the cursor.
+        const auto pos = GetMessagePos();
+        const Point cursor{GET_X_LPARAM(pos), GET_Y_LPARAM(pos)};
+        if ((moved || !hit(cursor)) && cursor.x >= point.x && cursor.x < point.x + side &&
+            cursor.y >= point.y && cursor.y < point.y + side) hover_.ignore(cursor);
+    }
     if (key != painted_) {
         sprite_.resize(side, side);
         rasterize(assets_.atlas.data(), frame_.tile, sprite_.pixels(), side, left, pressed);
@@ -190,9 +197,45 @@ void App::pat() {
     if (!testing_) SetTimer(pet_, effectTimer, 24, nullptr);
 }
 
+bool App::hit(Point point) const {
+    return hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y);
+}
+
+void App::leaveHover() {
+    if (hover_.leave()) core_.event(Command::Leave);
+}
+
+void App::hover(Point point, WPARAM buttons) {
+    if (!hit(point)) {
+        leaveHover();
+        return;
+    }
+    const auto resting = [this] {
+        return frame_.action == 1 || frame_.action == 2 || frame_.action == 15 || frame_.action == 16;
+    };
+    if (!resting() || !frame_.adopted || frame_.paused || frame_.reduced || inMenu_ ||
+        suspended_ || feedback_ || gesture_.waiting() || panel_.view() != View::Hidden ||
+        (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2))) {
+        hover_.ignore(point);
+        return;
+    }
+    if (!hover_.enter(point)) return;
+    TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, pet_, 0};
+    if (!testing_ && !TrackMouseEvent(&tracking)) {
+        hover_.leave();
+        return;
+    }
+    // Preserve elapsed time even when the core rate-limits a re-entry.
+    frame_ = core_.step(now() - lastTick_);
+    if (resting()) core_.event(Command::Hover);
+    else hover_.leave();
+    step();
+}
+
 void App::press(Point point) {
-    if (!frame_.adopted || gesture_.held()) return;
-    if (!hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y)) return;
+    if (!frame_.adopted || gesture_.held() || !hit(point)) return;
+    leaveHover();
+    hover_.ignore(point);
     settleIdle();
     if (!testing_) KillTimer(pet_, clickTimer);
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
@@ -246,6 +289,7 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    leaveHover();
     const bool dragged = gesture_.dragging();
     const bool held = gesture_.held();
     gesture_.cancel();
@@ -289,6 +333,7 @@ void App::quit() {
 }
 
 void App::command(Command code) {
+    leaveHover();
     settleIdle();
     switch (code) {
     case Command::Dismiss:
@@ -350,7 +395,7 @@ void App::command(Command code) {
         pat();
         return;
     default:
-        if (id(code) >= id(Command::Walk) && id(code) <= id(Command::Normal)) {
+        if (code == Command::Run || (id(code) >= id(Command::Walk) && id(code) <= id(Command::Normal))) {
             dismiss();
             if (code == Command::Reduce) stopFeedback();
             core_.event(code);
@@ -374,6 +419,7 @@ HMENU App::menu() const {
     item(list, Command::Open, L"本地互动(&C)\t双击");
     item(list, Command::Pat, L"摸摸头(&P)\t单击");
     item(list, Command::Walk, L"沿边走几步(&W)");
+    item(list, Command::Run, L"小跑几步(&R)");
     item(list, Command::Sit, L"坐下来(&S)");
     item(list, Command::Stand, L"站起来(&U)");
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
@@ -478,6 +524,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE:
         if (gesture_.held()) move(clientToScreen(window, lp));
+        else hover(clientToScreen(window, lp), wp);
+        return 0;
+    case WM_MOUSELEAVE:
+        leaveHover();
         return 0;
     case WM_LBUTTONUP:
         release(clientToScreen(window, lp));

@@ -1,4 +1,4 @@
-# PetVerse Windows 0.2.0
+# PetVerse Windows 0.3.0
 
 Windows 10 1703 及以上版本、Windows 11，x64。运行包包含 `PetVerse.exe`、同目录下的 `pet_core.dll` 和 `starmoon/`。请整体复制，双击应用即可离线使用。运行时使用系统 GDI+、Win32 公共控件和系统中文字体，无需 Node、Rust、账号或服务。
 

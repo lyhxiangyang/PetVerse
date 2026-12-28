@@ -29,6 +29,7 @@ class App {
     Point origin_{};
     std::tuple<int, unsigned, bool, bool> painted_{};
     Gesture gesture_;
+    Hover hover_;
     Velocity speed_;
     WindowWatch windows_;
     const WindowSnapshot* testWindows_ = nullptr;
@@ -59,6 +60,9 @@ class App {
     void feedback();
     void stopFeedback();
     void pat();
+    bool hit(Point point) const;
+    void hover(Point point, WPARAM buttons);
+    void leaveHover();
     void press(Point point);
     void move(Point point);
     void release(Point point);

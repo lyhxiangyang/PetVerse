@@ -67,6 +67,12 @@ void checkPortable() {
         }
     }
 
+    Hover hover;
+    hover.ignore({-10, 30});
+    check(!hover.enter({-10, 30}) && !hover.leave(), "walked under stationary pointer");
+    check(hover.enter({-11, 30}) && !hover.enter({-12, 33}) && hover.inside(), "single hover");
+    check(hover.leave() && !hover.leave() && hover.enter({-12, 33}), "hover leave and reentry");
+
     Gesture gesture;
     for (auto ms : {250U, 500U, 900U, 2000U}) {
         const Limits limits{ms, 3, 3, 6, 6};

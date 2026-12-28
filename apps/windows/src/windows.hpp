@@ -103,6 +103,7 @@ inline Point clientToScreen(HWND hwnd, LPARAM lp) {
 
 enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
+    Hover = 14, Leave, Run,
     Rename = 20, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
 };
 

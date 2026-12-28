@@ -70,7 +70,7 @@ void drawFeedback(Surface& surface, double phase) {
     g::Graphics graphics(&image);
     quality(graphics);
     graphics.Clear(g::Color(0, 0, 0, 0));
-    const float k = surface.width() / 96.0f;
+    const float k = static_cast<float>(surface.width()) / 96.0f;
     graphics.ScaleTransform(k, k);
     const auto t = static_cast<float>(phase);
     const float lift = t * (2 - t);

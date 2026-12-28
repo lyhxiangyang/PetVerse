@@ -11,7 +11,7 @@ constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
 constexpr std::array<const wchar_t*, 6> gestures{
-    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"贴边轻放", L"落在底边"};
+    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"贴边轻放", L"窗口上沿"};
 
 HFONT makeFont(const wchar_t* family, int pixels, int weight) {
     return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -163,7 +163,7 @@ void Panel::background() {
     {
         g::Graphics graphics(dc);
         quality(graphics);
-        const float factor = scale_.dpi / 96.f;
+        const float factor = static_cast<float>(scale_.dpi) / 96.f;
         graphics.ScaleTransform(factor, factor);
         graphics.Clear(g::Color(255, 255, 252, 248));
         if (form) {
@@ -178,7 +178,7 @@ void Panel::background() {
                     g::Color(255, 255, 255, 255), border, 1.5f);
             if (adopt) {
                 for (int i = 0; i < 4; ++i) {
-                    symbol(graphics, i, 76.f + 88.f * i, 380, g::Color(255, 126, 78, 181));
+                    symbol(graphics, i, static_cast<float>(76 + 88 * i), 380, g::Color(255, 126, 78, 181));
                 }
             }
         } else if (view_ == View::Chat) {
@@ -201,7 +201,7 @@ void Panel::background() {
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
             for (int i = 0; i < static_cast<int>(gestures.size()); ++i)
-                symbol(graphics, i, 44, 105.f + 32.f * i, g::Color(255, 121, 80, 180));
+                symbol(graphics, i, 44, static_cast<float>(105 + 32 * i), g::Color(255, 121, 80, 180));
         }
     }
 
@@ -224,9 +224,9 @@ void Panel::background() {
         label(dc, text_, 20, top + 60, 332, 72, 16, ink, FW_NORMAL, DT_CENTER | DT_WORDBREAK);
     } else {
         label(dc, L"和龙猫一起玩", 109, 32, 245, 37, 22, ink, FW_BOLD, DT_LEFT);
-        const wchar_t* details[]{L"轻点身体，送我一颗小心心。", L"打开气泡，听我说句话。",
-                                 L"拖高松手会展翅，斜上甩能画弧线。", L"改名、调大小，或暂停自主活动。",
-                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"我会张望、拨星星，也会歇一会儿。"};
+        const wchar_t* details[]{L"移近我会抬头，轻点就有小心心。", L"打开气泡，听我说句话。",
+                                 L"拖高松手会展翅，斜上甩能画弧线。", L"走几步、小跑、改名或暂停活动。",
+                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。"};
         static_assert(std::size(details) == gestures.size());
         for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
             label(dc, gestures[i], 67, 89 + 32 * i, 79, 32, 15, ink, FW_BOLD, DT_LEFT);
@@ -261,14 +261,17 @@ void Panel::button(HWND control, HDC target, UINT state) {
     {
         g::Graphics graphics(local.dc());
         quality(graphics);
-        graphics.ScaleTransform(scale_.dpi / 96.f, scale_.dpi / 96.f);
-        const float radius = close || options ? (h - 4.f) / 2 : 14.f;
+        const float factor = static_cast<float>(scale_.dpi) / 96.f;
+        graphics.ScaleTransform(factor, factor);
+        const float radius = close || options ? static_cast<float>(h - 4) / 2 : 14.f;
         if (!close || hover || pressed) {
             const auto edge = active ? emphasis : g::Color(255, 220, 204, 233);
-            rounded(graphics, 2, 2, w - 4.f, h - 4.f, radius, active ? emphasis : soft, edge);
+            rounded(graphics, 2, 2, static_cast<float>(w - 4), static_cast<float>(h - 4), radius,
+                    active ? emphasis : soft, edge);
         }
         if (focus) {
-            rounded(graphics, 5, 5, w - 10.f, h - 10.f, radius - 3.f, g::Color(0, 0, 0, 0),
+            rounded(graphics, 5, 5, static_cast<float>(w - 10), static_cast<float>(h - 10),
+                    radius - 3.f, g::Color(0, 0, 0, 0),
                     active ? g::Color(255, 232, 216, 255) : g::Color(255, 130, 87, 194));
         }
         if (close) {

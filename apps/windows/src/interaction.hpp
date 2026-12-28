@@ -106,6 +106,33 @@ struct Limits {
 
 enum class Release { None, Pending, Chat, Drop };
 
+// Windows can generate WM_MOUSEMOVE for a stationary pointer after the
+// layered window moves or changes shape. Only a new pointer position can
+// turn that into an entry. Repeated moves on the same pet are one visit.
+class Hover {
+    Point ignored_{};
+    bool blocked_ = false;
+    bool inside_ = false;
+
+public:
+    void ignore(Point point) {
+        ignored_ = point;
+        blocked_ = true;
+    }
+    bool enter(Point point) {
+        if (inside_ || (blocked_ && ignored_.x == point.x && ignored_.y == point.y)) return false;
+        blocked_ = false;
+        inside_ = true;
+        return true;
+    }
+    bool leave() {
+        const bool notify = inside_;
+        inside_ = false;
+        return notify;
+    }
+    bool inside() const { return inside_; }
+};
+
 class Gesture {
     bool held_ = false;
     bool dragging_ = false;
