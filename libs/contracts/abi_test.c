@@ -120,14 +120,14 @@ static void test_motion(void *s) {
         f = read_frame(s, 1);
         assert(f.x >= prev.x && f.x <= -100 && !f.facing_left);
         if (f.action == 8) {
-            assert(f.x == -100 && f.y == 624);
+            assert(fabs(f.x + 211.457803) < .001 && f.y == 624);
             landing = t;
             break;
         }
         if (f.action == 6) {
             assert(!apex && f.y < prev.y);
         } else if (!apex) {
-            assert(f.action == 7 && f.y == 496 && f.x > -310 && f.x < -290);
+            assert(f.action == 7 && fabs(f.y - 542.08) < .001 && fabs(f.x + 368.928) < .001);
             apex = t;
         } else {
             const double speed = (f.y - prev.y) * 1000 / 80;
@@ -135,17 +135,17 @@ static void test_motion(void *s) {
             if (t > apex + 200) assert(fabs(speed - 2.2) < 1e-8);
         }
     }
-    assert(apex == 400 && landing >= apex + 750 && landing <= apex + 1000);
+    assert(apex == 320 && landing >= apex + 560 && landing <= apex + 570);
     for (uint32_t right = 0; right < 2; ++right) {
         const double edge = right ? -96 : -1000;
         const double sign = right ? 1 : -1;
         pv_drag(s, edge - sign * 100, 400);
         pv_release_2d(s, sign * 640, -640);
-        assert(read_frame(s, 195).action == 6);
+        assert(read_frame(s, 244).action == 6);
         f = read_frame(s, 1);
         assert(f.action == 13 && f.x == edge && f.facing_left == right);
         assert(read_frame(s, 83).y == f.y && read_frame(s, 200).y > f.y);
-        f = read_frame(s, 2717);
+        f = read_frame(s, 2384);
         assert(f.action == 8 && f.y == 624 && f.x == edge);
     }
 
@@ -190,6 +190,34 @@ static void test_motion(void *s) {
     assert(pv_reply(s, 0, reply, sizeof reply));
     sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
+}
+
+static void test_inertia(void) {
+    static const double speeds[] = {320, 480, 640, 800, 1100, 1600, 2400, 3500};
+    void *s = pv_open(":memory:");
+    assert(s && !pv_adopt(s, "星月"));
+    pv_bounds(s, 0, 0, 1200, 720);
+    for (int high = 0; high <= 1; ++high) {
+        double prev_rise = 0, prev_range = 0;
+        const double y = high ? 250 : 624;
+        for (size_t i = 0; i < sizeof speeds / sizeof speeds[0]; ++i) {
+            pv_drag(s, 500, y);
+            pv_release_2d(s, speeds[i], -speeds[i]);
+            PvFrame f = read_frame(s, 0);
+            double rise = 0;
+            for (int t = 0; t < 5000 && f.action != 8; ++t) {
+                const double x = f.x;
+                f = read_frame(s, 1);
+                assert(f.x >= x && f.x <= 900);
+                if (y - f.y > rise) rise = y - f.y;
+            }
+            assert(f.action == 8 && f.y == 624);
+            assert(rise > prev_rise && f.x - 500 > prev_range);
+            prev_rise = rise;
+            prev_range = f.x - 500;
+        }
+    }
+    pv_close(s);
 }
 
 static void test_touches(void) {
@@ -533,6 +561,7 @@ int main(void) {
     test_snapshot_limits();
     test_perform();
     test_touches();
+    test_inertia();
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     puts("C ABI v1 OK (17 functions, 26 actions, 223 tiles, 12 replies)");
     return 0;

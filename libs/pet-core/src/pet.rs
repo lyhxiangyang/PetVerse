@@ -290,13 +290,7 @@ impl Pet {
                 self.drop(0., true);
                 return;
             }
-            let axis = |v: f64| {
-                if v.abs() < 1.5 * body {
-                    0.
-                } else {
-                    v.clamp(-8. * body, 8. * body)
-                }
-            };
+            let axis = |v: f64| if v.abs() < 1.5 * body { 0. } else { v };
             // 已贴边时向外甩没有横向飞行空间，保留竖直动量，不把松手当成撞墙。
             let outward = (vx < 0. && self.x - self.area.left <= EDGE)
                 || (vx > 0. && self.end() - self.x <= EDGE);

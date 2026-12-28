@@ -151,7 +151,14 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
         let b = body(f64::from(size));
         for sign in [-1., 1.] {
             let mut distances = Vec::new();
-            for (vx, vy) in [(3., -3.), (4., -3.), (4., -5.), (7., -8.), (8., -8.)] {
+            // 原始速度（B/s）、解析着地时刻（ms，向上取整）和实际横移（B）。
+            for (vx, vy, ms, expected) in [
+                (3., -3., 353, 0.845454545454546),
+                (4., -3., 353, 1.127272727272727),
+                (4., -5., 611, 1.820752633955430),
+                (7., -8., 886, 3.220006486925891),
+                (8., -8., 886, 3.606777464630901),
+            ] {
                 p.drag(450., AREA.floor(f64::from(size)));
                 p.release_2d(vx * sign * b, vy * b);
                 let mut elapsed = 0;
@@ -164,19 +171,7 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
                     }
                 };
                 let distance = sign * (f.x - 450.) / b;
-                let rise = vy * vy / 40.;
-                let seconds = if rise >= 0.5 {
-                    -vy / 20. + 0.1 + rise / 2.2
-                } else {
-                    -vy / 10.
-                };
-                assert!((f64::from(elapsed) - seconds * 1_000.).abs() < 1.);
-                let travel = vx * 0.8 * seconds;
-                let expected = if travel <= 2.5 {
-                    travel
-                } else {
-                    5. - (7.5 - travel).max(0.).powi(2) / 10.
-                };
+                assert_eq!(elapsed, ms);
                 assert!((distance - expected).abs() < 1e-9);
                 distances.push(distance);
             }

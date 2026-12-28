@@ -62,13 +62,23 @@ struct Toss {
     vx: f64,
     vy: f64,
     spread: f64,
+    reach: f64,
 }
 
 impl Toss {
     const GRAVITY: f64 = 20.;
     const TERMINAL: f64 = 2.2;
     const RAMP: f64 = 0.2;
-    const REACH: f64 = 5.;
+    // 快甩时两轴共用同一比例。先除后乘，即使传入最大有限 double 也不溢出。
+    fn velocity(vx: f64, vy: f64, body: f64) -> (f64, f64) {
+        let peak = vx.abs().max(vy.abs());
+        let s = peak / body;
+        if s <= 4. {
+            return (vx / body, vy / body);
+        }
+        let m = 4. + 6. * ((s - 4.) / (s + 2.));
+        (vx / peak * m, vy / peak * m)
+    }
 
     fn free_fall(self, t: f64) -> f64 {
         t * (self.vy + 0.5 * Self::GRAVITY * t)
@@ -116,25 +126,25 @@ impl Toss {
         Some(self.spread + elapsed)
     }
 
-    // 前半程保持初速，之后平顺刹停在五个身位处。屏幕宽度不改变出手速度。
+    // 前半程保持初速，之后平顺刹停在本次甩动的最大距离。屏幕宽度不改变出手速度。
     fn dx(self, t: f64) -> f64 {
         let travel = self.vx.abs() * t;
-        let coast = 0.5 * Self::REACH;
+        let coast = 0.5 * self.reach;
         if travel <= coast {
             return self.vx * t;
         }
-        let left = (1.5 * Self::REACH - travel).max(0.);
-        self.vx.signum() * (Self::REACH - 0.5 * left * left / Self::REACH)
+        let left = (1.5 * self.reach - travel).max(0.);
+        self.vx.signum() * (self.reach - 0.5 * (left / self.reach) * left)
     }
 
     fn wall_time(self, distance: f64) -> Option<f64> {
-        if self.vx == 0. || distance > Self::REACH {
+        if self.vx == 0. || distance > self.reach {
             return None;
         }
-        let travel = if distance <= 0.5 * Self::REACH {
+        let travel = if distance <= 0.5 * self.reach {
             distance
         } else {
-            1.5 * Self::REACH - (2. * Self::REACH * (Self::REACH - distance)).sqrt()
+            1.5 * self.reach - (2. * self.reach * (self.reach - distance)).sqrt()
         };
         Some(travel / self.vx.abs())
     }
@@ -175,10 +185,12 @@ impl Flight {
     pub fn toss((x, y): (f64, f64), size: f64, area: Bounds, vx: f64, vy: f64) -> Self {
         let body = body(size);
         let height = (area.floor(size) - y) / body;
+        let (vx, vy) = Toss::velocity(vx, vy, body);
+        let u = vx.abs() / 10.;
+        let reach = 5. * (u + 0.5 * u * (1. - u));
         // 上方空间不够就降低起跳速度，避免在天花板平移。
-        let vy = (vy / body).max(-(2. * Toss::GRAVITY * (y - area.top) / body).sqrt());
-        let rise = vy.min(0.).powi(2) / (2. * Toss::GRAVITY);
-        let spread = if vy < 0. && height + rise >= 0.5 {
+        let vy = vy.max(-(2. * Toss::GRAVITY * (y - area.top) / body).sqrt());
+        let spread = if vy < 0. {
             -vy / Toss::GRAVITY
         } else if height > 1.5 {
             SPREAD_MS as f64 / 1_000.
@@ -187,16 +199,20 @@ impl Flight {
         };
         let toss = Toss {
             body,
-            vx: 0.8 * vx / body,
+            vx: 0.8 * vx,
             vy,
             spread,
+            reach,
         };
         let mut end = toss.descent(height).unwrap_or_default();
         let edge = if vx < 0. { area.left } else { area.end(size) };
         let mut wall = None;
         if let Some(t) = toss.wall_time((edge - x).abs() / body).filter(|&t| t < end) {
-            wall = Some(edge);
-            end = t;
+            // 下降时若连一步的余高都没有，就沿边保持原来的垂直速度直到落地。
+            if vy + Toss::GRAVITY * t < 0. || height - toss.dy(t) >= 0.5 {
+                wall = Some(edge);
+                end = t;
+            }
         }
         Self {
             start: (x, y),
