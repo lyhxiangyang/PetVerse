@@ -18,14 +18,14 @@ extension SelfTest {
     typealias Strip = (title: String, poses: [Pose])
 
     /// 每个样本都来自正常调度后 PetView 的离屏重绘。图板和时序不再按格号去图集取图。
-    func testTransitions() throws {
+    func testTransitions(in temp: URL) throws {
         var board: [Strip] = []
         var traces: [[String: Any]] = []
         var seen = Set<Int>()
         var presses = 0
         for size in [96, 104] {
             for left in [false, true] {
-                let shown = try playTransitions(size: size, left: left, board: &board, traces: &traces,
+                let shown = try playTransitions(in: temp, size: size, left: left, board: &board, traces: &traces,
                                                 presses: &presses)
                 try expect(shown == Set(207...214), "\(size) 点、镜像 \(left) 未实际绘制全部 8 个过渡格")
                 seen.formUnion(shown)
@@ -40,14 +40,13 @@ extension SelfTest {
         facts["transition_presses"] = presses
     }
 
-    private func playTransitions(size: Int, left: Bool, board: inout [Strip],
+    private func playTransitions(in temp: URL, size: Int, left: Bool, board: inout [Strip],
                                  traces: inout [[String: Any]], presses: inout Int) throws -> Set<Int> {
         var time: TimeInterval = 100
         var ms: Int { Int(((time - 100) * 1000).rounded()) }
-        let engine = try makeEngine(storage: .memory, uptime: { time })
+        let engine = try seededEngine(in: temp, uptime: { time })
         let area = base.flip(base.displays[0].usable)
         engine.bounds(area)
-        try expect(engine.save(name: "星月", renaming: false), "过渡自测领养失败")
         let app = DesktopController(engine: engine, testDesktop: base)
         app.start()
         defer { app.stop() }

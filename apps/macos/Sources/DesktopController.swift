@@ -625,18 +625,22 @@ final class DesktopController: NSObject, PetInput {
         engine.settleIdle()
         engine.sync(hostFlags)
         if let interaction {
+            interaction.view.updateStatus(engine.life)
             if !offscreen { interaction.panel.makeKeyAndOrderFront(nil) }
             return
         }
         cancelGesture()
         engine.send(.openChat)
         let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: art.pack.text(PV_TEXT_WELCOME))
+        view.updateStatus(engine.life)
         let window = ActionPanel(view: view, title: "本地互动", movable: false)
         interaction = Surface(panel: window, view: view)
         view.onClose = { [weak self] in self?.closeInteraction() }
         view.onReply = { [weak self] category in
-            guard let self else { return "" }
+            guard let self, !self.dormant else { return "" }
             let message = self.engine.reply(category)
+            self.engine.sync(self.hostFlags)
+            self.interaction?.view.updateStatus(self.engine.life)
             self.render()
             self.sparkle(heart: category == .cuddle)
             return message
@@ -654,10 +658,12 @@ final class DesktopController: NSObject, PetInput {
 
     private func positionInteraction() {
         guard let interaction, let display else { return }
-        let placement = Desktop.bubble(size: InteractionView.panelSize, pet: panel.frame, in: display.usable)
-        if placement.rect != interaction.panel.frame {
-            interaction.view.position(above: placement.above, tailX: placement.tailX)
+        let size = InteractionView.size(in: display.usable)
+        let placement = Desktop.bubble(size: size, pet: panel.frame, in: display.usable)
+        let view = interaction.view
+        if placement.rect != interaction.panel.frame || placement.above != view.above || placement.tailX != view.tailX {
             interaction.panel.setFrame(placement.rect, display: false)
+            view.position(above: placement.above, tailX: placement.tailX)
             interaction.panel.invalidateShadow()
         }
     }

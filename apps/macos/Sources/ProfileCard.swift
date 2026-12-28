@@ -5,7 +5,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     enum Mode { case adopt, rename, help }
     private static let gestures = [
         ("hand.point.up.left", "单击触摸", "看到小手时，轻点一下试试。"),
-        ("bubble.left.and.bubble.right", "双击互动", "选一句话，我就会回应你。"),
+        ("bubble.left.and.bubble.right", "双击互动", "看看相伴天数、性格和近况，聊两句。"),
         ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "斜上甩出会滑翔，碰到墙会抓稳爬下。"),
         ("ellipsis.circle", "右键菜单", "暂停、调整大小或切换动效。")
     ]

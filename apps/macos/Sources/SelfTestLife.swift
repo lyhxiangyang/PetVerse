@@ -44,11 +44,12 @@ extension SelfTest {
         return app
     }
 
-    func testLife() throws {
+    func testLife(in temp: URL) throws {
         var report: [String: Any] = ["api": pv_life_api_version(), "bytes": MemoryLayout<PvLifeSnapshot>.size]
         try testDays(&report)
         try testReunion(&report)
         try testEnvironment(&report)
+        try testStatus(in: temp, report: &report)
         facts["life"] = report
     }
 
