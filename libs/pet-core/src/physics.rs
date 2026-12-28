@@ -184,6 +184,10 @@ pub(crate) struct Trip {
 }
 
 impl Trip {
+    pub fn translate(&mut self, dx: f64) {
+        self.start += dx;
+    }
+
     pub fn new(
         (x, mut left): (f64, bool),
         (min, max): (f64, f64),

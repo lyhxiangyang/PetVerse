@@ -1,0 +1,137 @@
+//! Reproducible behaviour evidence. Run with --nocapture for the measured
+//! ranges. Sample at fixed wall times so faster animations get no extra votes.
+use super::motion::{AREA, pet, step};
+use crate::{physics::body, store::Preferences};
+use std::collections::BTreeSet;
+
+#[test]
+fn five_minute_activity_distribution_across_adoptions() {
+    const DT: u32 = 50;
+    for size in [96, 104] {
+        let mut first_moves = BTreeSet::new();
+        let mut worst_run = 0;
+        let mut worst_pounce = 0;
+        let mut least_front = 100.;
+        let mut most_turns = 0;
+        let mut walks = 0;
+        let mut runs = 0;
+        for seed in 0..128 {
+            let mut p = pet(seed);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            p.profile.habit = (seed % 21) as u32;
+            p.profile.mood = (seed % 101) as u32;
+            let profile = p.profile.clone();
+            let mut prev = p.frame();
+            let mut front = 0;
+            let mut stationary = 0;
+            let mut switches = 0;
+            let mut pose = prev.action;
+            let mut turns = 0;
+            let mut first_move = None;
+            let mut first_run = None;
+            let mut first_pounce = None;
+            let mut distance = 0.;
+            let mut trips = 0;
+            for t in (DT..=300_000).step_by(DT as usize) {
+                let f = step(&mut p, DT);
+                let dx = (f.x - prev.x).abs() / body(f.size);
+                assert!(f.x >= AREA.left && f.x <= AREA.end(f.size));
+                assert_eq!(f.y, AREA.floor(f.size));
+                assert!(dx <= 2.5 * f64::from(DT) / 1000. + 1e-9);
+                turns += u32::from(f.facing_left != prev.facing_left);
+                match f.action {
+                    3 | 18 => {
+                        if prev.action != f.action {
+                            distance = 0.;
+                            trips += 1;
+                            if f.action == 18 {
+                                runs += 1;
+                            } else {
+                                walks += 1;
+                            }
+                        } else if prev.facing_left == f.facing_left {
+                            let speed = if f.action == 18 { 2.5 } else { 1. };
+                            assert!((dx - speed * f64::from(DT) / 1000.).abs() < 1e-8);
+                        }
+                        distance += dx;
+                        assert!(distance <= if f.action == 18 { 2.75 } else { 1.8 });
+                        first_move.get_or_insert(t);
+                        if f.action == 18 {
+                            first_run.get_or_insert(t);
+                        }
+                    }
+                    15 | 16 | 9..=11 | 19 => {
+                        stationary += 1;
+                        assert!(f.next_ms > 0 && f.next_ms <= 250);
+                        if f.action == 19 {
+                            first_pounce.get_or_insert(t);
+                        }
+                        if matches!(f.action, 15 | 16) {
+                            front += 1;
+                            switches += u32::from(pose != f.action);
+                            pose = f.action;
+                        }
+                    }
+                    other => panic!("unexpected autonomous action {other}"),
+                }
+                prev = f;
+            }
+            let pct = 100. * f64::from(front) / f64::from(stationary);
+            assert!(
+                pct >= 85. && switches >= 10,
+                "{seed} {pct:.2}% {switches} switches"
+            );
+            assert!(
+                trips >= 8 && turns <= trips,
+                "{seed} {trips} trips {turns} turns"
+            );
+            assert!((12_000..=30_000).contains(&first_move.unwrap()));
+            assert_eq!(p.profile, profile);
+            first_moves.insert(first_move.unwrap());
+            worst_run = worst_run.max(first_run.unwrap());
+            worst_pounce = worst_pounce.max(first_pounce.unwrap());
+            least_front = f64::min(least_front, pct);
+            most_turns = most_turns.max(turns);
+        }
+        assert!(first_moves.len() > 60);
+        assert!(worst_run <= 150_000 && worst_pounce <= 180_000);
+        assert!(runs > 0 && walks > 2 * runs);
+        println!(
+            "{size}pt, 128 x 5min: front >= {least_front:.2}% of stationary time, \
+                  first move {}..{}ms ({} times), first run <= {worst_run}ms, \
+                  first pounce <= {worst_pounce}ms, {walks} walks, {runs} runs, <= {most_turns} turns",
+            first_moves.first().unwrap(),
+            first_moves.last().unwrap(),
+            first_moves.len()
+        );
+    }
+}
+
+#[test]
+fn diagonal_range_tracks_both_velocity_and_airtime() {
+    for size in [96, 104] {
+        let mut p = pet(1);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let b = body(f64::from(size));
+        for sign in [-1., 1.] {
+            let mut distances = Vec::new();
+            for (vx, vy) in [(3., -3.), (4., -3.), (4., -5.), (7., -8.), (8., -8.)] {
+                p.drag(450., AREA.floor(f64::from(size)));
+                p.release_2d(vx * sign * b, vy * b);
+                let f = step(&mut p, 1_500);
+                let distance = sign * (f.x - 450.) / b;
+                let expected = (vx * 0.8 * -vy / 10.).min(5.);
+                assert!((distance - expected).abs() < 1e-9);
+                distances.push(distance);
+            }
+            assert!(distances.windows(2).all(|w| w[0] < w[1]));
+            println!("{size}pt, sign={sign}: diagonal ranges {distances:.2?} bodies");
+        }
+    }
+}

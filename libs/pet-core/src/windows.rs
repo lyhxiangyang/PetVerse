@@ -81,7 +81,7 @@ impl Windows {
     ) -> Option<Support> {
         let window = self.0[index];
         let y = window.top - foot(size);
-        if y < area.top || y + size > area.bottom {
+        if area.right - area.left < size || y < area.top || y + size > area.bottom {
             return None;
         }
         // The entire body must fit on one exposed segment. The transparent
@@ -170,7 +170,9 @@ impl Windows {
             let Some(t) = flight.descent(window.top - foot(size)) else {
                 continue;
             };
-            if t * 1_000. < age as f64 {
+            // Only a future crossing counts. A surface moved out from under
+            // the pet must not catch it again at the old point at t = 0.
+            if t * 1_000. <= age as f64 {
                 continue;
             }
             let x = flight.at(t).0.clamp(area.left, area.end(size));

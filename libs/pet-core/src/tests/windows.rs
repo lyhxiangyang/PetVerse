@@ -234,3 +234,127 @@ fn drag_recovery_narrowing_and_loss_of_headroom_release_support() {
     assert_eq!(p.support(), 0);
     assert_eq!(p.frame().y, 624.);
 }
+
+#[test]
+fn moving_the_window_preserves_run_phase_distance_and_turnaround() {
+    let base = window(73, 200., 350., 610.);
+    for size in [96, 104] {
+        let mut still = pet(8);
+        let mut moving = pet(8);
+        for p in [&mut still, &mut moving] {
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            p.windows(&[base]);
+            drop_at(p, 300., base.top - foot(f64::from(size)));
+            p.advance(350);
+            assert!(p.gesture(Action::Run));
+        }
+        for frame in 1..=100 {
+            let reference = step(&mut still, 10);
+            let dx = f64::from(frame) * 0.5;
+            let top = base.top - dx * 1.5;
+            moving.windows(&[window(73, base.left + dx, top, base.right + dx)]);
+            let f = step(&mut moving, 10);
+            assert_on(&moving, 73, reference.x + dx, top);
+            assert_eq!(
+                (f.action, f.facing_left, f.tile),
+                (reference.action, reference.facing_left, reference.tile)
+            );
+        }
+        assert_eq!(still.frame().facing_left, 0);
+    }
+}
+
+#[test]
+fn quiet_time_survives_manual_trips_and_continuous_window_updates() {
+    let mut p = pet(4);
+    let w = window(8, 100., 260., 880.);
+    p.windows(&[w]);
+    drop_at(&mut p, 610., w.top - foot(96.) + 8.);
+    p.advance(350);
+    let mut x = 610.;
+    for i in 0..3_000 {
+        if i == 500 || i == 1_000 {
+            let action = if i == 500 { Action::Walk } else { Action::Run };
+            assert!(p.gesture(action));
+            assert_eq!(p.frame().action, action as u32);
+        }
+        let dx = f64::from(i % 20) * 0.5;
+        let top = w.top + dx;
+        p.windows(&[window(8, w.left + dx, top, w.right + dx)]);
+        let f = step(&mut p, 100);
+        if (500..513).contains(&i) || (1_000..1_010).contains(&i) {
+            x = f.x - dx;
+        } else {
+            assert!(!matches!(f.action, 3 | 18));
+        }
+        assert_on(&p, 8, x + dx, top);
+    }
+    assert_eq!(x, 310.);
+    let mut saw = [false; 2];
+    for _ in 0..1_800 {
+        let f = step(&mut p, 100);
+        assert_eq!(p.support(), 8);
+        assert!(f.x >= w.left + 9.5 - 8. && f.x <= w.right + 9.5 - 88.);
+        saw[0] |= f.action == 3;
+        saw[1] |= f.action == 18;
+    }
+    assert_eq!(saw, [true, true]);
+}
+
+#[test]
+fn occlusion_during_an_autonomous_trip_does_not_run_in_place() {
+    let mut p = pet(2);
+    let base = window(1, 100., 450., 960.);
+    p.windows(&[base]);
+    drop_at(&mut p, 500., base.top - foot(96.));
+    p.advance(300_350);
+    let f = (0..300)
+        .map(|_| step(&mut p, 100))
+        .find(|f| f.action == 3)
+        .unwrap();
+    assert_eq!(f.facing_left, 1);
+    let edge = f.x + 10.;
+    p.windows(&[window(2, 0., 400., edge + 8.), base]);
+    assert_on(&p, 1, edge, base.top);
+    let mut last = p.frame();
+    for _ in 0..120 {
+        let f = step(&mut p, 16);
+        assert_eq!(p.support(), 1);
+        assert!(f.x >= edge);
+        if matches!(f.action, 3 | 18) {
+            assert!(f.x > last.x && f.facing_left == 0);
+        }
+        last = f;
+    }
+}
+
+#[test]
+fn the_frame_needs_room_on_screen_even_when_the_raw_window_is_large() {
+    let mut p = pet(9);
+    p.windows(&[window(1, -400., 350., 800.)]);
+    drop_at(&mut p, 120., 20.);
+    p.advance(3_000);
+    assert_eq!(p.support(), 1);
+    p.bounds(Bounds {
+        left: 120.,
+        right: 187.,
+        ..AREA
+    });
+    assert_eq!(p.support(), 0);
+    assert_eq!(step(&mut p, 4_000).y, 624.);
+}
+
+#[test]
+fn a_fast_window_translation_cannot_recapture_the_old_point() {
+    let mut p = pet(9);
+    p.windows(&[window(1, 100., 350., 950.)]);
+    drop_at(&mut p, 775., 20.);
+    p.advance(3_000);
+    assert_eq!(p.support(), 1);
+    p.windows(&[window(1, 500., 350., 1350.)]);
+    assert_eq!(p.support(), 0);
+    assert_eq!(step(&mut p, 4_000).y, 624.);
+}

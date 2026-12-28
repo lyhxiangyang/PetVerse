@@ -240,7 +240,7 @@ unsafe extern "C" fn pv_bounds(ctx: Handle, left: f64, top: f64, right: f64, bot
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u32) {
     with_session(ctx, (), |s| {
-        let snapshot = if windows.is_null() {
+        let snapshot = if windows.is_null() || count == 0 {
             &[]
         } else {
             // SAFETY: Caller provides this many initialized rectangles for

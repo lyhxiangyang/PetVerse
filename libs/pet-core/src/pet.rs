@@ -123,9 +123,19 @@ impl Pet {
                     action,
                     manual,
                     trip,
-                } = self.mode
+                } = &mut self.mode
                 {
-                    self.travel(action, manual, trip.until - self.now);
+                    let dx = support.window.left - old.window.left;
+                    // A translation must not restart a trip or turn around
+                    // early just because another snapshot arrived mid-stride.
+                    if (support.left - old.left - dx).abs() < 1e-6
+                        && (support.right - old.right - dx).abs() < 1e-6
+                    {
+                        trip.translate(dx);
+                    } else {
+                        let (action, manual, ms) = (*action, *manual, trip.until - self.now);
+                        self.travel(action, manual, ms);
+                    }
                 }
             } else {
                 self.support = None;
@@ -135,11 +145,7 @@ impl Pet {
         } else if let Mode::Air(flight, _) = self.mode {
             let age = self.now - self.since;
             let hit = self.windows.catch(flight, age, self.area, self.size());
-            if hit.is_some_and(|c| c.ms <= age) {
-                self.touch_down(flight, hit);
-            } else {
-                self.mode = Mode::Air(flight, hit);
-            }
+            self.mode = Mode::Air(flight, hit);
         }
     }
 
