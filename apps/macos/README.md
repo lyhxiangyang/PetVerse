@@ -1,4 +1,4 @@
-# PetVerse for macOS 0.6.0（构建 7）
+# PetVerse for macOS 0.7.0（构建 8）
 
 适用于 Apple Silicon 和 macOS 14 及以上版本。安装 Xcode 或 Command Line Tools 后，在仓库根目录构建并自测。
 
@@ -63,6 +63,6 @@ python3 -B -m unittest -v apps/macos/preview_test.py
 
 ## 本机安装器
 
-`macos:preview` 是独立的本机安装任务，会将验收后的 `dist/mac/PetVerse.app` 交付到 `~/Applications/PetVerse.app`。它核对应用标识、版本、正式资源、签名和隔离自测报告。受管的 0.5.0（构建 6）及更早版本按原受管记录和应用摘要确认，无需启动旧程序。安装器不访问领养档案。
+`macos:preview` 是独立的本机安装任务，会将验收后的 `dist/mac/PetVerse.app` 交付到 `~/Applications/PetVerse.app`。它核对应用标识、版本、正式资源、签名和隔离自测报告。受管的 0.6.0（构建 7）及更早版本按原受管记录和应用摘要确认，无需启动旧程序。安装器不访问领养档案。
 
 相同内容会跳过更新。手动安装的同名应用仅在内容完全一致时可登记。应用仍在运行、指向符号链接、目标陌生、内容意外变化或可能降级时，安装器停止。升级成功后，上一版保留在 `~/Library/Application Support/PetVerse-Preview/PetVerse.previous.bak`。已有备份须与受管记录一致。替换失败时先尝试恢复，若恢复也失败，会报告保留旧应用的路径。

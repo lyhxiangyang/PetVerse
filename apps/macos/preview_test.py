@@ -23,7 +23,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_assets_dir(root: Path, *, version: str = "0.6.0") -> Path:
+def make_assets_dir(root: Path, *, version: str = "0.7.0") -> Path:
     assets_dir = root / "assets" / "starmoon"
     assets_dir.mkdir(parents=True, exist_ok=True)
     atlas_bytes = f"ATLAS-{version}".encode()
@@ -31,7 +31,7 @@ def make_assets_dir(root: Path, *, version: str = "0.6.0") -> Path:
     # Deliberately opaque old files. Upgrade must never run an installed
     # executable or require it to support the current pack schema.
     manifest = {
-        "schema": 3 if version == "0.6.0" else 1,
+        "schema": 3 if version in ("0.6.0", "0.7.0") else 1,
         "id": "H.starmoon",
         "version": version,
         "cell": 256, "columns": 11, "rows": 19, "baseline": 250,
@@ -49,8 +49,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.6.0",
-    bundle_version: str = "7",
+    short_version: str = "0.7.0",
+    bundle_version: str = "8",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -171,6 +171,12 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertFalse(self.state_dir.exists())
 
+    def test_release_matches_bundle_plist(self) -> None:
+        info = plistlib.loads(Path(__file__).with_name("Info.plist").read_bytes())
+        self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), ("0.7.0", "8"))
+        self.assertEqual(preview.CURRENT, ("0.7.0", "8"))
+        self.assertEqual(info["CFBundleIdentifier"], preview.BUNDLE_ID)
+
     def test_install_and_idempotent_reinstall(self) -> None:
         src = make_app_bundle(self.root / "dist1", self.assets_dir)
         rec = MockVerifiers()
@@ -233,7 +239,7 @@ class PreviewInstallerTests(unittest.TestCase):
         old_art = make_assets_dir(self.root / "old", version="0.3.0")
         v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
         v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="7", binary_bytes=b"#!/bin/sh\necho v3\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="8", binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
@@ -273,8 +279,8 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(preview.bundle_digest(preserved), v2_digest)
         self.assertEqual(preview.bundle_digest(up.backup_path), v1_digest)
 
-    def test_upgrade_legacy_builds_through_050_rotates_only_managed_backup(self) -> None:
-        current = make_app_bundle(self.root / "v7", self.assets_dir)
+    def test_upgrade_legacy_builds_through_060_rotates_only_managed_backup(self) -> None:
+        current = make_app_bundle(self.root / "v8", self.assets_dir)
         rec = MockVerifiers()
 
         def install(dry_run: bool = False) -> preview.InstallResult:
@@ -283,7 +289,7 @@ class PreviewInstallerTests(unittest.TestCase):
                                            platform="darwin", env={})
 
         earlier = None
-        for build, version in enumerate(("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.5.0"), 1):
+        for build, version in enumerate(("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.6.0"), 1):
             with self.subTest(version=version):
                 old = make_app_bundle(self.root / f"v{build}", make_assets_dir(self.root / version, version=version),
                                       short_version=version, bundle_version=str(build))
@@ -304,7 +310,7 @@ class PreviewInstallerTests(unittest.TestCase):
                 after = state.read_bytes()
                 self.assertEqual(json.loads(after)["previous"]["short_version"], version)
                 self.assertEqual(json.loads(after)["previous"]["bundle_version"], str(build))
-                self.assertEqual(json.loads(after)["current"]["bundle_version"], "7")
+                self.assertEqual(json.loads(after)["current"]["bundle_version"], "8")
                 self.assertEqual(install().status, "up_to_date")
                 self.assertEqual(state.read_bytes(), after)
                 self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(current))
@@ -315,12 +321,12 @@ class PreviewInstallerTests(unittest.TestCase):
                 earlier = old
 
     def test_reject_unknown_or_changed_managed_app_and_backup(self) -> None:
-        current = make_app_bundle(self.root / "v7", self.assets_dir)
+        current = make_app_bundle(self.root / "v8", self.assets_dir)
         rec = MockVerifiers()
         for case in ("unknown", "newer", "state", "changed", "foreign-backup"):
             with self.subTest(case=case):
                 old = make_app_bundle(self.root / case, self.assets_dir,
-                                      short_version="0.7.0" if case == "newer" else "0.5.0",
+                                      short_version="0.8.0" if case == "newer" else "0.5.0",
                                       bundle_version="5" if case == "unknown" else "6")
                 self.seed_managed(old)
                 state = self.state_dir / "state.json"
@@ -413,7 +419,7 @@ class PreviewInstallerTests(unittest.TestCase):
         src = make_app_bundle(self.root / "mismatch", self.assets_dir)
         path = src / "Contents" / "Resources" / "starmoon" / "manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
-        for key, value in (("schema", 2), ("version", "0.5.0"), ("rows", 29), ("id", "other"),
+        for key, value in (("schema", 2), ("version", "0.6.0"), ("rows", 29), ("id", "other"),
                            ("columns", 8), ("baseline", 249), ("events", {}), ("sha256", {})):
             with self.subTest(key=key):
                 path.write_text(json.dumps({**manifest, key: value}), encoding="utf-8")
@@ -421,7 +427,7 @@ class PreviewInstallerTests(unittest.TestCase):
                 with self.assertRaises(preview.PreviewError):
                     preview.validate_source(src, rec.build(), self.assets_dir)
                 self.assertFalse(rec.self_test_calls)
-        for version, build in [("0.6.0", "6"), ("0.5.0", "6"), ("0.7.0", "8")]:
+        for version, build in [("0.7.0", "7"), ("0.6.0", "7"), ("0.5.0", "6"), ("0.8.0", "9")]:
             wrong = make_app_bundle(self.root / version, self.assets_dir, short_version=version, bundle_version=build)
             with self.assertRaises(preview.PreviewError):
                 preview.validate_source(wrong, rec.build(), self.assets_dir)
@@ -432,7 +438,7 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertFalse(rec.self_test_calls)
 
     def test_require_all_transitions_in_native_report(self) -> None:
-        src = make_app_bundle(self.root / "v7", self.assets_dir)
+        src = make_app_bundle(self.root / "v8", self.assets_dir)
         good = {"result": "passed", "actions": [*range(1, 20), *range(21, 27)],
                 "atlas_frames": 207, "physical_tiles": 209,
                 "transition_tiles": 8, "transition_seen": list(range(207, 215)),

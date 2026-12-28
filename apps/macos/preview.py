@@ -17,11 +17,11 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.6.0", "7")
+CURRENT = ("0.7.0", "8")
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
-                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), CURRENT}
+                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -140,7 +140,7 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     if info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != EXECUTABLE:
         raise PreviewError("Info.plist 缺少有效的 APPL 或 PetVerse 可执行声明。")
     if (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")) != CURRENT:
-        raise PreviewError("候选应用必须是 PetVerse 0.6.0（构建 7），禁止自动降级。")
+        raise PreviewError(f"候选应用必须是 PetVerse {CURRENT[0]}（构建 {CURRENT[1]}），禁止自动降级。")
     for rel in REQUIRED_FILES:
         item = source / rel
         if item.is_symlink() or not item.is_file() or item.stat().st_size == 0:
@@ -168,7 +168,7 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
     if (not isinstance(manifest, dict) or manifest.get("schema") != 3 or
             manifest.get("id") != "H.starmoon" or manifest.get("version") != CURRENT[0] or
             [manifest.get(k) for k in ("cell", "columns", "rows", "baseline")] != [256, 11, 19, 250]):
-        raise PreviewError("需要 0.6.0 正式星月素材。")
+        raise PreviewError(f"需要 {CURRENT[0]} 正式星月素材。")
     hashes = manifest.get("sha256")
     for fname in ("atlas.png", "portrait.png"):
         if not isinstance(hashes, dict) or hashes.get(fname) != _sha256(starmoon / fname):
