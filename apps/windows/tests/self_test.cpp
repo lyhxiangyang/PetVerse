@@ -1,5 +1,5 @@
 #include "../src/app.hpp"
-#include "transitions.hpp"
+#include "tease.hpp"
 #include <bitset>
 #include <fstream>
 #include <set>
@@ -145,6 +145,7 @@ struct Evidence {
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
     test::Play play;
+    test::Tease tease;
     unsigned performanceTiles = 0, touches = 0;
     unsigned transitionTouches = 0;
     Time idle = 0, activity = 0;
@@ -267,6 +268,16 @@ struct SelfTest {
     Time pointerWake() const { return app.pointer_.remaining(app.now()); }
     unsigned samples() const { return app.testSamples_; }
     void target(Point point) { app.testPointer_ = point; }
+    void reset(Area work, Scale dpi) {
+        app.clearPointer();
+        app.testPointer_.reset();
+        app.testForeground_ = 1;
+        app.screen_ = {nullptr, work, dpi};
+        app.core_.open(L":memory:");
+        app.core_.bounds(app.screen_);
+        require(app.core_.namePet(false, L""), "play adoption");
+        command(Command::Find);
+    }
     void settings();
 };
 
@@ -401,6 +412,7 @@ void SelfTest::transitions() {
         test::transitions(*this, list, timeline, size);
         transitionTouches();
     }
+    evidence.tease = test::tease(*this, list, timeline);
     app.testWindows_ = nullptr;
     timeline.layout();
     std::ofstream trace(output / L"transitions.csv");
@@ -982,8 +994,8 @@ void SelfTest::chase() {
     app.testWindows_ = &list;
     evidence.play = test::chase(*this, list);
     app.testWindows_ = nullptr;
-    const auto before = samples();
     tick(250);
+    const auto before = samples();
     const auto point = grip();
     mouse(point);
     require(!app.hover_.inside() && frame().action == 20, "jump over cursor fired hover");
@@ -1211,7 +1223,9 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         if (tile != actionTiles) report << ',';
         report << tile;
     }
-    report << R"(],"atlasCacheBytes":)" << assets.atlas.bytes()
+    report << "],";
+    evidence.tease.write(report);
+    report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
