@@ -54,11 +54,13 @@ final class Artwork {
         let transitions: [Transition]
 
         @MainActor func validate() throws {
-            guard schema == 2, id == "H.starmoon", version == "0.4.1",
+            guard schema == 2, id == "H.starmoon", version == "0.5.0",
                   facing == "right", hit == "alpha",
-                  cell == 256, columns == 8, rows == 28, baseline == 250,
+                  cell == 256, columns == 8, rows == 29, baseline == 250,
                   transitions == [.init(id: "settle", start: 223, count: 4, fps: 24),
-                                  .init(id: "turn", start: 227, count: 4, fps: 24)],
+                                  .init(id: "turn", start: 227, count: 4, fps: 24),
+                                  .init(id: "stalk", start: 231, count: 4, fps: 24),
+                                  .init(id: "miss", start: 235, count: 4, fps: 24)],
                   cellMap.count == Artwork.tileCount,
                   cellMap.enumerated().allSatisfy({ tile, physical in
                       (0..<(columns * rows)).contains(physical) && physical == pv_physical_tile(UInt32(tile))
@@ -90,7 +92,7 @@ final class Artwork {
         ("idle.yawn", 175..<187, 8, false), ("play.roll", 187..<199, 8, false),
         ("h.flutter", 199..<211, 12, false), ("h.sneeze", 211..<223, 12, false)
     ]
-    static let transitionTiles = clips.last!.tiles.upperBound..<231
+    static let transitionTiles = clips.last!.tiles.upperBound..<239
     static let tileCount = transitionTiles.upperBound
     let portrait: NSImage
     private let atlas: CGImage
