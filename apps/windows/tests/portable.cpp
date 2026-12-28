@@ -74,6 +74,20 @@ void checkPortable() {
     chase.next_ms = 42;
     animation.frame(epoch + 245, resting, chase);
     check(animation.remaining(epoch + 245) == 42, "old frame timer truncated chase wind-up");
+    PvFrame turning = resting;
+    turning.tile = 227;
+    turning.next_ms = 42;
+    animation.frame(epoch, resting, turning);
+    animation.frame(epoch + 20, turning, turning);
+    check(animation.remaining(epoch + 20) == 22, "intermediate wake postponed transition");
+    auto reflected = turning;
+    reflected.facing_left = 1;
+    animation.frame(epoch + 32, turning, reflected);
+    check(animation.remaining(epoch + 32) == 42, "missed a change in display direction");
+    auto quiet = resting;
+    quiet.next_ms = 0;
+    animation.frame(epoch + 33, reflected, quiet);
+    check(!animation.active(), "stale transition timer");
     watch.sampled(epoch);
     check(watch.delay(epoch + 180, earlier(70, 60), true) == 20 &&
               watch.delay(epoch + 180, earlier(70, 60), false) == 60 &&
@@ -214,6 +228,45 @@ void checkPortable() {
             check(close(speed.release().x, rate) && close(speed.release().y, -rate),
                   "frequency-dependent velocity or missing interpolation endpoint");
         }
+    }
+
+    PvFrame pose = resting;
+    pose.adopted = 1;
+    pose.next_ms = 42;
+    for (unsigned action = 1; action <= actionCount; ++action) {
+        pose.action = action;
+        for (unsigned tile = 0; tile < tileCount; ++tile) {
+            pose.tile = tile;
+            const bool original = tile >= starts[action - 1] && tile < starts[action];
+            check(validPose(pose) == (original || tile >= 223), "cross-action tile accepted");
+            pose.reduced = 1;
+            check(validPose(pose) == original, "reduced motion accepted a transition");
+            pose.reduced = 0;
+        }
+    }
+    pose.action = 15;
+    for (const unsigned tile : {tileCount, UINT32_MAX}) {
+        pose.tile = tile;
+        check(!validPose(pose), "invalid display tile");
+    }
+    for (unsigned tile = actionTiles; tile < tileCount; ++tile) {
+        pose.tile = tile;
+        for (const auto facing : {0U, 1U}) {
+            pose.facing_left = facing;
+            for (const int size : {96, 104, 144, 156})
+                check(touchAt(pose, {size / 2, size / 2}, size) == Command::Pat,
+                      "transition used the target pose's face zone");
+        }
+    }
+    pose.next_ms = 0;
+    check(!validPose(pose), "transition without a deadline");
+    pose.next_ms = 41;
+    pose.facing_left = 2;
+    check(!validPose(pose), "invalid display direction");
+    pose.facing_left = 0;
+    for (const unsigned action : {0U, actionCount + 1, UINT32_MAX}) {
+        pose.action = action;
+        check(!validPose(pose), "invalid action with transition");
     }
 
     Atlas atlas;

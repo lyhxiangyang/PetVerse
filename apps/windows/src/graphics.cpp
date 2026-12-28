@@ -10,6 +10,7 @@ void checkManifest(const fs::path& path) {
     require(resource != nullptr, "missing embedded starmoon manifest");
     const auto size = SizeofResource(module, resource);
     const auto* data = static_cast<const BYTE*>(LockResource(LoadResource(module, resource)));
+    // 清单原文紧接完整的 cellMap，前缀也包括最后一行的过渡格。
     require(data && size > tileCount, "invalid embedded starmoon manifest");
     for (unsigned i = 0; i < tileCount; ++i)
         require(data[i] < physicalTiles && data[i] == pv_physical_tile(i), "starmoon cellMap mismatch");

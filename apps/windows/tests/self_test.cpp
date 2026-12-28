@@ -126,7 +126,7 @@ unsigned checkTiles(const Assets& assets) {
                 }
             }
         }
-        ++checked;
+        if (!transition(i)) ++checked;
     }
     require(assets.atlas.bytes() < physicalTiles * cell * cell * sizeof(Pixel), "atlas cache size");
     return checked;
@@ -134,6 +134,7 @@ unsigned checkTiles(const Assets& assets) {
 
 struct Evidence {
     std::bitset<actionCount> actions;
+    std::set<unsigned> transitions;
     test::WindowResults windows;
     unsigned replies = 0, reopens = 0, panels = 0, pngs = 0;
     test::Play play;
@@ -171,6 +172,7 @@ struct SelfTest {
         if (!f.adopted) return;
         test::checkFrame(f);
         evidence.actions.set(f.action - 1);
+        if (transition(f.tile)) evidence.transitions.insert(f.tile);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
         const auto result = SendMessageW(app.pet_, message, wp, lp);
@@ -587,7 +589,7 @@ void SelfTest::falling() {
                            f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
                            f.action == 19 ? L"pounce.png" : nullptr;
         if (file && !captured.test(f.action - 1)) {
-            if (f.tile >= starts[f.action - 1] + 3) {
+            if (!transition(f.tile) && f.tile >= starts[f.action - 1] + 3) {
                 app.step();
                 observe();
                 capture(file, app.sprite_);
@@ -1038,6 +1040,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.zones();
         test.settings();
         require(evidence.actions.all(), "incomplete action coverage");
+        require(evidence.transitions.size() == transitionTiles, "incomplete transition coverage");
     }
     for (int i = 0; i < 3; ++i) {
         core.open(file);
@@ -1064,7 +1067,12 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     const auto& arc = evidence.paths.front();
     report << std::boolalpha << R"({"passed":true,"abi":)" << core.version()
            << R"(,"tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
-           << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
+           << R"(,"transition_tiles":)" << transitionTiles << R"(,"transition_seen":[)";
+    for (const auto tile : evidence.transitions) {
+        if (tile != actionTiles) report << ',';
+        report << tile;
+    }
+    report << R"(],"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count()
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden

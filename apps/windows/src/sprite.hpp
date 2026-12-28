@@ -20,13 +20,27 @@ static_assert(sizeof(Pixel) == 4, "Expected BGRA8");
 
 constexpr int cell = 256;
 constexpr int columns = 8;
-constexpr int rows = 27;
+constexpr int rows = 28;
 constexpr unsigned physicalTiles = rows * columns;
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
                             103, 111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223};
 constexpr unsigned actionCount = std::size(starts) - 1;
-constexpr unsigned tileCount = starts[actionCount];
-static_assert(tileCount == 223 && physicalTiles == 216);
+constexpr unsigned actionTiles = starts[actionCount];
+constexpr unsigned transitionTiles = 8;
+constexpr unsigned tileCount = actionTiles + transitionTiles;
+static_assert(actionTiles == 223 && tileCount == 231 && physicalTiles == 224);
+
+inline bool transition(unsigned tile) {
+    return tile >= actionTiles && tile < tileCount;
+}
+
+// action 决定行为，tile 和 facing_left 决定当下显示和命中。
+// 过渡有明确的下一帧时限，减弱动效时只能使用本动作原画。
+inline bool validPose(const PvFrame& f) {
+    if (!f.action || f.action > actionCount || f.facing_left > 1) return false;
+    if (transition(f.tile)) return !f.reduced && f.next_ms != 0;
+    return f.tile >= starts[f.action - 1] && f.tile < starts[f.action];
+}
 
 // 每个物理格只保存一次。逐行去掉全透明的两端，保留中间所有半透明像素，
 // 让绘制、镜像和命中共用同一张预乘色位图。stride 的单位为像素，可为负数。

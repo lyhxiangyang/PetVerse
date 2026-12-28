@@ -11,8 +11,7 @@ inline void check(bool ok, const char* why) {
 }
 
 inline void checkFrame(const PvFrame& f) {
-    check(f.action >= 1 && f.action <= actionCount && f.tile >= starts[f.action - 1] &&
-              f.tile < starts[f.action], "action/tile mismatch");
+    check(validPose(f), "action/tile mismatch");
 }
 
 struct Touch {
