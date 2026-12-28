@@ -18,6 +18,7 @@ final class DesktopController: NSObject, PetInput {
     private let coverage: (CGRect) -> WindowSnapshot.Result
     private func readCoverage(_ area: CGRect) -> [PvWindow] { coverage(area).windows }
     private let signals: ProactiveSignals
+    let presentProactive: (ProactivePanel) -> Void
     lazy var proactive = ProactiveSession(app: self, signals: signals)
 
     var busy: Bool {
@@ -86,6 +87,7 @@ final class DesktopController: NSObject, PetInput {
     /// The test harness supplies a synthetic desktop and never presents a surface.
     init(engine: Engine, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
          testSignals: ProactiveSignals? = nil,
+         testPresenter: ((ProactivePanel) -> Void)? = nil,
          testSnapshot: ((CGRect) -> WindowSnapshot.Result)? = nil,
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil) {
@@ -94,6 +96,10 @@ final class DesktopController: NSObject, PetInput {
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
+        // Presentation is independent of access to live observations. A temporary
+        // pack may show a user-requested example with all signal sources inert.
+        if offscreen || smoke != nil { presentProactive = testPresenter ?? { _ in } }
+        else { presentProactive = { $0.present() } }
         if offscreen || smoke != nil || !engine.persistent {
             signals = testSignals ?? ProactiveSignals()
             readWindows = testWindows ?? { _ in [] }

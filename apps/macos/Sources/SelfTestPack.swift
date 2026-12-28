@@ -10,12 +10,14 @@ extension SelfTest {
         let samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400]
         var clock: TimeInterval = 100
         let edge = PvWindow(id: 1, left: 180, top: 360, right: 920, bottom: 600)
+        let fixture = TalkFixture()
         func scene() throws -> DesktopController {
             PackStage.mark(.engine)
             let engine = try makeEngine(storage: .memory, uptime: { clock })
             try expect(engine.save(name: "", renaming: false), "内存领养失败")
             PackStage.mark(.panel)
-            let app = DesktopController(engine: engine, testDesktop: base, testWindows: { _ in [edge] })
+            let app = DesktopController(engine: engine, testDesktop: base, testSignals: fixture.signals,
+                                        testPresenter: fixture.present, testWindows: { _ in [edge] })
             PackStage.mark(.start)
             app.start(recover: true)
             try expect(engine.frame.idle && engine.frame.size == 96 && app.profile == nil &&
@@ -39,8 +41,11 @@ extension SelfTest {
             let pose = first.engine.frame
             try selectTalk("看看示例", on:first)
             let example = try require(first.proactive.view, "内存包未打开手动示例")
-            try expect(example.manual && !first.proactive.active && first.engine.proactive.token == 0,
-                       "外包示例创建了正式状态")
+            try expect(example.manual && example.drawn && example.speech.drawn &&
+                       example.buttons.allSatisfy { $0.drawn } && fixture.draws == 1 &&
+                       !first.proactive.active && first.engine.proactive.token == 0 &&
+                       fixture.idleReads == 0 && fixture.gateReads == 0,
+                       "外包示例未绘制完整，或产生正式状态或读取")
             example.closeButton.performClick(nil)
             try expect(first.proactive.panel == nil && !first.engine.frame.poseChanged(since:pose),
                        "外包示例改变了动作")
@@ -59,6 +64,7 @@ extension SelfTest {
         let clear = first.pet.hitTest(CGPoint(x: 0.5, y: first.pet.bounds.height - 0.5)) == nil
         var report: [String: Any] = [
             "id": pack.text(PV_TEXT_ID), "version": pack.text(PV_TEXT_VERSION),
+            "examples_drawn": fixture.draws,
             "proactive_available": pro.available, "proactive_wake": pro.next_ms, "proactive_options": pro.options,
             "cell": info.cell, "columns": info.columns, "rows": info.rows, "baseline": info.baseline,
             "default_name": name, "menu": titles, "samples_ms": samples,

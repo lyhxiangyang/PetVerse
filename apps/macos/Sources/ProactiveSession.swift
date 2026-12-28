@@ -67,6 +67,7 @@ final class ProactiveSession {
         deadline = nil
         panel.onHidden = nil
         panel.onDismiss = nil
+        panel.onQuit = nil
         view?.revoke()
         view = nil
         panel.orderOut(nil)
@@ -144,6 +145,7 @@ final class ProactiveSession {
             }
         }
         if next.manual {
+            window.onQuit = { [weak self] in self?.app.quit() }
             window.initialFirstResponder = next.buttons.first
         } else {
             next.onRead = { [weak self, weak next] _ in
@@ -151,7 +153,7 @@ final class ProactiveSession {
                 self.consume(PV_PRO_READ, ticket)
             }
         }
-        signals.present(window)
+        app.presentProactive(window)
         if next.manual { window.makeFirstResponder(next.buttons.first) }
     }
 

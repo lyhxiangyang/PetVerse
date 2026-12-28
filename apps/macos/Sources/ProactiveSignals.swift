@@ -1,5 +1,4 @@
 import AppKit
-import QuartzCore
 
 /// All live observations are made here, never implicitly by the scheduler.
 /// External packs and ordered-out tests get an inert source unless supplied
@@ -11,7 +10,6 @@ struct ProactiveSignals {
     var reader: () -> Bool = { false }
     var observeReader: (@escaping () -> Void) -> NSKeyValueObservation? = { _ in nil }
     var contrast: () -> Bool = { false }
-    var present: (ProactivePanel) -> Void = { _ in }
     var visible: (NSWindow) -> Bool = { _ in false }
 
     static var system: Self {
@@ -34,15 +32,6 @@ struct ProactiveSignals {
             }
         }, contrast: {
             NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        }, present: { window in
-            window.display()
-            if window.manual {
-                window.makeKeyAndOrderFront(nil)
-            } else {
-                window.orderFrontRegardless()
-            }
-            window.displayIfNeeded()
-            CATransaction.flush()
         }, visible: {
             $0.isVisible && $0.isOnActiveSpace && $0.occlusionState.contains(.visible) && !NSApp.isHidden
         })

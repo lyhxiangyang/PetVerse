@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// An automatic panel cannot acquire keyboard focus, even while tracking a
 /// button. Only the user-requested example participates in the key loop.
@@ -13,6 +14,14 @@ final class ProactivePanel: ActionPanel {
         becomesKeyOnlyIfNeeded = !manual
         NotificationCenter.default.addObserver(self, selector: #selector(checkVisibility),
                                                name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+
+    func present() {
+        display()
+        if manual { makeKeyAndOrderFront(nil) }
+        else { orderFrontRegardless() }
+        displayIfNeeded()
+        CATransaction.flush()
     }
 
     @objc private func checkVisibility() {
@@ -30,9 +39,16 @@ final class ProactivePanel: ActionPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard manual else { return false }
-        if event.type == .keyDown, event.keyCode == 36, let button = firstResponder as? PetButton {
-            button.performClick(nil)
-            return true
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let button = firstResponder as? PetButton {
+            if event.keyCode == 48 { // Tab, including when full keyboard access is disabled.
+                let next = event.modifierFlags.contains(.shift) ? button.previousKeyView : button.nextKeyView
+                if let next { return makeFirstResponder(next) }
+            }
+            if event.keyCode == 36 || event.keyCode == 76 {
+                button.performClick(nil)
+                return true
+            }
         }
         return super.performKeyEquivalent(with: event)
     }

@@ -32,29 +32,31 @@ extension SelfTest {
                 self.idleReads += 1
                 if let next = self.nextIdle { return next() }
                 return self.idle
-            }, reader: { self.reader }, present: { window in
-                guard self.paint, let view = window.contentView as? ProactiveView,
-                      let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-                if self.exerciseNativeOrder && !window.manual {
-                    // Only our own panel, always below the desktop and clear
-                    // of the foreground. Use production ordering and focus checks.
-                    let bottom = Int(CGWindowLevelForKey(.minimumWindow)) + 2
-                    guard bottom < Int(CGWindowLevelForKey(.desktopWindow)),
-                          !window.canBecomeKey, !window.canBecomeMain else { return }
-                    window.level = NSWindow.Level(bottom)
-                    window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-                    window.ignoresMouseEvents = true
-                    ProactiveSignals.system.present(window)
-                    if window.isVisible && !window.isKeyWindow { self.nonKeyOrders += 1 }
-                }
-                view.layoutSubtreeIfNeeded()
-                view.cacheDisplay(in: view.bounds, to: image)
-                self.draws += 1
-                self.afterPaint?()
-                if NSApp.isActive || NSApp.keyWindow != nil || window.isKeyWindow { self.keyChanged = true }
-            }, visible: { window in
+            }, reader: { self.reader }, visible: { window in
                 self.visible && (window is PetPanel || (window.contentView as? ProactiveView)?.drawn == true)
             })
+        }
+
+        func present(_ window: ProactivePanel) {
+            guard paint, let view = window.contentView as? ProactiveView,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            if exerciseNativeOrder && !window.manual {
+                // Only our own panel, always below the desktop and clear
+                // of the foreground. Use production ordering and focus checks.
+                let bottom = Int(CGWindowLevelForKey(.minimumWindow)) + 2
+                guard bottom < Int(CGWindowLevelForKey(.desktopWindow)),
+                      !window.canBecomeKey, !window.canBecomeMain else { return }
+                window.level = NSWindow.Level(bottom)
+                window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+                window.ignoresMouseEvents = true
+                window.present()
+                if window.isVisible && !window.isKeyWindow { nonKeyOrders += 1 }
+            }
+            view.layoutSubtreeIfNeeded()
+            view.cacheDisplay(in: view.bounds, to: image)
+            draws += 1
+            afterPaint?()
+            if NSApp.isActive || NSApp.keyWindow != nil || window.isKeyWindow { keyChanged = true }
         }
 
         func advance(_ app: DesktopController, _ milliseconds: Int) {
@@ -67,6 +69,7 @@ extension SelfTest {
         let clock = fixture.clock
         let engine = try Engine(art: art, storage:.file(file), uptime:{ clock.uptime }, calendarClock:clock.calendar)
         let app = DesktopController(engine:engine, testDesktop:base, testSignals:fixture.signals,
+            testPresenter:fixture.present,
             testSnapshot: { _ in WindowSnapshot.Result(windows:fixture.cover, reliable:fixture.reliable) },
             testWindows: { _ in fixture.ledges })
         app.start(recover:true)
@@ -166,6 +169,10 @@ extension SelfTest {
                    first.line.style == .note && window.firstResponder === first.choices[0], "示例首张、按键或键盘焦点错误")
         try checkProactiveView(first)
         if export { try self.export(first, "proactive/preview") }
+        for button in Array(first.buttons.dropFirst()) + [first.choices[0]] {
+            try pageKey(48, in:window)
+            try expect(window.firstResponder === button, "示例 Tab 焦点没有依次到达所有可见按键")
+        }
         try pageKey(36, in:window)
         let reply = try require(app.proactive.view, "示例答语未出现")
         try expect(reply.choices.isEmpty && reply.line.text == first.line.reply && reply.manual &&
