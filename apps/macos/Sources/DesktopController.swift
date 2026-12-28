@@ -459,6 +459,7 @@ final class DesktopController: NSObject, PetInput {
             if interaction != nil { closeInteraction() }
             let rect = CGRect(origin: origin, size: engine.frame.rect.size)
             if let next = desktop.target(for: rect, cursor: cursor, current: display?.id), next.id != display?.id {
+                gesture.crossedDisplay()
                 display = next
                 engine.bounds(desktop.flip(next.usable))
             }

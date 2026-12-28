@@ -7,11 +7,11 @@ extension SelfTest {
     private static let seated: [Touch] = [
         (0.44, 0.24, .pat, 4), (0.50, 0.44, .touchFace, 26), (0.50, 0.68, .touchBelly, 24),
         (0.22, 0.60, .touchWing, 25), (0.78, 0.60, .touchWing, 25),
-        (0.36, 0.87, .touchPaw, 2), (0.64, 0.87, .touchPaw, 2)
+        (0.36, 0.87, .touchPaw, 2), (0.64, 0.87, .touchPaw, 2), (0.76, 0.84, .pat, 4)
     ]
     private static let loaf: [Touch] = [
         (0.44, 0.56, .pat, 4), (0.50, 0.74, .touchFace, 26), (0.50, 0.90, .touchPaw, 2),
-        (0.20, 0.80, .touchWing, 25), (0.78, 0.71, .touchWing, 25)
+        (0.20, 0.80, .touchWing, 25), (0.78, 0.71, .touchWing, 25), (0.76, 0.84, .pat, 4)
     ]
 
     private func testTouchPixels() throws {

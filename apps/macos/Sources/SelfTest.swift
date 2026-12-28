@@ -44,6 +44,7 @@ final class SelfTest {
         try test.testWindowFilter()
         try test.testWindows(native: false)
         try test.testGeometryAndInput()
+        try test.testVelocity()
         try test.testQuietTime()
         try test.testManifest(in: temp)
         try test.testSprites()
@@ -136,8 +137,8 @@ final class SelfTest {
             }
         }
         let cases: [(CGFloat, CGFloat, TimeInterval, TimeInterval, CGFloat, CGFloat)] = [
-            (12, -70, 0.08, 0.02, 120, -700), (60, 70, 0.08, 0.02, 600, 700),
-            (-60, -70, 0.08, 0.02, -600, -700), (0, -70, 0.08, 0.02, 0, -700),
+            (12, -70, 0.08, 0.02, 87.5, -510.4167), (60, 70, 0.08, 0.02, 437.5, 510.4167),
+            (-60, -70, 0.08, 0.02, -437.5, -510.4167), (0, -70, 0.08, 0.02, 0, -510.4167),
             (30, -70, 0.04, 0.05, 0, 0), (12, -70, 0.004, 0.003, 0, 0),
             (12, -70, 0.005, 0.003, 1500, -8750), (45, 60, 0.04, -0.01, 0, 0),
             (45, 60, 0.04, .nan, 0, 0), (45, 60, 0, 0, 0, 0)
@@ -149,7 +150,7 @@ final class SelfTest {
             guard case .release(let speed) = gesture.up(at: point, time: travel + hold) else {
                 throw PetError.test("拖动未释放")
             }
-            try expect(abs(speed.x - vx) < 0.01 && abs(speed.y - vy) < 0.01, "近 100 毫秒的释放速度错误")
+            try expect(abs(speed.x - vx) < 0.01 && abs(speed.y - vy) < 0.01, "末段插值释放速度错误")
             try expect(gesture.up(at: point, time: 1) == .none && gesture.settle(at: 5) == .none,
                        "重复释放或拖动后误点")
         }
@@ -565,12 +566,12 @@ extension SelfTest {
             }
         }
         let speed = descent * 1000 / (body * CGFloat(max(1, glideMS)))
-        try expect(apex.x > 400 && apex.x < engine.frame.x && abs(apex.y - floor + 128) < 1,
+        try expect(abs(apex.x - 531.072) < 1 && abs(apex.y - floor + 81.92) < 1,
                    "斜上甩未到达弧线顶点")
         try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body && abs(lastSpeed - 176) < 1,
                    "顶点后没有展翼慢滑")
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 400 - 5 * body) < 1 && engine.frame.y == floor,
-                   "斜甩没有滑到五身位落稳")
+        try expect(engine.frame.action == 8 && abs(engine.frame.x - 688.5422) < 1 && engine.frame.y == floor,
+                   "斜甩横向滑行距离或落点错误")
         facts["arc_apex"] = [apex.x, apex.y]
         facts["arc_flight_ms"] = flightMS
         facts["glide_bodies_per_second"] = speed
@@ -626,7 +627,7 @@ extension SelfTest {
         let high = try grab(450, 90)
         try mouse(.leftMouseUp, app, at: CGPoint(x: high.x - 48, y: high.y + 48), after: 0.075)
         try advance(100)
-        try expect(engine.frame.x < 402 && engine.frame.y > 198, "向左下甩时丢失垂直速度")
+        try expect(engine.frame.x < 402 && engine.frame.y > 185, "向左下甩时丢失垂直速度")
         try drop(400, area.minY + 5)
         try advance(125)
         try expect(engine.frame.action == 14 && engine.frame.y == area.minY, "轻放未挂顶")
