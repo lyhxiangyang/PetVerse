@@ -79,7 +79,8 @@ if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,
     ($life.phases -join ',') -ne '1,1,2,2,3,3' -or $life.reunion_count -ne 1 -or
     [math]::Abs($life.reunion_dx) -gt 1e-6 -or $life.silent_next_ms -ne 0 -or
     $life.hidden_reunion_count -ne 0 -or -not $life.other_screen_visible -or -not $life.maximized_visible -or
-    -not $life.current_fullscreen_hidden -or -not $life.resumed -or -not $life.long_name_fits) {
+    -not $life.current_fullscreen_hidden -or -not $life.resumed -or -not $life.foreground_resumed -or
+    -not $life.long_name_fits) {
     throw 'Incomplete Life API, calendar, visibility or reunion evidence.'
 }
 foreach ($name in 'scales/short-96', 'scales/short-144', 'scales/short-192', 'scales/long-96',

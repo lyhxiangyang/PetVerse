@@ -14,6 +14,7 @@ struct LifeEvidence {
     double dx = 0;
     Time silent = 0;
     bool otherScreen = false, maximized = false, fullscreen = false, resumed = false, longName = false;
+    bool foregroundResumed = false;
 
     void report(std::ostream& out, unsigned api) const {
         const auto list = [&](const auto& values) {
@@ -33,6 +34,7 @@ struct LifeEvidence {
             << R"(,"silent_next_ms":)" << silent << R"(,"hidden_reunion_count":)" << hiddenCount
             << R"(,"other_screen_visible":)" << otherScreen << R"(,"maximized_visible":)" << maximized
             << R"(,"current_fullscreen_hidden":)" << fullscreen << R"(,"resumed":)" << resumed
+            << R"(,"foreground_resumed":)" << foregroundResumed
             << R"(,"long_name_fits":)" << longName << '}';
     }
 };

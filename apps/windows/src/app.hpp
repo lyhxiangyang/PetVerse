@@ -12,6 +12,7 @@ constexpr UINT restoreMessage = WM_APP + 3;
 constexpr UINT trayMessage = WM_APP + 4;
 constexpr UINT syncMessage = WM_APP + 5;
 constexpr UINT shellMessage = WM_APP + 6;
+constexpr UINT foregroundMessage = WM_APP + 7;
 constexpr UINT_PTR tickTimer = 1;
 constexpr UINT_PTR clickTimer = 2;
 constexpr UINT_PTR effectTimer = 3;
@@ -76,8 +77,12 @@ class App {
     Calendar calendar() const { return testing_ ? testCalendar_ : systemCalendar(); }
     Time eventTime() const { return testing_ ? testTime_ : static_cast<Time>(GetMessageTime()); }
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
+    static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
     void shellNotifications(bool enable);
+    void foregroundNotifications(bool enable);
+    void displayHint(bool foreground);
+    std::optional<Monitor> monitorAt(Point point) const;
     bool fullscreen() const;
     void settleBoundary();
     void sync(bool find, Visibility target);
@@ -123,7 +128,9 @@ class App {
 
 public:
     App(Core& core, Assets& assets, bool testing, bool preview = false)
-        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {}
+        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {
+        if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
+    }
     ~App();
     void start();
     void check() const;

@@ -1,6 +1,50 @@
 #include "app.hpp"
 
 namespace pv {
+namespace {
+// Out-of-context WinEvents are delivered on the installing UI thread.
+// Hold only our own window and subscription. No reference to App or to
+// another process's foreground window survives a callback.
+struct ForegroundReceiver {
+    HWND target = nullptr;
+    HWINEVENTHOOK hook = nullptr;
+    bool posted = false;
+};
+thread_local ForegroundReceiver receiver;
+} // namespace
+
+void CALLBACK App::onForeground(HWINEVENTHOOK hook, DWORD event, HWND, LONG, LONG, DWORD, DWORD) {
+    if (event != EVENT_SYSTEM_FOREGROUND || !receiver.target || hook != receiver.hook || receiver.posted)
+        return;
+    receiver.posted = PostMessageW(receiver.target, foregroundMessage, 0, 0) != FALSE;
+}
+
+void App::foregroundNotifications(bool enable) {
+    if (!pet_) return;
+    if (enable) {
+        if (receiver.target) return;
+        // Hidden self-tests exercise the callback using an inert local token.
+        const auto hook = testing_ ? reinterpret_cast<HWINEVENTHOOK>(pet_) :
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                            onForeground, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        if (hook) receiver = {pet_, hook, false};
+    } else if (receiver.target == pet_) {
+        const auto hook = receiver.hook;
+        receiver = {}; // invalidate queued callbacks before detaching
+        if (!testing_) UnhookWinEvent(hook);
+    }
+}
+
+void App::displayHint(bool foreground) {
+    if (foreground) {
+        if (receiver.target != pet_ || !receiver.posted) return;
+        receiver.posted = false;
+    }
+    // An event may precede the final DWM frame. Coalesce one trailing
+    // check without requiring animation to be running.
+    refreshVisibility();
+    if (!testing_ && !visibility_.sleeping()) SetTimer(pet_, displayTimer, 300, nullptr);
+}
 
 void App::adoptPreview() {
     core_.sync(calendar(), 0);
@@ -33,6 +77,12 @@ bool App::fullscreen() const {
     return foreground.fullscreen(screen_.bounds);
 }
 
+std::optional<Monitor> App::monitorAt(Point point) const {
+    if (!testing_) return screenNear(point);
+    if (screen_.work.width() <= 0 || screen_.work.height() <= 0) return {};
+    return screen_;
+}
+
 void App::refreshVisibility() {
     if (visibility_.sleeping() || !pet_) return;
     if (visibility_.noScreen || visibility_.fullscreen != fullscreen()) sync(false, visibility_);
@@ -57,22 +107,20 @@ void App::sync(bool find, Visibility target) {
     syncing_ = false;
     const auto before = visibility_;
     if (!target.sleeping()) {
-        if (!testing_) {
-            const int half = sprite_.width() / 2;
-            const Point center{origin_.x + half, origin_.y + half};
-            const auto next = find || !frame_.adopted ? screenNear({0, 0}) :
-                              gesture_.dragging() ? std::optional<Monitor>{screen_} : screenNear(center);
-            target.noScreen = !next;
-            if (next) {
-                const auto previous = screen_;
-                screen_ = *next;
-                if (MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id) {
-                    if (const auto dpi = GetDpiForWindow(pet_)) screen_.scale.dpi = dpi;
-                }
-                if (gesture_.held() && (previous.id != screen_.id ||
-                                        previous.scale.dpi != screen_.scale.dpi)) speed_ = {};
-                if (previous.id != screen_.id && !gesture_.held()) find = true;
+        const int half = sprite_.width() / 2;
+        const Point center{origin_.x + half, origin_.y + half};
+        const auto next = find || !frame_.adopted ? monitorAt({0, 0}) :
+                          gesture_.dragging() ? std::optional<Monitor>{screen_} : monitorAt(center);
+        target.noScreen = !next;
+        if (next) {
+            const auto previous = screen_;
+            screen_ = *next;
+            if (!testing_ && MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id) {
+                if (const auto dpi = GetDpiForWindow(pet_)) screen_.scale.dpi = dpi;
             }
+            if (gesture_.held() && (previous.id != screen_.id ||
+                                    previous.scale.dpi != screen_.scale.dpi)) speed_ = {};
+            if (previous.id != screen_.id && !gesture_.held()) find = true;
         }
         target.fullscreen = !target.noScreen && fullscreen();
     }

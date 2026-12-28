@@ -33,8 +33,12 @@ struct Visibility {
     bool noScreen = false;
     bool sleeping() const { return asleep || locked || displayOff; }
     unsigned mask() const {
+        // Display power often returns after the lock screen. Only the WTS
+        // lock may keep a short wake-to-unlock opportunity. A missing
+        // monitor remains a separate reason to suppress it.
         return (asleep ? PV_HOST_ASLEEP : 0u) | (fullscreen ? PV_HOST_FULLSCREEN : 0u) |
-               (locked || displayOff || noScreen ? PV_HOST_HIDDEN : 0u);
+               (locked ? PV_HOST_LOCKED : 0u) |
+               (noScreen || (displayOff && !locked) ? PV_HOST_HIDDEN : 0u);
     }
     bool hidden() const { return mask() != 0; }
 };

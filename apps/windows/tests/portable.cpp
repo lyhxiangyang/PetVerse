@@ -45,11 +45,17 @@ void checkPortable() {
           "other monitor, caption, maximize, auto-hide taskbar or work area hid pet");
     Visibility state;
     state.asleep = state.locked = state.displayOff = state.fullscreen = true;
+    check(state.mask() == (PV_HOST_ASLEEP | PV_HOST_LOCKED | PV_HOST_FULLSCREEN), "sleep lock mask");
+    state.noScreen = true;
+    check(state.mask() == (PV_HOST_ASLEEP | PV_HOST_LOCKED | PV_HOST_FULLSCREEN | PV_HOST_HIDDEN),
+          "missing screen lost while locked");
+    state.noScreen = false;
     state.asleep = false;
-    check(state.sleeping() && state.mask() == (PV_HOST_HIDDEN | PV_HOST_FULLSCREEN),
+    check(state.sleeping() && state.mask() == (PV_HOST_LOCKED | PV_HOST_FULLSCREEN),
           "resume cleared lock");
     state.locked = false;
-    check(state.sleeping(), "unlock cleared display power");
+    check(state.sleeping() && state.mask() == (PV_HOST_HIDDEN | PV_HOST_FULLSCREEN),
+          "unlock cleared display power");
     state.displayOff = false;
     check(state.hidden() && !state.sleeping(), "display wake cleared fullscreen");
     state.fullscreen = false;

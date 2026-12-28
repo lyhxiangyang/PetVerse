@@ -26,6 +26,7 @@ std::wstring menuText(const std::wstring& text) {
 
 App::~App() {
     quitting_ = true;
+    foregroundNotifications(false);
     saveExit();
     if (sessionNotification_) WTSUnRegisterSessionNotification(pet_);
     if (displayNotification_) UnregisterPowerSettingNotification(displayNotification_);
@@ -38,8 +39,7 @@ App::~App() {
 }
 
 void App::start() {
-    if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
-    else if (const auto screen = screenNear({0, 0})) screen_ = *screen;
+    if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
     visibility_.fullscreen = !visibility_.noScreen && fullscreen();
     core_.sync(calendar(), visibility_.mask());
@@ -69,6 +69,7 @@ void App::start() {
         displayNotification_ = RegisterPowerSettingNotification(
             pet_, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
         shellNotifications(true);
+        foregroundNotifications(true);
     }
     step();
     if (frame_.adopted) tray(true);
@@ -493,6 +494,7 @@ void App::dismiss() {
 void App::quit() {
     setHand(false);
     quitting_ = true;
+    foregroundNotifications(false);
     saveExit();
     if (!testing_) PostQuitMessage(0);
 }
@@ -840,12 +842,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         sync(false, visibility_);
         return 0;
     case shellMessage:
-        if (wp == ABN_FULLSCREENAPP || wp == ABN_POSCHANGED) {
-            // The shell can notify before the compositor applies the final
-            // borderless frame. Coalesce a single trailing check per change.
-            refreshVisibility();
-            if (!testing_ && !visibility_.sleeping()) SetTimer(window, displayTimer, 300, nullptr);
-        }
+        if (wp == ABN_FULLSCREENAPP || wp == ABN_POSCHANGED) displayHint(false);
+        return 0;
+    case foregroundMessage:
+        displayHint(true);
         return 0;
     case WM_WTSSESSION_CHANGE:
         if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK)

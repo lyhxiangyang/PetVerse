@@ -1217,6 +1217,41 @@ void SelfTest::visibility() {
     }
     require(!report.hiddenCount, "fullscreen alone triggered reunion");
 
+    // No shell hint or animation tick. Exercise the production foreground
+    // callback with a private token and drain only our own empty messages.
+    app.foregroundNotifications(true);
+    const auto token = reinterpret_cast<HWINEVENTHOOK>(app.pet_);
+    const auto notify = [&] {
+        App::onForeground(token, EVENT_SYSTEM_FOREGROUND, nullptr, 0, 0, 0, 0);
+    };
+    const auto drain = [&] {
+        MSG message{};
+        unsigned count = 0;
+        while (PeekMessageW(&message, app.pet_, foregroundMessage, foregroundMessage, PM_REMOVE)) {
+            require(!message.wParam && !message.lParam && ++count == 1, "foreground data or duplicate");
+            DispatchMessageW(&message);
+            observe();
+        }
+        return count;
+    };
+    App::onForeground(token, EVENT_SYSTEM_MINIMIZESTART, nullptr, 0, 0, 0, 0);
+    require(!drain(), "received unrelated foreground event");
+    app.testForeground_ = {bounds, true};
+    notify();
+    notify();
+    require(!app.visibility_.hidden() && drain() == 1 && silent(), "missed foreground fullscreen");
+    app.testForeground_ = {};
+    notify();
+    report.foregroundResumed = drain() == 1 && !app.visibility_.hidden() && delay() &&
+                               !(life().flags & (PV_LIFE_SILENT | test::reunion));
+    require(report.foregroundResumed, "foreground did not restore hidden pet");
+    app.testForeground_ = {bounds, true};
+    notify();
+    app.foregroundNotifications(false);
+    notify();
+    require(drain() == 1 && !app.visibility_.hidden(), "stale foreground callback");
+    app.testForeground_ = {};
+
     // Clear sources in a different order. A true sleep interval overlaps
     // lock, display power, a full-screen foreground and a display change.
     POWERBROADCAST_SETTING display{};
@@ -1406,15 +1441,22 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
         test.send(WM_CLOSE);
         require(instance.exitSaved_, "offline exit");
     }
-    core.open(L":memory:");
-    App preview(core, assets, true, true);
-    preview.testForeground_ = {{0, 0, 1000, 760}, true};
-    preview.start();
-    SelfTest test{preview, directory, proof};
-    require(!test.frame().adopted && !preview.panel_.window() && !test.delay(), "silent preview adopted");
-    preview.testForeground_ = {};
-    test.send(shellMessage, ABN_FULLSCREENAPP);
-    require(test.frame().adopted && !preview.panel_.window() && test.delay(), "preview did not recover");
+    for (const bool noScreen : {false, true}) {
+        core.open(L":memory:");
+        App preview(core, assets, true, true);
+        const auto screen = preview.screen_;
+        if (noScreen) preview.screen_ = {};
+        else preview.testForeground_ = {screen.bounds, true};
+        preview.start();
+        SelfTest test{preview, directory, proof};
+        require(!test.frame().adopted && !preview.panel_.window() && !test.delay() &&
+                preview.visibility_.noScreen == noScreen, "silent preview adopted");
+        preview.screen_ = screen;
+        preview.testForeground_ = {};
+        if (noScreen) test.send(WM_DISPLAYCHANGE);
+        else test.send(shellMessage, ABN_FULLSCREENAPP);
+        require(test.frame().adopted && !preview.panel_.window() && test.delay(), "preview did not recover");
+    }
 }
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
