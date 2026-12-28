@@ -1,4 +1,4 @@
-# PetVerse for macOS 0.7.0（构建 8）
+# PetVerse for macOS 0.7.0（构建 9）
 
 适用于 Apple Silicon 和 macOS 14 及以上版本。安装 Xcode 或 Command Line Tools 后，在仓库根目录构建并自测。
 

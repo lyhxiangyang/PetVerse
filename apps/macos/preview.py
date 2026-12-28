@@ -17,11 +17,12 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.7.0", "8")
+CURRENT = ("0.7.0", "9")
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
-                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"), CURRENT}
+                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
+                   ("0.7.0", "8"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -223,6 +224,13 @@ def default_run_self_test(app_path: Path) -> None:
         dx = life.get("reunion_dx")
         if type(dx) not in (int, float) or not math.isfinite(dx) or abs(dx) > 1e-6:
             raise PreviewError("隔离自测的 life.reunion_dx 不符合原地重逢预期。")
+        bubbles = report.get("bubbles")
+        if (not isinstance(bubbles, dict) or type(bubbles.get("welcome")) is not int or
+                bubbles["welcome"] != 1 or bubbles.get("buttons_stable") is not True or
+                bubbles.get("long_text_fits") is not True or
+                bubbles.get("replies") != [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]] or
+                any(type(code) is not int for row in bubbles["replies"] for code in row)):
+            raise PreviewError("隔离自测的 bubbles 未确认六种气泡、逐句样式、按键稳定性与长文本排版。")
         for key, bounds in (("glide_tail_pt", [(35.7, 35.8)] * 2 + [(38.6, 38.7)] * 2),
                             ("glide_last_quarter", [(0.12, 0.26)] * 4)):
             values = report.get(key)
