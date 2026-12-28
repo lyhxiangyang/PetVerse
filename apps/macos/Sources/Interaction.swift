@@ -67,7 +67,6 @@ final class ActionPanel: NSPanel {
 
 final class InteractionView: NSView {
     static let panelSize = CGSize(width: 350, height: 194)
-    static let welcome = "你来啦！我刚好攒了一尾巴的故事。"
     let dismissButton: PetButton
     private(set) var choices: [PetButton] = []
     private let portrait: NSImage
@@ -82,7 +81,7 @@ final class InteractionView: NSView {
     var message: String { response.stringValue }
     override var isFlipped: Bool { true }
 
-    init(name: String, portrait: NSImage) {
+    init(name: String, portrait: NSImage, welcome: String) {
         self.portrait = portrait
         dismissButton = PetButton("关闭本地互动", style: .close, frame: .zero)
         super.init(frame: CGRect(origin: .zero, size: Self.panelSize))
@@ -112,7 +111,7 @@ final class InteractionView: NSView {
             button.nextKeyView = controls[(index + 1) % controls.count]
         }
         position(above: true, tailX: tailX)
-        showMessage(Self.welcome)
+        showMessage(welcome)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -144,6 +143,7 @@ final class InteractionView: NSView {
     }
 
     private func showMessage(_ text: String) {
+        response.toolTip = text
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = 2

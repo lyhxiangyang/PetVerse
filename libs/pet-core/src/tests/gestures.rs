@@ -1,5 +1,17 @@
 use super::motion::{AREA, pet, step};
-use crate::{PvFrame, action::Action, pet::Pet, physics::Bounds, store::Preferences};
+use crate::{
+    PvFrame,
+    action::Event,
+    pet::Pet,
+    physics::{Bounds, Flight, body},
+    store::Preferences,
+};
+
+const WIDE: Bounds = Bounds {
+    left: -4_096.,
+    right: 4_096.,
+    ..AREA
+};
 
 fn release(p: &mut Pet, x: f64, y: f64, vx: f64, vy: f64) -> PvFrame {
     p.drag(x, y);
@@ -11,6 +23,8 @@ fn release(p: &mut Pet, x: f64, y: f64, vx: f64, vy: f64) -> PvFrame {
 fn hover_is_a_single_rate_limited_greeting_without_rewards() {
     let mut p = pet(51);
     let profile = p.profile.clone();
+    p.hover(true);
+    p.advance(200);
     for tile in 111..119 {
         p.hover(true);
         let f = p.frame();
@@ -20,7 +34,7 @@ fn hover_is_a_single_rate_limited_greeting_without_rewards() {
         p.advance(125);
     }
     assert_eq!(p.frame().action, 15);
-    p.advance(4_999);
+    p.advance(4_799);
     p.hover(false);
     p.hover(true);
     assert_ne!(p.frame().action, 17);
@@ -29,7 +43,7 @@ fn hover_is_a_single_rate_limited_greeting_without_rewards() {
     assert_ne!(p.frame().action, 17);
     p.hover(false);
     p.hover(true);
-    assert_eq!(p.frame().action, 17);
+    assert_eq!(step(&mut p, 200).action, 17);
     p.advance(7_000);
     p.hover(true);
     assert_ne!(p.frame().action, 17);
@@ -41,17 +55,17 @@ fn hover_is_a_single_rate_limited_greeting_without_rewards() {
 #[test]
 fn hover_yields_to_explicit_input_and_never_steals_a_held_or_flying_pet() {
     for action in [
-        Action::Pat,
-        Action::Walk,
-        Action::Run,
-        Action::Front,
-        Action::Stand,
+        Event::Pat,
+        Event::Walk,
+        Event::Run,
+        Event::Front,
+        Event::Stand,
     ] {
         let mut p = pet(4);
         p.hover(true);
         assert_eq!(step(&mut p, 300).action, 17);
         assert!(p.gesture(action));
-        assert_eq!(p.frame().action, action as u32);
+        assert_eq!(p.frame().action, p.pack.clips[p.pack.key(action)].code);
     }
     let mut p = pet(4);
     p.hover(true);
@@ -67,7 +81,7 @@ fn hover_yields_to_explicit_input_and_never_steals_a_held_or_flying_pet() {
     p.advance(4_000);
     p.hover(false);
     p.hover(true);
-    assert_eq!(p.frame().action, 17);
+    assert_eq!(step(&mut p, 200).action, 17);
     assert_eq!(step(&mut p, 1_000).x, 260.);
 }
 
@@ -76,7 +90,7 @@ fn pause_reduced_motion_and_chat_interrupt_and_suppress_hover() {
     for kind in 0..3 {
         let mut p = pet(4);
         p.hover(true);
-        assert_eq!(step(&mut p, 125).action, 17);
+        assert_eq!(step(&mut p, 325).action, 17);
         if kind == 2 {
             p.chat(true);
         } else {
@@ -102,6 +116,7 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
         let floor = AREA.bottom - f64::from(size);
         for sign in [-1., 1.] {
             let mut p = pet(4);
+            p.bounds(WIDE);
             p.preferences(Preferences {
                 size,
                 ..p.profile.prefs
@@ -117,14 +132,15 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
                 let f = step(&mut p, 1);
                 let t = f64::from(ms) / 1_000.;
                 let speed = sign * (f.x - last.x) * 1_000. / body;
-                assert!((0.0..=prev_speed + 1e-9).contains(&speed));
+                assert!(speed > 0. && speed <= prev_speed + 1e-9);
                 prev_speed = speed;
                 if f.action == 8 {
                     landing = Some(ms);
                     assert_eq!(f.y, floor);
-                    assert!((f.x - 450. - sign * 5. * body).abs() < 1e-9);
+                    assert!((sign * (f.x - 450.) / body - 6.029_413_554_683_204).abs() < 1e-9);
                     break;
                 }
+                assert!(speed >= 0.2 * 8.);
                 if f.action == 6 {
                     assert!(apex.is_none() && f.y < last.y);
                     assert!((f.y - (floor + body * (10. * t * t - 10. * t))).abs() < 1e-9);
@@ -133,7 +149,7 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
                     if apex.is_none() {
                         assert!((floor - f.y - 2.5 * body).abs() < 1e-9);
                         assert_eq!(f.tile, 34);
-                        assert!((3.7..=3.8).contains(&((f.x - 450.).abs() / body)));
+                        assert!(((f.x - 450.).abs() / body - 3.130_239_976_617).abs() < 1e-9);
                         apex = Some(ms);
                     } else {
                         let down = (f.y - last.y) * 1_000. / body;
@@ -142,9 +158,6 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
                             assert!((down - 2.2).abs() < 1e-9);
                         }
                     }
-                }
-                if ms <= 930 {
-                    assert!(speed > 0.);
                 }
                 last = f;
             }
@@ -185,6 +198,105 @@ fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
 }
 
 #[test]
+fn steep_glides_keep_the_raw_axis_threshold_and_yield_to_a_reversed_throw() {
+    for size in [96, 104] {
+        let mut p = pet(9);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let b = body(f64::from(size));
+        for sign in [-1., 1.] {
+            for vx in [0., 0.35 * b - 1e-6, 0.35 * b, 0.35 * b + 1e-6] {
+                release(&mut p, 400., 250., sign * vx, -8. * b);
+                let early = step(&mut p, 20);
+                let late = step(&mut p, 1_980);
+                let end = step(&mut p, 400);
+                assert_eq!(end.action, 7);
+                if vx < 0.35 * b {
+                    assert_eq!((early.x, late.x, end.x), (400., 400., 400.));
+                } else {
+                    // 8 B/s 两轴同乘 0.8，横轴再取 80%。小分量既不丢失也不补速。
+                    assert!((sign * (early.x - 400.) - 0.64 * vx * 0.02).abs() < 1e-6);
+                    assert!((7.0..8.).contains(&(sign * (end.x - late.x))));
+                }
+                release(&mut p, end.x, end.y, -sign * 8. * b, -8. * b);
+                let reversed = step(&mut p, 20);
+                assert!((sign * (end.x - reversed.x) / b - 0.102_376_231_982).abs() < 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn only_an_upward_axis_at_or_above_the_threshold_extends_the_glide() {
+    for size in [96, 104] {
+        let mut p = pet(9);
+        p.bounds(WIDE);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let b = body(f64::from(size));
+        let threshold = 0.35 * b;
+        for vy in [-threshold, -threshold + 1e-6, 0., threshold, 3. * b] {
+            release(&mut p, 400., 250., 8. * b, vy);
+            let a = step(&mut p, 1_200);
+            let late = step(&mut p, 300);
+            assert_eq!(late.action, 7);
+            if vy == -threshold {
+                assert!(late.x > a.x);
+            } else {
+                assert_eq!(late.x, a.x);
+                assert!((late.x - 400. - 3.776 * b).abs() < 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_different_floor_never_changes_a_toss_before_first_contact() {
+    for size in [96., 104.] {
+        let b = body(size);
+        let floor = AREA.floor(size);
+        for y in [floor, floor - 0.01, floor - b, 250., 1., 0.] {
+            for (vx, vy) in [
+                (0.35, -40.),
+                (40., -0.35),
+                (3., -1.4),
+                (4., -5.),
+                (7.9999, -8.),
+                (8., -8.),
+                (8.0001, -8.),
+                (32., -32.),
+            ] {
+                for sign in [-1., 1.] {
+                    let toss = |bottom| {
+                        Flight::toss(
+                            (400., y),
+                            size,
+                            Bounds { bottom, ..WIDE },
+                            sign * vx * b,
+                            vy * b,
+                        )
+                    };
+                    let short = toss(720.);
+                    let t = short.descent(floor).unwrap();
+                    let x = short.at(t).0;
+                    assert!((x - short.at(t * 0.75).0).abs() >= 0.12 * (x - 400.).abs());
+                    for taller in [toss(1_440.), toss(2_160.)] {
+                        for ms in (0..short.duration_ms).step_by(17) {
+                            assert_eq!(short.position(ms), taller.position(ms));
+                        }
+                        assert_eq!(short.at(t), taller.at(t));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn shallow_angles_share_one_scale_and_braking_or_reversal_replaces_the_old_motion() {
     let mut p = pet(2);
     for sign in [-1., 1.] {
@@ -199,10 +311,12 @@ fn shallow_angles_share_one_scale_and_braking_or_reversal_replaces_the_old_motio
         ] {
             let start = release(&mut p, 450., 300., sign * vx, vy);
             let f = step(&mut p, 20);
-            // 前 20 ms 内尚未减速。去掉水平阻尼和重力，恢复出手角度。
-            let x_speed = sign * (f.x - start.x) / (0.8 * 0.02);
+            // 用瞬时初速恢复角度。20 ms 内平滑减速造成的水平偏差不超过千分之一。
+            let arc = Flight::toss((start.x, start.y), 96., AREA, sign * vx, vy);
+            let x_speed = sign * arc.horizontal() / 0.8;
             let y_speed = (f.y - start.y - 800. * 0.02_f64.powi(2)) / 0.02;
             assert!((y_speed / x_speed - vy / vx).abs() < 1e-9);
+            assert!(((f.x - start.x) / (0.02 * arc.horizontal()) - 1.).abs() < 0.001);
             assert!(x_speed > 0. && x_speed <= 800. + 1e-8);
             if vy < 0. {
                 assert!(f.y < start.y);
@@ -229,7 +343,10 @@ fn extreme_finite_axes_and_zero_or_tiny_reach_remain_bounded() {
                     break;
                 }
                 let next = step(&mut p, 10);
-                assert!((50.0..=850.).contains(&next.x) && (0.0..=624.).contains(&next.y));
+                assert!((0.0..=904.).contains(&next.x) && (0.0..=624.).contains(&next.y));
+                if vy >= 0. {
+                    assert!((next.x - 450.).abs() <= 400.);
+                }
                 assert!((next.x - f.x) * vx.signum() >= 0.);
                 if vx == 0. || (vx.abs() == 28. && vy.abs() > 1e307) {
                     assert_eq!(next.x, 450.);
@@ -285,21 +402,26 @@ fn both_walls_catch_the_rising_arc_but_adjacent_or_low_throws_do_not_stick() {
         let mut p = pet(23);
         let vx = 640. * sign;
         release(&mut p, edge - sign * 100., 400., vx, -640.);
-        let airborne = step(&mut p, 244);
+        let airborne = step(&mut p, 252);
         assert_eq!(
             (airborne.action, airborne.facing_left),
             (6, (!right).into())
         );
-        assert!((airborne.x - edge).abs() < 0.2);
+        assert!((0.3..0.4).contains(&(airborne.x - edge).abs()));
         let grip = step(&mut p, 1);
         assert_eq!(
             (grip.action, grip.facing_left, grip.x, grip.tile),
             (13, right.into(), edge, 79)
         );
-        assert!((grip.y - (400. - 125. + 800. * (100_f64 / 409.6).powi(2))).abs() < 1e-9);
-        assert_eq!(step(&mut p, 83).y, grip.y);
-        assert!(step(&mut p, 200).y > grip.y);
-        assert_eq!(step(&mut p, 2_384).action, 8);
+        assert!((grip.y - 321.679_096_456_832).abs() < 1e-9);
+        assert_eq!(grip.next_ms, 200);
+        let held = step(&mut p, 199);
+        assert_eq!((held.y, held.tile, held.next_ms), (grip.y, 79, 1));
+        let sliding = step(&mut p, 51);
+        assert!(sliding.y > grip.y && sliding.tile == 80);
+        let last = step(&mut p, 2_279);
+        assert!(last.y < 624. && last.next_ms == 1 && last.action == 13);
+        assert_eq!(step(&mut p, 1).action, 8);
         assert_eq!(p.frame().y, 624.);
         for gap in [0., 0.25, 10.] {
             let x = edge - gap * sign;
@@ -316,6 +438,83 @@ fn both_walls_catch_the_rising_arc_but_adjacent_or_low_throws_do_not_stick() {
         assert!((low.y - 604.9928).abs() < 1e-9);
         assert!((step(&mut p, 21).y - 608.).abs() < 1e-9);
         assert_eq!(step(&mut p, 180).action, 8);
+    }
+}
+
+#[test]
+fn a_narrow_screen_only_clips_the_arc_from_the_first_wall_contact() {
+    for size in [96., 104.] {
+        for vx in [-640., 640.] {
+            let start = (450., 250.);
+            let free = Flight::toss(start, size, WIDE, vx, -640.);
+            let end = free.descent(AREA.floor(size)).unwrap();
+            // 分别在出手、平滑减速、末段滑翔、余高不足半身位时遇墙。
+            for t in [0.0404, 0.4004, 1.6004, end - 0.1] {
+                let (edge, y) = free.at(t);
+                let area = Bounds {
+                    left: edge.min(start.0),
+                    right: edge.max(start.0) + size,
+                    ..AREA
+                };
+                let clipped = Flight::toss(start, size, area, vx, -640.);
+                let before = (t * 1_000.).floor() as u64;
+                assert_eq!(clipped.position(before), free.position(before));
+                if AREA.floor(size) - y >= 0.5 * body(size) {
+                    assert_eq!(clipped.duration_ms, before + 1);
+                    assert!((clipped.wall.unwrap() - edge).abs() < 1e-9);
+                    assert!((clipped.position(before + 1).1 - y).abs() < 1e-9);
+                } else {
+                    assert!(clipped.wall.is_none());
+                    assert_eq!(clipped.duration_ms, free.duration_ms);
+                    for ms in before + 1..=free.duration_ms {
+                        let (x, y) = clipped.position(ms);
+                        assert!((x - edge).abs() < 1e-9);
+                        assert_eq!(y, free.position(ms).1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_glide_beyond_five_bodies_still_grips_then_climbs_down_either_wall() {
+    let area = Bounds {
+        bottom: 1_440.,
+        ..AREA
+    };
+    for (size, contact, landing) in [(96, 4_071, 8_241), (104, 3_664, 7_574)] {
+        let mut p = pet(9);
+        p.bounds(area);
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        for sign in [-1., 1.] {
+            let edge = if sign < 0. {
+                area.left
+            } else {
+                area.end(f64::from(size))
+            };
+            release(&mut p, edge - sign * 600., 250., sign * 640., -640.);
+            let approaching = step(&mut p, contact - 1);
+            assert_eq!(approaching.action, 7);
+            assert!((0.0..0.1).contains(&(sign * (edge - approaching.x))));
+            let grip = step(&mut p, 1);
+            assert_eq!(
+                (grip.action, grip.x, grip.facing_left),
+                (13, edge, u32::from(sign > 0.))
+            );
+            assert_eq!(step(&mut p, 199).y, grip.y);
+            assert!(step(&mut p, 51).y > grip.y);
+            let last = step(&mut p, landing - contact - 251);
+            assert_eq!((last.action, last.next_ms), (13, 1));
+            let landed = step(&mut p, 1);
+            assert_eq!(
+                (landed.action, landed.x, landed.y),
+                (8, edge, area.floor(f64::from(size)))
+            );
+        }
     }
 }
 
@@ -371,9 +570,10 @@ fn fast_releases_never_bounce_teleport_or_peek_and_only_climb_on_contact() {
                                 assert!((f.x - x).abs() > 10.);
                             }
                             assert!((0.0..=right).contains(&f.x) && (0.0..=floor).contains(&f.y));
-                            assert!(
-                                (f.x - x).abs() <= 5. * body + 1e-9 && y - f.y <= 2.5 * body + 1e-9
-                            );
+                            assert!(y - f.y <= 2.5 * body + 1e-9);
+                            if vy >= 0. {
+                                assert!((f.x - x).abs() <= 5. * body + 1e-9);
+                            }
                             assert!((f.x - prev.x) * vx >= 0.);
                             assert!((f.x - prev.x).abs() <= 8. * body * 0.016 + 1e-9);
                             assert!((f.y - prev.y).abs() <= 13.34 * body * 0.016 + 1e-9);
@@ -413,15 +613,40 @@ fn peek_and_alternating_paws_are_mirrored_and_pause_on_each_grip() {
         assert_eq!(step(&mut p, 125).x, target);
         assert_eq!(step(&mut p, 1_874).tile, 78);
         let mut f = step(&mut p, 1);
-        for t in 0..3_334 {
-            assert_eq!((f.action, f.facing_left, f.x), (13, left, target));
-            let phase = (t * 3) % 1_000;
-            if phase < 250 {
-                assert_eq!(f.y, 224. + 40. * f64::from(t * 3 / 1_000));
+        // Ten equal strides. Check every advertised boundary independently
+        // of the core's phase lookup, including both alternating paw groups.
+        let steps: [(u32, u32); 10] = [
+            (200, 220),
+            (55, 205),
+            (40, 190),
+            (55, 205),
+            (175, 225),
+            (55, 205),
+            (40, 190),
+            (55, 205),
+            (70, 230),
+            (110, 290),
+        ];
+        for (i, (hold, slide)) in steps.into_iter().enumerate() {
+            let grip = 79 + (i as u32 % 2) * 4;
+            for t in 0..hold + slide {
+                assert_eq!((f.action, f.facing_left, f.x), (13, left, target));
+                assert!(f.y < 624.);
+                if t <= hold {
+                    assert_eq!(f.y, 224. + 40. * i as f64);
+                }
+                if t < hold {
+                    assert_eq!((f.tile, f.next_ms), (grip, hold - t));
+                } else {
+                    let u = t - hold;
+                    let beat = u * 3 / slide;
+                    let end = ((beat + 1) * slide).div_ceil(3);
+                    assert_eq!((f.tile, f.next_ms), (grip + beat + 1, (end - u).min(16)));
+                }
+                let prev = f;
+                f = step(&mut p, 1);
+                assert!((prev.y..=prev.y + 0.4).contains(&f.y));
             }
-            let prev = f;
-            f = step(&mut p, 1);
-            assert!((prev.y..=prev.y + 0.25).contains(&f.y));
         }
         assert_eq!((f.action, f.x, f.y), (8, target, 624.));
     }
@@ -539,19 +764,20 @@ fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
     let mut clips = 0;
     for _ in 0..2_000 {
         if matches!(f.action, 9..=11 | 19 | 22..=26) {
-            let clip = crate::action::CLIPS[f.action as usize - 1];
+            let pack = p.pack.clone();
+            let clip = &pack.clips[p.display().clip as usize];
             let mut elapsed = 0;
-            while f.tile >= 223 {
+            while f.tile >= 207 {
                 elapsed += f.next_ms;
                 assert!(elapsed <= 167);
                 f = step(&mut p, f.next_ms);
             }
-            for tile in clip.start..clip.start + clip.count {
+            for &tile in &clip.frames {
                 assert_eq!(f.tile, tile);
                 elapsed += f.next_ms;
                 f = step(&mut p, f.next_ms);
             }
-            assert_eq!(elapsed, (clip.count * 1_000).div_ceil(clip.fps));
+            assert_eq!(elapsed, clip.duration as u32);
             assert!(matches!(f.action, 15 | 16));
             clips += 1;
         }
@@ -658,7 +884,7 @@ fn drag_recover_resize_display_and_sleep_discard_stale_paths() {
             release(&mut p, x, y, vx, vy);
             let f = step(&mut p, age);
             assert_eq!(f.action, action);
-            assert!(!p.gesture(Action::Pat));
+            assert!(!p.gesture(Event::Pat));
             p.bounds(AREA);
             assert_eq!(p.frame(), f);
             p

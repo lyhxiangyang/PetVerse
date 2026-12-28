@@ -34,101 +34,60 @@ void checkPortable() {
 
     WindowWatch watch;
     const Time epoch = 0xffffff90U;
-    check(watch.delay(epoch, 0, false, 15) == 0 && watch.due(epoch, 6, false), "idle and first flight");
+    check(!watch.delay(epoch, 0, false, false) && watch.due(epoch, true, false),
+          "idle and first flight");
     watch.sampled(epoch);
     for (Time t = 0; t < 96; t += 16)
-        check(!watch.due(epoch + t, 6, false), "enumerated at frame rate");
-    check(watch.due(epoch + 96, 7, false), "glide refresh");
-    check(watch.delay(epoch, 0, true, 15) == 200 && watch.delay(epoch, 42, true, 15) == 42 &&
-              watch.delay(epoch + 150, 250, true, 15) == 50 &&
-              !watch.due(epoch + 199, 15, true) && watch.due(epoch + 200, 16, true),
+        check(!watch.due(epoch + t, true, false), "enumerated at frame rate");
+    check(watch.due(epoch + 96, true, false), "glide refresh");
+    check(watch.delay(epoch, 0, true, false) == 200 && watch.delay(epoch, 42, true, false) == 42 &&
+              watch.delay(epoch + 150, 250, true, false) == 50 &&
+              !watch.due(epoch + 199, false, true) && watch.due(epoch + 200, false, true),
           "support deadline, animation and clock wrap");
-    struct ChaseSession {
-        PvFrame frame{};
-        bool perched = true;
-        bool refreshed = false;
-        std::uint64_t support() const { return perched ? 81 : 0; }
-        PvFrame step(Time) const { return frame; }
-    } jump;
-    jump.frame.adopted = 1;
-    jump.frame.action = 15;
-    const auto refresh = [&] { jump.refreshed = true; };
-    watch.advance(jump, 15, epoch, 0, refresh);
-    jump.frame.action = 20;
-    jump.perched = false;
-    watch.advance(jump, 20, epoch + 90, 90, refresh);
-    check(!jump.refreshed && watch.delay(epoch, 0, true, 20) == 96 &&
-              watch.delay(epoch + 90, 42, false, 20) == 6 && watch.due(epoch + 96, 20, false),
-          "lost window clock between jump and fall");
+    struct Session {
+        Frame frame{};
+        std::uint64_t ledge = 81;
+        std::uint64_t support() const { return ledge; }
+        Frame step(Time) const { return frame; }
+    } fake;
+    fake.frame.adopted = 1;
+    fake.frame.flags = PV_FLAG_IDLE;
+    fake.frame.action = 65536;
+    int scans = 0;
+    const auto refresh = [&] { ++scans; };
+    watch.advance(fake, false, epoch, 0, refresh);
+    fake.frame.flags = PV_FLAG_AIRBORNE;
+    fake.ledge = 0;
+    watch.advance(fake, true, epoch + 90, 90, refresh);
+    check(!scans && watch.delay(epoch + 90, 42, false, true) == 6, "lost flight clock");
     watch.invalidate();
-    watch.advance(jump, 20, epoch + 91, 1, refresh);
-    check(jump.refreshed, "closing the menu disabled mid-jump scans");
-    jump.frame.action = 15;
-    watch.advance(jump, 20, epoch + 92, 1, refresh);
-    for (unsigned action : {1U, 2U, 3U, 4U, 8U, 11U, 15U, 16U, 17U, 18U, 19U,
-                            20U, 21U, 22U, 23U, 24U, 25U, 26U})
-        check(!watch.due(epoch + 5000, action, false), "floor must not enumerate");
-    check(watch.due(epoch + 20, 1, true), "screen change needs fresh geometry");
-
-    PvFrame resting{};
-    resting.action = 15;
-    resting.tile = 95;
+    watch.advance(fake, true, epoch + 91, 1, refresh);
+    check(scans == 1, "closing the menu disabled midair scans");
+    fake.frame.flags = PV_FLAG_IDLE;
+    watch.advance(fake, true, epoch + 92, 1, refresh);
+    check(!watch.due(epoch + 5000, false, false) && watch.due(epoch + 20, false, true),
+          "screen change or floor scan");
+    Frame resting;
     resting.next_ms = 250;
     resting.size = 96;
     resting.x = -800;
     resting.y = -360;
-    const auto nearSample = nearby({-1308, -516}, desktop, {144}, resting);
-    check(nearSample.kind == PointerKind::Nearby && nearSample.point.x == -872 && nearSample.point.y == -344,
-          "logical pointer on negative monitor");
-    const auto farSample = nearby({-2200, -516}, desktop, {144}, resting);
-    const auto outside = nearby({-2500, -516}, desktop, {144}, resting);
-    check(farSample.kind == PointerKind::Far && outside.kind == PointerKind::Unavailable &&
-              farSample.point.x == 0 && farSample.point.y == 0 && outside.point.x == 0 && outside.point.y == 0,
-          "a same-display departure must be anonymous and distinct from unavailable");
-    check(nearby({-1608, -468}, desktop, {144}, resting).kind == PointerKind::Nearby &&
-              nearby({-1609, -468}, desktop, {144}, resting).kind == PointerKind::Far,
-          "4B radius at 150 percent");
-    for (const auto corner : {Point{-1200, -540}, Point{-1057, -397}}) {
-        const auto body = nearby(corner, desktop, {144}, resting);
-        check(body.kind == PointerKind::Unavailable && !body.point.x && !body.point.y,
-              "transparent corner entered the play detector");
-    }
-    auto moved = resting;
-    moved.x += 120;
-    check(nearby({-1128, -468}, desktop, {144}, moved).kind == PointerKind::Nearby &&
-              nearby({-1020, -540}, desktop, {144}, moved).kind == PointerKind::Unavailable,
-          "pointer used stale sprite coordinates");
-    struct InputSession {
-        Time period = 180;
-        unsigned clears = 0;
-        Time pointerDelay() const { return period; }
-        void pointer(PointerSample sample) { if (sample.kind == PointerKind::Unavailable) ++clears; }
-        PvFrame step(Time) const { return {}; }
-    } input;
-    PointerWatch pointer;
-    PvFrame observed{};
-    unsigned reads = 0;
-    const auto read = [&] { ++reads; return nearSample; };
-    pointer.update(input, observed, epoch, true, read);
-    pointer.update(input, observed, epoch + 180, true, read);
-    input.period = 60;
-    pointer.update(input, observed, epoch + 225, true, read);
-    check(reads == 1 && pointer.remaining(epoch + 225) == 15, "new delay reset the observation clock");
-    pointer.update(input, observed, epoch + 440, true, read);
-    pointer.update(input, observed, epoch + 440, false, read);
-    check(reads == 2 && input.clears == 1 && !pointer.remaining(epoch + 440), "replay or stale candidate");
+    resting.clip = 2;
+    resting.physical = 0;
     Deadline animation;
     animation.frame(epoch, {}, resting);
     animation.frame(epoch + 180, resting, resting);
-    check(animation.remaining(epoch + 180) == 70, "pointer wake postponed idle frame");
-    PvFrame chase = resting;
-    chase.action = 20;
-    chase.tile = 135;
-    chase.next_ms = 42;
-    animation.frame(epoch + 245, resting, chase);
-    check(animation.remaining(epoch + 245) == 42, "old frame timer truncated chase wind-up");
-    PvFrame turning = resting;
-    turning.tile = 227;
+    check(animation.remaining(epoch + 180) == 70, "intermediate wake postponed idle frame");
+    Frame pending = resting;
+    pending.flags = PV_FLAG_HOVER_PENDING;
+    pending.next_ms = 200;
+    animation.frame(epoch + 190, resting, pending);
+    check(animation.remaining(epoch + 190) == 60, "hover postponed earlier frame");
+    animation.frame(epoch, {}, resting);
+    animation.frame(epoch, resting, pending);
+    check(animation.remaining(epoch) == 200, "hover gate did not shorten animation deadline");
+    Frame turning = resting;
+    turning.physical = 7;
     turning.next_ms = 42;
     animation.frame(epoch, resting, turning);
     animation.frame(epoch + 20, turning, turning);
@@ -142,8 +101,8 @@ void checkPortable() {
     animation.frame(epoch + 33, reflected, quiet);
     check(!animation.active(), "stale transition timer");
     watch.sampled(epoch);
-    check(watch.delay(epoch + 180, earlier(70, 60), true, 15) == 20 &&
-              watch.delay(epoch + 180, earlier(70, 60), false, 15) == 60 &&
+    check(watch.delay(epoch + 180, earlier(70, 60), true, false) == 20 &&
+              watch.delay(epoch + 180, earlier(70, 60), false, false) == 60 &&
               earlier(0, 180) == 180 && !earlier(0, 0), "independent desktop deadlines");
 
     for (const Scale scale : {Scale{96}, Scale{120}, Scale{144}, Scale{192}, Scale{240}}) {
@@ -176,31 +135,31 @@ void checkPortable() {
         const Limits limits{ms, 3, 3, 6, 6};
         for (Time i = 0; i < 20; ++i) {
             const Time t = 0xffffff00U + i * 7000;
-            check(!gesture.down({10, 20}, t, limits), "down fired a pat");
+            check(!gesture.down({10, 20}, t, limits, 123), "down fired a pat");
             check(!gesture.move({14, 19}), "jitter dragged");
             check(gesture.up() == Release::Pending && !gesture.flush(t + ms), "early pat");
-            check(!gesture.down({11, 20}, t + ms, limits), "second press fired a pat");
+            check(!gesture.down({11, 20}, t + ms, limits, 123), "second press fired a pat");
             check(gesture.up() == Release::Chat && !gesture.flush(t + ms + 10), "double click");
-            gesture.down({12, 15}, t + ms + 30, limits);
+            gesture.down({12, 15}, t + ms + 30, limits, 123);
             gesture.up();
             check(gesture.flush(t + 2 * ms + 31) && !gesture.flush(t + 2 * ms + 32), "single click");
-            gesture.down({12, 15}, t + 2 * ms + 40, limits);
+            gesture.down({12, 15}, t + 2 * ms + 40, limits, 123);
             gesture.up();
-            gesture.down({12, 15}, t + 2 * ms + 90, limits);
+            gesture.down({12, 15}, t + 2 * ms + 90, limits, 123);
             check(gesture.move({-15, 90}) && gesture.up() == Release::Drop &&
                       gesture.up() == Release::None && !gesture.waiting(),
                   "drag/double-click exclusion");
-            gesture.down({-20, 80}, t + 2 * ms + 120, limits, Command::Belly);
+            gesture.down({-20, 80}, t + 2 * ms + 120, limits, 456);
             gesture.up();
-            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits, Command::Face) == Command::Belly,
+            check(gesture.down({-30, 80}, t + 2 * ms + 150, limits, 789) == 456,
                   "separate tap distance");
             gesture.up();
-            check(gesture.down({-30, 80}, t + 3 * ms + 151, limits, Command::Paws) == Command::Face,
+            check(gesture.down({-30, 80}, t + 3 * ms + 151, limits, 321) == 789,
                   "late second press lost first zone");
             gesture.up();
-            check(gesture.flush(t + 4 * ms + 152) == Command::Paws, "second zone overwritten");
-            gesture.down({10, 20}, t + 4 * ms + 160, limits, Command::Wings);
-            gesture.cancel();
+            check(gesture.flush(t + 4 * ms + 152) == 321, "second zone overwritten");
+            gesture.down({10, 20}, t + 4 * ms + 160, limits, 654);
+            check(gesture.cancel() == 654 && !gesture.ticket(), "lost outstanding ticket");
             check(!gesture.held() && !gesture.waiting(), "capture loss");
         }
     }
@@ -283,93 +242,81 @@ void checkPortable() {
         }
     }
 
-    PvFrame pose = resting;
+    auto pose = resting;
     pose.adopted = 1;
+    pose.clip = 0;
     pose.next_ms = 42;
-    for (unsigned action = 1; action <= actionCount; ++action) {
-        pose.action = action;
-        for (unsigned tile = 0; tile < tileCount; ++tile) {
-            pose.tile = tile;
-            const bool original = tile >= starts[action - 1] && tile < starts[action];
-            check(validPose(pose) == (original || tile >= 223), "cross-action tile accepted");
-            pose.reduced = 1;
-            check(validPose(pose) == original, "reduced motion accepted a transition");
-            pose.reduced = 0;
-        }
-    }
-    pose.action = 15;
-    for (const unsigned tile : {tileCount, UINT32_MAX}) {
-        pose.tile = tile;
-        check(!validPose(pose), "invalid display tile");
-    }
-    for (unsigned tile = actionTiles; tile < tileCount; ++tile) {
-        pose.tile = tile;
-        for (const auto facing : {0U, 1U}) {
-            pose.facing_left = facing;
-            for (const int size : {96, 104, 144, 156})
-                check(touchAt(pose, {size / 2, size / 2}, size) == Command::Pat,
-                      "transition used the target pose's face zone");
-        }
-    }
+    pose.flags = PV_FLAG_TRANSITION;
+    PvPackInfo info{};
+    info.clip_count = 1;
+    info.logical_count = 3;
+    info.physical_count = 2;
+    check(pose.valid(info), "valid dynamic clip");
+    pose.physical = 2;
+    check(!pose.valid(info), "physical bounds");
+    pose.physical = 1;
+    pose.reduced = 1;
+    check(!pose.valid(info), "reduced transition");
+    pose.reduced = 0;
     pose.next_ms = 0;
-    check(!validPose(pose), "transition without a deadline");
+    check(!pose.valid(info), "transition without deadline");
     pose.next_ms = 41;
     pose.facing_left = 2;
-    check(!validPose(pose), "invalid display direction");
+    check(!pose.valid(info), "invalid display direction");
     pose.facing_left = 0;
-    for (const unsigned action : {0U, actionCount + 1, UINT32_MAX}) {
-        pose.action = action;
-        check(!validPose(pose), "invalid action with transition");
-    }
-
-    Atlas atlas;
-    {
+    pose.clip = 1;
+    check(!pose.valid(info), "clip bounds");
+    pose.clip = 0;
+    pose.zoneSet = 2;
+    check(!pose.valid(info), "invalid zone");
+    for (const int cell : {16, 127, 128, 256, 512}) {
+        Atlas atlas;
+        constexpr int columns = 3;
+        constexpr int rows = 2;
+        info.columns = columns;
+        info.rows = rows;
+        info.physical_count = columns * rows;
+        info.cell = static_cast<unsigned>(cell);
         std::vector<Pixel> pixels(columns * rows * cell * cell);
-        for (unsigned i = 0; i < physicalTiles; ++i) {
-            auto* mark = pixels.data() + ((i / columns) * cell * columns + i % columns) * cell;
-            *mark = {static_cast<std::uint8_t>(i), 0, 0, 255};
-        }
         for (int y = 0; y < cell; ++y) {
-            auto* line = pixels.data() + (((rows - 1) * cell + y) * columns + columns - 1) * cell;
-            std::fill_n(line, cell / 2, Pixel{});
-            std::fill_n(line + cell / 2, cell / 2, Pixel{9, 17, 110, 110});
+            auto* line = pixels.data() + ((cell + y) * columns + 2) * cell;
+            std::fill_n(line + cell / 2, cell - cell / 2, Pixel{9, 17, 110, 110});
         }
-        atlas.decode(pixels.data(), columns * cell);
-    }
-    unsigned occupied = 0;
-    for (unsigned i = 0; i < tileCount; ++i) {
-        const auto expected = i == 46 ? 0 : i >= 150 && i <= 210 && (i - 150) % 12 == 0 ? 94 : occupied++;
-        check(pv_physical_tile(i) == expected && !atlas[i].pixels.empty(), "logical tile mapping");
-        if (i + 1 < tileCount) check(atlas[i].pixels.front().b == expected, "decoded physical tile");
-    }
-    check(occupied == physicalTiles && &atlas[46] == &atlas[0] && &atlas[150] == &atlas[95] &&
-              atlas.bytes() < 1024 * 1024, "duplicated cells or untrimmed cache");
-    for (const auto invalid : {tileCount, UINT32_MAX}) {
-        check(pv_physical_tile(invalid) == UINT32_MAX, "invalid map index");
-        Pixel out[64]{};
-        bool rejected = false;
-        try { rasterize(atlas, invalid, out, 8, false, false); }
-        catch (const std::out_of_range&) { rejected = true; }
-        check(rejected, "out-of-range tile was read");
-    }
-    for (const int size : {96, 104, 120, 144, 156, 191, 208, 312}) {
-        std::vector<Pixel> right(size * size), left(size * size);
-        rasterize(atlas, tileCount - 1, right.data(), size, false, false);
-        rasterize(atlas, tileCount - 1, left.data(), size, true, false);
-        for (int y = 0; y < size; ++y) {
-            for (int x = 0; x < size; ++x) {
-                const auto& pixel = right[y * size + x];
-                const auto& mirrored = left[y * size + size - 1 - x];
-                check(pixel.premultiplied() && pixel.a <= 110 &&
-                          std::memcmp(&pixel, &mirrored, sizeof(Pixel)) == 0,
-                      "premultiplication, cell clipping or mirror");
+        pixels[0] = Pixel{7, 0, 0, 255};
+        const auto used = [](unsigned tile) { return tile == 0 || tile == 5; };
+        atlas.decode(pixels.data(), columns * cell, info, used);
+        check(atlas[0].pixels.front().b == 7 && atlas[5].pixels.front().r == 110 &&
+                  atlas.bytes() < pixels.size() * sizeof(Pixel), "physical crop or strip trimming");
+        for (const auto invalid : {1U, 6U, UINT32_MAX}) {
+            Pixel out[64]{};
+            bool rejected = false;
+            try { rasterize(atlas, invalid, out, 8, false, false); }
+            catch (const std::exception&) { rejected = true; }
+            check(rejected, "unused or invalid tile was read");
+        }
+        for (const int size : {96, 104, 120, 144, 156, 191, 208, 312}) {
+            std::vector<Pixel> right(size * size), left(size * size);
+            rasterize(atlas, 5, right.data(), size, false, false);
+            rasterize(atlas, 5, left.data(), size, true, false);
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    const auto& pixel = right[y * size + x];
+                    const auto& mirrored = left[y * size + size - 1 - x];
+                    check(pixel.premultiplied() && pixel.a <= 110 &&
+                              std::memcmp(&pixel, &mirrored, sizeof(Pixel)) == 0,
+                          "premultiplication, cell clipping or mirror");
+                }
             }
+            check(!hasInk(right.data(), size, 0, 0) && hasInk(right.data(), size, size - 1, size - 1) &&
+                      !hasInk(right.data(), size, size, -1), "transparent hit");
+            rasterize(atlas, 5, left.data(), size, false, true);
+            check(!hasInk(left.data(), size, size - 1, 0) && hasInk(left.data(), size, size - 1, size - 1),
+                  "press keeps feet anchored");
         }
-        check(!hasInk(right.data(), size, 0, 0) && hasInk(right.data(), size, size - 1, size - 1) &&
-                  !hasInk(right.data(), size, size, -1), "transparent hit");
-        rasterize(atlas, tileCount - 1, left.data(), size, false, true);
-        check(!hasInk(left.data(), size, size - 1, 0) && hasInk(left.data(), size, size - 1, size - 1),
-              "press keeps feet anchored");
+        bool rejected = false;
+        try { atlas.decode(pixels.data(), columns * cell, info, [](unsigned) { return true; }); }
+        catch (const std::runtime_error&) { rejected = true; }
+        check(rejected, "accepted invisible referenced tile");
     }
 }
 

@@ -16,17 +16,20 @@ constexpr Time effectDuration = 490;
 
 class App {
     friend struct SelfTest;
+    friend struct PackReplay;
     Core& core_;
     Assets& assets_;
     const bool testing_;
+    const bool preview_;
     Panel panel_;
     HWND pet_ = nullptr;
     HWND effect_ = nullptr;
     Surface sprite_;
     Surface sparkle_;
     Monitor screen_{};
-    PvFrame frame_{};
+    Frame frame_{};
     Point origin_{};
+    Point lastHit_{};
     std::tuple<int, unsigned, bool, bool> painted_{};
     Gesture gesture_;
     Hover hover_;
@@ -34,16 +37,11 @@ class App {
     WindowWatch windows_;
     Deadline animation_;
     Deadline timer_;
-    PointerWatch pointer_;
-    std::uintptr_t foreground_ = 0;
     const MSG* dispatched_ = nullptr;
     const WindowSnapshot* testWindows_ = nullptr;
     unsigned testReads_ = 0;
     std::optional<Point> testPointer_;
-    std::uintptr_t testForeground_ = 0;
-    bool testButtons_ = false;
     bool testCovered_ = false;
-    unsigned testSamples_ = 0;
     double grabX_ = 0;
     double grabY_ = 0;
     Time testTime_ = 1000;
@@ -75,13 +73,12 @@ class App {
     Time nextWake(Time current) const;
     void schedule();
     void serviceTimer();
-    void clearPointer();
-    PointerSample readPointer();
     Time settleIdle();
     void feedback();
     void stopFeedback();
-    void touch(Command event);
-    void resolveClick();
+    void startFeedback();
+    bool touch(Ticket ticket);
+    bool resolveClick();
     bool trackLeave();
     bool cursorHit() const;
     void setHand(bool active);
@@ -96,16 +93,17 @@ class App {
     void show(View view);
     void dismiss();
     void command(Command code);
+    bool dispatch(unsigned choice);
     HMENU menu() const;
     void beginMenu();
-    void endMenu(int choice);
+    bool endMenu(unsigned choice);
     void popup(Point point, bool fromTray);
     void tray(bool enable);
     void quit();
 
 public:
-    App(Core& core, Assets& assets, bool testing)
-        : core_(core), assets_(assets), testing_(testing), panel_(assets, testing) {}
+    App(Core& core, Assets& assets, bool testing, bool preview = false)
+        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {}
     ~App();
     void start();
     void check() const;
@@ -114,4 +112,5 @@ public:
 
 void checkPortable();
 void selfTest(Core& core, Assets& assets, const fs::path& output);
+void selfTestPack(Core& core, Assets& assets, const fs::path& output);
 } // namespace pv

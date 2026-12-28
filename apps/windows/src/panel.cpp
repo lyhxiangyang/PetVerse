@@ -10,11 +10,9 @@ constexpr COLORREF purple = RGB(98, 64, 159);
 constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
 constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
-constexpr std::array<const wchar_t*, 12> gestures{
-    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单", L"摸脸揉肚",
-    L"碰翅点爪", L"贴边轻放", L"窗口上沿", L"低处轻晃", L"抬高远扑", L"窗角扑空", L"和我击掌"};
-constexpr int helpRow = 30;
-constexpr int helpFooter = 92 + helpRow * static_cast<int>(gestures.size());
+constexpr std::array<const wchar_t*, 4> gestures{
+    L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单"};
+constexpr int helpFooter = 390;
 
 HFONT makeFont(const wchar_t* family, int pixels, int weight) {
     return CreateFontW(-pixels, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -26,7 +24,7 @@ HFONT font(int pixels, int weight) {
     // CreateFont can silently substitute a Latin-only family. Check the actual
     // glyphs once, using only locally installed fonts and an offscreen DC.
     static const wchar_t* family = [] {
-        constexpr wchar_t probe[] = L"星月龙猫领养昵称关闭互动";
+        constexpr wchar_t probe[] = L"伙伴领养昵称关闭互动";
         WORD glyphs[std::size(probe) - 1]{};
         const auto dc = CreateCompatibleDC(nullptr);
         const wchar_t* found = L"Microsoft YaHei UI";
@@ -76,7 +74,6 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
     graphics.TranslateTransform(x, y);
     switch (index) {
     case 0:
-    case 4:
         heart(graphics, 0, 0, 7, color);
         break;
     case 1:
@@ -98,37 +95,6 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
         graphics.DrawLine(&pen, -6, -1, 6, -1);
         graphics.DrawLine(&pen, 2, -5, 3, -4);
         break;
-    case 6:
-        rounded(graphics, -8, -6, 16, 12, 3, g::Color(0, 0, 0, 0), color, 1.7f);
-        break;
-    case 7:
-        spark(graphics, -2, 1, 8, color);
-        spark(graphics, 5, -5, 3, color);
-        break;
-    case 8:
-        graphics.DrawLine(&pen, -8, 3, 5, 3);
-        graphics.DrawLine(&pen, 2, 0, 5, 3);
-        graphics.DrawLine(&pen, 2, 6, 5, 3);
-        spark(graphics, -4, -4, 4, color);
-        break;
-    case 9:
-        graphics.DrawLine(&pen, -7, 7, 2, -2);
-        spark(graphics, 4, -4, 6, color);
-        break;
-    case 10:
-        graphics.DrawLine(&pen, -8, -2, -2, -2);
-        graphics.DrawLine(&pen, -2, -2, -2, 7);
-        graphics.DrawBezier(&pen, -6, -6, 2, -12, 7, -4, 7, 6);
-        graphics.DrawLine(&pen, 4, 3, 7, 6);
-        break;
-    case 5:
-    case 11: {
-        g::SolidBrush paw(color);
-        graphics.FillEllipse(&paw, -5, -1, 10, 8);
-        for (int offset : {-6, 0, 6})
-            graphics.FillEllipse(&paw, offset - 2, offset ? -5 : -8, 4, 5);
-        break;
-    }
     }
     graphics.Restore(saved);
 }
@@ -228,18 +194,20 @@ void Panel::background() {
             spark(graphics, 287, 23, 3, g::Color(190, 245, 178, 66));
         } else {
             drawPortrait(graphics, *assets_.portrait, 29, 20, 65);
+            rounded(graphics, 24, 98, 368, 78, 16, g::Color(255, 242, 235, 255),
+                    g::Color(255, 233, 222, 251), 1.f);
             for (int i = 0; i < static_cast<int>(gestures.size()); ++i)
-                symbol(graphics, i, 44, static_cast<float>(104 + helpRow * i), g::Color(255, 121, 80, 180));
+                symbol(graphics, i, static_cast<float>(76 + 88 * i), 123, g::Color(255, 121, 80, 180));
         }
     }
 
     if (form) {
         label(dc, L"PetVerse", 46, 14, 130, 28, 15, purple, FW_BOLD, DT_LEFT);
-        label(dc, adopt ? L"你好呀，我是星月" : L"换个昵称", 16, adopt ? 221 : 155,
+        label(dc, adopt ? L"你好呀，我是" + assets_.defaultName : L"换个昵称", 16, adopt ? 221 : 155,
               384, 37, 24, ink, FW_BOLD);
         label(dc, L"昵称", 34, fieldTop() - 31, 50, 25, 14, ink, FW_SEMIBOLD, DT_LEFT);
         const auto hint = error_ ? L"请输入 1 到 24 个有效字符，再试一次" :
-                          adopt ? L"选填，留空就叫我「星月」" : L"最多 24 个字符";
+                          adopt ? L"选填，留空就叫我「" + assets_.defaultName + L"」" : L"最多 24 个字符";
         label(dc, hint, 82, fieldTop() - 31, 300, 25, 13, error_ ? RGB(176, 43, 63) : muted,
               FW_NORMAL, DT_RIGHT);
         if (adopt) {
@@ -249,22 +217,43 @@ void Panel::background() {
     } else if (view_ == View::Chat) {
         label(dc, name_, 75, top + 12, 193, 25, 17, ink, FW_BOLD, DT_LEFT);
         label(dc, L"本地互动", 75, top + 37, 196, 21, 13, muted, FW_NORMAL, DT_LEFT);
-        label(dc, text_, 20, top + 60, 332, 72, 16, ink, FW_NORMAL, DT_CENTER | DT_WORDBREAK);
+        paragraph(dc, text_, 20, top + 60, 332, 72, 16);
     } else {
-        label(dc, L"和龙猫一起玩", 109, 32, 245, 37, 22, ink, FW_BOLD, DT_LEFT);
-        const wchar_t* details[]{L"指针变小手时，点头或耳朵摸摸我。", L"打开气泡，听我说句话。",
-                                 L"斜上甩会展翅滑翔，碰墙再爬下。", L"「表演」里有击掌、打滚等六招。",
-                                 L"点脸打星星喷嚏，揉肚子会打滚。", L"点翅膀会扑扇，碰爪子会轻拨。",
-                                 L"贴顶能挂住，贴两侧会探头再爬下。", L"从窗口上方松手，我能落在窗沿。",
-                                 L"贴地晃指针，近了伸爪，远了追跑。", L"隔三身位往上引，换边我会转身追。",
-                                 L"往窗外引，我会滑到下层窗或底边。", L"悬停 1.2 秒，等我抬爪再单击。"};
-        static_assert(std::size(details) == gestures.size());
-        for (int i = 0; i < static_cast<int>(gestures.size()); ++i) {
-            label(dc, gestures[i], 67, 89 + helpRow * i, 79, helpRow, 15, ink, FW_BOLD, DT_LEFT);
-            label(dc, details[i], 146, 89 + helpRow * i, 255, helpRow, 14, muted, FW_NORMAL, DT_LEFT);
-        }
-        label(dc, L"找不到我？点任务栏通知区域的龙猫图标。", 18, helpFooter, 380, 36, 14, purple);
+        label(dc, assets_.displayName, 109, 20, 244, 35, 22, ink, FW_BOLD, DT_LEFT);
+        label(dc, L"手势与互动", 109, 55, 244, 22, 14, muted, FW_NORMAL, DT_LEFT);
+        for (int i = 0; i < static_cast<int>(gestures.size()); ++i)
+            label(dc, gestures[i], 32 + 88 * i, 136, 88, 27, 14, purple, FW_SEMIBOLD);
+        paragraph(dc, assets_.help, 32, 190, 352, 194, 15);
+        label(dc, L"找不到我？单击任务栏通知区域的头像。", 18, helpFooter, 380, 36, 14, purple);
     }
+}
+
+// Short copy stays on the painted card. Provide a native scrollable reading
+// surface for long localized help and replies, without cutting text mid-line.
+void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt) {
+    auto face = font(px(pt), FW_NORMAL);
+    const auto old = SelectObject(dc, face);
+    RECT needed{0, 0, px(w), 0};
+    DrawTextW(dc, text.c_str(), -1, &needed, DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+    SelectObject(dc, old);
+    if (needed.bottom <= px(h) && needed.right <= px(w)) {
+        if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
+        DeleteObject(face);
+        label(dc, text, x, y, w, h, pt, ink, FW_NORMAL,
+              (view_ == View::Chat ? DT_CENTER : DT_LEFT) | DT_WORDBREAK);
+        return;
+    }
+    if (!reading_) {
+        reading_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                    WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                                    0, 0, 0, 0, window_, nullptr, GetModuleHandleW(nullptr), nullptr);
+        require(reading_ != nullptr, "long text control");
+    }
+    SetWindowPos(reading_, nullptr, px(x), px(y), px(w), px(h), SWP_NOACTIVATE | SWP_NOZORDER);
+    SendMessageW(reading_, WM_SETFONT, reinterpret_cast<WPARAM>(face), FALSE);
+    if (editFont_) DeleteObject(editFont_);
+    editFont_ = face;
+    SetWindowTextW(reading_, text.c_str());
 }
 
 void Panel::button(HWND control, HDC target, UINT state) {
@@ -319,8 +308,8 @@ void Panel::button(HWND control, HDC target, UINT state) {
     }
     if (close && view_ == View::Chat) label(local.dc(), L"关闭", 24, 0, w - 30, h, 13, muted);
     else if (!close) {
-        wchar_t value[48]{};
-        GetWindowTextW(control, value, 48);
+        wchar_t value[64]{};
+        GetWindowTextW(control, value, static_cast<int>(std::size(value)));
         label(local.dc(), value, options ? 17 : 0, pressed ? 1 : 0, options ? w - 14 : w, h,
               options ? 14 : 17, active ? white : purple, FW_BOLD);
     }
@@ -424,7 +413,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     owner_ = owner;
     view_ = view;
     name_ = name;
-    text_ = L"来啦！今天想怎么玩？";
+    text_ = assets_.welcome;
     choice_ = -1;
     error_ = false;
     layout_ = true;
@@ -437,11 +426,11 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     info.lpfnWndProc = procedure;
     info.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "panel class");
-    const auto title = view == View::Adoption ? L"领养星月龙猫" : view == View::Rename ? L"修改昵称" :
+    const std::wstring title = view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? L"修改昵称" :
                        view == View::Help ? L"手势帮助" : L"本地互动";
     const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOPMOST |
                         (view == View::Adoption ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
-    window_ = CreateWindowExW(style, panelClass, title, WS_POPUP | WS_SYSMENU | WS_CLIPCHILDREN,
+    window_ = CreateWindowExW(style, panelClass, title.c_str(), WS_POPUP | WS_SYSMENU | WS_CLIPCHILDREN,
                               screen.work.left, screen.work.top, 1, 1, owner_, nullptr, instance, this);
     require(window_ != nullptr, "panel creation");
     if (assets_.icon) SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(assets_.icon));
@@ -452,8 +441,8 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
         require(edit_ && SetWindowSubclass(edit_, childProcedure, 1, reinterpret_cast<DWORD_PTR>(this)),
                 "nickname edit");
         SendMessageW(edit_, EM_SETLIMITTEXT, 128, 0);
-        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"星月"));
-        if (view == View::Adoption) addButton(Command::Adopt, L"领养星月龙猫");
+        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(assets_.defaultName.c_str()));
+        if (view == View::Adoption) addButton(Command::Adopt, title.c_str());
         else addButton(Command::Save, L"保存昵称");
     } else if (view == View::Chat) {
         for (int i = 0; i < 3; ++i)
@@ -480,7 +469,7 @@ void Panel::close() {
     if (window_) DestroyWindow(window_);
     if (editFont_) DeleteObject(editFont_);
     editFont_ = nullptr;
-    window_ = edit_ = hot_ = nullptr;
+    window_ = edit_ = reading_ = hot_ = nullptr;
     composing_ = false;
     view_ = View::Hidden;
     layout_ = false;
@@ -568,7 +557,7 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             if (HIWORD(wp) == EN_CHANGE) error_ = false;
             if (HIWORD(wp) == EN_CHANGE || HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
                 refresh();
-        } else if (HIWORD(wp) == BN_CLICKED) {
+        } else if (reinterpret_cast<HWND>(lp) != reading_ && HIWORD(wp) == BN_CLICKED) {
             SendMessageW(owner_, WM_COMMAND, LOWORD(wp), 0);
         }
         return 0;
@@ -595,6 +584,7 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             }
         }
         return 0;
+    case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT: {
         auto dc = reinterpret_cast<HDC>(wp);
         SetTextColor(dc, ink);
@@ -626,7 +616,7 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
                 GetWindowRect(child, &rect);
                 MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&rect), 2);
                 Surface image(rect.right - rect.left, rect.bottom - rect.top);
-                if (child == edit_) {
+                if (child == edit_ || child == reading_) {
                     SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(image.dc()), PRF_CLIENT);
                 } else {
                     button(child, image.dc(), 0);

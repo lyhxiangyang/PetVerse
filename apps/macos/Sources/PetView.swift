@@ -51,12 +51,14 @@ final class PetView: NSView {
     weak var input: PetInput?
     var onDraw: (() -> Void)?
     private(set) var sprite: Sprite?
-    private(set) var tile: UInt32 = 0
+    private(set) var displayed = PvFrameEx()
+    var tile: UInt32 { displayed.tile }
+    var offerHint = ""
     private(set) var facingLeft = false
-    var awaitingHighFive = false {
+    private(set) var awaitingHighFive = false {
         didSet {
             guard oldValue != awaitingHighFive else { return }
-            setAccessibilityValue(awaitingHighFive ? "举爪等你击掌" : nil)
+            setAccessibilityValue(awaitingHighFive ? offerHint : nil)
         }
     }
     var pressed = false {
@@ -68,7 +70,6 @@ final class PetView: NSView {
         wantsLayer = false
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp("小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。坐着或趴下时在身旁来回晃动鼠标，近处伸爪轻拨，低处拉远会追跑，往斜上挑会伏低甩尾再远扑。落稳后换个方向接着逗。朝窗外扑空时会展翼滑到下层窗沿或底边。悬停片刻可能举爪，此时单击或按下按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键或从菜单栏选「表演」可以点播动作。")
         // activeAlways 不能与 cursorUpdate 组合。非激活时使用本地进入、移动和离开事件。
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect,
                                                             .mouseMoved, .mouseEnteredAndExited],
@@ -86,8 +87,11 @@ final class PetView: NSView {
         return true
     }
 
-    func display(sprite: Sprite, tile: UInt32, left: Bool) {
-        self.tile = tile
+    func display(sprite: Sprite, frame: PvFrameEx) {
+        // Keys, zones and available gestures can change on identical art.
+        displayed = frame
+        awaitingHighFive = frame.awaitingHighFive
+        let left = frame.facing_left != 0
         guard sprite !== self.sprite || left != facingLeft else { return }
         self.sprite = sprite
         facingLeft = left
@@ -124,12 +128,12 @@ final class PetView: NSView {
         sprite?.contains(local, in: bounds, left: facingLeft) == true
     }
 
-    /// 按下时锁定正在显示的逻辑帧。AppKit 原点在左下，左右镜像只在共享函数内做一次。
-    func touch(at local: CGPoint) -> PetEvent? {
+    /// Convert the AppKit origin only. Rust unmirrors the displayed press.
+    func touch(at local: CGPoint, engine: Engine) -> TouchTicket? {
         guard containsBody(local) else { return nil }
         let u = (local.x - bounds.minX) / bounds.width
         let v = min(CGFloat(1).nextDown, (bounds.maxY - local.y) / bounds.height)
-        return PetEvent(rawValue: pv_touch_event(tile, facingLeft ? 1 : 0, u, v))
+        return engine.probe(displayed, u: u, v: v)
     }
 
     private func track(_ event: NSEvent) {

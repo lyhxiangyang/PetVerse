@@ -67,7 +67,8 @@ struct Assets {
     Atlas atlas;
     std::unique_ptr<g::Bitmap> portrait;
     HICON icon = nullptr;
-    explicit Assets(const fs::path& folder);
+    std::wstring displayName, defaultName, welcome, help;
+    Assets(Core& core, const fs::path& folder);
     ~Assets() {
         if (icon) DestroyIcon(icon);
     }

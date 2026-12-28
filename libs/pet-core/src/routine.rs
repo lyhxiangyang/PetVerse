@@ -1,38 +1,50 @@
 //! A single seeded decision stream. Changes of posture, short activities and
-//! trips have independent clocks. Rendering and pointer sampling never draw.
-use crate::{action::Action, store::Profile};
+//! trips have independent clocks. Rendering and touch probes never draw.
+use crate::{
+    action::{Event, Key},
+    pack::Pack,
+    store::Profile,
+};
+use std::sync::Arc;
 
-const MAX_GAP: u8 = 12;
+pub(crate) enum Decision {
+    Pose(Event),
+    Trip(Event),
+    Show(Key, bool),
+}
 
 pub(crate) struct Routine {
     rng: u64,
     // pose 记实际落座姿势。原计划的周期仍决定习惯加时和精力，
     // 避免表演的收势改变下一次走跑或活动抽选。
-    pub pose: Action,
-    planned_pose: Action,
+    pub pose: Event,
+    planned_pose: Event,
     pose_at: u64,
     play_at: u64,
     move_at: u64,
     quiet_until: u64,
-    play_rest_until: u64,
+    pack: Arc<Pack>,
     walks_before_run: u32,
-    gaps: [u8; 9],
+    gaps: Vec<u32>,
+    weights: Vec<u32>,
     energy: u32,
 }
 
 impl Routine {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: u64, pack: Arc<Pack>) -> Self {
+        let n = pack.activities.len();
         Self {
             rng: seed,
-            pose: Action::Front,
-            planned_pose: Action::Front,
+            pose: Event::Front,
+            planned_pose: Event::Front,
             pose_at: u64::MAX,
             play_at: u64::MAX,
             move_at: u64::MAX,
             quiet_until: 0,
-            play_rest_until: 0,
+            pack,
             walks_before_run: 1 + (seed % 3) as u32,
-            gaps: [MAX_GAP; 9],
+            weights: vec![0; n],
+            gaps: vec![12.max(n.saturating_sub(1) as u32); n],
             energy: 75,
         }
     }
@@ -45,31 +57,34 @@ impl Routine {
     pub fn quiet_until(&mut self, deadline: u64) {
         // Even interrupting Land with a pat or a manual trip must respect it.
         self.quiet_until = deadline;
-        self.move_at = deadline + 12_000 + u64::from(self.random(12_001));
-    }
-
-    // 逗玩只推迟眼前的一次走跑。保留原来的较晚计划，连越窗落地或被
-    // 聊天打断重新排程也不能改写手动放置的五分钟期限。
-    pub fn rest_after_play(&mut self, end: u64) {
-        self.move_at = self.move_at.max(end + 12_000);
-        self.play_rest_until = self.move_at;
+        self.schedule_walk(deadline);
     }
 
     pub fn settle(&mut self, now: u64, habit: u32) {
-        self.set_pose(Action::Front, now, habit);
-        self.play_at = now + 3_000;
-        let walk = now.max(self.quiet_until) + 12_000 + u64::from(self.random(12_001));
-        self.move_at = walk.max(self.play_rest_until);
+        self.set_pose(Event::Front, now, habit);
+        if !self.gaps.is_empty() {
+            self.play_at = now + 3000;
+        }
+        self.schedule_walk(now.max(self.quiet_until));
     }
 
-    pub fn set_pose(&mut self, pose: Action, now: u64, habit: u32) {
+    fn schedule_walk(&mut self, now: u64) {
+        if self.pack.binding(Event::Walk).is_some() {
+            self.move_at = now + 12_000 + u64::from(self.random(12_001));
+        }
+    }
+
+    pub fn set_pose(&mut self, pose: Event, now: u64, habit: u32) {
         self.pose = pose;
         self.schedule_pose(pose, now, habit);
     }
 
-    fn schedule_pose(&mut self, pose: Action, now: u64, habit: u32) {
+    fn schedule_pose(&mut self, pose: Event, now: u64, habit: u32) {
+        if self.pack.binding(Event::Loaf).is_none() {
+            return;
+        }
         self.planned_pose = pose;
-        let extra = if pose == Action::Front {
+        let extra = if pose == Event::Front {
             u64::from(habit) * 250
         } else {
             0
@@ -78,7 +93,7 @@ impl Routine {
     }
 
     pub fn rest(&mut self, now: u64) {
-        if !matches!(self.pose, Action::Front | Action::Loaf) {
+        if !matches!(self.pose, Event::Front | Event::Loaf) {
             self.face_front();
         }
         // Avoid queuing back-to-back antics or a split-second resting pose.
@@ -88,86 +103,84 @@ impl Routine {
     }
 
     pub fn face_front(&mut self) {
-        self.pose = Action::Front;
-        self.planned_pose = Action::Front;
+        self.pose = Event::Front;
+        self.planned_pose = Event::Front;
     }
 
     pub fn next(&self) -> u64 {
         self.pose_at.min(self.play_at).min(self.move_at)
     }
 
-    pub fn decide(&mut self, now: u64, profile: &Profile) -> Action {
+    pub fn decide(&mut self, now: u64, profile: &Profile) -> Decision {
         if self.move_at <= now {
             self.move_at = now + 18_000 + u64::from(self.random(12_001));
             self.energy = self.energy.saturating_sub(22);
             if self.walks_before_run == 0 {
                 self.walks_before_run = 2 + self.random(3);
-                return Action::Run;
+                return Decision::Trip(Event::Run);
             }
             self.walks_before_run -= 1;
-            return Action::Walk;
+            return Decision::Trip(Event::Walk);
         }
         if self.play_at <= now {
             self.play_at = now + 14_000 + u64::from(self.random(6_001));
-            return self.activity(profile.mood);
+            let i = self.activity(profile.mood);
+            let item = &self.pack.activities[i];
+            return Decision::Show(item.clip, item.previous);
         }
         let alternate = |pose| {
-            if pose == Action::Front {
-                Action::Loaf
+            if pose == Event::Front {
+                Event::Loaf
             } else {
-                Action::Front
+                Event::Front
             }
         };
         let planned = alternate(self.planned_pose);
-        self.energy = (self.energy + if planned == Action::Loaf { 12 } else { 4 }).min(100);
+        self.energy = (self.energy + if planned == Event::Loaf { 12 } else { 4 }).min(100);
         self.schedule_pose(planned, now, profile.habit);
         self.pose = alternate(self.pose);
-        self.pose
+        Decision::Pose(self.pose)
     }
 
-    fn activity(&mut self, mood: u32) -> Action {
-        let mut choices = [
-            (Action::Look, 32),
-            (Action::StarPlay, 10 + self.energy / 6 + mood / 3),
-            (Action::Rest, 14 + (100 - self.energy) / 3),
-            (Action::Pounce, 14 + mood / 8 + self.energy / 5),
-            (Action::Wash, 20 + (100 - self.energy) / 6),
-            (Action::Yawn, 12 + (100 - self.energy) / 4),
-            (Action::Roll, 12 + mood / 5 + self.energy / 6),
-            (Action::Flutter, 12 + self.energy / 4 + mood / 10),
-            (Action::Sneeze, 20),
-        ];
-        let oldest = *self.gaps.iter().max().unwrap();
-        for ((_, weight), gap) in choices.iter_mut().zip(self.gaps) {
-            // Unseen clips go first, in a weighted random order. After the
-            // opening round, protect long absences and exclude the last two.
-            if gap < 2 || (oldest >= MAX_GAP && gap < oldest) {
-                *weight = 0;
+    fn activity(&mut self, mood: u32) -> usize {
+        let n = self.gaps.len() as u32;
+        let oldest = *self.gaps.iter().max().expect("nonempty pool has a clock");
+        let energy = self.energy;
+        let weights = |gaps: &[u32], index: usize| {
+            let gap = gaps[index];
+            if gap < 2.min(n - 1) || (oldest >= 12.max(n - 1) && gap < oldest) {
+                return 0;
             }
+            let item = &self.pack.activities[index];
+            let [m, e, f] = item.divisors;
+            item.base
+                + mood.checked_div(m).unwrap_or(0)
+                + energy.checked_div(e).unwrap_or(0)
+                + (100 - energy).checked_div(f).unwrap_or(0)
+        };
+        for (i, w) in self.weights.iter_mut().enumerate() {
+            *w = weights(&self.gaps, i);
         }
-        let mut roll = self.random(choices.iter().map(|(_, w)| w).sum());
-        for (index, (action, weight)) in choices.into_iter().enumerate() {
+        let total = self.weights.iter().sum();
+        let mut roll = self.random(total);
+        for (i, &weight) in self.weights.iter().enumerate() {
             if roll < weight {
-                self.gaps = self.gaps.map(|n| n + 1);
-                self.gaps[index] = 0;
-                self.energy = match action {
-                    Action::StarPlay | Action::Pounce | Action::Roll | Action::Flutter => {
-                        self.energy.saturating_sub(12)
-                    }
-                    Action::Rest | Action::Yawn => (self.energy + 20).min(100),
-                    _ => self.energy,
-                };
-                return action;
+                for gap in &mut self.gaps {
+                    *gap += 1;
+                }
+                self.gaps[i] = 0;
+                self.energy = (energy as i32 + self.pack.activities[i].delta).clamp(0, 100) as u32;
+                return i;
             }
             roll -= weight;
         }
-        unreachable!("at least one stationary activity is eligible")
+        unreachable!("at least one activity is eligible")
     }
 
-    pub fn trip_ms(&mut self, action: Action, manual: bool) -> u64 {
+    pub fn trip_ms(&mut self, action: Event, manual: bool) -> u64 {
         match (action, manual) {
-            (Action::Run, true) => 1_000,
-            (Action::Run, false) => 800 + u64::from(self.random(301)),
+            (Event::Run, true) => 1_000,
+            (Event::Run, false) => 800 + u64::from(self.random(301)),
             (_, true) => 1_250,
             (_, false) => 1_100 + u64::from(self.random(701)),
         }
@@ -183,12 +196,10 @@ mod tests {
         let playful = |energy, mood| {
             (0..4_096)
                 .filter(|&seed| {
-                    let mut r = Routine::new(seed);
+                    let mut r = Routine::new(seed, crate::pack::bundled().unwrap());
                     r.energy = energy;
-                    matches!(
-                        r.activity(mood),
-                        Action::StarPlay | Action::Roll | Action::Pounce | Action::Flutter
-                    )
+                    let i = r.activity(mood);
+                    r.pack.activities[i].delta < 0
                 })
                 .count()
         };
@@ -199,21 +210,17 @@ mod tests {
     #[test]
     fn weighted_draws_exclude_the_last_two_and_bound_each_absence() {
         for seed in 0..64 {
-            let mut r = Routine::new(seed);
-            let mut last = [None; 27];
+            let mut r = Routine::new(seed, crate::pack::bundled().unwrap());
+            let mut last = [None; 9];
             for turn in 0..500 {
                 let action = r.activity((turn * 37) % 101);
-                assert!(!matches!(
-                    action,
-                    Action::HighFive | Action::Chase | Action::Hover
-                ));
-                if let Some(previous) = last[action as usize].replace(turn) {
+                if let Some(previous) = last[action].replace(turn) {
                     assert!(turn - previous >= 3);
                 }
                 if turn >= 8 {
                     assert_eq!(last.iter().flatten().count(), 9);
                     for seen in last.iter().flatten() {
-                        assert!(turn - seen <= u32::from(MAX_GAP));
+                        assert!(turn - seen <= 12);
                     }
                 }
             }

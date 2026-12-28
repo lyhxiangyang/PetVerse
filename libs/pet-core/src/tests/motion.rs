@@ -1,6 +1,6 @@
 use crate::{
     PvFrame,
-    action::{Action, CLIPS},
+    action::Event,
     pet::Pet,
     physics::Bounds,
     store::{Preferences, Profile},
@@ -35,18 +35,17 @@ pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     p.advance(ms);
     let f = p.frame();
     assert!(f.x.is_finite() && f.y.is_finite());
-    assert!((1..=CLIPS.len()).contains(&(f.action as usize)));
-    let clip = CLIPS[f.action as usize - 1];
-    if (223..=238).contains(&f.tile) {
-        assert_eq!(f.reduced, 0);
-        match f.tile {
-            231..=234 => assert!(matches!(f.action, 15 | 16)),
-            235..=238 => assert_eq!(f.action, 6),
-            _ => assert!(matches!(f.action, 1 | 3 | 4 | 8..=11 | 15..=19 | 22..=26)),
-        }
+    let ex = p.display();
+    let clip = &p.pack.clips[ex.clip as usize];
+    assert_eq!(clip.code, f.action);
+    assert!(f.action != 20 && f.tile < 215 && ex.physical < 209);
+    assert_eq!(ex.physical, p.pack.cells[f.tile as usize]);
+    if ex.flags & crate::flags::TRANSITION != 0 {
+        assert!(p.pack.path.tiles.contains(&f.tile));
+        assert_eq!((f.reduced, ex.zone_set), (0, 0));
         assert!((1..=42).contains(&f.next_ms));
     } else {
-        assert!((clip.start..clip.start + clip.count).contains(&f.tile));
+        assert!(clip.frames.contains(&f.tile) || clip.reduced == f.tile);
         assert_eq!(f.tile <= 46, f.action <= 8);
     }
     f
@@ -103,7 +102,7 @@ fn regrab_cancels_air_momentum_and_pats_do_not_cancel_gravity() {
     p.release(-500.);
     assert_eq!(step(&mut p, 166).action, 6);
     assert_eq!(step(&mut p, 1).action, 7);
-    assert!(!p.gesture(Action::Pat));
+    assert!(!p.gesture(Event::Pat));
     assert_eq!(p.frame().action, 7);
     p.drag(300., 616.);
     assert_eq!(step(&mut p, 500).action, 5);
@@ -112,7 +111,7 @@ fn regrab_cancels_air_momentum_and_pats_do_not_cancel_gravity() {
     assert_eq!(step(&mut p, 99).action, 6);
     let f = step(&mut p, 1);
     assert_eq!((f.action, f.x, f.y), (8, 300., 624.));
-    assert!(p.gesture(Action::Pat));
+    assert!(p.gesture(Event::Pat));
     assert_eq!(step(&mut p, 699).action, 4);
     assert_eq!(step(&mut p, 1).action, 15);
 }
@@ -170,14 +169,14 @@ fn manual_landing_suppresses_only_autonomous_walk_for_five_minutes() {
         p.release(1000.);
         assert_eq!(step(&mut p, 349).action, 8);
         assert_eq!(step(&mut p, 1).action, 15);
-        p.gesture(Action::Pat);
+        p.gesture(Event::Pat);
         for _ in 0..1199 {
             let f = step(&mut p, 250);
             assert!(!matches!(f.action, 3 | 18));
             assert_eq!(f.x, 320.);
         }
         assert_eq!(step(&mut p, 199).x, 320.);
-        p.gesture(Action::Walk);
+        p.gesture(Event::Walk);
         assert_eq!(step(&mut p, 1).action, 3);
     }
 }
@@ -235,7 +234,7 @@ fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     });
     p.chat(false);
     assert_eq!(p.frame().next_ms, 0);
-    p.gesture(Action::Walk);
+    p.gesture(Event::Walk);
     let walk = step(&mut p, 500);
     assert_eq!(walk.action, 3);
     assert!((1..=16).contains(&walk.next_ms));

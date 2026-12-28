@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27–30 的四张分层稿和 31–33 整理的过渡原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿和 31–33 整理的过渡原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -311,13 +311,9 @@ BOTTOM LEFT: ACHOO! A strong forward sneeze. Body folded hard forward and head t
 BOTTOM RIGHT: pops back into a sitting position, both paws together at chest and ears upright, dazed wide round amber eyes with surprised tiny pupils and tiny round open mouth, staring forward in disbelief.
 ```
 
-## v0.4.0 逗猫棒
+## 27 低位探爪
 
-内置 `image_gen` 开启透明背景，引用 `e222d16` 的 [头像](../starmoon/portrait.png)、[正面图](front.png) 和 [扑星图](pounce.png)。以下为四次独立调用的完整提示词，姿势按左上、右上、左下、右下排列。原始输出摘要用于溯源。
-
-仓内保留合成所需的四张 512 × 512 透明分层稿，共 16 个 256 × 256 姿势。首次整理时，[原画整理脚本](../tools/prepare-chase.mjs) 在预乘 alpha 下按覆盖面积缩小，清除 alpha 小于 16 的底噪。`brace.png` 另有半透明底雾，阈值为 100。高分辨率中间图不参与日常重建。需要重新整理原画时，以对应的文件名放入原画目录，运行 `node assets/tools/prepare-chase.mjs 原画目录 输出目录`。分层稿的像素位置已套准，姿势和节奏由 [chase.mjs](../tools/chase.mjs) 控制。
-
-### 27 低位探爪
+使用内置 `image_gen` 开启透明背景，参考 `e222d16` 的[头像](../starmoon/portrait.png)和[扑星图](pounce.png)。仓内保留已套准的 512 × 512 透明分层稿，按左上、右上、左下、右下排列。首次整理时清除 alpha 小于 16 的底噪，在预乘 alpha 下按覆盖面积缩小。日常重建仅用分层稿，由 [swat.mjs](../tools/swat.mjs) 合成。
 
 [swat.png](swat.png) 先输入原画头像，再输入 18 的扑星图。四格分别是盯住下方、屈肘、向右下方探爪和收爪。原始输出 SHA-256 为 `8b40c598b54b18d991a9d03cc7fa63fa7404a3e6a909e7528b6e8e13957a43b0`。
 
@@ -329,48 +325,6 @@ TOP LEFT: From sitting lean low toward screen right, body turned three quarters 
 TOP RIGHT: Low hunting crouch, one long near arm thrust outward HORIZONTALLY well past the nose toward RIGHT with round open paw showing its pink pads in profile. Head stays back, watching paw. Other paw planted. Arm reaches FARTHER right than face.
 BOTTOM LEFT: Same low kitten, completing a swift DOWNWARD bat just above the floor with one unusually long near arm extended diagonally far RIGHT and DOWN past the face, show the pink pads turned slightly down, nose following it, rump raised, playful. Keep the paw in the air.
 BOTTOM RIGHT: Now rocking back to an almost sitting pose, body more frontal but still staring down to the right, single batting paw curled under its chin, tender delighted smile. Keep eyes open on all four.
-```
-
-### 28 正坐衔接
-
-[turn.png](turn.png) 先输入 16 的正面图，再输入原画头像。抬眼转头、前倾、落下屈膝和坐回去。原始输出 SHA-256 为 `3a0869ee8d8560d2ccaf5f326a34adb35e82aace350792c1cd4ae1aea1d015f5`。
-
-```text
-Use case: identity-preserve. Edit our original four-pose square sheet into four NEW kitten poses with true transparent alpha. Image 1 is the EDIT TARGET. Keep the exact size, eyes, materials, model, lights and full body of the UPPER LEFT kitten. Image 2 is our identity reference. Make a 2 by 2 animation sheet in exactly this plush 3D style, deep indigo-violet fluffy short silky fur, lilac chest, soft furry cheeks tinged pink. Bright honey-amber irises with white sclera and catchlights, tiny pink nose and tiny W mouth, two short curved gold horns, golden crescent moon opening RIGHT with three dots either side on forehead, tiny lavender bat wings, thick curling purple tail with one attached gold star at its end. PAWS anatomically a kitten, two front and two back, lilac tips, coral paw pads. Head is large and round.
-Show a brief turn from sitting to a kitten pounce and landing back into a sit. Keep torso mostly facing viewer, nose and BOTH EYES directed clearly to screen RIGHT but NOT full profile. Keep face CENTERED over hips, steady size across poses. NO jumping, all on the ground. Four new poses:
-TOP LEFT: upper left seated pose of input 1, with BOTH FEET still planted facing forward with the big pads out exactly like that drawing, tail curled on right, but now kitten turns ONLY its head a little toward screen RIGHT and pricks ears, both big eyes looking eagerly HIGH to the RIGHT, front paws just lifting toward chin.
-TOP RIGHT: still facing mostly front, but now coiling about to pounce, body turned a little to the RIGHT, crouching on BOTH front paws, body lifting behind to left, tail curving up on LEFT, nose high and looking UP and to RIGHT, chin lifted; like a cat just spotting a toy above it.
-BOTTOM LEFT: almost FRONTAL landing crouched on two forepaws, ears splayed and head LOW to absorb impact, butt low, eyes happily squint CLOSED and mouth tiny smile. Thick tail swooping behind on left.
-BOTTOM RIGHT: sitting back onto bottom on hind legs like top left with hind paws returning to position, tail back on right, looking to right, chin just above chest, front paws still hanging DOWN from the shoulders, returning to front sit with both eyes open again.
-One single cutout per invisible quadrant with GENEROUS clear margins on all sides. Entire body and no cropped tips, NO overlap. Genuine transparent background with zero alpha outside fur. NO lettering, floor, glows, shadows, grid, effects, backdrop, toys, extras or unattached stars.
-```
-
-### 29 蓄力与蹬地
-
-[brace.png](brace.png) 先输入原画头像，再输入 18 的扑星图。屈腿起身、伏低翘臀、两脚蹬直和屈膝收爪。原始输出 SHA-256 为 `56153db12a2cb6f9a24f778fde6a5453fd00347e2013a932d54729cf0f4acb25`。
-
-```text
-Use case: identity-preserve. Edit the pose sheet of our project PetVerse into a new kitten animation key sheet. True transparent PNG alpha. Image 1 is our character identity reference, image 2 is the sprite sheet to re-pose. Match the exact same character model, soft white studio lighting, cheerful amber eyes, beautiful 3D textile rendering and short dense fluffy indigo-violet fur with silky individual fiber highlights. Three quarter side view, always face RIGHT. Plump kitten with one large round head, golden crescent moon opening RIGHT with three gold dots on each side on the forehead, two curved golden plush horns, two ears with light lilac inside, expressive honey irises, white sclera and white eye catchlights, tiny pink nose, W mouth, blush, pale lilac muzzle, bib, toes and tiny bat wings. Cute pink paw pads. One thick velvety purple curled tail behind on LEFT with a single attached gold plush five point star at its tip. Two forepaws, two hind paws, anatomically clear and separate.
-Precisely FOUR separate full-body cutouts on ONE square 2x2 transparent sheet, one centered in each equal quadrant. Maintain same camera and same character in all. Head about 55–60% total width. Clean negative space and transparent gutters on ALL sides, especially around the tips. No cropped parts, no central overlap. NO text, lines, grid, decorations, glows, motion lines, terrain, shadows, loose or extra stars, mouse, pointer, wand or toys.
-Redraw ALL FOUR poses as new animation keys. This is a kitten preparing for a pounce on an invisible spot at the UPPER RIGHT, excited, determined, all four poses grounded. Signal direction with eye gaze. Strong silhouettes, anatomically believable on haunches. Never put any extra star on the ground.
-TOP LEFT: going from sitting upright to rocking forward onto haunches and looking up, turned just a little toward screen RIGHT, both paws poised, weight low, heels planted. See both eyes, ears perked.
-TOP RIGHT: very feline 'play bow' pose, head and chest crouched LOW on the right almost at floor, both front paws braced, hind toes grounded, butt UP on left with a lifted curling tail. Eyes looking UP RIGHT from the deep crouch.
-BOTTOM LEFT: sudden spring upright off the same spot on powerful planted hind legs, front paws LIFTED from ground and bent poised high at chest, nose and both eyes pointing UP and RIGHT, starting to extend back, tail arcing out toward the left.
-BOTTOM RIGHT: squishy landing, kitten turning back toward sitting frontally, almost front on but leaning a bit to RIGHT. Rounded haunches folded beside belly, both front paws on the ground, chin close to paws, ears tipped to the sides, BOTH EYES squint closed with a sweet happy expression, little pink tongue.
-```
-
-### 30 空中扑抓
-
-[jump.png](jump.png) 先输入原画头像，再输入 18 的扑星图。后腿伸展、双爪捞合、双臂张开和扑空后蜷腿。原始输出 SHA-256 为 `ddce7c65b5bda83157975174df6283fbc4acdfcdcc48d012f18636f7541e8aca`。
-
-```text
-Use case: identity-preserve. Edit the pose sheet of our project PetVerse into a new kitten animation key sheet. True transparent PNG alpha. Image 1 is our character identity reference, image 2 is the sprite sheet to re-pose. Match the exact same character model, soft white studio lighting, cheerful amber eyes, beautiful 3D textile rendering and short dense fluffy indigo-violet fur with silky individual fiber highlights. Three quarter side view, always face RIGHT. Plump kitten with one large round head, golden crescent moon opening RIGHT with three gold dots on each side on the forehead, two curved golden plush horns, two ears with light lilac inside, expressive honey irises, white sclera and white eye catchlights, tiny pink nose, W mouth, blush, pale lilac muzzle, bib, toes and tiny bat wings. Cute pink paw pads. One thick velvety purple curled tail behind on LEFT with a single attached gold plush five point star at its tip. Two forepaws, two hind paws, anatomically clear and separate.
-Precisely FOUR separate full-body cutouts on ONE square 2x2 transparent sheet, one centered in each equal quadrant. Maintain same camera and same character in all. Head about 55–60% total width. Clean negative space and transparent gutters on ALL sides, especially around the tips. No cropped parts, no central overlap. NO text, lines, grid, decorations, glows, motion lines, terrain, shadows, loose or extra stars, mouse, pointer, wand or toys.
-Redraw all four poses. Four distinct AIRBORNE keys for a playful kitten leaping UP and RIGHT and just missing something high up, OFF CANVAS. Catlike and clear silhouette. Entire body stretches along a strong steep diagonal, from hind toes LOWER LEFT to paws UPPER RIGHT. Both eyes follow the same invisible target HIGH to the RIGHT.
-TOP LEFT: launching, pushing off with both hind toes but already just airborne. Back rising very steeply, forepaws bent like a kitten pulled in just under chin, gaze high right, tail lifted.
-TOP RIGHT: stretchy rising pounce, hind legs extended to lower LEFT, both forearms raised and REACHING to the upper RIGHT, forepaws clearly ahead of nose. Pink pads readable.
-BOTTOM LEFT: dramatic apex! Both front arms stretching out as far as possible diagonally UP and RIGHT, WIDE APART with open pink pads showing, paws as high as eyes or even higher, body an agile diagonal. Face upturned with enthusiastic focus, little open mouth. Rear feet beginning to curl in. This is the most important pose.
-BOTTOM RIGHT: misses the invisible target, both front paws clap TOGETHER and curl inward past the right cheek as if clutching air. Feet tucked forward, big round surprised eyes peeking over touching forepaws, little open O mouth.
 ```
 
 ## v0.4.1 正坐衔接
@@ -409,7 +363,7 @@ BOTTOM RIGHT: Nearly standing like END reference, facing RIGHT about 45 degrees,
 
 ### 33 回卷的星尾
 
-以 32 为唯一输入，使用内置 `image_gen` 开启透明背景重绘尾巴。选取左上、右上和左下，分别对应 227、228 和 229。原始输出 SHA-256 为 `db2ed650c19c66f0acf37d3c5419356a00d702db7fae71c458cfd2f5fdaa142c`。
+以 32 为唯一输入，使用内置 `image_gen` 开启透明背景重绘尾巴。选取左上、右上和左下，分别对应 211、212 和 213。原始输出 SHA-256 为 `db2ed650c19c66f0acf37d3c5419356a00d702db7fae71c458cfd2f5fdaa142c`。
 
 ```text
 Use case: precise-object-edit. Edit this exact 2 by 2 cutout sheet of our own Starmoon character. Keep the four existing drawings and their scale, lighting, colors, camera, poses, exact heads and eyes, feet, crescent, horns, wings, dense plush indigo fur, all details EXACTLY IN PLACE. Keep a clean true transparent RGBA background and no shadows, props, text or lines. Do not move or crop any of the subjects. Change ONLY the curl and position of their plush purple star tails to smooth the turning motion.
@@ -420,40 +374,4 @@ BOTTOM RIGHT: Lower the existing tail arc a bit and curl to left so the single a
 Four separate complete sprites. Ensure clear transparent space around each sprite and extremities.
 ```
 
-三张原始输出均为 1254 × 1254，分别滤去 alpha 小于 80、40、40 的底噪。用 [分层工具](../tools/layers.mjs) 在预乘 alpha 下按面积缩小，按脚底 y = 250 套准。坐趴分开调整颈肩和尾尖，保留双爪接触位置。转身时分开耳翼与尾巴，229 和 230 的尾尖分别比入选原画低 17 和 21 个格内像素。按两端紫绒毛校色后保存为直通 RGBA，金色部位保持原色。
-
-## v0.5.0 逗玩过渡
-
-[hunt.png](hunt.png) 有两行，分别是 231–234 和 235–238。使用内置 `image_gen`，开启透明背景。每次输入一张从本项目 `abd08f5` 图集按逻辑格裁出的三列两行参考拼图，以及原有的 `portrait.png`。两张输出均为 1254 × 1254，按左上、右上、左下、右下取四个独立姿势。
-
-### 34 蹲伏摆尾
-
-参考格按行是 95、135、136、137、138、139。原始输出 SHA-256 为 `9e32a50433b81fb0c3076e64643967b80dc52ac65c7dae657256e643c01213b5`。
-
-```text
-Use case: illustration-story. Create a production TRANSPARENT 2x2 sprite sheet of FOUR DISTINCT new inbetween key drawings of the one reference creature Starmoon. Image 1 is the on-model reference sheet: start near its top middle, progress towards the bottom left hunting crouch. Image 2 is the original portrait, reference only for exact material, markings and face. Preserve this exact childlike plush purple cat-dragon design and highly crisp fluffy 3D rendering, lighting, and proportions. NO text or backgrounds.
-Four even quadrants in a SQUARE PNG, one large individual fully visible character per quadrant, ALL facing screen RIGHT in 3/4 view, the two amber eyes always visible, all looking keenly to the RIGHT and slightly upward as if tracking a toy. Design an expressive GAME ANIMATION of a kitten stalking and doing the pre-pounce rump wiggle. Each drawing MUST advance a DIFFERENT body, paw and tail pose. Read left to right, top to bottom.
-TOP LEFT: just shifted forward off its haunches, body still near frontal with head turned 30 degrees to viewer's right, ears pricked, eyes bright, one front paw hovering, other front paw down, rear feet planting. Its thick curled tail just flipping up from behind to the viewer LEFT at shoulder height.
-TOP RIGHT: turns to right three-quarter, settles onto ALL FOURS, front paws spread and planted, one reaches a small step farther. Shoulders lower, rear lifts a little. Thick curved tail rises behind on the LEFT, gold star tip curls inward near its ear.
-BOTTOM LEFT: deep playful cat bow, elbows bent, head drops close to floor, chest low, front paws reach right staggered, haunches raised high and swung toward viewer, rear legs bent to spring, huge S-curved tail loops UP tall, gold star tip swings towards the far top LEFT.
-BOTTOM RIGHT: deepest crouch a beat later, alert eyes peeking up, chin just over the two forward outstretched grounded paws, chest nearly touching ground. Backside wiggles AWAY and a little higher, rear legs braced. Tail now flicks the other way, curling high INWARD OVER its back with the gold star at the upper middle. Dramatic tail SWISH between bottom poses while head stays low.
-Exactly match the plush model. Deep saturated indigo-purple fine fur, light lavender cheeks with blush, tiny cat smile, glossy huge dark amber eyes with whites and catchlights. Two short curved fluffy golden horns, gold crescent moon forehead patch OPEN TO THE RIGHT with 3 gold freckles on each side. Large round purple ears. Tiny lavender bat wings folded close. Single thick furry purple tail with one attached 5-point golden plush star on the tip. Purple feet with lavender toes. Grounded paws aligned near bottom of each cell. No floor, shadows, props, decorations, particles, stars outside the body, motion lines, outlines, UI, labels, arrows, or grid. Real alpha transparency around each pose, ample padding and clean empty horizontal and vertical gutters, never touching or cropping. Match the reference's velvety bright rim-lit individual fur strands and sharp, clean edges even at small size.
-```
-
-### 35 踏空展翼
-
-参考格按行是 143、144、145、30、33、34。原始输出 SHA-256 为 `aa0fbfc468e56b6ea3316ec0a49708bd33f198f254aa36a1886e1e94ccf33204`。
-
-```text
-Use case: illustration-story. Create a transparent SQUARE 2x2 sprite sheet for an animation. FOUR DISTINCT fully drawn new consecutive key poses of original plush cat dragon Starmoon missing a catch and beginning to fall. Image 1 is the exact existing motion reference, the upper right leap is just BEFORE, the lower left falling pose just AFTER these new drawings. Image 2 is the exact design and high-detail fur rendering reference. Keep identity and proportions exactly. NO text, floor or background.
-Four equal quadrants with a clean horizontal and vertical gap. Each quadrant shows ONE complete character FLYING IN MID-AIR with ALL FOUR PAWS OFF THE GROUND. Always facing towards screen RIGHT, three quarter view showing BOTH eyes. Airborne, never sitting or standing. Each panel is a successive new phase of a single reaching motion, advancing in reading order.
-TOP LEFT: matches reference leap, airborne diagonally stretched body, hind legs trailing behind at bottom left, both forelegs still extended FORWARD TO THE RIGHT beyond the nose with pink paw pads, but head turns to look level to right in sudden surprise, mouth small O. Small lavender bat wings swept back, chunky curled star tail up at left.
-TOP RIGHT: momentum tips horizontal, haunches and hind feet streaming back to left, tries desperately to SCOOP the air with BOTH forepaws extended out in front of face then diagonally DOWN RIGHT, front paws staggered and open, big amber eyes looking DOWN RIGHT after a missed catch, tiny round O mouth and ears perked. Wings begin to lift.
-BOTTOM LEFT: the body curls, knees bend beneath, paws sweep DOWN apart in a futile grasp, eyes clearly down, ears up, O mouth. Wings spread outward to catch air, angled slightly DOWN. Big tail curls high behind to viewer's left.
-BOTTOM RIGHT: braking fall in air, round tucked body still angled slightly forward to the right, both knees lift high under belly showing the soft pink pads, forepaws drawing together under chin. Both lavender bat wings spread OUT and DOWN. Wide eyes looking down right, surprised O mouth. Tail curls upward behind its LEFT side like reference bottom left. Make it transition seamlessly to the falling reference.
-Keep big head, tiny body and short plump purple limbs. Tiny purple nose, pale lavender muzzle and blush, glossy dark amber eyes with whites. Two fluffy golden horns, ONE crisp golden crescent moon opening to RIGHT centered on forehead with three golden freckles each side, rounded purple ears. Deep indigo purple fine fluffy fur, bright lilac rim lighting, soft pale belly. One thick curled purple tail with ONE attached gold plush five-point star on tip. Preserve the exact existing 3D fur style, sharp detail and rich colors at small scale. Each sprite large and centered within its cell, clear transparent padding all around, no touching nor cropping. No extra limbs, characters, props, sparkles, motion lines, external stars, UI, text, border, grid, scenery, shadows or floor. True alpha transparency.
-```
-
-### 选片与套准
-
-八格均入选。第四格的尾星与角过近，在原画上将尾巴绕根部 (907, 850) 逆时针转 23°，置于后胯后方。剔除 alpha 低于 30 的背景雾，用 [cut](../tools/layers.mjs) 在预乘空间作一次等比面积缩放。以 alpha ≥ 128 的轮廓为准，四格蹲伏宽度依次为 218、229、237、239，脚掌均对齐 y = 250。踏空依次宽 242、244、234、222，最低点 y = 241、211、237、238。统一使用 [finalize](../tools/pack.mjs) 处理近实心区域。仓库只保存套准后 4 × 2 格直通 RGBA 原画，不保留参考拼图和大图。离线重建无需再次生成或缩放。
+三张原始输出均为 1254 × 1254，分别滤去 alpha 小于 80、40、40 的底噪。用 [分层工具](../tools/layers.mjs) 在预乘 alpha 下按面积缩小，按脚底 y = 250 套准。坐趴分开调整颈肩和尾尖，保留双爪接触位置。转身时分开耳翼与尾巴，213 和 214 的尾尖分别比入选原画低 17 和 21 个格内像素。按两端紫绒毛校色后保存为直通 RGBA，金色部位保持原色。

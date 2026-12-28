@@ -3,15 +3,15 @@ import AppKit
 extension DesktopController: NSMenuDelegate {
     private enum Command {
         case adopt, chat, rename, help, quit
-        case event(PetEvent)
+        case event(PetEvent), perform(UInt32)
     }
 
     func installStatusItem() -> NSStatusItem {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "星月龙猫")
+        let image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: art.pack.text(PV_TEXT_DISPLAY_NAME))
         image?.isTemplate = true
         status.button?.image = image
-        status.button?.toolTip = "PetVerse · 星月龙猫"
+        status.button?.toolTip = "PetVerse · " + art.pack.text(PV_TEXT_DISPLAY_NAME)
         let menu = NSMenu()
         menu.delegate = self
         status.menu = menu
@@ -35,16 +35,19 @@ extension DesktopController: NSMenuDelegate {
         NSMenu.popUpContextMenu(menu, with: event, for: pet)
     }
 
-    func populate(_ menu: NSMenu, inMenuBar: Bool) {
+    @discardableResult
+    func populate(_ menu: NSMenu, inMenuBar: Bool) -> NSMenu? {
+        var performances: NSMenu?
         menu.removeAllItems()
         menu.autoenablesItems = false
         let state = engine.frame
         func item(_ title: String, _ command: Command, symbol: String? = nil,
-                  checked: Bool = false, key: String = "", parent: NSMenu? = nil) {
+                  checked: Bool = false, enabled: Bool = true, key: String = "", parent: NSMenu? = nil) {
             let entry = NSMenuItem(title: title, action: #selector(menuChoice(_:)),
                                    keyEquivalent: inMenuBar ? key : "")
             entry.representedObject = command
             entry.target = self
+            entry.isEnabled = enabled
             entry.state = checked ? .on : .off
             if let symbol {
                 entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -52,29 +55,29 @@ extension DesktopController: NSMenuDelegate {
             (parent ?? menu).addItem(entry)
         }
         if !state.hasPet {
-            item("领养星月龙猫…", .adopt, symbol: "moon.stars")
+            item("领养" + art.pack.text(PV_TEXT_DISPLAY_NAME) + "…", .adopt, symbol: "moon.stars")
         } else {
-            if inMenuBar { item("找回龙猫", .event(.recover), symbol: "location") }
+            if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right")
-            item(state.awaitingHighFive ? "回应击掌" : "摸摸头", .event(.pat),
-                 symbol: state.awaitingHighFive ? "hand.raised" : "heart")
-            let show = NSMenuItem(title: "表演", action: nil, keyEquivalent: "")
-            show.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-            show.isEnabled = interaction == nil && !(5...7).contains(state.action) &&
-                !(12...14).contains(state.action)
-            let acts = NSMenu(title: "表演")
-            acts.autoenablesItems = false
-            item("击掌", .event(.highFive), parent: acts)
-            item("洗脸", .event(.wash), parent: acts)
-            item("伸懒腰", .event(.stretch), parent: acts)
-            item("打滚", .event(.roll), parent: acts)
-            item("扇翅膀", .event(.flutter), parent: acts)
-            item("星星喷嚏", .event(.sneeze), parent: acts)
-            show.submenu = acts
-            menu.addItem(show)
-            item("走几步", .event(.walk), symbol: "pawprint")
-            item("小跑几步", .event(.run), symbol: "figure.run")
-            if state.idle && state.action != 1 {
+            let canTap = state.has(PV_FLAG_TAPPABLE) && (!state.has(PV_FLAG_INVITING) || state.awaitingHighFive)
+            item(art.pack.text(state.awaitingHighFive ? PV_TEXT_ACCEPT_LABEL : PV_TEXT_PAT_LABEL), .event(.pat),
+                 symbol: state.awaitingHighFive ? "hand.raised" : "heart", enabled: canTap)
+            if !art.menuLabels.isEmpty {
+                let show = NSMenuItem(title: "表演", action: nil, keyEquivalent: "")
+                show.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+                show.isEnabled = state.has(PV_FLAG_CAN_PERFORM)
+                let acts = NSMenu(title: "表演")
+                acts.autoenablesItems = false
+                for (index, title) in art.menuLabels.enumerated() {
+                    item(title, .perform(UInt32(index)), enabled: show.isEnabled, parent: acts)
+                }
+                show.submenu = acts
+                menu.addItem(show)
+                performances = acts
+            }
+            item("走几步", .event(.walk), symbol: "pawprint", enabled: state.has(PV_FLAG_CAN_WALK))
+            item("小跑几步", .event(.run), symbol: "figure.run", enabled: state.has(PV_FLAG_CAN_RUN))
+            if state.idle && !state.has(PV_FLAG_STANDING) {
                 item("站起来", .event(.stand), symbol: "arrow.up")
             } else {
                 item("坐下", .event(.sit), symbol: "arrow.down")
@@ -98,14 +101,15 @@ extension DesktopController: NSMenuDelegate {
             branch.submenu = settings
             menu.addItem(branch)
             item("手势帮助", .help, symbol: "questionmark.circle")
-            if !inMenuBar { item("找回龙猫", .event(.recover), symbol: "location") }
+            if !inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
         }
         menu.addItem(.separator())
         item("退出 PetVerse", .quit, symbol: "power", key: "q")
+        return performances
     }
 
     @objc private func menuChoice(_ sender: NSMenuItem) {
-        guard let command = sender.representedObject as? Command else { return }
+        guard sender.isEnabled, let command = sender.representedObject as? Command else { return }
         cancelGesture()
         switch command {
         case .adopt: showProfile(.adopt)
@@ -114,6 +118,7 @@ extension DesktopController: NSMenuDelegate {
         case .rename: showProfile(.rename)
         case .quit: quit()
         case .event(let event): trigger(event)
+        case .perform(let index): performMenuItem(index)
         }
     }
 }

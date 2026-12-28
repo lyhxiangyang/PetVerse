@@ -23,8 +23,9 @@ for input in "$header" "$library" "$assets/manifest.json" "$assets/atlas.png" "$
   fi
 done
 
-mkdir -p dist/mac
-scratch="$(mktemp -d "$PWD/dist/mac/.build.XXXXXXXX")"
+output="${PV_MAC_OUTPUT:-$PWD/dist/mac}"
+mkdir -p "$output"
+scratch="$(mktemp -d "$output/.build.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 bundle="$scratch/PetVerse.app"
 resources="$bundle/Contents/Resources"
@@ -38,13 +39,13 @@ done
 # Omit debug paths to static library objects before signing the executable.
 xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization -Xlinker -S \
   -module-name PetVerse -import-objc-header "$header" apps/macos/Sources/*.swift \
-  "$library" -liconv -framework AppKit -framework CoreGraphics -framework ImageIO \
+  "$library" -liconv -lz -framework CryptoKit -framework AppKit -framework CoreGraphics -framework ImageIO \
   -o "$bundle/Contents/MacOS/PetVerse"
 
 xcrun swift apps/macos/Icon.swift "$resources/starmoon/portrait.png" "$scratch/PetVerse.iconset"
 /usr/bin/iconutil -c icns "$scratch/PetVerse.iconset" -o "$resources/PetVerse.icns"
 /usr/bin/codesign --force --sign - --timestamp=none "$bundle"
 /usr/bin/codesign --verify --strict "$bundle"
-rm -rf dist/mac/PetVerse.app
-mv "$bundle" dist/mac/PetVerse.app
-echo "已构建 dist/mac/PetVerse.app"
+rm -rf "$output/PetVerse.app"
+mv "$bundle" "$output/PetVerse.app"
+echo "已构建 $output/PetVerse.app"

@@ -1,10 +1,567 @@
 {
-  "schema": 2,
+  "schema": 3,
   "id": "H.starmoon",
-  "version": "0.5.0",
+  "version": "0.6.0",
+  "displayName": "星月龙猫",
+  "defaultName": "星月",
+  "welcome": "你来啦！我刚好攒了一尾巴的故事。",
+  "help": "小手出现时，点头耳可抚摸，点鼻脸会打星星喷嚏，点翅膀会扑翅，点爪子会轻拨。正坐或抬头时，点肚子会打滚。趴下时下巴底下是前爪。停留约 1.2 秒，等我举爪再单击，或按按钮回应击掌。双击互动，按住拖动，斜上甩出后会滑翔，遇到侧边会抓墙爬下。窗沿能接住我，贴顶轻放能挂住，贴两侧轻放会探头再爬下。右键选「表演」可以点播动作。",
+  "patLabel": "摸摸头",
+  "acceptLabel": "回应击掌",
+  "offerHint": "举爪等你击掌",
   "cell": 256,
-  "columns": 8,
-  "rows": 29,
+  "columns": 11,
+  "rows": 19,
+  "baseline": 250,
+  "facing": "right",
+  "hit": "alpha",
+  "actions": [
+    {
+      "id": "idle.stand",
+      "legacyAction": 1,
+      "frames": [0, 1, 2, 3],
+      "fps": 4,
+      "loop": true,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "touch.swat",
+      "legacyAction": 2,
+      "frames": [4, 5, 6, 7],
+      "fps": 10,
+      "loop": false,
+      "reduced": 6,
+      "pose": "tuck"
+    },
+    {
+      "id": "walk.edge",
+      "legacyAction": 3,
+      "frames": [8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      "fps": 24,
+      "loop": true,
+      "reduced": 8,
+      "pose": "side"
+    },
+    {
+      "id": "touch.pat",
+      "legacyAction": 4,
+      "frames": [18, 18, 19, 19, 20, 20, 21, 21, 21, 21, 22, 22, 23, 23, 24, 24, 24],
+      "fps": 24,
+      "loop": false,
+      "reduced": 21,
+      "pose": "side"
+    },
+    {
+      "id": "drag.hold",
+      "legacyAction": 5,
+      "frames": [25, 26, 27, 28, 29],
+      "fps": 24,
+      "loop": true,
+      "reduced": 25,
+      "pose": "front"
+    },
+    {
+      "id": "fall",
+      "legacyAction": 6,
+      "frames": [30, 31, 32, 33],
+      "fps": 24,
+      "loop": true,
+      "reduced": 30,
+      "pose": "front"
+    },
+    {
+      "id": "h.glide",
+      "legacyAction": 7,
+      "frames": [34, 35, 36, 37, 38, 39, 40, 41],
+      "fps": 24,
+      "loop": true,
+      "reduced": 37,
+      "pose": "front"
+    },
+    {
+      "id": "land",
+      "legacyAction": 8,
+      "frames": [42, 43, 44, 45],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side",
+      "ms": [42, 42, 41, 58]
+    },
+    {
+      "id": "idle.look",
+      "legacyAction": 9,
+      "frames": [47, 48, 49, 50, 51, 52, 53, 54],
+      "fps": 8,
+      "loop": false,
+      "reduced": 47,
+      "pose": "tuck",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 48
+      }
+    },
+    {
+      "id": "h.starplay",
+      "legacyAction": 10,
+      "frames": [55, 56, 57, 58, 59, 60, 61, 62],
+      "fps": 8,
+      "loop": false,
+      "reduced": 55,
+      "pose": "low",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 48
+      }
+    },
+    {
+      "id": "idle.rest",
+      "legacyAction": 11,
+      "frames": [63, 64, 65, 66, 67, 68, 69, 70],
+      "fps": 4,
+      "loop": false,
+      "reduced": 63,
+      "pose": "flat",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 48
+      }
+    },
+    {
+      "id": "edge.peek",
+      "legacyAction": 12,
+      "frames": [71, 72, 73, 74, 75, 76, 77, 78],
+      "fps": 4,
+      "loop": true,
+      "reduced": 71,
+      "pose": "front"
+    },
+    {
+      "id": "edge.climb",
+      "legacyAction": 13,
+      "frames": [79, 80, 81, 82, 83, 84, 85, 86],
+      "fps": 12,
+      "stepFrames": 4,
+      "loop": true,
+      "reduced": 79,
+      "pose": "front"
+    },
+    {
+      "id": "edge.hang",
+      "legacyAction": 14,
+      "frames": [87, 88, 89, 90, 91, 92, 93, 94],
+      "fps": 6,
+      "loop": true,
+      "reduced": 87,
+      "pose": "front"
+    },
+    {
+      "id": "idle.front",
+      "legacyAction": 15,
+      "frames": [95, 96, 97, 98, 99, 100, 101, 102],
+      "fps": 4,
+      "loop": true,
+      "reduced": 95,
+      "pose": "front",
+      "zones": "front"
+    },
+    {
+      "id": "idle.loaf",
+      "legacyAction": 16,
+      "frames": [103, 104, 105, 106, 107, 108, 109, 110],
+      "fps": 4,
+      "loop": true,
+      "reduced": 103,
+      "pose": "flat",
+      "zones": "loaf"
+    },
+    {
+      "id": "touch.hover",
+      "legacyAction": 17,
+      "frames": [111, 112, 113, 114, 115, 116, 117, 118],
+      "fps": 8,
+      "loop": false,
+      "reduced": 111,
+      "pose": "front",
+      "zones": "front"
+    },
+    {
+      "id": "run.edge",
+      "legacyAction": 18,
+      "frames": [119, 120, 121, 122, 123, 124, 125, 126],
+      "fps": 24,
+      "loop": true,
+      "reduced": 119,
+      "pose": "side",
+      "gait": {
+        "startOrder": [0, 3, 1, 4, 5]
+      }
+    },
+    {
+      "id": "h.pounce",
+      "legacyAction": 19,
+      "frames": [127, 128, 129, 130, 131, 132, 133, 134],
+      "fps": 8,
+      "loop": false,
+      "reduced": 127,
+      "pose": "flat",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 48
+      }
+    },
+    {
+      "id": "touch.highfive",
+      "legacyAction": 21,
+      "frames": [135, 136, 137, 138, 139, 140, 139, 138, 137, 136, 135],
+      "loop": false,
+      "reduced": 140,
+      "pose": "front",
+      "ms": [84, 83, 83, 84, 83, 2883, 84, 83, 83, 84, 83]
+    },
+    {
+      "id": "touch.answer",
+      "legacyAction": 21,
+      "frames": [141, 142, 143, 144, 145, 146],
+      "fps": 12,
+      "loop": false,
+      "reduced": 140,
+      "pose": "front"
+    },
+    {
+      "id": "idle.wash",
+      "legacyAction": 22,
+      "frames": [147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158],
+      "fps": 8,
+      "loop": false,
+      "reduced": 153,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 2,
+        "fps": 24
+      },
+      "manualJoin": {
+        "limit": 2,
+        "fps": 24
+      }
+    },
+    {
+      "id": "idle.yawn",
+      "legacyAction": 23,
+      "frames": [159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170],
+      "fps": 8,
+      "loop": false,
+      "reduced": 165,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 2,
+        "fps": 24
+      },
+      "manualJoin": {
+        "limit": 2,
+        "fps": 24
+      }
+    },
+    {
+      "id": "play.roll",
+      "legacyAction": 24,
+      "frames": [171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182],
+      "fps": 8,
+      "loop": false,
+      "reduced": 177,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 2,
+        "fps": 24
+      }
+    },
+    {
+      "id": "h.flutter",
+      "legacyAction": 25,
+      "frames": [183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194],
+      "fps": 12,
+      "loop": false,
+      "reduced": 189,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 1,
+        "fps": 24
+      }
+    },
+    {
+      "id": "h.sneeze",
+      "legacyAction": 26,
+      "frames": [195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206],
+      "fps": 12,
+      "loop": false,
+      "reduced": 201,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 1,
+        "fps": 24
+      }
+    }
+  ],
+  "events": {
+    "pose.sit": "idle.front",
+    "pose.loaf": "idle.loaf",
+    "pose.stand": "idle.stand",
+    "travel.walk": "walk.edge",
+    "travel.run": "run.edge",
+    "drag.hold": "drag.hold",
+    "air.fall": "fall",
+    "air.glide": "h.glide",
+    "land": "land",
+    "edge.peek": "edge.peek",
+    "edge.climb": "edge.climb",
+    "edge.hang": "edge.hang",
+    "touch.pat": "touch.pat",
+    "touch.face": "h.sneeze",
+    "touch.belly": "play.roll",
+    "touch.wing": "h.flutter",
+    "touch.paw": "touch.swat",
+    "hover.greet": "touch.hover",
+    "invite.offer": "touch.highfive",
+    "invite.hit": "touch.answer"
+  },
+  "zones": {
+    "front": [
+      {
+        "event": "touch.face",
+        "rect": [0.3, 0.32, 0.71, 0.54],
+        "closed": [true, true, true, false]
+      },
+      {
+        "event": "touch.wing",
+        "rect": [0, 0.49, 0.33, 0.69]
+      },
+      {
+        "event": "touch.wing",
+        "rect": [0.69, 0.49, 1, 0.69],
+        "closed": [false, true, true, false]
+      },
+      {
+        "event": "touch.paw",
+        "rect": [0.25, 0.78, 0.46, 1]
+      },
+      {
+        "event": "touch.paw",
+        "rect": [0.55, 0.78, 0.72, 1],
+        "closed": [false, true, true, false]
+      },
+      {
+        "event": "touch.belly",
+        "rect": [0.36, 0.54, 0.65, 0.93],
+        "closed": [true, true, true, false]
+      }
+    ],
+    "loaf": [
+      {
+        "event": "touch.paw",
+        "rect": [0.25, 0.86, 0.72, 1],
+        "closed": [true, true, true, false]
+      },
+      {
+        "event": "touch.wing",
+        "rect": [0, 0.74, 0.23, 0.87]
+      },
+      {
+        "event": "touch.wing",
+        "rect": [0.73, 0.65, 1, 0.77],
+        "closed": [false, true, true, false]
+      },
+      {
+        "event": "touch.face",
+        "rect": [0.29, 0.61, 0.69, 0.86],
+        "closed": [true, true, true, false]
+      }
+    ]
+  },
+  "manual": [
+    {
+      "label": "击掌",
+      "invite": true,
+      "legacyEvent": 21
+    },
+    {
+      "label": "洗脸",
+      "clip": "idle.wash",
+      "legacyEvent": 22
+    },
+    {
+      "label": "伸懒腰",
+      "clip": "idle.yawn",
+      "legacyEvent": 23
+    },
+    {
+      "label": "打滚",
+      "clip": "play.roll",
+      "legacyEvent": 24
+    },
+    {
+      "label": "扇翅膀",
+      "clip": "h.flutter",
+      "legacyEvent": 25
+    },
+    {
+      "label": "星星喷嚏",
+      "clip": "h.sneeze",
+      "legacyEvent": 26
+    }
+  ],
+  "autonomy": [
+    {
+      "clip": "idle.look",
+      "base": 32,
+      "returnPose": "previous"
+    },
+    {
+      "clip": "h.starplay",
+      "base": 10,
+      "energyDiv": 6,
+      "moodDiv": 3,
+      "energyDelta": -12,
+      "returnPose": "previous"
+    },
+    {
+      "clip": "idle.rest",
+      "base": 14,
+      "fatigueDiv": 3,
+      "energyDelta": 20,
+      "returnPose": "previous"
+    },
+    {
+      "clip": "h.pounce",
+      "base": 14,
+      "moodDiv": 8,
+      "energyDiv": 5,
+      "energyDelta": -12,
+      "returnPose": "previous"
+    },
+    {
+      "clip": "idle.wash",
+      "base": 20,
+      "fatigueDiv": 6
+    },
+    {
+      "clip": "idle.yawn",
+      "base": 12,
+      "fatigueDiv": 4,
+      "energyDelta": 20
+    },
+    {
+      "clip": "play.roll",
+      "base": 12,
+      "moodDiv": 5,
+      "energyDiv": 6,
+      "energyDelta": -12
+    },
+    {
+      "clip": "h.flutter",
+      "base": 12,
+      "energyDiv": 4,
+      "moodDiv": 10,
+      "energyDelta": -12
+    },
+    {
+      "clip": "h.sneeze",
+      "base": 20
+    }
+  ],
+  "replies": {
+    "greet": [
+      {
+        "text": "我叫{name}。我的尾巴也想跟你打个招呼！",
+        "gesture": "touch.pat"
+      },
+      {
+        "text": "嗨，给你留了个位置，挨着我的小翅膀。",
+        "gesture": "pose.sit"
+      },
+      {
+        "text": "听见啦！两只耳朵一起答的。",
+        "gesture": "touch.pat"
+      },
+      {
+        "text": "你好呀。今天的第一颗星，咱们一起找吧。",
+        "gesture": "pose.sit"
+      }
+    ],
+    "affection": [
+      {
+        "text": "头顶还有一小撮毛，想让你顺一顺。",
+        "gesture": "touch.pat"
+      },
+      {
+        "text": "挨着你坐会儿，尾巴就不乱跑啦。",
+        "gesture": "pose.sit"
+      },
+      {
+        "text": "嘘，听见呼噜声了吗？是我偷偷开的。",
+        "gesture": "touch.pat"
+      },
+      {
+        "text": "我把爪子捂热了，分你一只。",
+        "gesture": "pose.sit"
+      }
+    ],
+    "joke": [
+      {
+        "text": "我以为月亮是块饼，咬了一口……月牙就有啦！",
+        "gesture": "pose.sit"
+      },
+      {
+        "text": "我给影子放了一天假。它非要跟我去玩。",
+        "gesture": "pose.sit"
+      },
+      {
+        "text": "月亮问我几斤重。我说，得先把月光抖掉。",
+        "gesture": "touch.pat"
+      },
+      {
+        "text": "我数羊数到一半，羊说，轮到我数龙猫了。",
+        "gesture": "pose.sit"
+      }
+    ]
+  },
+  "transitions": {
+    "path": [210, 209, 208, 207, 211, 212, 213, 214],
+    "poses": {
+      "flat": 0,
+      "low": 2,
+      "front": 4,
+      "tuck": 7,
+      "side": 8
+    },
+    "boundary": [
+      {
+        "pose": "low",
+        "toward": "flat",
+        "at": 3
+      }
+    ],
+    "cuts": [
+      {
+        "from": "flat",
+        "to": "side",
+        "limit": 2,
+        "indices": [1, 6]
+      },
+      {
+        "from": "flat",
+        "to": "tuck",
+        "limit": 4,
+        "indices": [1, 2, 5, 6]
+      },
+      {
+        "from": "flat",
+        "to": "side",
+        "limit": 4,
+        "indices": [1, 2, 5, 7]
+      }
+    ],
+    "turnIndices": [7, 6, 5]
+  },
   "cellMap": [
     0,
     1,
@@ -152,11 +709,11 @@
     142,
     143,
     144,
+    94,
     145,
     146,
     147,
     148,
-    94,
     149,
     150,
     151,
@@ -164,11 +721,11 @@
     153,
     154,
     155,
+    94,
     156,
     157,
     158,
     159,
-    94,
     160,
     161,
     162,
@@ -176,11 +733,11 @@
     164,
     165,
     166,
+    94,
     167,
     168,
     169,
     170,
-    94,
     171,
     172,
     173,
@@ -188,11 +745,11 @@
     175,
     176,
     177,
+    94,
     178,
     179,
     180,
     181,
-    94,
     182,
     183,
     184,
@@ -200,11 +757,11 @@
     186,
     187,
     188,
+    94,
     189,
     190,
     191,
     192,
-    94,
     193,
     194,
     195,
@@ -216,281 +773,14 @@
     201,
     202,
     203,
-    94,
     204,
     205,
     206,
     207,
-    208,
-    209,
-    210,
-    211,
-    212,
-    213,
-    214,
-    215,
-    216,
-    217,
-    218,
-    219,
-    220,
-    221,
-    222,
-    223,
-    224,
-    225,
-    226,
-    227,
-    228,
-    229,
-    230,
-    231
+    208
   ],
-  "actions": [
-    {
-      "id": "idle.stand",
-      "code": 1,
-      "start": 0,
-      "count": 4,
-      "fps": 4,
-      "loop": true
-    },
-    {
-      "id": "touch.swat",
-      "code": 2,
-      "start": 4,
-      "count": 4,
-      "fps": 10,
-      "loop": false
-    },
-    {
-      "id": "walk.edge",
-      "code": 3,
-      "start": 8,
-      "count": 10,
-      "fps": 24,
-      "loop": true
-    },
-    {
-      "id": "touch.pat",
-      "code": 4,
-      "start": 18,
-      "count": 7,
-      "fps": 24,
-      "loop": false
-    },
-    {
-      "id": "drag.hold",
-      "code": 5,
-      "start": 25,
-      "count": 5,
-      "fps": 24,
-      "loop": true
-    },
-    {
-      "id": "fall",
-      "code": 6,
-      "start": 30,
-      "count": 4,
-      "fps": 24,
-      "loop": true
-    },
-    {
-      "id": "h.glide",
-      "code": 7,
-      "start": 34,
-      "count": 8,
-      "fps": 24,
-      "loop": true
-    },
-    {
-      "id": "land",
-      "code": 8,
-      "start": 42,
-      "count": 5,
-      "fps": 24,
-      "loop": false
-    },
-    {
-      "id": "idle.look",
-      "code": 9,
-      "start": 47,
-      "count": 8,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "h.starplay",
-      "code": 10,
-      "start": 55,
-      "count": 8,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "idle.rest",
-      "code": 11,
-      "start": 63,
-      "count": 8,
-      "fps": 4,
-      "loop": false
-    },
-    {
-      "id": "edge.peek",
-      "code": 12,
-      "start": 71,
-      "count": 8,
-      "fps": 4,
-      "loop": true
-    },
-    {
-      "id": "edge.climb",
-      "code": 13,
-      "start": 79,
-      "count": 8,
-      "fps": 12,
-      "loop": true
-    },
-    {
-      "id": "edge.hang",
-      "code": 14,
-      "start": 87,
-      "count": 8,
-      "fps": 6,
-      "loop": true
-    },
-    {
-      "id": "idle.front",
-      "code": 15,
-      "start": 95,
-      "count": 8,
-      "fps": 4,
-      "loop": true
-    },
-    {
-      "id": "idle.loaf",
-      "code": 16,
-      "start": 103,
-      "count": 8,
-      "fps": 4,
-      "loop": true
-    },
-    {
-      "id": "touch.hover",
-      "code": 17,
-      "start": 111,
-      "count": 8,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "run.edge",
-      "code": 18,
-      "start": 119,
-      "count": 8,
-      "fps": 24,
-      "loop": true
-    },
-    {
-      "id": "h.pounce",
-      "code": 19,
-      "start": 127,
-      "count": 8,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "touch.chase",
-      "code": 20,
-      "start": 135,
-      "count": 16,
-      "fps": 24,
-      "loop": false
-    },
-    {
-      "id": "touch.highfive",
-      "code": 21,
-      "start": 151,
-      "count": 12,
-      "fps": 12,
-      "loop": false
-    },
-    {
-      "id": "idle.wash",
-      "code": 22,
-      "start": 163,
-      "count": 12,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "idle.yawn",
-      "code": 23,
-      "start": 175,
-      "count": 12,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "play.roll",
-      "code": 24,
-      "start": 187,
-      "count": 12,
-      "fps": 8,
-      "loop": false
-    },
-    {
-      "id": "h.flutter",
-      "code": 25,
-      "start": 199,
-      "count": 12,
-      "fps": 12,
-      "loop": false
-    },
-    {
-      "id": "h.sneeze",
-      "code": 26,
-      "start": 211,
-      "count": 12,
-      "fps": 12,
-      "loop": false
-    }
-  ],
-  "transitions": [
-    {
-      "id": "settle",
-      "start": 223,
-      "count": 4,
-      "fps": 24
-    },
-    {
-      "id": "turn",
-      "start": 227,
-      "count": 4,
-      "fps": 24
-    },
-    {
-      "id": "stalk",
-      "start": 231,
-      "count": 4,
-      "fps": 24
-    },
-    {
-      "id": "miss",
-      "start": 235,
-      "count": 4,
-      "fps": 24
-    }
-  ],
-  "facing": "right",
-  "baseline": 250,
-  "hit": "alpha",
-  "durationMs": {
-    "touch.pat": 700,
-    "land": 350
-  },
   "sha256": {
-    "atlas.png": "88979ba6597e96620ee929c07287df4c10818bce7a75dc029d0eac2f574b541f",
+    "atlas.png": "437c3ffa2494faf051d5ef5a04ed7d15f74242b7d997c557d5c9af567cb68e62",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   }
 }

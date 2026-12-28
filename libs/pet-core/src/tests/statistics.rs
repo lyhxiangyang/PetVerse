@@ -1,7 +1,10 @@
 //! Reproducible behaviour evidence. Run with --nocapture for the measured
 //! ranges. Sample at fixed wall times so faster animations get no extra votes.
 use super::motion::{AREA, pet, step};
-use crate::{physics::body, store::Preferences};
+use crate::{
+    physics::{Bounds, body},
+    store::Preferences,
+};
 use std::collections::BTreeSet;
 
 #[test]
@@ -159,11 +162,11 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
             let mut distances = Vec::new();
             // 原始速度（B/s）、解析着地时刻（ms，向上取整）和实际横移（B）。
             for (vx, vy, ms, expected) in [
-                (3., -3., 353, 0.845454545454546),
-                (4., -3., 353, 1.127272727272727),
-                (4., -5., 611, 1.82075263395543),
-                (7., -8., 886, 3.220006486925891),
-                (8., -8., 886, 3.606777464630901),
+                (3., -3., 353, 0.832456108548081),
+                (4., -3., 353, 1.097131477910402),
+                (4., -5., 611, 1.766972487899546),
+                (7., -8., 886, 3.113302363733613),
+                (8., -8., 886, 3.387181584687491),
             ] {
                 p.drag(450., AREA.floor(f64::from(size)));
                 p.release_2d(vx * sign * b, vy * b);
@@ -191,8 +194,20 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
 fn diagonal_speed_ladder_strictly_increases_rise_range_and_airtime() {
     for size in [96, 104] {
         for sign in [-1., 1.] {
-            for y in [AREA.floor(f64::from(size)), 250.] {
+            for (bottom, y) in [
+                (720., AREA.floor(f64::from(size))),
+                (720., 250.),
+                (1_440., 250.),
+                (2_160., 250.),
+            ] {
                 let mut p = pet(5);
+                // 放宽两边，只量无阻的滞空时间和滑程。
+                p.bounds(Bounds {
+                    left: -4_096.,
+                    right: 4_096.,
+                    bottom,
+                    ..AREA
+                });
                 p.preferences(Preferences {
                     size,
                     ..p.profile.prefs
@@ -203,18 +218,22 @@ fn diagonal_speed_ladder_strictly_increases_rise_range_and_airtime() {
                     p.release_2d(sign * speed, -speed);
                     let mut min_y = y;
                     let mut glide = None;
-                    let mut dx = 0.;
+                    let mut path = vec![0.];
                     let mut last_speed = 800.;
                     let mut t = 0;
                     loop {
                         let f = step(&mut p, 1);
                         t += 1;
-                        assert!(t <= 5_000);
+                        assert!(t <= 13_000);
                         let range = sign * (f.x - 450.);
-                        let current = (range - dx) * 1_000.;
-                        assert!((0.0..=last_speed + 1e-8).contains(&current));
+                        let current = (range - path.last().unwrap()) * 1_000.;
+                        assert!(current > 0. && current <= last_speed + 1e-8);
+                        if t > 1 && f.action != 8 {
+                            assert!(last_speed - current < 1., "{speed} pt/s at {t} ms");
+                            assert!(current >= 0.2 * path[1] * 1_000.);
+                        }
                         last_speed = current;
-                        dx = range;
+                        path.push(range);
                         if f.action == 8 {
                             break;
                         }
@@ -224,13 +243,24 @@ fn diagonal_speed_ladder_strictly_increases_rise_range_and_airtime() {
                         }
                     }
                     let rise = y - min_y;
+                    let dx = path[t];
+                    let last_quarter = (dx - path[t * 3 / 4]) / dx;
+                    let last_400 = dx - path[t.saturating_sub(400)];
+                    assert!(last_quarter >= 0.12);
+                    if y == 250. && speed == 640. {
+                        assert!(last_400 > 20.);
+                    }
                     assert!(rise > previous.0 && dx > previous.1 && t > previous.2);
-                    assert!(dx <= 5. * body(f64::from(size)));
+                    if bottom >= 1_440. {
+                        assert!(dx > 5. * body(f64::from(size)));
+                    }
                     previous = (rise, dx, t);
                     if size == 96 && sign > 0. {
                         println!(
-                            "y={y} 甩速 {speed} 展翼 {} ms 上升 {rise:.2} 横移 {dx:.2} 落地 {t} ms",
-                            glide.unwrap()
+                            "底边 {bottom} y={y} 甩速 {speed} 展翼 {} ms 上升 {rise:.2} 横移 {dx:.2} 落地 {t} ms，\
+                             末 25% 横移占比 {:.2}%，末 400 ms 横移 {last_400:.2}",
+                            glide.unwrap(),
+                            last_quarter * 100.
                         );
                     }
                 }

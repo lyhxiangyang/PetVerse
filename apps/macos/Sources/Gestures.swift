@@ -7,6 +7,8 @@ struct PetGesture {
         let doubleClick: TimeInterval
         let movement: CGFloat
 
+        static let synthetic = Limits(doubleClick: 0.5, movement: 6)
+
         @MainActor static func system() -> Self {
             // AppKit's press recognizer defaults to the system double-click
             // movement tolerance, in screen points. A pan alone fires on jitter.
@@ -17,7 +19,7 @@ struct PetGesture {
     }
 
     enum Result: Equatable {
-        case none, touch(PetEvent), chat, drag(CGPoint), release(CGPoint)
+        case none, touch(TouchTicket), chat, drag(CGPoint), release(CGPoint)
     }
 
     private struct Press {
@@ -25,26 +27,33 @@ struct PetGesture {
         let offset: CGPoint
         let limits: Limits
         let isSecond: Bool
-        let touch: PetEvent?
+        var touch: TouchTicket?
         var dragging = false
         var samples = PointerSamples()
     }
 
+    private let discard: (TouchTicket) -> Void
+    init(discard: @escaping (TouchTicket) -> Void = { _ in }) { self.discard = discard }
+
     private var press: Press?
-    private var pending: (deadline: TimeInterval, touch: PetEvent?)?
+    private var pending: (deadline: TimeInterval, touch: TouchTicket?)?
     var deadline: TimeInterval? { pending?.deadline }
-    var pendingTouch: PetEvent? { pending?.touch }
+    var pendingTouch: TouchTicket? { pending?.touch }
     var isDown: Bool { press != nil }
     var dragging: Bool { press?.dragging == true }
 
     mutating func down(at point: CGPoint, origin: CGPoint, time: TimeInterval,
-                       clickCount: Int, limits: Limits, touch: PetEvent? = .pat) -> Result {
+                       clickCount: Int, limits: Limits, touch: TouchTicket? = nil) -> Result {
         // clickCount accounts for both the system's timing and spatial slop.
         let second = clickCount >= 2 && deadline.map { time < $0 } == true
         let settle: Result = second ? .none : pendingTouch.map(Result.touch) ?? .none
+        if second {
+            pendingTouch.map(discard)
+            touch.map(discard)
+        }
         pending = nil
         var next = Press(point: point, offset: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
-                         limits: limits, isSecond: second, touch: touch)
+                         limits: limits, isSecond: second, touch: second ? nil : touch)
         next.samples.add(point, time)
         press = next
         return settle
@@ -54,6 +63,8 @@ struct PetGesture {
         guard var held = press else { return .none }
         held.samples.add(point, time)
         if hypot(point.x - held.point.x, point.y - held.point.y) > held.limits.movement {
+            held.touch.map(discard)
+            held.touch = nil
             held.dragging = true
         }
         press = held
@@ -69,7 +80,7 @@ struct PetGesture {
             return .release(held.samples.velocity)
         }
         if held.isSecond { return .chat }
-        guard time.isFinite else { return .none }
+        guard time.isFinite else { held.touch.map(discard); return .none }
         pending = (time + held.limits.doubleClick, held.touch)
         return .none
     }
@@ -86,6 +97,8 @@ struct PetGesture {
 
     mutating func cancel() -> Bool {
         defer {
+            press?.touch.map(discard)
+            pendingTouch.map(discard)
             press = nil
             pending = nil
         }

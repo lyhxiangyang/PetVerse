@@ -4,21 +4,20 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
-#include <optional>
+#include <utility>
 
 namespace pv {
 
 enum class Command : int {
     Pat = 1, Walk, Sit, Stand, Pause, Resume, Small, Large, Reduce, Normal, Open, Close, Find,
     Hover = 14, Leave, Run,
-    HighFive = 21, Wash, Yawn, Roll, Flutter, Sneeze,
-    Face = 28, Belly, Wings, Paws,
     // Native panel and tray commands must never overlap public core events.
     Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke
 };
 
 constexpr int id(Command command) { return static_cast<int>(command); }
-constexpr bool performance(Command code) { return code >= Command::HighFive && code <= Command::Sneeze; }
+constexpr unsigned performanceBase = 1000;
+using Ticket = std::uint64_t;
 
 // Only a single monitor's work area is sent to the core at a time. Both the
 // absolute origin (which may be negative) and the pointer use this same scale.
@@ -164,24 +163,30 @@ class Gesture {
     Point origin_{};
     Time began_ = 0;
     Limits limits_{};
-    std::optional<Command> touch_;
+    Ticket touch_ = 0;
 
 public:
     bool held() const { return held_; }
     bool dragging() const { return dragging_; }
+    bool second() const { return second_; }
     bool waiting() const { return waiting_; }
-    void cancel() { *this = {}; }
+    Ticket ticket() const { return touch_; }
+    Ticket take() { return std::exchange(touch_, 0); }
+    Ticket cancel() {
+        const auto previous = take();
+        *this = {};
+        return previous;
+    }
 
     // There is no CS_DBLCLKS dependency. The second press reserves the first
     // click, but only its release opens chat. Dragging cancels the whole pair.
-    std::optional<Command> down(Point p, Time now, Limits limits,
-                                std::optional<Command> touch = Command::Pat) {
+    Ticket down(Point p, Time now, Limits limits, Ticket touch) {
         second_ = waiting_ && now - began_ <= limits_.doubleMs &&
                   std::abs(p.x - origin_.x) <= limits_.doubleX &&
                   std::abs(p.y - origin_.y) <= limits_.doubleY;
         // 先取出上次独立单击的分区。下一次按下可能发生在计时器消息之前。
-        const auto previous = waiting_ && !second_ ? touch_ : std::nullopt;
-        touch_ = touch;
+        const auto previous = waiting_ && !second_ ? touch_ : 0;
+        touch_ = second_ ? 0 : touch;
         waiting_ = false;
         held_ = true;
         dragging_ = false;
@@ -212,10 +217,10 @@ public:
         const auto age = now - began_;
         return age <= limits_.doubleMs ? limits_.doubleMs - age + 1 : 0;
     }
-    std::optional<Command> flush(Time now) {
-        if (!waiting_ || delay(now)) return std::nullopt;
+    Ticket flush(Time now) {
+        if (!waiting_ || delay(now)) return 0;
         waiting_ = false;
-        return touch_;
+        return take();
     }
 };
 

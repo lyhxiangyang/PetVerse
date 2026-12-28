@@ -25,10 +25,6 @@ impl Bounds {
 }
 
 const SPREAD_MS: u64 = 167;
-// 追扑的前三格蓄力完成后，飞行时钟从零开始。
-pub(crate) const MISS_MS: u64 = 417;
-pub(crate) const LEDGE_MS: u64 = 500;
-
 /// Round forward to a tick. A fractional display origin can turn an exact
 /// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
 pub(crate) fn crossing_ms(seconds: f64) -> u64 {
@@ -52,66 +48,10 @@ pub(crate) fn body(size: f64) -> f64 {
     size * 5. / 6.
 }
 
-// 在前后各五分之一的时间加速、减速，追跑、前扑与越窗共用。
-pub(crate) fn ease(t: f64) -> f64 {
-    if t < 0.2 {
-        t * t / 0.32
-    } else if t < 0.8 {
-        (t - 0.1) / 0.8
-    } else {
-        1. - (1. - t).powi(2) / 0.32
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 enum Path {
     Drop { body: f64, vx: f64, glide: bool },
     Toss(Toss),
-    Leap(Leap),
-}
-
-// 越窗后坐标固定在屏幕上。离地后 250ms 达峰，500ms 穿过原窗沿的高度，
-// 不在原高度收脚。交点只在起跳和窗口快照变动时求一次。
-#[derive(Clone, Copy, Debug)]
-struct Leap {
-    dx: f64,
-    rise: f64,
-    glide: f64,
-}
-
-impl Leap {
-    fn dy(self, t: f64) -> f64 {
-        if t >= 0.5 {
-            return (t - 0.5) * self.glide;
-        }
-        let u = (4. * t - 1.).abs();
-        let height = self.rise * (1. - u).powi(2) * (1. + 2. * u);
-        if t < 0.25 {
-            -height
-        } else {
-            // 下降末段保留滑翔初速，极低净空下限制末端斜率，保持单调。
-            -height - (0.25 * self.glide).min(2. * self.rise) * u * u * (1. - u)
-        }
-    }
-
-    fn descent(self, dy: f64) -> Option<f64> {
-        if dy < -self.rise {
-            return None;
-        }
-        if dy >= 0. {
-            return Some(0.5 + dy / self.glide);
-        }
-        let (mut lo, mut hi) = (0.25, 0.5);
-        for _ in 0..42 {
-            let t = (lo + hi) / 2.;
-            if self.dy(t) < dy {
-                lo = t;
-            } else {
-                hi = t;
-            }
-        }
-        Some(hi)
-    }
 }
 
 // 甩出后以身位、秒计算。纵向按展翼时刻分段，窗沿求交和画面使用同一条曲线。
@@ -121,7 +61,14 @@ struct Toss {
     vx: f64,
     vy: f64,
     spread: f64,
-    reach: f64,
+    edge: f64,
+    drift: Drift,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Drift {
+    Glide,
+    Brake { reach: f64 },
 }
 
 impl Toss {
@@ -185,30 +132,48 @@ impl Toss {
         Some(self.spread + elapsed)
     }
 
-    // 前半程保持初速，之后平顺刹停在本次甩动的最大距离。屏幕宽度不改变出手速度。
     fn dx(self, t: f64) -> f64 {
-        if self.reach == 0. {
+        let d = self.vx * t;
+        let Drift::Brake { reach } = self.drift else {
+            // 斜上甩只看出手速度和已飞时间。瞬时速度为初速的
+            // 0.2 + 0.8 / (1 + (d / 4.25)²)^(3/2)，平滑降至 20%，不提前刹停。
+            return d * (0.2 + 0.8 / (1. + (d / 4.25).powi(2)).sqrt());
+        };
+        // 平甩和下甩保留前半程匀速、后半程减速至停的原曲线。
+        if reach == 0. {
             return 0.;
         }
-        let travel = self.vx.abs() * t;
-        let coast = 0.5 * self.reach;
-        if travel <= coast {
-            return self.vx * t;
+        if d.abs() <= 0.5 * reach {
+            return d;
         }
-        let left = (1.5 * self.reach - travel).max(0.);
-        self.vx.signum() * (self.reach - 0.5 * (left / self.reach) * left)
+        let left = (1.5 * reach - d.abs()).max(0.);
+        self.vx.signum() * (reach - 0.5 * (left / reach) * left)
     }
 
-    fn wall_time(self, distance: f64) -> Option<f64> {
-        if self.vx == 0. || distance > self.reach {
+    fn wall_time(self, x: f64, end: f64) -> Option<f64> {
+        let distance = (self.edge - x).abs() / self.body;
+        if self.vx == 0. || distance > self.dx(end).abs() {
             return None;
         }
-        let travel = if distance <= 0.5 * self.reach {
-            distance
-        } else {
-            1.5 * self.reach - (2. * self.reach * (self.reach - distance)).sqrt()
-        };
-        Some(travel / self.vx.abs())
+        if let Drift::Brake { reach } = self.drift {
+            let travel = if distance <= 0.5 * reach {
+                distance
+            } else {
+                1.5 * reach - (2. * reach * (reach - distance)).sqrt()
+            };
+            return Some(travel / self.vx.abs());
+        }
+        // 只在出手时求一次滑翔曲线的交点，保留亚毫秒精度与窗沿比较。
+        let (mut lo, mut hi) = (0., end);
+        for _ in 0..64 {
+            let t = (lo + hi) / 2.;
+            if self.dx(t).abs() < distance {
+                lo = t;
+            } else {
+                hi = t;
+            }
+        }
+        Some(hi)
     }
 }
 
@@ -225,39 +190,8 @@ pub(crate) struct Flight {
 }
 
 impl Flight {
-    /// 只缩短尚未飞完的部分，保持当前点、垂直速度和下落时间。
-    pub fn brake_leap(&mut self, age: u64, x: f64, room: f64) -> bool {
-        let Path::Leap(leap) = &mut self.path else {
-            return false;
-        };
-        let progress = ease((age as f64 / LEDGE_MS as f64).min(1.));
-        if leap.dx.abs() * (1. - progress) <= room + 1e-8 {
-            return false;
-        }
-        leap.dx = leap.dx.signum() * room / (1. - progress);
-        self.start.0 = x - leap.dx * progress;
-        true
-    }
-
-    pub fn leap(start: (f64, f64), body: f64, floor: f64, dx: f64, rise: f64) -> Self {
-        let leap = Leap {
-            dx,
-            rise,
-            glide: 2.4 * body,
-        };
-        let end = leap.descent(floor - start.1).unwrap_or_default();
-        Self {
-            start,
-            manual: false,
-            end,
-            duration_ms: crossing_ms(end),
-            wall: None,
-            path: Path::Leap(leap),
-        }
-    }
-
-    pub fn is_leap(self) -> bool {
-        matches!(self.path, Path::Leap(_))
+    pub fn rising(self) -> bool {
+        matches!(self.path, Path::Toss(t) if t.vy < 0.)
     }
 
     /// The original horizontal release and straight, feathered descent.
@@ -283,8 +217,14 @@ impl Flight {
         let body = body(size);
         let height = (area.floor(size) - y) / body;
         let (vx, vy) = Toss::velocity(vx, vy, body);
-        let u = vx.abs() / 10.;
-        let reach = 5. * (u + 0.5 * u * (1. - u));
+        let drift = if vy < 0. {
+            Drift::Glide
+        } else {
+            let u = vx.abs() / 10.;
+            Drift::Brake {
+                reach: 5. * (u + 0.5 * u * (1. - u)),
+            }
+        };
         // 上方空间不够就降低起跳速度，避免在天花板平移。
         let vy = vy.max(-(2. * Toss::GRAVITY * (y - area.top) / body).sqrt());
         let spread = if vy < 0. {
@@ -299,15 +239,15 @@ impl Flight {
             vx: 0.8 * vx,
             vy,
             spread,
-            reach,
+            drift,
+            edge: if vx < 0. { area.left } else { area.end(size) },
         };
         let mut end = toss.descent(height).unwrap_or_default();
-        let edge = if vx < 0. { area.left } else { area.end(size) };
         let mut wall = None;
-        if let Some(t) = toss.wall_time((edge - x).abs() / body).filter(|&t| t < end) {
+        if let Some(t) = toss.wall_time(x, end).filter(|&t| t < end) {
             // 下降时若连一步的余高都没有，就沿边保持原来的垂直速度直到落地。
             if vy + Toss::GRAVITY * t < 0. || height - toss.dy(t) >= 0.5 {
-                wall = Some(edge);
+                wall = Some(toss.edge);
                 end = t;
             }
         }
@@ -323,7 +263,6 @@ impl Flight {
 
     pub fn glide_at(self) -> u64 {
         match self.path {
-            Path::Leap(_) => MISS_MS + SPREAD_MS,
             Path::Drop { glide: true, .. } => SPREAD_MS,
             Path::Toss(toss) if toss.spread.is_finite() => crossing_ms(toss.spread),
             _ => u64::MAX,
@@ -332,7 +271,6 @@ impl Flight {
 
     pub fn horizontal(self) -> f64 {
         match self.path {
-            Path::Leap(leap) => leap.dx * 2.,
             Path::Drop { vx, .. } => vx,
             Path::Toss(toss) => toss.vx * toss.body,
         }
@@ -343,7 +281,6 @@ impl Flight {
     pub fn descent(self, y: f64) -> Option<f64> {
         let height = y - self.start.1;
         let t = match self.path {
-            Path::Leap(leap) => leap.descent(height)?,
             Path::Drop { body, glide, .. } => drop_time(height / body, glide),
             Path::Toss(toss) => toss.descent(height / toss.body)?,
         };
@@ -357,7 +294,6 @@ impl Flight {
 
     pub fn at(self, seconds: f64) -> (f64, f64) {
         let (dx, dy) = match self.path {
-            Path::Leap(leap) => (leap.dx * ease((seconds * 2.).min(1.)), leap.dy(seconds)),
             Path::Drop { body, vx, glide } => {
                 let drift = seconds.min(0.25);
                 let t = if glide {
@@ -370,7 +306,16 @@ impl Flight {
                     body * (10. * t * t + 2.4 * (seconds - t)),
                 )
             }
-            Path::Toss(toss) => (toss.body * toss.dx(seconds), toss.body * toss.dy(seconds)),
+            Path::Toss(toss) => {
+                // 贴墙落地时纵向时钟继续，窗沿取样与画面都停在同一侧边。
+                let x = self.start.0 + toss.body * toss.dx(seconds);
+                let x = if toss.vx < 0. {
+                    x.max(toss.edge)
+                } else {
+                    x.min(toss.edge)
+                };
+                return (x, self.start.1 + toss.body * toss.dy(seconds));
+            }
         };
         (self.start.0 + dx, self.start.1 + dy)
     }
@@ -446,28 +391,139 @@ impl Trip {
     }
 }
 
+/// A descent consists of a first grip, zero or more middle steps, and
+/// up to two braking steps. A complete middle cycle is skipped arithmetically,
+/// so neither long drops nor late wakeups require a per-step replay.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Climb {
     y: f64,
+    floor: f64,
     stride: f64,
+    steps: u64,
     pub duration_ms: u64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ClimbPhase {
+    pub step: u64,
+    pub hold_left: u64,
+    pub sliding: u64,
+    pub slide_ms: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Step {
+    hold: u64,
+    slide: u64,
+}
+
+impl Step {
+    const fn duration(self) -> u64 {
+        self.hold + self.slide
+    }
+
+    fn phase(self, step: u64, age: u64) -> ClimbPhase {
+        ClimbPhase {
+            step,
+            hold_left: self.hold.saturating_sub(age),
+            sliding: age.saturating_sub(self.hold),
+            slide_ms: self.slide,
+        }
+    }
+}
+
+const FIRST: Step = Step {
+    hold: 200,
+    slide: 220,
+};
+const MIDDLE: [Step; 4] = [
+    Step {
+        hold: 55,
+        slide: 205,
+    },
+    Step {
+        hold: 40,
+        slide: 190,
+    },
+    Step {
+        hold: 55,
+        slide: 205,
+    },
+    Step {
+        hold: 175,
+        slide: 225,
+    },
+];
+const CYCLE_MS: u64 =
+    MIDDLE[0].duration() + MIDDLE[1].duration() + MIDDLE[2].duration() + MIDDLE[3].duration();
+const BRAKE: Step = Step {
+    hold: 70,
+    slide: 230,
+};
+const LAST: Step = Step {
+    hold: 110,
+    slide: 290,
+};
+
 impl Climb {
     pub fn new(y: f64, floor: f64, body: f64) -> Self {
-        let steps = ((floor - y) / (0.5 * body)).ceil().max(1.);
+        let steps = ((floor - y) / (0.5 * body)).ceil().max(1.) as u64;
+        let brake = u64::from(steps >= 4);
+        let last = u64::from(steps >= 2);
+        let middle = steps - 1 - brake - last;
+        let cycles = middle / MIDDLE.len() as u64;
+        let extra = middle % MIDDLE.len() as u64;
+        let duration_ms = FIRST.duration()
+            + cycles * CYCLE_MS
+            + MIDDLE[..extra as usize]
+                .iter()
+                .map(|s| s.duration())
+                .sum::<u64>()
+            + brake * BRAKE.duration()
+            + last * LAST.duration();
         Self {
             y,
-            stride: (floor - y) / steps,
-            duration_ms: (steps as u64 * 1_000).div_ceil(3),
+            floor,
+            stride: (floor - y) / steps as f64,
+            steps,
+            duration_ms,
         }
     }
 
+    /// The same half-open phase drives placement and frame selection.
+    pub fn phase(self, ms: u64) -> ClimbPhase {
+        let ms = ms.min(self.duration_ms - 1);
+        if ms < FIRST.duration() {
+            return FIRST.phase(0, ms);
+        }
+        let last_at = self.duration_ms - LAST.duration();
+        if ms >= last_at {
+            return LAST.phase(self.steps - 1, ms - last_at);
+        }
+        if self.steps >= 4 && ms >= last_at - BRAKE.duration() {
+            return BRAKE.phase(self.steps - 2, ms - (last_at - BRAKE.duration()));
+        }
+        let middle_ms = ms - FIRST.duration();
+        let first_index = 1 + middle_ms / CYCLE_MS * MIDDLE.len() as u64;
+        let mut local = middle_ms % CYCLE_MS;
+        for (i, beat) in MIDDLE.iter().enumerate() {
+            if local < beat.duration() {
+                return beat.phase(first_index + i as u64, local);
+            }
+            local -= beat.duration();
+        }
+        unreachable!("remainder is shorter than one middle cycle")
+    }
+
     pub fn position(self, ms: u64) -> f64 {
-        // Four frames per paw at 12 fps. Grip for the first frame, then
-        // ease down one equal stride over the next three.
-        let beats = ms as f64 * 3. / 1_000.;
-        let u = ((beats.fract() - 0.25) / 0.75).max(0.);
-        self.y + self.stride * (beats.floor() + u * u * (3. - 2. * u))
+        if ms >= self.duration_ms {
+            return self.floor;
+        }
+        let phase = self.phase(ms);
+        let u = phase.sliding as f64 / phase.slide_ms as f64;
+        // Accelerate on release, then spend longer braking into a firm grip.
+        let w = u * (1.35 - 0.35 * u);
+        let progress = w * w * (3. - 2. * w);
+        self.y + self.stride * (phase.step as f64 + progress)
     }
 }

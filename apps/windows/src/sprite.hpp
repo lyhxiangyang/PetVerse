@@ -18,30 +18,6 @@ struct Pixel {
 };
 static_assert(sizeof(Pixel) == 4, "Expected BGRA8");
 
-constexpr int cell = 256;
-constexpr int columns = 8;
-constexpr int rows = 29;
-constexpr unsigned physicalTiles = rows * columns;
-constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
-                            103, 111, 119, 127, 135, 151, 163, 175, 187, 199, 211, 223};
-constexpr unsigned actionCount = std::size(starts) - 1;
-constexpr unsigned actionTiles = starts[actionCount];
-constexpr unsigned transitionTiles = 16;
-constexpr unsigned tileCount = actionTiles + transitionTiles;
-static_assert(actionCount == 26 && actionTiles == 223 && tileCount == 239 && physicalTiles == 232);
-
-inline bool transition(unsigned tile) {
-    return tile >= actionTiles && tile < tileCount;
-}
-
-// action 决定行为，tile 和 facing_left 决定当下显示和命中。
-// 过渡有明确的下一帧时限，减弱动效时只能使用本动作原画。
-inline bool validPose(const PvFrame& f) {
-    if (!f.action || f.action > actionCount || f.facing_left > 1) return false;
-    if (transition(f.tile)) return !f.reduced && f.next_ms != 0;
-    return f.tile >= starts[f.action - 1] && f.tile < starts[f.action];
-}
-
 // 每个物理格只保存一次。逐行去掉全透明的两端，保留中间所有半透明像素，
 // 让绘制、镜像和命中共用同一张预乘色位图。stride 的单位为像素，可为负数。
 struct Strip {
@@ -49,10 +25,11 @@ struct Strip {
 };
 
 struct Tile {
-    std::array<Strip, cell> strips{};
+    std::vector<Strip> strips;
     std::vector<Pixel> pixels;
 
-    void decode(const Pixel* source, std::ptrdiff_t stride) {
+    void decode(const Pixel* source, std::ptrdiff_t stride, int cell) {
+        strips.resize(cell);
         int count = 0;
         for (int y = 0; y < cell; ++y) {
             const auto* line = source + y * stride;
@@ -72,22 +49,37 @@ struct Tile {
 };
 
 class Atlas {
-    std::vector<Tile> cells_ = std::vector<Tile>(physicalTiles);
+    std::vector<Tile> cells_;
 
 public:
-    void decode(const Pixel* source, std::ptrdiff_t stride) {
-        if (!source || std::abs(stride) < columns * cell) throw std::runtime_error("atlas stride");
-        for (unsigned i = 0; i < physicalTiles; ++i) {
+    template<class Used>
+    void decode(const Pixel* source, std::ptrdiff_t stride, const PvPackInfo& info, Used used) {
+        const auto cell = static_cast<int>(info.cell);
+        const auto columns = info.columns;
+        if (!source || !columns || !info.rows || cell < 16 || cell > 512 ||
+            std::uint64_t(columns) * info.rows != info.physical_count ||
+            std::uint64_t(info.physical_count) * cell * cell > PV_PACK_MAX_PIXELS ||
+            std::abs(stride) < std::int64_t(columns) * cell) throw std::runtime_error("atlas geometry");
+        std::vector<Tile> cells(info.physical_count);
+        for (unsigned i = 0; i < info.physical_count; ++i) {
+            if (!used(i)) continue;
             const auto* row = source + (i / columns) * cell * stride;
-            cells_[i].decode(row + (i % columns) * cell, stride);
+            cells[i].decode(row + (i % columns) * cell, stride, cell);
+            const auto& pixels = cells[i].pixels;
+            if (std::none_of(pixels.begin(), pixels.end(), [](Pixel p) { return p.a >= 8; }))
+                throw std::runtime_error("invisible referenced atlas tile");
         }
+        cells_.swap(cells);
     }
-    const Tile& operator[](unsigned logical) const {
-        return cells_.at(pv_physical_tile(logical));
+    const Tile& operator[](unsigned physical) const {
+        const auto& tile = cells_.at(physical);
+        if (tile.strips.empty()) throw std::runtime_error("unused atlas tile");
+        return tile;
     }
     std::size_t bytes() const {
         auto n = cells_.capacity() * sizeof(Tile);
-        for (const auto& tile : cells_) n += tile.pixels.capacity() * sizeof(Pixel);
+        for (const auto& tile : cells_)
+            n += tile.pixels.capacity() * sizeof(Pixel) + tile.strips.capacity() * sizeof(Strip);
         return n;
     }
 };
@@ -99,6 +91,8 @@ inline void rasterize(const Atlas& atlas, unsigned tile, Pixel* dest, int size, 
                       bool pressed) {
     if (!dest || size < 8 || size > 2048) throw std::runtime_error("sprite size");
     const auto& src = atlas[tile];
+    const int cell = static_cast<int>(src.strips.size());
+    const auto area = std::int64_t(cell) * cell;
     const int inset = pressed ? std::max(1, size / 36) : 0;
     const int height = size - inset;
     std::fill_n(dest, inset * size, Pixel{});
@@ -106,22 +100,22 @@ inline void rasterize(const Atlas& atlas, unsigned tile, Pixel* dest, int size, 
         const int top = y * cell, bottom = top + cell;
         for (int x = 0; x < size; ++x) {
             const int start = x * cell, end = start + cell;
-            int b = 0, g = 0, r = 0, a = 0;
+            std::int64_t b = 0, g = 0, r = 0, a = 0;
             for (int j = top / height; j * height < bottom; ++j) {
                 const int dy = std::min(bottom, (j + 1) * height) - std::max(top, j * height);
                 const auto& strip = src.strips[j];
                 for (int i = std::max(strip.begin, start / size); i < strip.end && i * size < end; ++i) {
                     const int dx = std::min(end, (i + 1) * size) - std::max(start, i * size);
                     const auto pixel = src.pixels[strip.offset + i - strip.begin];
-                    const int weight = dx * dy;
+                    const auto weight = std::int64_t(dx) * dy;
                     b += pixel.b * weight;
                     g += pixel.g * weight;
                     r += pixel.r * weight;
                     a += pixel.a * weight;
                 }
             }
-            const auto avg = [](int value) {
-                return static_cast<std::uint8_t>((value + cell * cell / 2) / (cell * cell));
+            const auto avg = [area](std::int64_t value) {
+                return static_cast<std::uint8_t>((value + area / 2) / area);
             };
             const Pixel output{avg(b), avg(g), avg(r), avg(a)};
             dest[(y + inset) * size + (left ? size - 1 - x : x)] =

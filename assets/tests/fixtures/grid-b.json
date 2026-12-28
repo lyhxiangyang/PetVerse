@@ -1,0 +1,141 @@
+{
+  "schema": 3,
+  "id": "test.grid",
+  "version": "1.1.0",
+  "displayName": "校验",
+  "defaultName": "校验",
+  "cell": 128,
+  "columns": 3,
+  "rows": 3,
+  "baseline": 112,
+  "facing": "right",
+  "hit": "alpha",
+  "sha256": {
+    "atlas.png": "196bbf997689c8af2e0c1a1318a04c8dc8c9e24f9156d6ef3b69dc6e660cffd5",
+    "portrait.png": "27148c269e6f3bce7455954156436f6d7cedb946b2d5eca17396c8d2fada2a14"
+  },
+  "actions": [
+    {
+      "id": "sit",
+      "frames": [
+        0,
+        2
+      ],
+      "fps": 4,
+      "loop": true,
+      "zones": "front"
+    },
+    {
+      "id": "blink",
+      "frames": [
+        4,
+        1,
+        5,
+        0
+      ],
+      "ms": [
+        60,
+        120,
+        140,
+        80
+      ],
+      "reduced": 5
+    },
+    {
+      "id": "tap",
+      "frames": [
+        3,
+        2,
+        3,
+        0
+      ],
+      "fps": 8,
+      "reduced": 3
+    },
+    {
+      "id": "flash",
+      "frames": [
+        6,
+        1,
+        8,
+        6
+      ],
+      "ms": [
+        70,
+        130,
+        90,
+        110
+      ],
+      "reduced": 8
+    },
+    {
+      "id": "hold",
+      "frames": [
+        7
+      ],
+      "fps": 4,
+      "loop": true
+    }
+  ],
+  "events": {
+    "pose.sit": "sit",
+    "touch.pat": "tap",
+    "touch.face": "flash",
+    "hover.greet": "tap",
+    "air.glide": "blink",
+    "custom.flash": "flash",
+    "drag.hold": "hold"
+  },
+  "zones": {
+    "front": [
+      {
+        "event": "touch.face",
+        "rect": [
+          0.22,
+          0.28,
+          0.62,
+          0.54
+        ]
+      },
+      {
+        "event": "custom.flash",
+        "rect": [
+          0.24,
+          0.64,
+          0.4,
+          0.8
+        ]
+      }
+    ]
+  },
+  "manual": [
+    {
+      "label": "闪烁",
+      "clip": "blink"
+    },
+    {
+      "label": "变色",
+      "event": "custom.flash"
+    }
+  ],
+  "autonomy": [
+    {
+      "clip": "tap",
+      "base": 12,
+      "energyDelta": -3
+    },
+    {
+      "event": "custom.flash",
+      "base": 10
+    }
+  ],
+  "welcome": "测试",
+  "replies": {
+    "greet": [
+      {
+        "text": "{name}扩展",
+        "event": "custom.flash"
+      }
+    ]
+  }
+}

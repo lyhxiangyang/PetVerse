@@ -17,13 +17,11 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-TRANSITIONS = [
-    {"id": "settle", "start": 223, "count": 4, "fps": 24},
-    {"id": "turn", "start": 227, "count": 4, "fps": 24},
-    {"id": "stalk", "start": 231, "count": 4, "fps": 24},
-    {"id": "miss", "start": 235, "count": 4, "fps": 24},
-]
-TRANSITION_COUNTS = {"0.4.0": 0, "0.4.1": 8, "0.5.0": 16}
+CURRENT = ("0.6.0", "7")
+# Existing managed bundles are identified by their own saved version and digest.
+# Do not launch old executables or require their assets to match today's layout.
+MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
+                   ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -141,48 +139,40 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
         raise PreviewError(f"应用标识不匹配：期望 {BUNDLE_ID}，实际 {info.get('CFBundleIdentifier')!r}")
     if info.get("CFBundlePackageType") != "APPL" or info.get("CFBundleExecutable") != EXECUTABLE:
         raise PreviewError("Info.plist 缺少有效的 APPL 或 PetVerse 可执行声明。")
+    if (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion")) != CURRENT:
+        raise PreviewError("候选应用必须是 PetVerse 0.6.0（构建 7），禁止自动降级。")
     for rel in REQUIRED_FILES:
         item = source / rel
         if item.is_symlink() or not item.is_file() or item.stat().st_size == 0:
             raise PreviewError(f"缺少或损坏必要运行文件：{rel}")
     if not os.access(source / "Contents" / "MacOS" / EXECUTABLE, os.X_OK):
         raise PreviewError("主程序缺少可执行权限。")
-    starmoon = source / "Contents" / "Resources" / "starmoon"
-    try:
-        manifest = json.loads((starmoon / "manifest.json").read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise PreviewError(f"正式素材 manifest.json 无效：{exc}") from exc
-    if not isinstance(manifest, dict):
-        raise PreviewError("正式素材 manifest.json 顶层必须是字典。")
-    sha_map = manifest.get("sha256")
-    if manifest.get("id") != "H.starmoon" or not isinstance(manifest.get("actions"), list) or not isinstance(sha_map, dict):
-        raise PreviewError("正式素材 manifest.json 不符合 H.starmoon 规范。")
-    version = info.get("CFBundleShortVersionString")
-    if version in TRANSITION_COUNTS:
-        # 只校验源包。升级时仍用原受管摘要识别目标，不要求旧应用含有新素材。
-        count = TRANSITION_COUNTS[version]
-        physical = 216 + count
-        expected = list(range(physical))
-        expected.insert(46, 0)
-        for tile in range(150, 211, 12):
-            expected.insert(tile, 94)
-        cells = manifest.get("cellMap")
-        if (manifest.get("version") != version or manifest.get("schema") != 2
-                or manifest.get("rows") != physical // 8 or manifest.get("columns") != 8
-                or cells != expected or any(type(cell) is not int for cell in cells)):
-            extra = f"和 {count} 个过渡格" if count else ""
-            raise PreviewError(f"{version} 需要 223 个动作格{extra}按顺序映射到 {physical} 个物理格。")
-        if count and manifest.get("transitions") != TRANSITIONS[:count // 4]:
-            raise PreviewError(f"{version} 需要按顺序列出全部 {count} 个过渡格的定义。")
-    for fname in ("atlas.png", "portrait.png"):
-        if not sha_map.get(fname) or _sha256(starmoon / fname) != sha_map[fname]:
-            raise PreviewError(f"正式素材 {fname} 校验失败。")
-    if assets_dir is not None and assets_dir.is_dir():
-        for fname in ASSET_FILES:
-            ref = assets_dir / fname
-            if not ref.is_file() or _sha256(starmoon / fname) != _sha256(ref):
-                raise PreviewError(f"应用包素材 {fname} 与正式素材不一致。")
     meta = inspect_bundle(source, info)
+    resources = source / "Contents" / "Resources"
+    starmoon = resources / "starmoon"
+    if ({entry.name for entry in resources.iterdir()} != {"PetVerse.icns", "starmoon"} or
+            {entry.name for entry in starmoon.iterdir()} != set(ASSET_FILES)):
+        raise PreviewError("应用包包含不属于正式版本的资源。")
+    # Pin all three files to the project build inputs. Rust checks the schema
+    # and references, and the native loader decodes the same verified PNG bytes.
+    if assets_dir is None:
+        assets_dir = Path(__file__).resolve().parents[2] / "assets" / "starmoon"
+    for fname in ASSET_FILES:
+        ref = assets_dir / fname
+        if ref.is_symlink() or not ref.is_file() or _sha256(starmoon / fname) != _sha256(ref):
+            raise PreviewError(f"应用包素材 {fname} 与正式素材不一致。")
+    try:
+        manifest = json.loads((starmoon / "manifest.json").read_bytes())
+    except (UnicodeError, ValueError) as exc:
+        raise PreviewError("正式素材 manifest.json 无效。") from exc
+    if (not isinstance(manifest, dict) or manifest.get("schema") != 3 or
+            manifest.get("id") != "H.starmoon" or manifest.get("version") != CURRENT[0] or
+            [manifest.get(k) for k in ("cell", "columns", "rows", "baseline")] != [256, 11, 19, 250]):
+        raise PreviewError("需要 0.6.0 正式星月素材。")
+    hashes = manifest.get("sha256")
+    for fname in ("atlas.png", "portrait.png"):
+        if not isinstance(hashes, dict) or hashes.get(fname) != _sha256(starmoon / fname):
+            raise PreviewError(f"正式素材 {fname} 校验失败。")
     verifiers.verify_signature(source)
     verifiers.run_self_test(source)
     return meta
@@ -208,22 +198,21 @@ def default_run_self_test(app_path: Path) -> None:
         report = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else None
         if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
-        version = _read_plist(app_path).get("CFBundleShortVersionString")
-        if version in TRANSITION_COUNTS:
-            count = TRANSITION_COUNTS[version]
-            if (report.get("atlas_frames") != 223 or report.get("physical_tiles") != 216 + count
-                    or count and (report.get("transition_tiles") != count
-                                  or report.get("transition_seen") != list(range(223, 223 + count)))):
-                raise PreviewError(f"隔离自测未确认 223 个动作格、{count} 个实际播放的过渡格和 {216 + count} 个物理格。")
-        if version == "0.5.0":
-            for key, minimum in (("tease_far_dx_pt", 128), ("tease_run_dx_pt", 48)):
-                value = report.get(key)
-                if type(value) not in (int, float) or not math.isfinite(value) or value < minimum:
-                    raise PreviewError(f"追玩位移未通过隔离自测，{key} 应至少为 {minimum} 点。")
-            for key, minimum in (("tease_miss_floor", 4), ("tease_miss_ledge", 2)):
-                value = report.get(key)
-                if type(value) is not int or value < minimum:
-                    raise PreviewError(f"踏空未通过隔离自测，{key} 应至少通过 {minimum} 次。")
+        if (report.get("actions") != [*range(1, 20), *range(21, 27)] or
+                report.get("atlas_frames") != 207 or report.get("physical_tiles") != 209 or
+                report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(207, 215))):
+            raise PreviewError("隔离自测未确认 207 个动作格、8 个实际播放的过渡格和 209 个物理格。")
+        for key, expected in (("pointer_delay_ms", 0), ("hover_gate_ms", 200), ("hover_invite_ms", 1200),
+                              ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
+            if type(report.get(key)) is not int or report[key] != expected:
+                raise PreviewError(f"隔离自测的 {key} 不符合预期。")
+        for key, bounds in (("glide_tail_pt", [(35.7, 35.8)] * 2 + [(38.6, 38.7)] * 2),
+                            ("glide_last_quarter", [(0.12, 0.26)] * 4)):
+            values = report.get(key)
+            if (not isinstance(values, list) or len(values) != 4 or
+                    any(type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi
+                        for v, (lo, hi) in zip(values, bounds))):
+                raise PreviewError(f"隔离自测的 {key} 不符合两档双向滑翔预期。")
 
 
 def default_is_app_running(target_app: Path) -> bool:
@@ -266,7 +255,8 @@ def _load_state(state_file: Path) -> Optional[dict]:
     if not state_file.is_file():
         raise PreviewError(f"受管状态文件无效：{state_file}")
     data = json.loads(state_file.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("managed_by") != "petverse-macos-preview":
+    if (not isinstance(data, dict) or data.get("managed_by") != "petverse-macos-preview" or
+            data.get("schema") != 1 or data.get("bundle_id") != BUNDLE_ID):
         raise PreviewError("受管状态文件标识无效。")
     return data
 
@@ -364,17 +354,27 @@ def install_preview(
             _save_state(state_file, doc(rec(cur_meta, installed_at=now, adopted=True), None))
             return InstallResult("adopted", f"现有应用与已验包完全一致，已登记纳入管理（未改动文件）：{dst}", dst, cur_meta.short_version, cur_meta.digest)
 
-        if (state.get("current") or {}).get("digest") != cur_meta.digest:
+        current = state.get("current")
+        if (not isinstance(current, dict) or current.get("digest") != cur_meta.digest or
+                current.get("short_version") != cur_meta.short_version or
+                current.get("bundle_version") != cur_meta.bundle_version):
             raise PreviewError("受管应用内容与记录不一致，拒绝覆盖。")
         if cur_meta.digest == src_meta.digest:
             return InstallResult("up_to_date", f"已安装相同版本与内容（{cur_meta.short_version} / {cur_meta.bundle_version}），未作改动。", dst, cur_meta.short_version, cur_meta.digest)
         if src_meta.version_key < cur_meta.version_key:
             raise PreviewError(f"禁止自动降级：已安装 {cur_meta.short_version} ({cur_meta.bundle_version})，源包为 {src_meta.short_version} ({src_meta.bundle_version})。")
+        if (cur_meta.short_version, cur_meta.bundle_version) not in MANAGED_BUILDS:
+            raise PreviewError("无法确认受管应用的构建版本，拒绝覆盖。")
         if active.is_app_running(dst):
             raise PreviewError("PetVerse 正在运行，未退出应用也未改动文件。请退出后再重新运行。", exit_code=2)
 
         backup_path = sdir / BACKUP_NAME
         _check_safe_path(backup_path)
+        if backup_path.exists():
+            previous = state.get("previous")
+            if (not isinstance(previous, dict) or previous.get("backup_path") != str(backup_path) or
+                    previous.get("digest") != bundle_digest(backup_path)):
+                raise PreviewError("已有备份与受管记录不符，拒绝覆盖。")
         if dry_run:
             return InstallResult("dry_run_update", f"[dry-run] 将更新 {dst} 到 {src_meta.short_version}，并保留备份至 {backup_path}", dst, src_meta.short_version, src_meta.digest, backup_path)
 
@@ -418,7 +418,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     assets = repo_root / "assets" / "starmoon"
     source = args.app if args.app is not None else (repo_root / "dist" / "mac" / APP_NAME)
     try:
-        res = install_preview(source, assets_dir=assets if assets.is_dir() else None, dry_run=args.dry_run)
+        res = install_preview(source, assets_dir=assets, dry_run=args.dry_run)
     except PreviewError as exc:
         print(f"已中止：{exc}", file=sys.stderr)
         return exc.exit_code

@@ -1,5 +1,5 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
-#include "../tease.hpp"
+#include "fixtures.hpp"
 #include <bitset>
 #include <fstream>
 #include <iostream>
@@ -9,18 +9,14 @@
 namespace pv::test {
 
 class Driver {
+    const Pack& pack_;
     std::unique_ptr<void, decltype(&pv_close)> core_{nullptr, pv_close};
     WindowSnapshot& list_;
-    Area screen_{};
-    Scale dpi_{};
     WindowWatch watch_;
     Deadline animation_;
-    PointerWatch pointer_;
-    std::optional<Point> target_;
-    unsigned samples_ = 0;
     Time now_ = 0;
     unsigned reads_ = 0;
-    PvFrame frame_{};
+    Frame frame_{};
     std::bitset<actionCount> seen_;
 
     void refresh() {
@@ -29,40 +25,33 @@ class Driver {
     }
 
 public:
-    explicit Driver(WindowSnapshot& list) : list_(list) { reset(work, scale); }
-    void reset(Area screen, Scale dpi) {
-        core_.reset(pv_open(":memory:"));
-        watch_ = {};
-        pointer_ = {};
-        animation_ = {};
-        target_.reset();
-        screen_ = screen;
-        dpi_ = dpi;
-        check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open v1");
-        pv_bounds(core_.get(), dpi.points(screen.left), dpi.points(screen.top),
-                  dpi.points(screen.right), dpi.points(screen.bottom));
+    Driver(WindowSnapshot& list, const Pack& pack) : pack_(pack), list_(list) {
+        core_.reset(pv_open_pack(":memory:", pack_.handle.get()));
+        check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open pack");
+        area(work);
         check(!pv_adopt(core_.get(), ""), "adoption");
         command(Command::Find);
     }
-    PvFrame step(Time elapsed) {
-        PvFrame f{};
-        check(!pv_step(core_.get(), elapsed, &f), "pv_step");
+    void area(Area screen) {
+        pv_bounds(core_.get(), scale.points(screen.left), scale.points(screen.top),
+                  scale.points(screen.right), scale.points(screen.bottom));
+    }
+    Frame step(Time elapsed) {
+        PvFrameEx raw{};
+        check(!pv_step_ex(core_.get(), elapsed, &raw), "pv_step_ex");
+        const Frame f(raw);
+        check(f.valid(pack_.info), "frame bounds");
         checkFrame(f);
-        if (!transition(f.tile)) seen_.set(f.action - 1);
+        if (!transition(f.tile)) seen_.set(actionIndex(f.action));
         return f;
     }
     void tick(Time elapsed) {
         now_ += elapsed;
         const auto before = frame_;
-        frame_ = watch_.advance(*this, frame_.action, now_, elapsed, [this] { refresh(); });
-        pointer_.update(*this, frame_, now_, true, [this] {
-            ++samples_;
-            return target_ ? nearby(*target_, screen_, dpi_, frame_) : PointerSample{};
-        });
+        frame_ = watch_.advance(*this, frame_.has(PV_FLAG_AIRBORNE), now_, elapsed, [this] { refresh(); });
         animation_.frame(now_, before, frame_);
     }
     void command(Command command) {
-        pointer_.clear(*this, frame_);
         pv_event(core_.get(), id(command));
         tick(0);
     }
@@ -78,7 +67,6 @@ public:
     }
     bool complete() const { return seen_.all(); }
     void drop(double x = dropX, double y = dropY) {
-        pointer_.clear(*this, frame_);
         pv_drag(core_.get(), x, y);
         frame_ = step(0);
         check(frame_.action == 5, "drag");
@@ -88,7 +76,6 @@ public:
         tick(0);
     }
     void toss(int x, int y, int dx, int dy, Time ms) {
-        pointer_.clear(*this, frame_);
         Velocity speed;
         const Vector from{x - scale.points(dx), y - scale.points(dy)};
         speed.reset(now_, from);
@@ -106,21 +93,45 @@ public:
     void image(const wchar_t*) const { std::cout << "Sprite tile " << frame_.tile << '\n'; }
     std::uint64_t support() const { return pv_support(core_.get()); }
     unsigned reads() const { return reads_; }
-    void pointer(PointerSample p) {
-        pv_pointer(core_.get(), p.point.x, p.point.y, static_cast<std::uint32_t>(p.kind));
+    Time pointerStubs() {
+        const auto verify = [&] {
+            return checkPointerStubs(
+                [&](double x, double y, unsigned valid) { pv_pointer(core_.get(), x, y, valid); },
+                [&] { return pv_pointer_delay(core_.get()); },
+                [&](Time dt) { tick(dt); return frame_; });
+        };
+        const auto floor = verify();
+        drop(-1000, -400);
+        const auto edge = verify();
+        drop(-984, -96);
+        tick(350);
+        const auto corner = verify();
+        command(Command::Find);
+        return std::max({floor, edge, corner});
     }
-    Time pointerDelay() const { return pv_pointer_delay(core_.get()); }
-    Time pointerWake() const { return pointer_.remaining(now_); }
-    void target(Point p) { target_ = p; }
-    unsigned samples() const { return samples_; }
-    void perform(const Show& show) { command(show.command); }
-    void highFive() { command(Command::Pat); }
+    void perform(const Show& show) {
+        check(!pv_perform(core_.get(), show.index), "pv_perform");
+        tick(0);
+    }
+    Ticket probe(Point p, int side) const {
+        const auto displayed = frame_.displayed();
+        return pv_probe_touch(core_.get(), &displayed, (p.x + .5) / side, (p.y + .5) / side);
+    }
+    int commit(Ticket ticket) {
+        const int status = pv_commit_touch(core_.get(), ticket);
+        tick(0);
+        return status;
+    }
+    void highFive() {
+        check(frame_.has(PV_FLAG_CAN_ACCEPT) && commit(probe({48, 48}, 96)) == PV_PACK_OK,
+              "missed high five");
+    }
     void showImage(const Show&) const { std::cout << "Performance tile " << frame_.tile << '\n'; }
     Time delay() const {
-        return watch_.delay(now_, earlier(animation_.remaining(now_), pointerWake()),
-                            support() != 0, frame_.action);
+        return watch_.delay(now_, animation_.remaining(now_), support() != 0,
+                            frame_.has(PV_FLAG_AIRBORNE));
     }
-    const PvFrame& frame() const { return frame_; }
+    const Frame& frame() const { return frame_; }
     void enter() { command(Command::Hover); }
     void leave() { command(Command::Leave); }
     std::vector<Pixel> sprite() const { return {}; }
@@ -146,11 +157,11 @@ void touches(Driver& driver) {
                 const auto p = zone.local(side, left);
                 Gesture gesture;
                 check(f.facing_left == unsigned(left) &&
-                          !gesture.down(p, 0, {500, 3, 3, 6, 6}, touchAt(f, p, side)) &&
+                          !gesture.down(p, 0, {500, 3, 3, 6, 6}, driver.probe(p, side)) &&
                           gesture.up() == Release::Pending && !gesture.flush(500), "premature zone press");
                 const auto event = gesture.flush(501);
-                check(event == zone.event, "zone press did not use local coordinates");
-                driver.command(*event);
+                check(event && driver.commit(event) == (zone.action == 4 ? PV_TOUCH_PAT_EFFECT : PV_PACK_OK),
+                      "zone press did not use local coordinates");
                 check(driver.frame().action == zone.action, "wrong zone action");
                 original(driver, zone.action);
                 ++clicks;
@@ -166,6 +177,7 @@ void actions(Driver& driver) {
     driver.command(Command::Stand);
     const auto mood = driver.frame().mood;
     driver.command(Command::Hover);
+    driver.tick(200);
     check(driver.frame().action == 17 && driver.frame().mood == mood, "hover");
     original(driver, 17);
     driver.command(Command::Leave);
@@ -197,15 +209,33 @@ void actions(Driver& driver) {
 
 int main(int argc, char** argv) {
     try {
+        using namespace pv::test;
+        const Pack pack(argc >= 3 ? argv[2] : "assets/starmoon/manifest.json");
+        fixture(Pack(argc >= 4 ? argv[3] : "assets/tests/fixtures/grid-a.json"), false);
+        fixture(Pack(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json"), true);
         pv::WindowSnapshot list;
         {
-            pv::test::Driver transitionDriver(list);
+            Driver fresh(list, pack);
+            const auto showsSeen = autonomy(fresh);
+            std::cout << showsSeen << " autonomous clips, nine different debuts and five-minute hold\n";
+        }
+        {
+            pv::test::Driver transitionDriver(list, pack);
             pv::test::Timeline timeline;
             for (const int size : {96, 104})
                 pv::test::transitions(transitionDriver, list, timeline, size);
-            const auto tease = pv::test::tease(transitionDriver, list, timeline);
+            const auto glides = pv::test::glides(transitionDriver);
+            const auto delay = transitionDriver.pointerStubs();
+            transitionDriver.enter();
+            pv::Time gate = 0;
+            while (!transitionDriver.frame().has(PV_FLAG_HOVER_GREETING) && gate < 300) {
+                transitionDriver.tick(1);
+                ++gate;
+            }
+            check(gate == 200, "hover gate");
+            transitionDriver.leave();
             timeline.layout();
-            if (argc == 2) {
+            if (argc >= 2) {
                 std::ofstream output(argv[1]);
                 timeline.write(output);
             }
@@ -217,10 +247,10 @@ int main(int argc, char** argv) {
                 if (pv::transition(s.shot.frame.tile)) seen.insert(s.shot.frame.tile);
             }
             std::cout << '{';
-            pv::test::writePlayReport(std::cout, pv::actionTiles, seen, tease);
+            pv::test::writeReport(std::cout, pv::actionTiles, seen, glides, gate, delay);
             std::cout << '}' << std::endl;
         }
-        pv::test::Driver driver(list);
+        pv::test::Driver driver(list, pack);
         pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);
         for (std::size_t i = 0; i < paths.size(); ++i) {
@@ -232,10 +262,6 @@ int main(int argc, char** argv) {
         const auto result = pv::test::windows(driver, list);
         std::cout << "flight samples=" << result.flightSamples << '/' << result.flightTicks
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
-        const auto play = pv::test::chase(driver, list);
-        std::cout << play.waves << " wave responses, " << play.rounds << " rounds, swat tiles=" << play.swats.count()
-                  << ", chase tiles=" << play.leaps.count() << std::endl;
-        driver.tick(667);
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";

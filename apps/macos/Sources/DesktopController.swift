@@ -7,29 +7,14 @@ final class DesktopController: NSObject, PetInput {
         let view: View
     }
 
-    struct PointerInput {
-        let buttonDown: () -> Bool
-        let location: () -> CGPoint?
-    }
-
     let engine: Engine
-    let art: Artwork
+    var art: Artwork { engine.art }
     let pet = PetView()
     let panel: PetPanel
     let feedback = Feedback()
     let offscreen: Bool
     private let smoke: SmokeProbe?
     private let readWindows: (CGRect) -> [PvWindow]
-    private let pointerInput: PointerInput?
-    // Anchor the next observation to the last read, even across a change
-    // of pace. Moving the panel or drawing a faster frame must not defer it.
-    private var pointerAnchor: TimeInterval?
-    private var pointerDeadline: TimeInterval? {
-        guard let pointerAnchor else { return nil }
-        let delay = engine.pointerDelay
-        return delay == 0 ? nil : pointerAnchor + Double(delay) / 1000
-    }
-    private var sentPoint = false
     private var trackingMenu = false
     private var animationDeadline: TimeInterval?
     private var lastSnapshot: TimeInterval?
@@ -38,7 +23,8 @@ final class DesktopController: NSObject, PetInput {
     private(set) var display: Desktop.Display?
     private(set) var interaction: Surface<InteractionView>?
     private(set) var profile: Surface<ProfileCard>?
-    private(set) var gesture = PetGesture()
+    private(set) var gesture: PetGesture
+    private(set) var lastPerformance: UInt32?
     private(set) var hoverPoint: CGPoint?
     private var cursorPoint: CGPoint?
     private(set) var handVisible = false
@@ -59,23 +45,17 @@ final class DesktopController: NSObject, PetInput {
     private var now: TimeInterval { engine.uptime() }
 
     /// The test harness supplies a synthetic desktop and never presents a surface.
-    init(engine: Engine, art: Artwork, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
-         testPointer: PointerInput? = nil,
+    init(engine: Engine, testDesktop: Desktop? = nil, smoke: SmokeProbe? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil) {
         self.engine = engine
-        self.art = art
+        gesture = PetGesture(discard: engine.cancel)
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
         if offscreen || smoke != nil {
             readWindows = testWindows ?? { _ in [] }
-            // Only the isolated run-loop probe supplies both a smoke panel and
-            // synthetic observations. Neither smoke mode has a system source.
-            pointerInput = testPointer
         } else {
             readWindows = { WindowSnapshot.current(in: $0) }
-            pointerInput = PointerInput(buttonDown: { NSEvent.pressedMouseButtons != 0 },
-                                        location: { NSEvent.mouseLocation })
             onHandChange = { show in
                 if show {
                     NSCursor.pointingHand.set()
@@ -87,6 +67,8 @@ final class DesktopController: NSObject, PetInput {
         desktop = testDesktop ?? .current()
         super.init()
         pet.input = self
+        pet.offerHint = art.pack.text(PV_TEXT_OFFER_HINT)
+        pet.setAccessibilityHelp(art.pack.text(PV_TEXT_HELP))
         pet.setAccessibilityLabel(engine.name)
         if let smoke {
             pet.onDraw = { smoke.draws += 1 }
@@ -98,12 +80,12 @@ final class DesktopController: NSObject, PetInput {
         }
     }
 
-    func start() {
+    func start(recover: Bool = false) {
         if !offscreen {
             if smoke?.active != true { menuBar = installStatusItem() }
             observeEnvironment()
         }
-        updateDisplays(desktop)
+        updateDisplays(desktop, recover: recover)
         if !engine.frame.hasPet { showProfile(.adopt) }
     }
 
@@ -175,15 +157,16 @@ final class DesktopController: NSObject, PetInput {
             panel.setFrameOrigin(target.origin)
         }
         let pixels = Int((state.size * panel.backingScaleFactor).rounded())
-        if let tile = Artwork.tile(for: state), let sprite = art.sprite(tile: tile, pixels: pixels) {
-            if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
-            pet.display(sprite: sprite, tile: UInt32(tile), left: state.facing_left != 0)
+        guard let sprite = art.sprite(physical: state.physical, pixels: pixels) else {
+            stopClock()
+            return
         }
+        if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
+        pet.display(sprite: sprite, frame: state)
         // The ears move away from a stationary pointer while looking up.
         // Only real pointer or panel movement can change that initial hit.
         if moved { endHover() }
         if let cursorPoint { updateHand(at: cursorPoint) }
-        pet.awaitingHighFive = state.awaitingHighFive
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
@@ -202,13 +185,16 @@ final class DesktopController: NSObject, PetInput {
 
     // Resolve a tap against the pose that was clicked, even at either end
     // of the invitation. Ledge samples can still interrupt a pending tap.
-    private var resolvingHighFive: Bool { gesture.pendingTouch == .pat && engine.frame.awaitingHighFive }
+    private var resolvingHighFive: Bool {
+        gesture.pendingTouch?.accepting == true && engine.frame.awaitingHighFive
+    }
 
-    // Only a leap from a ledge needs flight snapshots before fall/glide.
-    private var checkBeforeStep: Bool { engine.frame.flying || engine.chasingFromWindow }
+    // Hold the pressed pose, but keep following its support while the
+    // button is down and while an accepted invitation awaits confirmation.
+    private var poseFrozen: Bool { (gesture.isDown && !gesture.dragging) || resolvingHighFive }
 
     private var windowInterval: TimeInterval? {
-        if checkBeforeStep { return 0.1 }
+        if engine.frame.flying { return 0.1 }
         guard engine.support != 0 else { return nil }
         return now < trackingUntil ? 0.1 : 0.25
     }
@@ -219,18 +205,19 @@ final class DesktopController: NSObject, PetInput {
         let footing = engine.support
         engine.windows(readWindows(desktop.flip(display.usable)))
         lastSnapshot = now
-        if gesture.deadline != nil && footing != 0 && engine.support != footing { cancelGesture() }
+        if (gesture.isDown || gesture.deadline != nil) && footing != 0 && engine.support != footing {
+            cancelGesture()
+        }
         if engine.support != 0 && previous != engine.frame.rect {
             trackingUntil = now + 0.5
             resetPointer()
         }
     }
 
-    // All three deadlines are independent. A nearby pointer must not restart
-    // a slow animation or defer a support check, and vice versa.
+    // Animation and window geometry keep independent deadlines.
     var nextWake: TimeInterval? {
-        guard !dormant, !occluded, engine.frame.hasPet, !gesture.isDown || gesture.dragging else { return nil }
-        var deadline = min(animationDeadline ?? .infinity, pointerDeadline ?? .infinity)
+        guard !dormant, !occluded, engine.frame.hasPet, !poseFrozen || engine.support != 0 else { return nil }
+        var deadline = poseFrozen ? .infinity : (animationDeadline ?? .infinity)
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
         }
@@ -241,13 +228,12 @@ final class DesktopController: NSObject, PetInput {
         stopClock()
         lastStep = advancedAt ?? now
         if advancedAt == nil { animationDeadline = nil }
-        if engine.frame.next_ms == 0 || resolvingHighFive {
+        if engine.frame.next_ms == 0 || poseFrozen {
             animationDeadline = nil
         } else {
             let next = lastStep + Double(engine.frame.next_ms) / 1000
             animationDeadline = min(animationDeadline ?? .infinity, next)
         }
-        schedulePointer(at: lastStep)
         guard !offscreen, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: nil, repeats: false)
@@ -267,73 +253,24 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         let prior = engine.frame
-        // A button can go down between observations, even during the last
-        // wind-up frame. Cancel before charging the elapsed time to that leap.
-        if sentPoint && !pointerAllowed { clearCandidate() }
         let dt = max(0, min((time - lastStep) * 1000, Double(UInt32.max)))
         // Update airborne obstacles before crossing the ledge. On a support,
         // advance the old pose first so a newly triggered fall starts at t=0.
         let due = windowInterval.map { time + 0.0005 >= (lastSnapshot ?? 0) + $0 } ?? false
-        let pointerDue = time + 0.0005 >= (pointerDeadline ?? .infinity)
-        let before = checkBeforeStep
+        let before = engine.frame.flying
         if due && before { refreshWindows() }
-        if (engine.frame.next_ms > 0 && !resolvingHighFive) || pointerDue {
+        if engine.frame.next_ms > 0 && !poseFrozen {
             guard engine.step(UInt32(dt.rounded())) else { stopClock(); return }
         }
         if due && !before { refreshWindows() }
-        if time + 0.0005 >= (pointerDeadline ?? .infinity) { samplePointer() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
         render(advancedAt: time)
     }
 
-    // MARK: Nearby movement
-
-    private var pointerAllowed: Bool {
-        guard let pointerInput, !dormant, !occluded, !trackingMenu, profile == nil, interaction == nil,
-              hoverPoint == nil, !gesture.isDown, gesture.deadline == nil,
-              engine.pointerDelay != 0 else { return false }
-        // The pet never needs to activate its application. Visibility in the
-        // current Space matters, as do buttons held outside the pet panel.
-        guard offscreen || smoke?.active == true || (canAnimate && panel.isVisible && panel.isOnActiveSpace &&
-                            !NSApp.isHidden && NSApp.modalWindow == nil) else { return false }
-        return !pointerInput.buttonDown()
-    }
-
-    private func schedulePointer(at time: TimeInterval) {
-        guard pointerAllowed else { clearCandidate(); return }
-        if pointerAnchor == nil { pointerAnchor = time }
-    }
-
-    private func samplePointer() {
-        pointerAnchor = nil
-        guard pointerAllowed, let display, let point = pointerInput?.location(),
-              display.usable.contains(point) else { clearCandidate(); return }
-        let current = desktop.flip(point)
-        let rect = engine.frame.rect
-        // Inside the sprite frame the local view owns hover/click semantics.
-        // Sampling a clear corner must not turn it into a chase target.
-        guard !rect.contains(current), !panel.frame.contains(point) else { clearCandidate(); return }
-        let body = rect.width * 5 / 6
-        guard hypot(current.x - rect.midX, current.y - rect.midY) <= 4 * body else {
-            // 只报告已离远，不传递远处的实际坐标。
-            engine.pointer(.far)
-            sentPoint = false
-            return
-        }
-        engine.pointer(.nearby(current))
-        sentPoint = engine.pointerDelay != 0
-    }
-
-    private func clearCandidate() {
-        pointerAnchor = nil
-        if sentPoint { engine.pointer(.unavailable); sentPoint = false }
-    }
-
     private func resetPointer() {
         updateHand(at: nil)
-        clearCandidate()
         endHover()
     }
 
@@ -379,21 +316,25 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func mouseMoved(to screenPoint: CGPoint) {
-        guard hoverPoint != screenPoint else { return }
-        let local = localPoint(screenPoint)
-        if pet.bounds.contains(local) { clearCandidate() }
-        guard !gesture.isDown, gesture.deadline == nil, interaction == nil, profile == nil,
-              !trackingMenu, ![2, 18, 20].contains(engine.frame.action),
-              engine.frame.paused == 0, engine.frame.reduced == 0, pet.containsBody(local) else {
-            endHover()
+        guard hoverPoint != screenPoint, !gesture.isDown, gesture.deadline == nil,
+              interaction == nil, profile == nil, !trackingMenu, !occluded else { return }
+        let hit = pet.containsBody(localPoint(screenPoint))
+        if hit, hoverPoint != nil {
+            hoverPoint = screenPoint
             return
         }
-        let entering = hoverPoint == nil
-        hoverPoint = screenPoint
-        guard entering else { return }
-        let previous = engine.frame.action
-        engine.send(.pointerEnter)
-        if engine.frame.action != previous { render() }
+        if !hit && hoverPoint == nil { return }
+        // Settle the previous pose at the event time. The first 200 ms do
+        // not change the pose, but they can shorten the very next deadline.
+        if now > lastStep { advanceFrame() }
+        if hit, handVisible, engine.frame.has(PV_FLAG_HOVER_ELIGIBLE),
+           pet.containsBody(localPoint(screenPoint)) {
+            hoverPoint = screenPoint
+            engine.send(.pointerEnter)
+        } else {
+            endHover()
+        }
+        render(advancedAt: now)
     }
 
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint) {
@@ -410,14 +351,17 @@ final class DesktopController: NSObject, PetInput {
             mouseMoved(to: screenPoint)
         case .mouseExited:
             updateHand(at: nil)
-            if hoverPoint != screenPoint { endHover() }
+            if hoverPoint != nil {
+                if now > lastStep { advanceFrame() }
+                endHover()
+                render(advancedAt: now)
+            }
         case .leftMouseDown:
-            guard !trackingMenu, profile == nil, let touch = pet.touch(at: localPoint(screenPoint)) else { return }
-            // 过早点击不能在等待双击时变成击掌，飞行和贴边时按下也不能等落地再摸。
-            let frame = engine.frame
-            let ignoreTap = frame.flying || (12...14).contains(frame.action) ||
-                (frame.action == 21 && !frame.awaitingHighFive)
-            clearCandidate()
+            let local = localPoint(screenPoint)
+            guard !trackingMenu, profile == nil, pet.containsBody(local) else { return }
+            // Snapshot the displayed pixels before leaving hover or changing time.
+            // Even a press without a single-click ticket may start a drag.
+            let touch = pet.touch(at: local, engine: engine)
             endHover()
             if gesture.isDown { cancelGesture() }
             singleClick?.invalidate()
@@ -425,10 +369,12 @@ final class DesktopController: NSObject, PetInput {
             releaseFlash?.invalidate()
             stopClock()
             let result = gesture.down(at: point, origin: desktop.flip(panel.frame).origin, time: event.timestamp,
-                                      clickCount: event.clickCount, limits: .system(), touch: ignoreTap ? nil : touch)
+                                      clickCount: event.clickCount, limits: offscreen ? .synthetic : .system(), touch: touch)
             perform(result, cursor: point)
+            guard gesture.isDown else { return }
             pet.pressed = true
             pet.displayIfNeeded()
+            if engine.support != 0 { startClock() }
             if !offscreen {
                 missedUp = false
                 let timer = Timer(timeInterval: 0.12, target: self, selector: #selector(checkCapture),
@@ -460,7 +406,10 @@ final class DesktopController: NSObject, PetInput {
     private func perform(_ result: PetGesture.Result, cursor: CGPoint) {
         switch result {
         case .none: break
-        case .touch(let event): trigger(event)
+        case .touch(let ticket):
+            // An independent new down can also settle a previous single tap.
+            if engine.support != 0 { refreshWindows() }
+            commit(ticket)
         case .chat: showInteraction()
         case .drag(let origin):
             updateHand(at: nil)
@@ -473,7 +422,7 @@ final class DesktopController: NSObject, PetInput {
                 display = next
                 engine.bounds(desktop.flip(next.usable))
             }
-            let continuing = engine.frame.action == 5
+            let continuing = engine.frame.has(PV_FLAG_HELD)
             engine.drag(to: origin)
             render(keepClock: continuing)
         case .release(let velocity):
@@ -544,11 +493,22 @@ final class DesktopController: NSObject, PetInput {
             refreshWindows()
             if gesture.deadline == nil { render(); return }
         }
-        if case .touch(let event) = gesture.settle(at: time) { trigger(event) }
+        if case .touch(let ticket) = gesture.settle(at: time) { commit(ticket) }
+    }
+
+    private func commit(_ ticket: TouchTicket) {
+        let result = engine.commit(ticket)
+        render()
+        if result == PV_TOUCH_PAT_EFFECT { sparkle(heart: true) }
+    }
+
+    func performMenuItem(_ index: UInt32) {
+        endHover()
+        lastPerformance = engine.perform(index) ? index : nil
+        render()
     }
 
     func trigger(_ event: PetEvent) {
-        clearCandidate()
         endHover()
         if event == .recover {
             closeInteraction()
@@ -558,7 +518,7 @@ final class DesktopController: NSObject, PetInput {
         let highFive = engine.frame.awaitingHighFive
         engine.send(event)
         render()
-        if event == .pat && !highFive && engine.frame.action == 4 { sparkle(heart: true) }
+        if event == .pat && !highFive && engine.frame.has(PV_FLAG_PAT) { sparkle(heart: true) }
     }
 
     func activatePet() {
@@ -594,7 +554,7 @@ final class DesktopController: NSObject, PetInput {
         cancelGesture()
         closeInteraction()
         profile?.panel.orderOut(nil)
-        let view = ProfileCard(mode: mode, name: engine.name, portrait: art.portrait, compact: area.height < 548)
+        let view = ProfileCard(mode: mode, name: engine.name, art: art, compact: area.height < 548)
         let window = ActionPanel(view: view, title: mode == .help ? "手势帮助" : view.confirm.title, movable: true)
         profile = Surface(panel: window, view: view)
         center(window, in: area)
@@ -633,7 +593,7 @@ final class DesktopController: NSObject, PetInput {
         }
         cancelGesture()
         engine.send(.openChat)
-        let view = InteractionView(name: engine.name, portrait: art.portrait)
+        let view = InteractionView(name: engine.name, portrait: art.portrait, welcome: art.pack.text(PV_TEXT_WELCOME))
         let window = ActionPanel(view: view, title: "本地互动", movable: false)
         interaction = Surface(panel: window, view: view)
         view.onClose = { [weak self] in self?.closeInteraction() }

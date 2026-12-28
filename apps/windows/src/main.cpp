@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <cwchar>
 #include <fstream>
 
 namespace pv {
@@ -38,7 +39,7 @@ void diagnostic(const std::string& message) {
               &count, nullptr);
 }
 
-int launch(bool testing, fs::path& output) {
+int launch(bool testing, const fs::path& pack, fs::path& output) {
     if (testing) {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
         if (output.empty()) {
@@ -47,10 +48,9 @@ int launch(bool testing, fs::path& output) {
                       std::to_wstring(GetTickCount64()));
         }
         fs::create_directories(output);
-        diagnostic(utf8(output.wstring()) + "\n");
     }
     std::unique_ptr<void, decltype(&CloseHandle)> instance(nullptr, CloseHandle);
-    if (!testing) {
+    if (!testing && pack.empty()) {
         auto mutex = CreateMutexW(nullptr, FALSE, L"Local\\PetVerse.Starmoon");
         const bool existing = GetLastError() == ERROR_ALREADY_EXISTS;
         require(mutex != nullptr, "instance mutex");
@@ -64,13 +64,15 @@ int launch(bool testing, fs::path& output) {
     Runtime runtime;
     const auto dir = executableDir();
     Core core(dir / L"pet_core.dll");
-    Assets assets(dir / L"starmoon");
+    Assets assets(core, pack.empty() ? dir / L"starmoon" : pack);
     if (testing) {
-        selfTest(core, assets, output);
+        if (pack.empty()) selfTest(core, assets, output);
+        else selfTestPack(core, assets, output);
         return 0;
     }
-    core.open(localProfile());
-    App app(core, assets, false);
+    if (pack.empty()) core.open(localProfile());
+    else core.open(L":memory:");
+    App app(core, assets, false, !pack.empty());
     app.start();
     return app.run();
 }
@@ -82,23 +84,40 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int count = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &count);
     if (!argv) return 2;
-    const bool testing = count >= 2 && (!lstrcmpW(argv[1], L"--self-test") || !lstrcmpW(argv[1], L"--smoke"));
-    pv::fs::path output;
-    if (testing && count == 3) output = argv[2];
+    const std::wstring mode = count > 1 ? argv[1] : L"";
+    const bool ordinaryTest = mode == L"--self-test" || mode == L"--smoke";
+    const bool packTest = mode == L"--self-test-pack";
+    const bool preview = mode == L"--character-pack";
+    const auto pathArg = [&](int i) {
+        return count > i && argv[i][0] && std::wcsncmp(argv[i], L"--", 2) != 0;
+    };
+    const bool valid = count == 1 || (ordinaryTest && (count == 2 || (count == 3 && pathArg(2)))) ||
+                       (preview && count == 3 && pathArg(2)) ||
+                       (packTest && count == 4 && pathArg(2) && pathArg(3));
+    pv::fs::path pack, output;
+    if (valid) {
+        if (preview || packTest) pack = argv[2];
+        if (ordinaryTest && count == 3) output = argv[2];
+        if (packTest) output = argv[3];
+    }
     LocalFree(argv);
-    if (count != 1 && !(testing && (count == 2 || count == 3))) return 2;
+    if (!valid) {
+        pv::diagnostic("PetVerse [--character-pack DIR | --self-test [OUT] | --self-test-pack DIR OUT]\n");
+        return 2;
+    }
+    const bool testing = ordinaryTest || packTest;
     try {
-        return pv::launch(testing, output);
+        return pv::launch(testing, pack, output);
     } catch (const std::exception& failure) {
+        const std::string reason = dynamic_cast<const pv::fs::filesystem_error*>(&failure)
+                                     ? "file system error" : failure.what();
+        pv::diagnostic("PetVerse: " + reason + "\n");
         if (testing) {
-            pv::diagnostic(std::string("PetVerse self-test failed: ") + failure.what() + "\n");
-            if (!output.empty()) std::ofstream(output / L"failure.txt") << failure.what() << '\n';
-        } else {
-            MessageBoxW(nullptr,
-                        L"星月龙猫暂时无法启动或继续运行。\n\n"
-                        L"请确认程序目录里有 pet_core.dll 和完整的 starmoon 文件夹，"
-                        L"并检查本地档案目录是否可写。",
-                        L"PetVerse", MB_OK | MB_ICONERROR);
+            if (!output.empty()) std::ofstream(output / L"failure.txt") << reason << '\n';
+        } else if (!preview) {
+            const auto message = L"PetVerse 暂时无法启动或继续运行。请检查组件、角色包和本地档案目录。\n\n" +
+                                 pv::wide(reason.data(), static_cast<int>(reason.size()));
+            MessageBoxW(nullptr, message.c_str(), L"PetVerse", MB_OK | MB_ICONERROR);
         }
         return 1;
     }

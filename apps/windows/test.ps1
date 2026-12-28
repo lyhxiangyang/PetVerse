@@ -15,52 +15,71 @@ Write-Host "PetVerse self-test evidence: $output"
 
 # Windows GUI binaries need an explicit wait. A different working directory
 # also proves that the DLL and artwork resolve relative to the executable.
-$start = [Diagnostics.ProcessStartInfo]::new($exe)
-$start.UseShellExecute = $false
-$start.WorkingDirectory = $output
-$start.ArgumentList.Add('--self-test')
-$start.ArgumentList.Add($output)
-$process = [Diagnostics.Process]::Start($start)
-try {
-    if (-not $process.WaitForExit(90000)) {
-        $process.Kill()
-        throw 'The hidden Windows self-test timed out.'
+function Invoke-HiddenPetTest {
+    param([string[]] $Arguments, [string] $Evidence, [int] $Expected = 0)
+    [IO.Directory]::CreateDirectory($Evidence) | Out-Null
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.UseShellExecute = $false
+    $start.WorkingDirectory = $Evidence
+    foreach ($part in $Arguments) { $start.ArgumentList.Add($part) }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        if (-not $process.WaitForExit(90000)) {
+            $process.Kill()
+            throw 'The hidden Windows self-test timed out.'
+        }
+        if ($process.ExitCode -ne $Expected) {
+            $reason = if (Test-Path -LiteralPath "$Evidence/failure.txt") {
+                Get-Content -LiteralPath "$Evidence/failure.txt" -Raw
+            } else { 'The executable did not report a reason.' }
+            throw "Unexpected exit code $($process.ExitCode) in $Evidence. $reason"
+        }
+        if ($Expected -eq 1 -and ((Test-Path -LiteralPath "$Evidence/report.json") -or
+            -not (Test-Path -LiteralPath "$Evidence/failure.txt" -PathType Leaf))) {
+            throw "Invalid pack did not fail cleanly in $Evidence"
+        }
+    } finally {
+        $process.Dispose()
     }
-    if ($process.ExitCode -ne 0) {
-        $reason = if (Test-Path -LiteralPath "$output/failure.txt") {
-            Get-Content -LiteralPath "$output/failure.txt" -Raw
-        } else { 'The executable did not report a reason.' }
-        throw "Self-test failed ($($process.ExitCode)): $reason"
-    }
-} finally {
-    $process.Dispose()
 }
 
+$dll = Join-Path $root 'dist/win/pet_core.dll'
+function Get-PetBuildHashes {
+    (Get-FileHash -LiteralPath $exe, $dll -Algorithm SHA256).Hash -join ' '
+}
+$before = Get-PetBuildHashes
+Invoke-HiddenPetTest -Arguments @('--self-test', $output) -Evidence $output
 $report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
 $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename', 'help', 'pet-150',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
-              'front', 'loaf', 'hover', 'run', 'pounce', 'swat', 'chase', 'chase-landing',
+              'front', 'loaf', 'hover', 'run', 'pounce', 'swat',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 26 -or $report.tiles -ne 223 -or $report.physical_tiles -ne 232 -or
-    $report.transition_tiles -ne 16 -or ($report.transition_seen -join ',') -ne ((223..238) -join ',') -or
-    $report.tease_far_dx_pt -lt 128 -or $report.tease_run_dx_pt -lt 48 -or
-    $report.tease_miss_floor -lt 4 -or $report.tease_miss_ledge -lt 2 -or
-    $report.transitionTouches -ne 4 -or $report.chaseTiles -ne 16 -or
-    $report.swatTiles -ne 4 -or $report.playRounds -ne 8 -or $report.waveResponses -lt 28 -or
+    $report.actions -ne 25 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
+    $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
+    $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
+    $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or
+    $report.transitionTouches -ne 4 -or $report.swatTiles -ne 4 -or
     $report.zoneTouches -ne 24 -or $report.performanceTiles -ne 72 -or $report.replies -lt 12 -or
     $report.throws.Count -ne 5 -or $report.spreadMs -le 0 -or $report.tossMs -le ($report.spreadMs + 500) -or
     [math]::Abs($report.glideSpeed - 176) -gt 1 -or
     $report.windowLosses -ne 3 -or $report.floorSamples -ne 0 -or $report.flightSamples -le 0 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
-    $report.panels -ne 4 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
-    $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+    $report.panels -ne 4 -or $report.autonomousShows -lt 15 -or $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
+    -not $report.upgraded -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$tails = 35.72233, 35.72233, 38.62977, 38.62977
+for ($i = 0; $i -lt 4; ++$i) {
+    if ([math]::Abs($report.glide_tail_pt[$i] - $tails[$i]) -gt 0.001 -or
+        $report.glide_last_quarter[$i] -lt 0.12 -or $report.glide_last_quarter[$i] -gt 0.26) {
+        throw "Incorrect end-of-glide displacement at index $i."
+    }
+}
 $timeline = Import-Csv -LiteralPath "$output/transitions.csv"
 foreach ($size in 96, 104) {
-    $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and [int]$_.tile -ge 223 } |
+    $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and [int]$_.tile -ge 207 } |
         ForEach-Object { [int]$_.tile } | Sort-Object -Unique
-    if (($tiles -join ',') -ne ((223..238) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
+    if (($tiles -join ',') -ne ((207..214) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
 }
 foreach ($name in $previews) {
     $bytes = [IO.File]::ReadAllBytes((Join-Path $output "$name.png"))
@@ -68,4 +87,108 @@ foreach ($name in $previews) {
         throw "Missing or invalid image: $name.png"
     }
 }
-Write-Host 'PASS: PetVerse Windows native windows, input, local DLL, persistence and PNG checks.'
+
+& node.exe "$root/tools/test-star-extension.mjs" $exe
+if ($LASTEXITCODE) { throw 'Starmoon manifest extension replay failed.' }
+
+$packTests = Join-Path $root 'dist/pack-test'
+$scratch = Join-Path $packTests ('网格 & 验证 ' + [guid]::NewGuid().ToString('N'))
+$grids = Join-Path $scratch 'grids'
+[IO.Directory]::CreateDirectory($scratch) | Out-Null
+try {
+    & node.exe "$root/assets/tests/grid.mjs" $grids
+    if ($LASTEXITCODE) { throw 'Cannot generate the temporary geometry grids.' }
+    $times = '0,59,60,69,70,179,180,199,200,289,290,319,320,399,400'
+    $blink = '4,4,1,1,1,1,5,5,5,5,5,5,0,0,0'
+    $flash = '6,6,6,6,1,1,1,1,8,8,6,6,6,6,0'
+    $tap = '3,3,3,3,3,2,2,2,2,3,3,3,3,0,0'
+    foreach ($stage in 'a', 'b') {
+        $expanded = $stage -eq 'b'
+        $dir = Join-Path $grids $stage
+        $target = Join-Path $packTests $stage
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', $dir, $target) -Evidence $target
+        $result = Get-Content -LiteralPath "$target/report.json" -Encoding utf8 -Raw | ConvertFrom-Json
+        $labels = if ($expanded) { '闪烁,变色' } else { '闪烁' }
+        $hold = if ($expanded) { 7 } else { 0 }
+        $rows = if ($expanded) { 3 } else { 2 }
+        $clip = if ($expanded) { 'flash' } else { 'blink' }
+        $zone = if ($expanded) { 'flash' } else { 'tap' }
+        $tiles = if ($expanded) { $flash } else { $blink }
+        $zoneTiles = if ($expanded) { $flash } else { $tap }
+        $still = if ($expanded) { 8 } else { 5 }
+        $reduced = (@($still) * 14 + @(0)) -join ','
+        if (-not $result.passed -or $result.id -cne 'test.grid' -or $result.default_name -cne '校验' -or
+            $result.hold_tile -ne $hold -or $result.cell -ne 128 -or $result.columns -ne 3 -or $result.rows -ne $rows -or $result.baseline -ne 112 -or
+            ($result.menu -join ',') -cne $labels -or ($result.samples_ms -join ',') -cne $times -or
+            $result.menu_clip -cne $clip -or $result.face_clip -cne $clip -or $result.zone_clip -cne $zone -or
+            $result.end_clip -cne 'sit' -or ($result.menu_tiles -join ',') -cne $tiles -or
+            ($result.face_tiles -join ',') -cne $tiles -or ($result.zone_tiles -join ',') -cne $zoneTiles -or
+            ($result.reduced_tiles -join ',') -cne $reduced -or -not $result.alpha_hit -or
+            -not $result.corner_passthrough -or [math]::Abs($result.ledge_error_pt) -gt 1e-6) {
+            throw "Unexpected menu, click or timing evidence in pack $stage."
+        }
+        foreach ($image in 'face', 'menu') {
+            $bytes = [IO.File]::ReadAllBytes("$target/$image.png")
+            if ($bytes.Length -lt 128 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+                [BitConverter]::ToString($bytes, 16, 10) -ne '00-00-00-60-00-00-00-60-08-06') {
+                throw "Missing 96px RGBA evidence for $image in pack $stage."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between pack tests.' }
+    }
+
+    # Exercise path and label quoting only on copies of the generated grid.
+    $fixture = Join-Path $scratch '离线包'
+    [IO.Directory]::CreateDirectory($fixture) | Out-Null
+    foreach ($file in 'manifest.json', 'atlas.png', 'portrait.png') {
+        Copy-Item -LiteralPath "$grids/a/$file" -Destination $fixture
+    }
+    $manifest = Join-Path $fixture 'manifest.json'
+    $data = Get-Content -LiteralPath $manifest -Raw -Encoding utf8 | ConvertFrom-Json
+    $data.manual[0].label = '闪 & 烁'
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch '标题 & 路径'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
+    $escaped = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($escaped.menu[0] -cne $data.manual[0].label) { throw 'Menu accelerator escaped incorrectly.' }
+    $data.manual = @()
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'empty'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
+    $empty = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($empty.menu.Count -or $empty.menu_tiles.Count -or $empty.menu_clip -or $empty.face_clip -cne 'blink') {
+        throw 'Empty menu blocked an independent face tap.'
+    }
+
+    $junction = Join-Path $scratch 'junction'
+    New-Item -ItemType Junction -Path $junction -Target $fixture | Out-Null
+    try {
+        $target = Join-Path $scratch 'reparse'
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', $junction, $target) -Evidence $target -Expected 1
+    } finally {
+        [IO.Directory]::Delete($junction)
+    }
+
+    $atlas = Join-Path $fixture 'atlas.png'
+    $data.sha256.'atlas.png' = '0' * 64
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'mismatch'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
+    $bytes = [IO.File]::ReadAllBytes($atlas)
+    $bytes[45] = $bytes[45] -bxor 1
+    [IO.File]::WriteAllBytes($atlas, $bytes)
+    $data.sha256.'atlas.png' = (Get-FileHash -LiteralPath $atlas -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'corrupt'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
+    [IO.File]::WriteAllText($manifest, '{"schema":3,"schema":3}')
+    $target = Join-Path $scratch 'bad-json'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture) -Evidence $scratch -Expected 2
+    Invoke-HiddenPetTest -Arguments @('--self-test', '--character-pack') -Evidence $scratch -Expected 2
+} finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force
+}
+if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed during negative tests.' }
+Write-Host "Verified unchanged SHA-256 for PetVerse.exe and pet_core.dll  $before"
+Write-Host 'PASS  Windows hidden windows, persistence, gestures and dynamic pack replay.'

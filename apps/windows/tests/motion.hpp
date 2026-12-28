@@ -1,0 +1,145 @@
+#pragma once
+
+#include "transitions.hpp"
+
+namespace pv::test {
+
+// Start a fresh adoption, then place it by hand. Measure starts using a
+// fixed cadence so long or high-fps clips do not get extra votes.
+template<class Driver>
+unsigned autonomy(Driver& driver) {
+    driver.command(Command::Find);
+    driver.drop(-450, -static_cast<int>(driver.frame().size));
+    driver.tick(350);
+    const auto home = driver.frame();
+    check(home.has(PV_FLAG_IDLE) && home.x == -450, "manual placement");
+    std::vector<unsigned> choices;
+    std::set<unsigned> debut;
+    Time previous = 0;
+    unsigned last = home.action;
+    bool travelled = false;
+    for (Time elapsed = 125; elapsed <= 345000; elapsed += 125) {
+        driver.tick(125);
+        const auto& f = driver.frame();
+        check(f.next_ms && f.mood == home.mood && f.y == home.y, "autonomy clock or reward");
+        const bool travel = f.action == 3 || f.action == 18;
+        if (elapsed < 300000) check(!travel && f.x == home.x, "walked before five minutes");
+        travelled |= travel;
+        if (last == f.action) continue;
+        last = f.action;
+        if (travel || f.has(PV_FLAG_IDLE)) continue;
+        check(choices.empty() ? elapsed == 3000 : elapsed - previous >= 14000,
+              "unexpected autonomy interval");
+        previous = elapsed;
+        if (choices.size() < 9) check(debut.insert(last).second, "repeated before all debuts");
+        if (!choices.empty()) check(last != choices.back(), "immediate repeat");
+        if (choices.size() > 1) check(last != choices[choices.size() - 2], "repeated within two shows");
+        choices.push_back(last);
+    }
+    check(debut.size() == 9 && choices.size() >= 15 && travelled, "autonomy never resumed");
+    return static_cast<unsigned>(choices.size());
+}
+
+struct Glides {
+    std::array<double, 4> tail{}, quarter{};
+};
+
+// A long fall must continue to move all the way to contact. Use the same
+// 150% input geometry as the ground flicks, with ample space on both sides.
+template<class Driver>
+Glides glides(Driver& driver) {
+    Glides result;
+    unsigned index = 0;
+    driver.area({0, 0, 4500, 1080});
+    for (const int size : {96, 104}) {
+        driver.command(size == 96 ? Command::Small : Command::Large);
+        const auto launch = [&](int sign) {
+            driver.command(Command::Find);
+            driver.command(Command::Sit);
+            driver.toss(1200, 250, sign * 72, -72, 75);
+            check(driver.frame().x == 1200 && driver.frame().y == 250 &&
+                  driver.frame().has(PV_FLAG_AIRBORNE), "wide launch");
+        };
+        const auto duration = size == 96 ? 3011U : 2760U;
+        for (int sign : {1, -1}) {
+            launch(sign);
+            std::vector<double> distances{0};
+            for (unsigned t = 1; t <= duration; ++t) {
+                driver.tick(1);
+                const auto& f = driver.frame();
+                const auto dx = (f.x - 1200) * sign;
+                check(dx > distances.back() && f.has(PV_FLAG_AIRBORNE) == (t < duration),
+                      "glide stopped, reversed or landed off schedule");
+                distances.push_back(dx);
+            }
+            const auto total = distances.back();
+            check(driver.frame().action == 8 && driver.frame().y == 720 - size &&
+                  std::abs(total - (size == 96 ? 508.83118 : 517.13325)) < .001, "wrong glide endpoint");
+            result.tail[index] = total - distances[duration - 400];
+            result.quarter[index] = (total - distances[3 * duration / 4]) / total;
+            check(std::abs(result.tail[index] - (size == 96 ? 35.72 : 38.63)) < .01 &&
+                  result.quarter[index] >= .12 && result.quarter[index] <= .26, "missing glide tail");
+            ++index;
+            launch(sign);
+            for (unsigned t = 0; t < duration;) {
+                const auto dt = std::min(167U, duration - t);
+                driver.tick(dt);
+                t += dt;
+                check(std::abs((driver.frame().x - 1200) * sign - distances[t]) < 1e-6,
+                      "frame rate changed glide");
+            }
+        }
+        launch(0);
+        for (int n = 0; n < 300 && driver.frame().has(PV_FLAG_AIRBORNE); ++n) {
+            driver.tick(17);
+            check(driver.frame().x == 1200, "pure vertical throw drifted");
+        }
+        check(driver.frame().action == 8, "vertical throw did not land");
+    }
+    driver.area(work);
+    driver.command(Command::Small);
+    driver.command(Command::Find);
+    return result;
+}
+
+inline void writeReport(std::ostream& out, unsigned checked, const std::set<unsigned>& seen,
+                        const Glides& glides, Time gate, Time delay) {
+    out << std::setprecision(10)
+        << R"("tiles":)" << checked << R"(,"physical_tiles":)" << physicalTiles
+        << R"(,"transition_tiles":)" << transitionTiles << R"(,"transition_seen":[)";
+    for (const auto tile : seen) {
+        if (tile != *seen.begin()) out << ',';
+        out << tile;
+    }
+    out << R"(],"pointer_delay_ms":)" << delay << R"(,"hover_gate_ms":)" << gate;
+    const auto values = [&](const auto& points) {
+        out << '[';
+        for (size_t i = 0; i < points.size(); ++i) {
+            if (i) out << ',';
+            out << points[i];
+        }
+        out << ']';
+    };
+    out << R"(,"glide_tail_pt":)";
+    values(glides.tail);
+    out << R"(,"glide_last_quarter":)";
+    values(glides.quarter);
+}
+
+template<class Input, class Delay, class Step>
+Time checkPointerStubs(Input input, Delay delay, Step step) {
+    Time maximum = delay();
+    const auto start = step(0);
+    for (int i = 0; i < 24; ++i) {
+        const auto dx = i % 2 ? 150 : -75;
+        input(start.x + dx, start.y + (i % 3) * 15, 1);
+        maximum = std::max(maximum, delay());
+        const auto f = step(16);
+        check(f.x == start.x && f.y == start.y && f.clip == start.clip &&
+              !f.has(PV_FLAG_HOVER_PENDING | PV_FLAG_HOVER_GREETING), "legacy pointer changed pose");
+    }
+    input(0, 0, 0);
+    check(!maximum, "legacy pointer deadline");
+    return maximum;
+}
+} // namespace pv::test

@@ -17,6 +17,25 @@ def output(*args):
     return subprocess.check_output(args, encoding="utf-8").strip()
 
 
+def crate_notice(package):
+    name, version = package["name"], package["version"]
+    folder = Path(package["manifest_path"]).parent
+    license_id = "Zlib" if name == "foldhash" else "MIT"
+    license_file = folder / "LICENSE-MIT"
+    if name == "memchr":
+        # Select only the reviewed MIT grant, with no fallback to a generic file.
+        if (version, package["license"]) != ("2.8.4", "Unlicense OR MIT"):
+            raise ValueError(f"Review the license for {name} {version}")
+    elif package["license"] not in (license_id, "MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0"):
+        raise ValueError(f"Review the license for {name} {version}")
+    elif not license_file.is_file():
+        license_file = folder / "LICENSE"
+    text = license_file.read_text(encoding="utf-8").strip()
+    if not text:
+        raise ValueError(f"Empty license for {name} {version}")
+    return f"{name} {version} ({license_id})\nhttps://crates.io/crates/{name}/{version}\n\n{text}"
+
+
 def write_notices(root, target):
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(name, root / name)
@@ -51,15 +70,9 @@ def write_notices(root, target):
         if key == core:
             continue
         package = packages[key]
-        name, version = package["name"], package["version"]
-        folder = Path(package["manifest_path"]).parent
-        license_id = "Zlib" if name == "foldhash" else "MIT"
-        if package["license"] not in (license_id, "MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0"):
-            raise ValueError(f"Review the license for {name} {version}")
-        license_file = next(f for f in (folder / "LICENSE-MIT", folder / "LICENSE") if f.is_file())
-        text = license_file.read_text(encoding="utf-8").strip()
-        texts.append(f"{name} {version} ({license_id})\nhttps://crates.io/crates/{name}/{version}\n\n{text}")
-        if name == "libsqlite3-sys":
+        texts.append(crate_notice(package))
+        if package["name"] == "libsqlite3-sys":
+            folder = Path(package["manifest_path"]).parent
             with (folder / "sqlite3/sqlite3.c").open(encoding="utf-8") as source:
                 if "version 3.50.2" not in source.read(13000):
                     raise ValueError("Review the bundled SQLite version")

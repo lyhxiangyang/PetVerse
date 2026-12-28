@@ -1,0 +1,143 @@
+#pragma once
+
+#include "../motion.hpp"
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <string>
+
+namespace pv::test {
+
+struct Pack {
+    std::unique_ptr<PvPack, decltype(&pv_pack_close)> handle{nullptr, pv_pack_close};
+    PvPackInfo info{};
+    explicit Pack(const char* path) {
+        std::ifstream in(path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        check(pv_pack_api_version() == PV_PACK_API_VERSION && !bytes.empty() &&
+              bytes.size() <= PV_PACK_MAX_JSON, "pack manifest or API version");
+        char error[PV_PACK_ERROR_CAPACITY]{};
+        PvPack* pack = nullptr;
+        check(!pv_pack_create(reinterpret_cast<const uint8_t*>(bytes.data()),
+                              static_cast<uint32_t>(bytes.size()), &pack, &info, error, sizeof(error)), error);
+        handle.reset(pack);
+    }
+    std::string text(unsigned field, unsigned index) const {
+        char buffer[PV_PACK_TEXT_CAPACITY]{};
+        check(pv_pack_text(handle.get(), field, index, buffer, sizeof(buffer)) > 0, "pack text");
+        return buffer;
+    }
+};
+
+// The portable checks exercise the actual C++ gesture and Rust timing path.
+// Only the Windows test constructs native menus and decodes the PNGs.
+inline void fixture(const Pack& pack, bool expanded) {
+    check(pack.text(PV_TEXT_ID, 0) == "test.grid" && pack.text(PV_TEXT_WELCOME, 0) == "测试" &&
+          pack.text(PV_TEXT_DEFAULT_NAME, 0) == "校验", "grid metadata");
+    check(pack.info.menu_count == (expanded ? 2U : 1U) && pack.info.cell == 128 &&
+          pack.info.baseline == 112 && pack.info.columns == 3 && pack.info.rows == (expanded ? 3U : 2U),
+          "fixture dimensions");
+    for (unsigned i = 0; i < pack.info.physical_count; ++i)
+        check(pv_pack_uses_tile(pack.handle.get(), i) == 1, "missing fixture reference");
+    check(!pv_pack_uses_tile(pack.handle.get(), pack.info.physical_count), "reference overrun");
+    std::unique_ptr<void, decltype(&pv_close)> session{nullptr, pv_close};
+    const auto step = [&](Time delta) {
+        PvFrameEx raw{};
+        check(!pv_step_ex(session.get(), delta, &raw), "fixture step");
+        const Frame f(raw);
+        check(f.valid(pack.info), "fixture frame bounds");
+        return f;
+    };
+    const auto sit = [&] {
+        session.reset(pv_open_pack(":memory:", pack.handle.get()));
+        check(session && !step(0).adopted, "fixture pre-adoption");
+        pv_bounds(session.get(), 0, 0, 1000, 720);
+        check(!pv_adopt(session.get(), ""), "fixture adoption");
+        pv_event(session.get(), id(Command::Find));
+        const auto f = step(0);
+        check(f.physical == 0 && f.has(PV_FLAG_IDLE) && !f.has(PV_FLAG_CAN_WALK | PV_FLAG_CAN_RUN) &&
+              f.has(PV_FLAG_TAPPABLE) && f.has(PV_FLAG_CAN_PERFORM), "idle fallback flags");
+        return f;
+    };
+    constexpr Time ms[]{0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400};
+    constexpr unsigned blink[]{4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0};
+    constexpr unsigned flash[]{6, 6, 6, 6, 1, 1, 1, 1, 8, 8, 6, 6, 6, 6, 0};
+    constexpr unsigned tap[]{3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 0, 0};
+    const auto verify = [&](const std::string& name, const unsigned* tiles, unsigned reduced = 0) {
+        for (unsigned i = 0; i < std::size(ms); ++i) {
+            const auto f = step(i ? ms[i] - ms[i - 1] : 0);
+            const bool done = ms[i] == 400 && name != "tap";
+            check(pack.text(PV_TEXT_CLIP_ID, f.clip) == (done ? "sit" : name) &&
+                  f.physical == (reduced && !done ? reduced : tiles[i]), "fixture replay boundary");
+        }
+    };
+    for (unsigned i = 0; i < pack.info.menu_count; ++i) {
+        check(pack.text(PV_TEXT_MENU_LABEL, i) == (i ? "变色" : "闪烁"), "fixture label");
+        for (bool reduced : {false, true}) {
+            const auto f = sit();
+            if (reduced) pv_event(session.get(), id(Command::Reduce));
+            check(!pv_perform(session.get(), i) && step(0).mood == f.mood, "menu permission or reward");
+            verify(i ? "flash" : "blink", i ? flash : blink, reduced ? (i ? 8 : 5) : 0);
+        }
+    }
+    for (bool left : {false, true}) {
+        for (const auto u : {.43, .32, .68}) {
+            sit();
+            pv_drag(session.get(), left ? 904 : 0, 300);
+            const auto held = step(0);
+            check(held.has(PV_FLAG_HELD) && held.physical == (expanded ? 7U : 0U) &&
+                  pv_perform(session.get(), 0) == PV_PACK_REJECTED, "fixture hold");
+            pv_release_2d(session.get(), 0, 0);
+            pv_drag(session.get(), 400, 624);
+            pv_release_2d(session.get(), 0, 0);
+            const auto shown = step(350).displayed();
+            check(shown.base.facing_left == unsigned(left), "missing fixture mirror");
+            const int x = static_cast<int>(u * 96);
+            const Point local{left ? 95 - x : x, u == .43 ? 40 : 69};
+            const auto probe = [&] {
+                return pv_probe_touch(session.get(), &shown, (local.x + .5) / 96, (local.y + .5) / 96);
+            };
+            const auto cancelled = probe();
+            pv_cancel_touch(session.get(), cancelled);
+            check(cancelled && pv_commit_touch(session.get(), cancelled) == PV_PACK_REJECTED,
+                  "cancelled fixture touch");
+            Gesture gesture;
+            check(!gesture.down(local, 0, {500, 2, 2, 4, 4}, probe()) && gesture.ticket() &&
+                  gesture.up() == Release::Pending && !gesture.flush(500), "fixture click scheduling");
+            step(501);
+            const auto ticket = gesture.flush(501);
+            const bool pat = u == .68 || (!expanded && u == .32);
+            check(pv_commit_touch(session.get(), ticket) == (pat ? PV_TOUCH_PAT_EFFECT : PV_PACK_OK) &&
+                  pv_commit_touch(session.get(), ticket) == PV_PACK_REJECTED, "fixture one-shot touch");
+            verify(pat ? "tap" : expanded ? "flash" : "blink", pat ? tap : expanded ? flash : blink);
+        }
+    }
+    const auto mood = sit().mood;
+    pv_event(session.get(), id(Command::Open));
+    char reply[512]{};
+    check(pv_reply(session.get(), 0, reply, sizeof(reply)) > 0 && step(0).mood == mood &&
+          std::string(reply) == (expanded ? "校验扩展" : "校验基础"), "grid reply or reward");
+    verify(expanded ? "flash" : "blink", expanded ? flash : blink);
+    sit();
+    const PvWindow ledge{7, 40, 360, 920, 600};
+    pv_windows(session.get(), &ledge, 1);
+    pv_drag(session.get(), 400, 180);
+    pv_release_2d(session.get(), 0, 0);
+    const auto perched = step(1500);
+    check(perched.y == 276 && pv_support(session.get()) == 7, "fixture baseline");
+    pv_event(session.get(), id(Command::Large));
+    check(step(0).y == 269 && pv_support(session.get()) == 7, "fixture resize");
+    const auto home = sit();
+    std::set<unsigned> activities;
+    for (unsigned age = 0; age < 60000; age += 100) {
+        const auto f = step(100);
+        check(f.x == home.x && f.y == home.y && f.next_ms && !f.has(PV_FLAG_INVITING),
+              "fixture autonomous movement or timer");
+        if (!f.has(PV_FLAG_IDLE)) activities.insert(f.clip);
+    }
+    check(activities.size() == (expanded ? 2U : 1U), "fixture autonomy");
+    std::cout << "PASS grid " << pack.text(PV_TEXT_VERSION, 0)
+              << " menus, touch mirrors, reduced motion, replies, support, autonomy and hold\n";
+}
+
+} // namespace pv::test
