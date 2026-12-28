@@ -1,8 +1,8 @@
 use super::*;
 
 impl Session {
-    pub(super) fn proactive_event(&mut self, input: Input) -> Result<(), i32> {
-        let i = input;
+    pub(super) fn proactive_event(&mut self, i: Input) -> Result<(), i32> {
+        let pressed = self.pending_touch();
         let talk = &mut self.proactive;
         let p = self.pet.as_mut().ok_or(REJECTED)?;
         if self.host.exited() || !talk.available {
@@ -21,7 +21,7 @@ impl Session {
             if talk.round.is_some() {
                 return Err(REJECTED);
             }
-            if talk.delay(p, self.host.save_pending) != Some(0) {
+            if talk.delay(p, self.host.save_pending || pressed) != Some(0) {
                 return Ok(());
             }
             talk.poll_at = p.now + MINUTE;
@@ -30,13 +30,10 @@ impl Session {
                 return Ok(());
             }
             let c = talk.clock.filter(|c| c.at == p.now).ok_or(REJECTED)?;
-            let Some((followup, rest)) = talk.source(p.now, i.idle, false) else {
+            let Some((followup, rest)) = talk.source(p.now, i.idle, None) else {
                 return Ok(());
             };
-            if i.idle == PAUSE && !rest {
-                talk.active = None;
-            }
-            if !talk.due(p, c) || self.tickets.iter().any(Option::is_some) {
+            if !talk.due(p, c) {
                 return Ok(());
             }
             let Some(pose) = p.speech_pose() else {
@@ -53,6 +50,7 @@ impl Session {
                 revision: p.revision,
                 pose_since: p.since,
                 followup,
+                rest,
                 anchor: p.now,
                 remaining: TICKET_MS,
                 hold: 0,
@@ -92,11 +90,11 @@ impl Session {
         }
         if r.phase < SHOWING {
             let valid_source = if i.op == VERIFY {
-                talk.source(p.now, i.idle, true)
+                talk.source(p.now, i.idle, Some(r))
             } else {
                 // The last sample was taken immediately before the first
                 // paint. Never poll input from a presentation callback.
-                Some((r.followup, true))
+                Some((r.followup, r.rest))
             };
             if !talk.due(p, c)
                 || !valid_source.is_some_and(|(followup, rest)| {
@@ -147,6 +145,12 @@ impl Session {
         }
 
         let left = r.left(p.now);
+        if matches!(i.op, YES | LATER) && r.hold == 0 && p.now - r.anchor > r.remaining {
+            // At the deadline a real press wins. A later unsolicited
+            // click cannot revive an expired surface or infer a miss.
+            talk.cancel(p);
+            return Err(REJECTED);
+        }
         match i.op {
             YES | LATER => {
                 let invite = line.invite.as_ref().ok_or(REJECTED)?;

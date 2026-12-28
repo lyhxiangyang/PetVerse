@@ -1176,6 +1176,8 @@ static void test_unlock(void) {
     }
 }
 
+#include "proactive_test.h"
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -1186,6 +1188,7 @@ int main(void) {
     test_bubbles();
     test_life();
     test_unlock();
+    test_proactive();
     test_pack_errors();
     test_grid("assets/tests/fixtures/grid-a.json", 0);
     test_grid("assets/tests/fixtures/grid-b.json", 1);
@@ -1281,6 +1284,6 @@ int main(void) {
         test_transitions(104, side);
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 + pack API v1 + life API v1 OK (33 functions, 6 bubbles, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
+    puts("C ABI v1 + pack API v1 + life API v1 + proactive API v1 OK (39 functions, 6 bubbles, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
     return 0;
 }

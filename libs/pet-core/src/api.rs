@@ -163,6 +163,15 @@ pub(super) fn next_token() -> Option<u64> {
 }
 
 impl Session {
+    pub(super) fn pending_touch(&self) -> bool {
+        self.pet.as_ref().is_some_and(|p| {
+            self.tickets
+                .iter()
+                .flatten()
+                .any(|t| t.revision == p.revision && t.support == p.support())
+        })
+    }
+
     fn take_ticket(&mut self, token: u64) -> Option<Ticket> {
         self.tickets
             .iter_mut()

@@ -1,5 +1,8 @@
 //! Public C calls with synthetic clocks and isolated SQLite databases.
 //! A v1 seed fixes the choice order. No scheduler counters are injected.
+mod boundaries;
+mod interruptions;
+mod persistence;
 use super::{FileDb, version_one};
 use crate::{
     Handle, PvFrameEx, api,

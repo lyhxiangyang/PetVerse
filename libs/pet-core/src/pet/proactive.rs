@@ -2,13 +2,23 @@ use super::{Event, Key, Mode, Origin, Pet};
 use crate::routine::RESTING;
 
 impl Pet {
+    // These conditions change via a host event. Don't set an extra timer
+    // or ask for an observation while waiting on a press, drag or hover.
+    pub fn speech_blocked(&self) -> bool {
+        !self.area.valid()
+            || self.silent
+            || self.profile.prefs.paused
+            || self.chat
+            || self.hovering
+            || matches!(self.mode, Mode::Held)
+    }
+
     // Reduced motion still allows a stationary conversation. A supported
     // window and the desktop floor are both valid, a fall is never valid.
     pub fn speech_pose(&self) -> Option<Event> {
         match self.mode {
             Mode::Still(pose)
                 if self.speech_ready()
-                    && !self.hovering
                     && self.pending.is_none()
                     && self.current_transition().is_none()
                     && self.routine.life.mind != RESTING =>
@@ -20,17 +30,11 @@ impl Pet {
     }
 
     pub fn speech_ready(&self) -> bool {
-        self.area.valid()
-            && !self.silent
-            && !self.profile.prefs.paused
-            && !self.chat
-            && self.reunion_at.is_none()
-            && self.now >= self.routine.quiet_until
+        !self.speech_blocked() && self.reunion_at.is_none() && self.now >= self.routine.quiet_until
     }
 
     pub fn reading_answer(&self) -> bool {
         self.speech_ready()
-            && !self.hovering
             && matches!(self.mode, Mode::Show(_, Origin::Proactive) | Mode::Still(_))
     }
 

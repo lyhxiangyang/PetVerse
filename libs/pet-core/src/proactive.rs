@@ -74,6 +74,7 @@ struct Round {
     revision: u64,
     pose_since: u64,
     followup: bool,
+    rest: bool,
     anchor: u64,
     remaining: u64,
     hold: u32,
@@ -105,8 +106,10 @@ pub(super) struct Proactive {
     record: ProactiveRecord,
     saved_options: u32,
     available: bool,
+    legacy: bool,
     dirty: bool,
     blocked: bool,
+    no_source: bool,
     grace_until: u64,
     poll_at: u64,
     recent: Option<u64>,
@@ -118,19 +121,16 @@ pub(super) struct Proactive {
 }
 
 impl Proactive {
-    pub fn round_active(&self) -> bool {
-        self.round.is_some()
-    }
-
     pub fn load(store: &Store, pet: Option<&Pet>) -> Self {
-        let Some(p) = pet.filter(|p| !p.pack.proactive.is_empty()) else {
+        let Some(p) = pet else {
             return Self::default();
         };
         let Ok(record) = store.load_proactive() else {
             return Self::default();
         };
         Self {
-            available: true,
+            available: !p.pack.proactive.is_empty(),
+            legacy: p.pack.proactive.is_empty(),
             saved_options: record.options,
             high_water: record.last_shown_ms.max(p.record().last_seen_ms),
             grace_until: p.now + GRACE,
@@ -152,6 +152,7 @@ impl Proactive {
 
     pub fn reset(&mut self, p: &mut Pet) {
         self.cancel(p);
+        self.no_source = false;
         self.active = None;
         self.recent = None;
         self.grace_until = p.now + GRACE;
@@ -163,6 +164,7 @@ impl Proactive {
             // A conflicting identity/revision or damaged extension must
             // never be retried against a newer snapshot.
             self.available = false;
+            self.legacy = false;
             self.record.options = 0;
             self.dirty = false;
         }
@@ -182,7 +184,7 @@ impl Proactive {
     }
 
     fn retry(&mut self, store: &mut Store) {
-        if self.dirty && self.available {
+        if self.dirty {
             let _ = self.save(store);
         }
     }
@@ -203,10 +205,17 @@ impl Proactive {
 }
 
 impl Session {
+    pub(super) fn invalidate_speech_clock(&mut self) {
+        self.proactive.clock = None;
+        if let Some(p) = &mut self.pet {
+            self.proactive.reset(p);
+        }
+    }
+
     pub(super) fn check_speech(&mut self) {
+        let pressed = self.proactive.round.is_some() && self.pending_touch();
         if let (Some(round), Some(p)) = (self.proactive.round, self.pet.as_mut()) {
-            if !round.valid(p) || self.tickets.iter().any(Option::is_some) || self.host.save_pending
-            {
+            if !round.valid(p) || pressed || self.host.save_pending {
                 self.proactive.cancel(p);
             }
         }
@@ -230,15 +239,15 @@ impl Session {
             return;
         };
         let talk = &mut self.proactive;
+        talk.retry(&mut self.store);
         if !talk.available {
             return;
         }
-        talk.retry(&mut self.store);
         // Update the wall anchor without advancing a single animation tick.
-        let first = talk.clock.is_none();
+        let previous = talk.clock;
         let calendar = Calendar::new(unix, offset, p.now);
         talk.clock = Some(calendar);
-        if first
+        if previous.is_none()
             || p.silent
             || was_silent
             || rollback
@@ -246,17 +255,17 @@ impl Session {
             || unix < talk.high_water
         {
             talk.reset(p);
-            if p.silent {
+            if self.host.asleep() {
                 talk.live_shown = None;
             }
         }
         talk.high_water = talk.high_water.max(unix);
         // The nightly quota controls *new* deliveries. It cannot revoke
         // the very message that just consumed it.
-        if talk
-            .round
-            .is_some_and(|r| !calendar.matches(p.pack.proactive[r.index].when))
-        {
+        if talk.round.is_some_and(|r| {
+            !calendar.matches(p.pack.proactive[r.index].when)
+                || previous.is_some_and(|c| c.day() != calendar.day())
+        }) {
             talk.cancel(p);
         }
         if !calendar.allowed(&talk.record) {
@@ -269,17 +278,26 @@ impl Session {
     fn proactive_set(&mut self, options: u32) -> Result<(), i32> {
         let p = self.pet.as_mut().ok_or(REJECTED)?;
         let talk = &mut self.proactive;
-        if !talk.available || self.host.exited() {
+        // A host with a legacy pack can explicitly revoke previous grants.
+        if !(talk.available || (talk.legacy && options == 0)) || self.host.exited() {
             return Err(REJECTED);
         }
         let old = talk.record.options;
         if options == old && !talk.dirty {
             return Ok(());
         }
-        talk.reset(p);
+        if !talk.enabled() || options & (ON | MUTED) != ON {
+            talk.reset(p);
+        } else {
+            talk.cancel(p);
+            if (old ^ options) & IDLE != 0 {
+                talk.active = None;
+                talk.no_source = false;
+            }
+        }
         talk.record.options = options;
         if let Err(code) = talk.save(&mut self.store) {
-            if talk.available {
+            if talk.available || talk.legacy {
                 // Keep only pre-existing grants, apply every revocation now.
                 talk.record.options = if old == 0 || options == 0 {
                     0
@@ -299,7 +317,11 @@ impl Session {
         };
         let talk = &self.proactive;
         let mut out = State {
-            options: talk.record.options,
+            options: if talk.available {
+                talk.record.options
+            } else {
+                0
+            },
             saved_options: talk.saved_options,
             missed: talk.record.missed,
             interval_ms: talk.interval(),
@@ -312,7 +334,7 @@ impl Session {
             out.flags |= DIRTY
         }
         let Some(round) = talk.round else {
-            if let Some(delay) = talk.delay(p, self.host.save_pending) {
+            if let Some(delay) = talk.delay(p, self.host.save_pending || self.pending_touch()) {
                 out.next_ms = delay.clamp(1, u64::from(u32::MAX)) as u32;
                 if delay == 0 && talk.record.options & IDLE != 0 {
                     out.flags |= SAMPLE;

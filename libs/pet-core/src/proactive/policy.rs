@@ -83,18 +83,12 @@ impl Proactive {
     // Returned delays are projections from absolute deadlines. Re-reading
     // state must never postpone a wake. No wake for an unarmed fallback.
     pub(super) fn delay(&self, p: &Pet, pending: bool) -> Option<u64> {
-        if !self.enabled()
-            || self.dirty
-            || pending
-            || self.blocked
-            || p.silent
-            || p.profile.prefs.paused
-            || p.chat
-        {
+        if !self.enabled() || self.dirty || pending || self.blocked || p.speech_blocked() {
             return None;
         }
         let c = self.clock?;
-        let mut target = self.grace_until.max(self.poll_at);
+        let quiet_until = p.now + u64::from(p.record().quiet_left_ms);
+        let mut target = self.grace_until.max(self.poll_at).max(quiet_until);
         if !c.allowed(&self.record) {
             target = target.max(c.at + c.next_morning())
         }
@@ -104,7 +98,7 @@ impl Proactive {
         if let Some(recent) = self.recent {
             target = target.max(recent + 30_000);
         }
-        if self.record.options & IDLE == 0 {
+        if self.record.options & IDLE == 0 || self.no_source {
             let end = self.recent? + RECENT;
             target = target.max(self.due_at(c));
             if p.now.max(target) > end {
@@ -116,14 +110,20 @@ impl Proactive {
 
     // Only coarse observations are accepted. Paused time cannot finish
     // an incomplete active run. VERIFY rechecks the same short pause.
-    pub(super) fn source(&mut self, now: u64, idle: u32, verify: bool) -> Option<(bool, bool)> {
+    pub(super) fn source(
+        &mut self,
+        now: u64,
+        idle: u32,
+        verify: Option<Round>,
+    ) -> Option<(bool, bool)> {
         if self.record.options & IDLE == 0 {
             if idle != NO_SAMPLE && idle != NO_SOURCE {
                 return None;
             }
         } else {
+            self.no_source = idle == NO_SOURCE;
             match idle {
-                ACTIVE if !verify => {
+                ACTIVE if verify.is_none() => {
                     let start = self
                         .active
                         .filter(|&(_, last)| now - last <= 75_000)
@@ -132,9 +132,14 @@ impl Proactive {
                     return None;
                 }
                 PAUSE => {
-                    let rest = self.active.is_some_and(|(start, end)| {
-                        now - end <= 75_000 && end - start >= ACTIVE_SEGMENT
-                    });
+                    let rest = verify.map_or_else(
+                        || {
+                            self.active.take().is_some_and(|(start, end)| {
+                                now - end <= 75_000 && end - start >= ACTIVE_SEGMENT
+                            })
+                        },
+                        |r| r.rest,
+                    );
                     return Some((false, rest));
                 }
                 NO_SOURCE => self.active = None,
@@ -192,8 +197,8 @@ impl Proactive {
             let recent = last != 0 && c.unix - last < DAY;
             (
                 recent,
-                i != Topic::Break as usize,
                 if recent { last } else { 0 },
+                i != Topic::Break as usize,
                 rank(seed, i),
             )
         })?;

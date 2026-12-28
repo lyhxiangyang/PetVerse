@@ -120,7 +120,11 @@ impl Bindings<'_> {
             };
             check(
                 (when == When::Night) == (topic == Topic::Night)
-                    && (when == When::Break) == (topic == Topic::Break),
+                    && (when == When::Break) == (topic == Topic::Break)
+                    // These stable slots carry extra consent. A renamed
+                    // topic must not silently turn them into daily lines.
+                    && (!(13..=18).contains(&id) || when == When::Night)
+                    && (!(35..=36).contains(&id) || when == When::Break),
                 BAD,
             )?;
             let pose = match row.get("pose").map(string).transpose()? {

@@ -93,15 +93,16 @@ impl Session {
     }
 
     fn step(&mut self, ms: u32) -> PvFrameEx {
-        if let Some(pet) = &mut self.pet {
-            pet.advance(ms);
-            if ms != 0 && !pet.silent {
-                self.host.checkpoint(pet, &mut self.store);
-                if self.proactive.round_active() {
-                    self.check_speech();
-                    return self.pet.as_ref().unwrap().display();
+        if ms != 0 {
+            if let Some(pet) = &mut self.pet {
+                pet.advance(ms);
+                if !pet.silent {
+                    self.host.checkpoint(pet, &mut self.store);
                 }
             }
+            self.check_speech();
+        }
+        if let Some(pet) = &self.pet {
             pet.display()
         } else {
             PvFrameEx {
