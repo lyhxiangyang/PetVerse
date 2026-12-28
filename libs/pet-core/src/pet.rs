@@ -1,6 +1,6 @@
 use crate::PvFrame;
 use crate::action::{Action, HighFive};
-use crate::physics::{Bounds, Climb, Flight, SPREAD_MS, Trip, body};
+use crate::physics::{Bounds, Climb, Flight, Trip, body};
 use crate::pointer::{Leap, Pointer};
 use crate::routine::Routine;
 use crate::store::{Preferences, Profile};
@@ -301,7 +301,11 @@ impl Pet {
                     v.clamp(-8. * body, 8. * body)
                 }
             };
-            let f = Flight::toss((self.x, self.y), self.size(), self.area, axis(vx), axis(vy));
+            // 已贴边时向外甩没有横向飞行空间，保留竖直动量，不把松手当成撞墙。
+            let outward = (vx < 0. && self.x - self.area.left <= EDGE)
+                || (vx > 0. && self.end() - self.x <= EDGE);
+            let vx = if outward { 0. } else { axis(vx) };
+            let f = Flight::toss((self.x, self.y), self.size(), self.area, vx, axis(vy));
             self.launch(f);
             return;
         }
@@ -345,12 +349,12 @@ impl Pet {
     }
 
     fn launch(&mut self, flight: Flight) {
-        if flight.duration_ms == 0 {
-            self.land(flight.manual);
-            return;
-        }
         if flight.horizontal() != 0. {
             self.left = flight.horizontal() < 0.;
+        }
+        if flight.duration_ms == 0 {
+            self.touch_down(flight, None);
+            return;
         }
         self.set_mode(Mode::Air(flight, None));
         self.refresh();
@@ -360,8 +364,22 @@ impl Pet {
         if let Some(hit) = hit {
             self.x = hit.x;
             self.support = Some(hit.support);
+        } else if let Some(edge) = flight.wall {
+            self.x = edge;
+            self.left = flight.horizontal() > 0.;
+            self.climb_or_drop();
+            return;
         }
         self.land(flight.manual);
+    }
+
+    fn climb_or_drop(&mut self) {
+        if self.autonomous() && self.floor() - self.y >= 0.5 * self.body() {
+            self.set_mode(Mode::Climb(Climb::new(self.y, self.floor(), self.body())));
+        } else {
+            // 余高不足一步，保留接触点，垂直落稳。
+            self.drop(0., true);
+        }
     }
 
     fn land(&mut self, manual: bool) {
@@ -661,15 +679,7 @@ impl Pet {
                         },
                     );
                     if next == boundary {
-                        if self.floor() - self.y >= 0.5 * self.body() {
-                            self.set_mode(Mode::Climb(Climb::new(
-                                self.y,
-                                self.floor(),
-                                self.body(),
-                            )));
-                        } else {
-                            self.drop(0., true);
-                        }
+                        self.climb_or_drop();
                     }
                 }
                 Mode::Climb(c) => {
@@ -724,8 +734,8 @@ impl Pet {
             Mode::Travel { action, .. } => (action, 16),
             Mode::Pat => (Action::Pat, 42),
             Mode::Held => (Action::Hold, if prefs.reduced { 0 } else { 42 }),
-            Mode::Air(f, _) if f.glide && age >= SPREAD_MS => {
-                age -= SPREAD_MS;
+            Mode::Air(f, _) if age >= f.glide_at() => {
+                age -= f.glide_at();
                 (Action::Glide, 16)
             }
             Mode::Air(..) => (Action::Fall, 16),

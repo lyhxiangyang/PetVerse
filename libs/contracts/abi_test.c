@@ -113,10 +113,41 @@ static void test_motion(void *s) {
     pv_drag(s, -500, 624);
     pv_release_2d(s, 640, -640);
     pv_release_2d(s, -640, 640); /* A second up event cannot redirect a throw. */
-    f = read_frame(s, 400);
-    assert(f.action == 7 && f.x == -300 && f.y == 496 && !f.facing_left);
-    f = read_frame(s, 400);
-    assert(f.action == 8 && f.x == -100 && f.y == 624);
+    f = read_frame(s, 0);
+    uint32_t apex = 0, landing = 0;
+    for (uint32_t t = 1; t <= 1500; ++t) {
+        const PvFrame prev = f;
+        f = read_frame(s, 1);
+        assert(f.x >= prev.x && f.x <= -100 && !f.facing_left);
+        if (f.action == 8) {
+            assert(f.x == -100 && f.y == 624);
+            landing = t;
+            break;
+        }
+        if (f.action == 6) {
+            assert(!apex && f.y < prev.y);
+        } else if (!apex) {
+            assert(f.action == 7 && f.y == 496 && f.x > -310 && f.x < -290);
+            apex = t;
+        } else {
+            const double speed = (f.y - prev.y) * 1000 / 80;
+            assert(f.action == 7 && speed >= 0 && speed <= 2.4);
+            if (t > apex + 200) assert(fabs(speed - 2.2) < 1e-8);
+        }
+    }
+    assert(apex == 400 && landing >= apex + 750 && landing <= apex + 1000);
+    for (uint32_t right = 0; right < 2; ++right) {
+        const double edge = right ? -96 : -1000;
+        const double sign = right ? 1 : -1;
+        pv_drag(s, edge - sign * 100, 400);
+        pv_release_2d(s, sign * 640, -640);
+        assert(read_frame(s, 195).action == 6);
+        f = read_frame(s, 1);
+        assert(f.action == 13 && f.x == edge && f.facing_left == right);
+        assert(read_frame(s, 83).y == f.y && read_frame(s, 200).y > f.y);
+        f = read_frame(s, 2717);
+        assert(f.action == 8 && f.y == 624 && f.x == edge);
+    }
 
     pv_drag(s, -995, -25);
     pv_release(s, 0);

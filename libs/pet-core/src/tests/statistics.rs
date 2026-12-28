@@ -154,9 +154,29 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
             for (vx, vy) in [(3., -3.), (4., -3.), (4., -5.), (7., -8.), (8., -8.)] {
                 p.drag(450., AREA.floor(f64::from(size)));
                 p.release_2d(vx * sign * b, vy * b);
-                let f = step(&mut p, 1_500);
+                let mut elapsed = 0;
+                let f = loop {
+                    let sample = step(&mut p, 1);
+                    elapsed += 1;
+                    assert!(elapsed <= 1_500);
+                    if sample.action == 8 {
+                        break sample;
+                    }
+                };
                 let distance = sign * (f.x - 450.) / b;
-                let expected = (vx * 0.8 * -vy / 10.).min(5.);
+                let rise = vy * vy / 40.;
+                let seconds = if rise >= 0.5 {
+                    -vy / 20. + 0.1 + rise / 2.2
+                } else {
+                    -vy / 10.
+                };
+                assert!((f64::from(elapsed) - seconds * 1_000.).abs() < 1.);
+                let travel = vx * 0.8 * seconds;
+                let expected = if travel <= 2.5 {
+                    travel
+                } else {
+                    5. - (7.5 - travel).max(0.).powi(2) / 10.
+                };
                 assert!((distance - expected).abs() < 1e-9);
                 distances.push(distance);
             }
