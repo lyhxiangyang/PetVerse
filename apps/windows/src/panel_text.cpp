@@ -42,6 +42,7 @@ const wchar_t* familyFor(HDC dc, unsigned theme, const std::wstring& text) {
 // cumulative advances, prefer a break after punctuation, keep pairs together
 // and avoid an orphaned closing mark, glyph or low surrogate.
 std::vector<std::wstring> wrap(HDC dc, const std::wstring& text, int width, bool balance) {
+    if (width <= 0) return {};
     std::vector<std::wstring> rows;
     constexpr auto punctuation = L"。，、！？；：…）』」】”’.,!?;:";
     size_t start = 0;
@@ -59,17 +60,19 @@ std::vector<std::wstring> wrap(HDC dc, const std::wstring& text, int width, bool
             int count = fit;
             if (count < length) {
                 const int lines = std::max(2L, (size.cx + width - 1) / width);
-                const int ideal = balance ? size.cx / lines : width;
+                // Avoid a final book row with just one character and a full stop.
+                const bool even = balance || (lines == 2 && size.cx < width * 3 / 2);
+                const int ideal = even ? size.cx / lines : width;
                 int best = -1;
                 for (int i = 1; i <= fit; ++i) {
                     const auto previous = text[start + i - 1], next = text[start + i];
                     if (IS_HIGH_SURROGATE(previous) || IS_LOW_SURROGATE(next) ||
                         std::wcschr(punctuation, next) || std::wcschr(L"（「『【‘“", previous) ||
                         (i == length - 1 && fit > 1) ||
-                        (balance && (i < 2 || size.cx - advances[i - 1] > width * (lines - 1)))) continue;
+                        (even && (i < 2 || size.cx - advances[i - 1] > width * (lines - 1)))) continue;
                     const bool stop = std::wcschr(punctuation, previous) != nullptr || previous == L' ';
                     const int penalty = std::abs(ideal - advances[i - 1]) +
-                                        (stop ? 0 : balance ? width / 2 : width / 11);
+                                        (stop ? 0 : even ? width / 2 : width / 11);
                     if (best < 0 || penalty < best) { best = penalty; count = i; }
                 }
             }

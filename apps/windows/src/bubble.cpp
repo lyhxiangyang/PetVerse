@@ -95,9 +95,10 @@ void pointer(Path& p, unsigned theme, float x, bool below) {
         (x < 103 || x > 269)) {
         const auto side = [x](float pos) { return x < 103 ? pos : 372 - pos; };
         const float local = side(x);
-        p.cursor = {side(110), 36};
-        p.bend(side(108), 5, side(local + 16), 0, x, -14);
-        p.bend(side(local + 35), -8, side(137), 2, side(147), 36);
+        const float bow = theme == PV_BUBBLE_EARS && x > 269 ? 29.f : 0.f;
+        p.cursor = {side(110 + bow), 36};
+        p.bend(side(108 + bow), 5, side(local + 16), 0, x, -14);
+        p.bend(side(local + 35), -8, side(137 + bow), 2, side(147 + bow), 36);
         return;
     }
     const float s = below ? -1.f : 1.f, tip = below ? -14.f : 247.f;
@@ -244,9 +245,9 @@ void burst(g::Graphics& c) {
                 dot(c, x, y, r, r, 0xff692c, 150);
             }
         }
-        Path bolt(22, 59);
-        bolt.to(42, 68); bolt.to(33, 70); bolt.to(37, 85); bolt.to(23, 70);
-        bolt.to(29, 69); bolt.close();
+        Path bolt(25, 65);
+        bolt.to(43, 72); bolt.to(33, 74); bolt.to(36, 88); bolt.to(23, 74);
+        bolt.to(30, 73); bolt.close();
         fill(c, bolt, left ? 0xff7637 : 0xfc4052);
         stroke(c, bolt, 0x47203b, 1.85f);
         line(c, 0x592043, 2, {{26, 160}, {38, 153}});
