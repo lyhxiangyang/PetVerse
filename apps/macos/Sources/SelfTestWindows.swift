@@ -125,6 +125,8 @@ extension SelfTest {
             app.advanceFrame()
             ticks += 1
             try observe(engine.frame)
+            try expect(app.pet.tile == engine.frame.tile && app.pet.facingLeft == (engine.frame.facing_left != 0),
+                       "承托或下落时显示格与核心不一致")
         }
         func settle() throws {
             for _ in 0..<1500 where !engine.frame.idle { try tick() }
@@ -175,6 +177,21 @@ extension SelfTest {
         facts["drop_reads"] = reads
         facts["drop_ticks"] = ticks
         try record("landing")
+        let landed = engine.frame.rect
+        let turnedAt = clock
+        app.trigger(.stand)
+        var turn: [UInt32] = []
+        for _ in 0..<8 where engine.frame.tile >= 223 {
+            if turn.last != app.pet.tile { turn.append(app.pet.tile) }
+            try expect(engine.support == baseID && engine.frame.rect == landed, "窗沿转身时改变了落脚点")
+            try tick()
+        }
+        try expect(turn == [227, 228, 229, 230] && app.pet.tile == 0 && engine.support == baseID &&
+                   abs(clock - turnedAt - 0.167) < 0.0001, "窗沿轮询打断或延迟了转身")
+        facts["window_transition_seen"] = turn
+        app.trigger(.sit)
+        for _ in 0..<8 where engine.frame.tile >= 223 { try tick() }
+        try expect(engine.support == baseID && app.pet.tile == 95, "窗沿转身后没有坐稳")
         if !native {
             var idleTiles = Set<UInt32>()
             for _ in 0..<12 {
@@ -238,18 +255,22 @@ extension SelfTest {
         arrange(CGRect(origin: original.origin, size: CGSize(width: 92, height: original.height)))
         try expectFall()
         try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "失去承托后仍结算击掌")
-        arrange(original)
-        try drop(onto: try require(sample(area).first, "重置夹具失败"), gentle: true)
-        app.trigger(.sit)
-        let nose = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
-        try mouse(.leftMouseDown, app, at: nose)
-        try mouse(.leftMouseUp, app, at: nose)
-        try expect(app.gesture.pendingTouch == .touchFace, "窗沿上的待定分区没有保存")
-        arrange(original, covered: true)
-        let deadline = try require(app.gesture.deadline, "窗沿上的待定单击期限缺失")
-        app.settleClick(at: deadline)
-        try expectFall()
-        try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "窗沿失效后仍有待定分区单击")
+        for turning in [false, true] {
+            arrange(original)
+            try drop(onto: try require(sample(area).first, "重置夹具失败"), gentle: true)
+            app.trigger(.sit)
+            if turning { app.trigger(.stand) }
+            let nose = CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY)
+            try mouse(.leftMouseDown, app, at: nose)
+            try mouse(.leftMouseUp, app, at: nose)
+            try expect(app.pet.tile == (turning ? 227 : 95) &&
+                       app.gesture.pendingTouch == (turning ? .pat : .touchFace), "窗沿上没有按显示格保存分区")
+            arrange(original, covered: true)
+            let deadline = try require(app.gesture.deadline, "窗沿上的待定单击期限缺失")
+            app.settleClick(at: deadline)
+            try expectFall()
+            try expect(app.gesture.deadline == nil && engine.frame.mood == mood, "窗沿失效后仍有待定分区单击")
+        }
         arrange(original)
         try drop(onto: try require(sample(area).first, "恢复轻放夹具失败"), gentle: true)
         app.trigger(.pause)
@@ -268,7 +289,7 @@ extension SelfTest {
         try expect(app.nextWake == nil && !app.ticking && !NSApp.isActive, "地面停表或焦点检查失败")
         facts["window_source"] = native ? "WindowServer-owned" : "synthetic"
         facts["window_cases"] = ["release", "landing", "walk", "run", "follow", "occlusion", "pending-highfive",
-                                 "pending-touch", "shrink", "gentle", "performance", "close"]
+                                 "turn", "pending-touch", "pending-transition", "shrink", "gentle", "performance", "close"]
             + (native ? ["orderOut", "runLoop"] : ["new-window-in-flight", "display-change"])
     }
 
@@ -317,6 +338,18 @@ extension SelfTest {
         app.trigger(.resume)
         try waitFor(smoke.advances > onFloor.1, "恢复自主活动后未唤醒")
         try expect(reads == onFloor.0, "地面动画仍在枚举窗口")
+        app.trigger(.stand)
+        try expect(app.pet.tile == 227 && app.ticking, "真实计时器没有调度转身")
+        try waitFor(engine.frame.tile < 223, "真实计时器停在过渡格")
+        try expect(engine.frame.action == 1 && app.pet.tile == engine.frame.tile, "转身没有落到站姿")
+        app.trigger(.sit)
+        try expect(app.pet.tile == 230, "站姿没有开始坐下")
+        app.trigger(.reduceMotion)
+        let still = smoke.advances
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        try expect(!app.ticking && app.nextWake == nil && app.pet.tile == 95 && smoke.advances == still &&
+                   reads == onFloor.0, "减弱动效未取消过渡或仍在唤醒")
+        facts["reduced_floor_wakeups_400ms"] = smoke.advances - still
     }
 }
 

@@ -22,9 +22,11 @@ extension SelfTest {
         var board: [Strip] = []
         var traces: [[String: Any]] = []
         var seen = Set<Int>()
+        var presses = 0
         for size in [96, 104] {
             for left in [false, true] {
-                let shown = try playTransitions(size: size, left: left, board: &board, traces: &traces)
+                let shown = try playTransitions(size: size, left: left, board: &board, traces: &traces,
+                                                presses: &presses)
                 try expect(shown == Set(223...230), "\(size) 点、镜像 \(left) 未实际绘制全部 8 个过渡格")
                 seen.formUnion(shown)
             }
@@ -34,10 +36,11 @@ extension SelfTest {
         try json.write(to: output.appendingPathComponent("transitions.json"), options: .atomic)
         facts["transition_seen"] = seen.sorted()
         facts["transition_sequences"] = traces.count
+        facts["transition_presses"] = presses
     }
 
     private func playTransitions(size: Int, left: Bool, board: inout [Strip],
-                                 traces: inout [[String: Any]]) throws -> Set<Int> {
+                                 traces: inout [[String: Any]], presses: inout Int) throws -> Set<Int> {
         var time: TimeInterval = 100
         var ms: Int { Int(((time - 100) * 1000).rounded()) }
         let engine = try Engine(storage: .memory, uptime: { time })
@@ -68,8 +71,10 @@ extension SelfTest {
         }
         func tick() throws {
             let wake = try require(app.nextWake, "过渡期间丢失唤醒")
-            try expect(abs(wake * 1000 - Double(engine.frame.next_ms)) < 0.001,
-                       "客户端没有采用核心给出的最近换帧时间")
+            // 下落时共用计时器可能先到达窗沿采样点。
+            let delta = wake * 1000 - Double(engine.frame.next_ms)
+            try expect(abs(delta) < 0.001 || (engine.frame.flying && delta < 0),
+                       "格 \(engine.frame.tile) 计划等 \(wake * 1000) 毫秒，核心给出 \(engine.frame.next_ms)")
             time += wake
             app.advanceFrame()
             try observe(engine.frame)
@@ -100,6 +105,12 @@ extension SelfTest {
             engine.release(velocity: CGPoint(x: left ? -450 : 450, y: 0))
             app.render()
         }
+        func loaf() throws -> Pose {
+            place(500)
+            for _ in 0..<180 where engine.frame.tile != 103 { try tick() }
+            try expect(engine.frame.tile == 103 && app.pet.facingLeft == left, "未等到指定朝向的趴卧")
+            return try snap()
+        }
         func staticChange(_ title: String, after prior: Pose, path: [Int]) throws -> [Pose] {
             let clips = try play(title, after: prior) { engine.frame.tile < 223 }
             try expect(clips.dropFirst().map(\.tile) == path &&
@@ -118,7 +129,7 @@ extension SelfTest {
         show("落地坐稳", Array(landing.suffix(6)))
 
         // 手动放置后的安静期仍会自然换姿。记录真正的上一格，不能预设恰好是第 95 格。
-        var previous = try snap()
+        var previous = landing.last!
         for _ in 0..<180 where engine.frame.action != 16 {
             previous = try snap()
             try tick()
@@ -136,6 +147,14 @@ extension SelfTest {
         app.trigger(.sit)
         let sit = try staticChange("转身坐下", after: turn.last!, path: [230, 229, 228, 227, 95])
         show("转身坐下", sit)
+        app.trigger(.stand)
+        try tick()
+        try tick()
+        let interrupted = try snap()
+        app.trigger(.sit)
+        let back = try play("站起中途坐回") { engine.frame.tile == 95 }
+        try expect(interrupted.tile == 229 && back.map(\.tile) == [229, 228, 227, 95] &&
+                   back[0].left == interrupted.left && ms - interrupted.ms <= 125, "中途坐回没有沿当前姿势倒放")
 
         // 给行走和小跑分别预留 0.6 秒的直线距离，两次都应在行程内折返。
         for run in [false, true] {
@@ -161,35 +180,134 @@ extension SelfTest {
                 try expect(abs(pose.frame.x - expected) < 0.01 && pose.frame.y == start.frame.y,
                            "\(name)过渡改变了原定轨迹")
             }
-            let pivot = try require(moving.firstIndex { $0.left != left }, "\(name)未切换朝向")
-            try expect(pivot >= 3 && pivot + 2 <= moving.endIndex &&
-                       trip[(pivot - 2)...(pivot + 1)].map(\.tile) == [230, 227, 227, 230] &&
-                       trip[pivot - 1].left == left && trip[pivot + 1].left != left &&
-                       abs(trip[pivot].ms - start.ms - 600) <= 1, "\(name)折返没有跨过正面姿势")
-            try expect(moving.prefix(2).map(\.tile) == [227, 229] &&
-                       trip[3].ms - start.ms == (run ? 32 : 42) && gait.contains(trip[3].tile),
+            // 起步和转弯可选取不同数量的中间姿势，按实际方向、顺序和截止时间验收。
+            let intro = moving.prefix { (227...230).contains($0.tile) }
+            let first = try require(moving.dropFirst(intro.count).first, "\(name)没有进入步态")
+            try expect(!intro.isEmpty && intro.map(\.tile) == intro.map(\.tile).sorted() &&
+                       first.ms - start.ms == (run ? 32 : 42) && gait.contains(first.tile) && first.left == left,
                        "\(name)起步过慢或漏过渡")
-            show(name + "起步", Array(trip.prefix(6)))
-            show(name + "折返", Array(trip[(pivot - 3)...(pivot + 2)]))
+            let pivot = try require(moving.firstIndex { $0.left != left }, "\(name)未切换朝向")
+            let entering = moving[..<pivot].reversed().prefix { (227...230).contains($0.tile) }
+            let leaving = moving[pivot...].prefix { (227...230).contains($0.tile) }
+            let begin = pivot - entering.count, end = pivot + leaving.count
+            try expect(entering.count >= 2 && entering.map(\.tile) == leaving.map(\.tile) &&
+                       leaving.map(\.tile) == leaving.map(\.tile).sorted() &&
+                       moving[pivot...].allSatisfy { $0.left != left } &&
+                       abs(trip[pivot].ms - start.ms - 600) <= 1 &&
+                       gait.contains(trip[begin - 1].tile) && gait.contains(trip[end].tile),
+                       "\(name)折返没有按期转向或镜像错误")
+            show(name + "起步", Array(trip.prefix(8)))
+            show(name + "折返", Array(trip[(begin - 1)...end]))
             if run { show("跑后坐稳", Array(trip.suffix(6))) }
         }
 
-        place(500)
-        for _ in 0..<180 where engine.frame.tile != 103 { try tick() }
-        let loaf = try snap()
-        try expect(loaf.tile == 103, "悬停前未等到趴卧")
+        func checkRise(_ poses: [Pose], action: UInt32) throws -> [Pose] {
+            let rise = poses.dropFirst().prefix { (223...226).contains($0.tile) }
+            let rest = Array(poses.dropFirst(1 + rise.count))
+            try expect(!rise.isEmpty && rise.map(\.tile) == rise.map(\.tile).sorted(by: >) &&
+                       rise.allSatisfy { $0.frame.action == action && $0.left == left } &&
+                       rest.first?.ms == poses[0].ms + 84 && rest.first?.tile == Artwork.clips[Int(action) - 1].tiles.lowerBound,
+                       "从趴卧进入动作 \(action) 时丢失起身、延长节拍或跳过首格")
+            return rest
+        }
+        for event in [PetEvent.wash, .stretch] {
+            let title = event == .wash ? "起身洗脸" : "伸懒腰"
+            let prior = try loaf()
+            app.trigger(event)
+            let clips = try play(title, after: prior) { engine.frame.idle }
+            let poses = try checkRise(clips, action: event.rawValue)
+            let range = Artwork.clips[Int(event.rawValue) - 1].tiles
+            try expect(poses.map(\.tile) == Array(range) + [95] && ms - prior.ms == 1500 &&
+                       clips.allSatisfy { $0.frame.rect == prior.frame.rect && $0.left == left },
+                       "「\(title)」从趴卧起身后漏帧、超时或改变了落点")
+            show(title, Array(clips.prefix(8)))
+        }
+
+        let resting = try loaf()
         let box = base.flip(app.panel.frame)
         try mouse(.mouseMoved, app, at: CGPoint(x: box.midX, y: box.minY + box.height * 0.74))
-        let hover = try play("趴卧抬头举爪", after: loaf) { engine.frame.awaitingHighFive }
-        try expect(hover.map(\.tile) == [103, 226, 224] + Array(111...118) + [95] + Array(151...156) &&
-                   hover[11].ms - loaf.ms == 1000 && hover[12].ms - loaf.ms == 1200 &&
-                   hover.last!.ms - loaf.ms == 1617, "趴卧悬停后回趴、遗漏抬头帧或推迟举爪")
-        show("趴卧抬头", Array(hover.prefix(6)))
-        show("抬头举爪", Array(hover.suffix(8)))
+        let hover = try play("趴卧抬头举爪", after: resting) { engine.frame.awaitingHighFive }
+        let offer = try checkRise(hover, action: 17)
+        try expect(offer.map(\.tile) == Array(111...118) + [95] + Array(151...156) &&
+                   offer[8].ms - resting.ms == 1000 && offer[9].ms - resting.ms == 1200 &&
+                   ms - resting.ms == 1617, "趴卧悬停后回趴、遗漏抬头帧或推迟举爪")
+        show("趴卧抬头", Array(hover.prefix(8)))
+        show("竖耳", Array(offer.prefix(8)))
+        show("准备击掌", Array(offer.suffix(8)))
         try mouse(.mouseMoved, app, at: CGPoint(x: box.minX + 2, y: box.minY + 2))
         let withdraw = try play("收爪正坐") { engine.frame.idle }
-        try expect(withdraw.last?.tile == 95 && ms - loaf.ms == 4917, "收爪后没有准时保持正坐")
+        try expect(withdraw.last?.tile == 95 && ms - resting.ms == 4917, "收爪后没有准时保持正坐")
+
+        _ = try loaf()
+        presses += try testTransitionInput(app, tick: tick)
         return seen
+    }
+
+    private func testTransitionInput(_ app: DesktopController, tick: () throws -> Void) throws -> Int {
+        let engine = app.engine
+        let box = base.flip(app.panel.frame)
+        let clear = CGPoint(x: box.minX + 2, y: box.minY + 2)
+        let body = CGPoint(x: box.midX, y: box.minY + box.height * 0.68)
+        var pressed = Set<UInt32>()
+        try expect(engine.frame.tile == 103, "未能从趴卧测试过渡单击")
+        for event in [PetEvent.sit, .stand] {
+            app.trigger(event)
+            for _ in 0..<4 {
+                let frame = engine.frame
+                try mouse(.leftMouseDown, app, at: clear)
+                try mouse(.leftMouseUp, app, at: clear)
+                try expect(!app.gesture.isDown && app.gesture.deadline == nil, "过渡透明区吞掉点击")
+                try mouse(.leftMouseDown, app, at: body)
+                try expect(app.pet.pressed && app.nextWake == nil && app.pet.tile == frame.tile, "按下时跳过当前姿势")
+                try mouse(.leftMouseUp, app, at: body)
+                try expect(app.gesture.pendingTouch == .pat && engine.frame.mood == frame.mood,
+                           "过渡时按下套用了前后动作的分区")
+                pressed.insert(frame.tile)
+                app.cancelGesture()
+                try tick()
+            }
+        }
+        try expect(pressed == Set(223...230), "按下测试没有经过全部 8 个过渡格")
+
+        // 最后一格转身时按下，等系统双击期限期间已坐稳。同一个点此时属于肚子。
+        app.trigger(.sit)
+        for _ in 0..<3 { try tick() }
+        try expect(app.pet.tile == 227, "没有到达坐下前的最后一格")
+        try mouse(.leftMouseDown, app, at: body)
+        try mouse(.leftMouseUp, app, at: body)
+        let deadline = try require(app.gesture.deadline, "过渡格按下未进入单击判定")
+        try tick()
+        let local = CGPoint(x: box.width / 2, y: box.height * 0.32)
+        try expect(app.pet.tile == 95 && app.pet.touch(at: local) == .touchBelly &&
+                   app.gesture.pendingTouch == .pat, "等待期间新分区覆盖了按下时的抚摸")
+        app.settleClick(at: deadline)
+        try expect(engine.frame.action == 4 && app.gesture.deadline == nil, "过渡抚摸延迟或误触打滚")
+
+        app.trigger(.pause)
+        app.trigger(.sit)
+        app.trigger(.resume)
+        app.trigger(.stand)
+        try tick()
+        try expect(app.pet.tile == 228, "拖动前的过渡格错误")
+        try mouse(.leftMouseDown, app, at: body)
+        let moved = CGPoint(x: body.x, y: body.y - 60)
+        try mouse(.leftMouseDragged, app, at: moved, after: 0.2)
+        try expect(engine.frame.action == 5 && (25...29).contains(app.pet.tile), "拖动没有直接接管过渡")
+        try mouse(.leftMouseUp, app, at: moved, after: 0.1)
+        try expect(engine.frame.flying && app.gesture.deadline == nil, "拖动松手后遗留了过渡或单击")
+        for _ in 0..<80 where !engine.frame.idle { try tick() }
+        for mode in [PetEvent.pause, .reduceMotion, .openChat] {
+            app.trigger(.stand)
+            try tick()
+            try expect(app.pet.tile == 228, "安静模式前没有开始转身")
+            app.trigger(mode)
+            try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 223 &&
+                       engine.pointerDelay == 0, "安静模式下过渡未停表")
+            app.trigger(.sit)
+            try expect(app.pet.tile == 95 && app.nextWake == nil, "安静模式下坐姿唤醒了计时器")
+            app.trigger(mode == .pause ? .resume : (mode == .openChat ? .closeChat : .normalMotion))
+        }
+        return pressed.count
     }
 
     private func drawTransitions(_ board: [Strip]) throws {
@@ -217,7 +335,8 @@ extension SelfTest {
             cg.fill(CGRect(x: 0, y: y, width: Int(size.width), height: 127))
             label(strip.title, x: 18, y: y + 56, pt: 15, strong: true)
             for (i, pose) in strip.poses.enumerated() {
-                let x = 108 + i * 108
+                let step = columns * 108 / strip.poses.count
+                let x = 104 + i * step + (step - 96) / 2
                 cg.draw(pose.image, in: CGRect(x: x, y: y + 25, width: 96, height: 96))
                 label("\(pose.tile)  /  \(pose.ms - strip.poses[0].ms) ms", x: x + 10, y: y + 6, pt: 11)
             }
