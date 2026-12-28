@@ -106,16 +106,23 @@ unsigned checkTiles(const Assets& assets) {
             require(hasInk(tile.data(), 96, 48, 64) && hasInk(reflected.data(), 96, 48, 64),
                     "pointer visibility probe missed the body");
         }
-        if (i >= 95 && i <= 118) {
+        if ((i >= 95 && i <= 118) || transition(i)) {
             PvFrame pose{};
             pose.adopted = 1;
             pose.tile = i;
-            pose.action = i < 103 ? 15 : i < 111 ? 16 : 17;
+            pose.action = transition(i) || i < 103 ? 15 : i < 111 ? 16 : 17;
             for (const auto size : {96, 104, 144, 156}) {
                 std::vector<Pixel> body(size * size);
                 for (const bool left : {false, true}) {
                     pose.facing_left = left;
                     rasterize(assets.atlas, i, body.data(), size, left, false);
+                    if (transition(i)) {
+                        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+                            if (hasInk(body.data(), size, x, y))
+                                require(touchAt(pose, {x, y}, size) == Command::Pat, "transition zone");
+                        }
+                        continue;
+                    }
                     const auto testZone = [&](test::Touch point) {
                         const auto p = point.local(size, left);
                         require(hasInk(body.data(), size, p.x, p.y) && touchAt(pose, p, size) == point.event,
@@ -172,8 +179,8 @@ struct SelfTest {
         const auto& f = app.frame_;
         if (!f.adopted) return;
         test::checkFrame(f);
-        evidence.actions.set(f.action - 1);
         if (transition(f.tile)) evidence.transitions.insert(f.tile);
+        else evidence.actions.set(f.action - 1);
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
         const auto result = SendMessageW(app.pet_, message, wp, lp);
@@ -417,14 +424,23 @@ void SelfTest::transitionTouches() {
     // 站立转回正坐的首格和末格。即使计时器还在队列中，按下也只认
     // 当前可见的像素与分区；确认单击时可能早已坐稳。
     const int side = app.sprite_.width();
-    for (const Time at : {0U, 125U}) {
+    const int size = static_cast<int>(frame().size);
+    for (const bool last : {false, true}) {
+        drop(last ? -size : -1000, -400);
+        drop(-540, -size);
+        waitFor(15);
         command(Command::Stand);
         test::original(*this, 1);
+        if (last) {
+            command(Command::Sit);
+            tick(84);
+        }
         const auto* pixels = app.sprite_.pixels();
         const std::vector<Pixel> previous(pixels, pixels + side * side);
-        command(Command::Sit);
-        if (at) tick(at);
-        require(frame().tile == (at ? 227U : 230U), "transition press timing");
+        if (last) tick(41);
+        else command(Command::Sit);
+        require(frame().tile == (last ? 227U : 230U) && frame().facing_left == unsigned(last),
+                "transition press timing or direction");
         const auto shown = frame();
         const auto* current = app.sprite_.pixels();
         std::optional<Point> gained, lost, zone;
@@ -451,8 +467,10 @@ void SelfTest::transitionTouches() {
         pointer(WM_LBUTTONUP, *zone, 10);
         tick(490);
         send(WM_TIMER, clickTimer);
-        require(app.gesture_.waiting() && frame().action == 15 && !transition(frame().tile),
-                "transition delayed or fired an early pat");
+        const Point local{zone->x - app.origin_.x, zone->y - app.origin_.y};
+        require(app.gesture_.waiting() && frame().action == 15 && app.hit(*zone) &&
+                    touchAt(frame(), local, side) == Command::Face,
+                "transition fired early or did not become a face touch");
         ++app.testTime_;
         send(WM_TIMER, clickTimer);
         require(frame().action == 4 && app.feedback_ && !app.gesture_.waiting(),

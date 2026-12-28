@@ -133,6 +133,9 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             record(scene, elapsed);
             const auto index = elapsed * 24 / 1000;
             const auto tile = first == 223 || first == 227 ? first + index : first - index;
+            const Time remaining = ((index + 1) * 1000 + 23) / 24 - elapsed;
+            check(f.next_ms == remaining && driver.delay() == earlier(remaining, driver.pointerWake()),
+                  "early or late static transition wake");
             check(f.tile == tile && f.action == action && f.facing_left == home.facing_left &&
                       f.x == home.x && f.y == home.y, "wrong static transition or direction");
             elapsed += advance();
@@ -141,8 +144,11 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         check(elapsed == 167 && f.action == action && f.tile == end && f.facing_left == home.facing_left &&
                   f.x == home.x && f.y == home.y, "static transition did not reach its endpoint");
     };
-    settle("settle");
-    still("settle", 16, 223, 103);
+    const auto loafFromSit = [&](const char* scene) {
+        settle(scene);
+        still(scene, 16, 223, 103);
+    };
+    loafFromSit("settle");
     check(f.facing_left == unsigned(left), "settle lost orientation");
     record("rise", 0);
     driver.command(Command::Sit);
@@ -179,6 +185,8 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             check(f.action == action && f.next_ms <= 16 && !driver.pointerWake(), "trip interrupted");
             const bool outward = f.facing_left == unsigned(left);
             if (!transition(f.tile)) {
+                if (!approach)
+                    check(outward && elapsed == (run ? 32U : 42U), "late first step");
                 gait.set(f.tile - starts[action - 1]);
                 approach |= outward;
                 depart |= !outward;
@@ -203,8 +211,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     trip(true);
 
     // 从趴卧抬头，到举爪邀请再到收爪，整段不应回趴或重启追扑。
-    settle("loaf-before-hover");
-    still("loaf-before-hover", 16, 223, 103);
+    loafFromSit("loaf-before-hover");
     record("hover", 0);
     driver.enter();
     check(f.action == 17 && transition(f.tile), "hover skipped rise");
@@ -215,7 +222,10 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         record("hover", now);
         check(!driver.pointerWake() && f.action == (now < 1000 ? 17U : now < 1200 ? 15U : 21U),
               "hover returned to loaf before offering paw");
-        if (f.action == 17 && !transition(f.tile)) greeting.set(f.tile - 111);
+        if (f.action == 17 && !transition(f.tile)) {
+            if (greeting.none()) check(now == 84 && f.tile == 111, "late hover response");
+            greeting.set(f.tile - 111);
+        }
         if (now >= 1000 && now < 1200) check(f.tile == 95, "hover dwell was not front");
         if (now == 1200 && f.tile == 151) invited = true;
         if (now == 1617 && f.tile == 156) raised = true;
@@ -225,6 +235,39 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     check(now == 4917 && f.action == 15 && f.tile == 95 && greeting.all() && invited && raised,
           "incomplete hover, invitation or return to sit");
     driver.leave();
+
+    // 趴着时点选洗脸和伸懒腰。起身可选用不同中间格，但不能吃掉
+    // 首张原画、延后其余 125 毫秒节拍或回到趴卧。
+    for (const auto& show : {shows[1], shows[2]}) {
+        driver.command(Command::Find);
+        driver.drop(-540, -size);
+        driver.tick(350);
+        const bool wash = show.command == Command::Wash;
+        loafFromSit(wash ? "loaf-before-wash" : "loaf-before-yawn");
+        const auto scene = wash ? "wash" : "yawn";
+        const auto action = static_cast<unsigned>(id(show.command));
+        const auto home = f;
+        record(scene, 0);
+        driver.perform(show);
+        now = 0;
+        unsigned originals = 0;
+        do {
+            record(scene, now);
+            check(f.action == action && f.x == home.x && f.y == home.y && !driver.pointerWake(),
+                  "manual performance from loaf lost position or action");
+            if (now < 84) {
+                check(transition(f.tile), "manual performance skipped rise");
+            } else {
+                check(now == (originals ? originals * 125 : 84) &&
+                          f.tile == starts[action - 1] + originals, "manual rise displaced a show frame");
+                ++originals;
+            }
+            now += advance();
+        } while (now < 1500);
+        record(scene, now);
+        check(now == 1500 && originals == 12 && f.tile == 95 && f.x == home.x && f.y == home.y,
+              "manual performance did not finish seated on time");
+    }
 
     // 窗沿检测在过渡中到期时，必须当次中断并下落。
     list.add(ledgeId, ledge, work, scale);
@@ -246,9 +289,10 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     driver.command(Command::Find);
     driver.command(Command::Stand);
     driver.tick(42);
-    check(f.tile == 228, "early transition cutoff");
+    const auto interrupted = f.tile;
+    check(transition(interrupted), "early transition cutoff");
     driver.command(Command::Sit);
-    check(f.tile == 228 && f.action == 15, "interruption restarted a full turn");
+    check(f.tile == interrupted && f.action == 15, "interruption restarted a full turn");
     original(driver, 15);
     for (const auto mode : {Command::Pause, Command::Reduce}) {
         driver.command(Command::Stand);

@@ -37,7 +37,7 @@ public:
         PvFrame f{};
         check(!pv_step(core_.get(), elapsed, &f), "pv_step");
         checkFrame(f);
-        seen_.set(f.action - 1);
+        if (!transition(f.tile)) seen_.set(f.action - 1);
         return f;
     }
     void tick(Time elapsed) {
@@ -140,6 +140,7 @@ void touches(Driver& driver) {
                 check(event == zone.event, "zone press did not use local coordinates");
                 driver.command(*event);
                 check(driver.frame().action == zone.action, "wrong zone action");
+                original(driver, zone.action);
                 ++clicks;
             }
         }
@@ -154,6 +155,7 @@ void actions(Driver& driver) {
     const auto mood = driver.frame().mood;
     driver.command(Command::Hover);
     check(driver.frame().action == 17 && driver.frame().mood == mood, "hover");
+    original(driver, 17);
     driver.command(Command::Leave);
     driver.command(Command::Sit);
     check(driver.frame().action == 15, "front sit");
