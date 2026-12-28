@@ -234,3 +234,42 @@ fn text_limits_use_scalars_and_reward_is_throttled() {
     let saved = s.store.load().unwrap().unwrap();
     assert_eq!((saved.mood, saved.habit), (100, 20));
 }
+
+#[test]
+fn hover_preserves_the_next_pat_reward_and_window_geometry_dies_with_the_session() {
+    let file = FileDb::new();
+    unsafe {
+        let s = file.open();
+        assert_eq!(pv_adopt(s, c"星月".as_ptr()), 0);
+        pv_bounds(s, 0., 0., 900., 720.);
+        let w = PvWindow {
+            id: 73,
+            left: 100.,
+            top: 350.,
+            right: 820.,
+            bottom: 580.,
+        };
+        pv_windows(s, &w, 1);
+        pv_drag(s, 310., 260.);
+        pv_release_2d(s, 0., 0.);
+        let mut f = PvFrame::default();
+        assert_eq!(pv_step(s, 350, &mut f), 0);
+        assert_eq!(pv_support(s), 73);
+        let mood = f.mood;
+        pv_event(s, 14);
+        assert_eq!(frame(s).action, 17);
+        assert_eq!(file.identity().3, 0);
+        pv_event(s, 1);
+        assert_eq!(frame(s).mood, mood + 5);
+        assert_eq!(file.identity().3, 1);
+        pv_close(s);
+
+        let reopened = file.open();
+        pv_bounds(reopened, 0., 0., 900., 720.);
+        pv_drag(reopened, 310., 260.);
+        pv_release_2d(reopened, 0., 0.);
+        assert_eq!(pv_step(reopened, 4_000, &mut f), 0);
+        assert_eq!((pv_support(reopened), f.y, f.mood), (0, 624., mood + 5));
+        pv_close(reopened);
+    }
+}

@@ -358,3 +358,100 @@ fn a_fast_window_translation_cannot_recapture_the_old_point() {
     assert_eq!(p.support(), 0);
     assert_eq!(step(&mut p, 4_000).y, 624.);
 }
+
+#[test]
+fn fractional_desktops_keep_the_first_crossing_at_the_same_instant() {
+    // Host rectangles are physical pixels converted to logical points,
+    // possibly on another monitor with a negative, fractional origin.
+    for scale in [1., 1.25, 1.5, 1.75, 2., 3.] {
+        let area = Bounds {
+            left: -2387. / scale,
+            top: -1541. / scale,
+            right: -37. / scale,
+            bottom: -61. / scale,
+        };
+        for size in [96, 104] {
+            let mut p = pet(71);
+            p.bounds(area);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            let size = f64::from(size);
+            let b = crate::physics::body(size);
+            let x = area.left + 111. / scale;
+            let y = area.floor(size);
+            let landing_x = x + 3.75 * b;
+            let top = y - 1.2 * b + foot(size);
+            let back = window(6, landing_x - 5., top, landing_x + size + 5.);
+            let partly_covering = window(9, area.left, top - 37., landing_x - 8.);
+            p.windows(&[partly_covering, back]);
+            p.drag(x, y);
+            p.release_2d(8. * b, -8. * b);
+            p.advance(599);
+            assert_eq!(p.support(), 0);
+            p.advance(1);
+            assert_on(&p, 6, landing_x, top);
+        }
+    }
+}
+
+#[test]
+fn repeated_resize_reordering_and_clipping_do_not_drift_or_reuse_old_contacts() {
+    let mut p = pet(2);
+    let base = window(8, -100., 333.125, 920.);
+    p.windows(&[base]);
+    drop_at(&mut p, 401.75, base.top - foot(96.));
+    for i in 0..500 {
+        let size = if i % 2 == 0 { 104 } else { 96 };
+        let x = if size == 104 { 397.75 } else { 401.75 };
+        p.preferences(Preferences {
+            size,
+            ..p.profile.prefs
+        });
+        let delta = f64::from(i % 16) * 0.125;
+        let shifted = window(8, base.left + delta, base.top + delta, base.right + delta);
+        let other = window(5, -999., 120., 50.);
+        if i % 3 == 0 {
+            p.windows(&[other, shifted]);
+        } else {
+            p.windows(&[shifted, other]);
+        }
+        p.advance(17);
+        assert_on(&p, 8, x + delta, shifted.top);
+    }
+    // Neither stale z order nor a retained ID from an old snapshot is used.
+    p.windows(&[]);
+    p.advance(10);
+    p.windows(&[base]);
+    p.advance(4_000);
+    assert_eq!(p.support(), 0);
+    assert_eq!(p.frame().y, 624.);
+}
+
+#[test]
+fn a_body_sized_exposed_segment_is_usable_but_not_walkable() {
+    let mut p = pet(4);
+    let base = window(1, 80., 390., 850.);
+    let left = window(2, 20., 300., 300.);
+    let right = window(3, 380., 310., 970.);
+    p.windows(&[left, right, base]);
+    drop_at(&mut p, 292., 40.);
+    p.advance(4_000);
+    assert_on(&p, 1, 292., base.top);
+    for action in [Action::Walk, Action::Run] {
+        p.gesture(action);
+        assert!(matches!(p.frame().action, 15 | 16));
+        assert_on(&p, 1, 292., base.top);
+    }
+    p.windows(&[
+        left,
+        PvWindow {
+            left: 379.99,
+            ..right
+        },
+        base,
+    ]);
+    assert_eq!(p.support(), 0);
+    assert_eq!(step(&mut p, 4_000).y, 624.);
+}

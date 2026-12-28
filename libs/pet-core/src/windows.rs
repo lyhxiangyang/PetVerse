@@ -1,6 +1,6 @@
 //! Geometry in logical points. Window order is z order, independent of the
 //! order in which the feet cross their top edges.
-use crate::physics::{Bounds, Flight, body};
+use crate::physics::{Bounds, Flight, body, crossing_ms};
 
 pub(crate) const MAX_WINDOWS: usize = 256;
 
@@ -172,17 +172,14 @@ impl Windows {
             };
             // Only a future crossing counts. A surface moved out from under
             // the pet must not catch it again at the old point at t = 0.
-            if t * 1_000. <= age as f64 {
+            let ms = crossing_ms(t);
+            if ms <= age {
                 continue;
             }
             let x = flight.at(t).0.clamp(area.left, area.end(size));
             if let Some(support) = self.open_span(i, area, size, x, 0.) {
                 top = window.top;
-                first = Some(Contact {
-                    support,
-                    x,
-                    ms: (t * 1_000.).ceil() as u64,
-                });
+                first = Some(Contact { support, x, ms });
             }
         }
         first

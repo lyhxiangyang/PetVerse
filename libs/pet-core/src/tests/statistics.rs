@@ -135,3 +135,37 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
         }
     }
 }
+
+#[test]
+fn stationary_wakeup_budget_and_long_steps_match_frame_at_a_time() {
+    let mut most = 0;
+    for seed in 0..64 {
+        let mut batched = pet(seed);
+        let mut regular = pet(seed);
+        for p in [&mut batched, &mut regular] {
+            p.drag(300., 624.);
+            p.release_2d(0., 0.);
+            p.advance(350);
+        }
+        let mut remaining = 300_000;
+        let mut wakes = 0;
+        while remaining > 0 {
+            let dt = regular.frame().next_ms.min(remaining);
+            assert!(dt > 0);
+            wakes += 1;
+            regular.advance(dt);
+            remaining -= dt;
+        }
+        most = most.max(wakes);
+        assert_eq!(step(&mut batched, 300_000), regular.frame());
+        // Exercise several trips, turns and pounces in a single call too.
+        for _ in 0..6_000 {
+            regular.advance(100);
+        }
+        assert_eq!(step(&mut batched, 600_000), regular.frame());
+        regular.chat(true);
+        assert_eq!(step(&mut regular, 4_000).next_ms, 0);
+    }
+    assert!(most < 5 * 300);
+    println!("at most {most} scheduled wakeups over five stationary minutes");
+}

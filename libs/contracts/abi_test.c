@@ -143,6 +143,78 @@ static void test_windows(void *s) {
     assert(!pv_support(s) && read_frame(s, 1000).y == 624);
 }
 
+static void test_snapshot_limits(void) {
+    PvWindow many[257] = {{0, 0, 0, 0, 0}};
+    const PvWindow perch = {77, 100, 320, 880, 660};
+    const double y = 320 - 96 * 250.0 / 256;
+    void *s = pv_open(":memory:");
+    assert(s);
+    pv_windows(s, &perch, 1); /* submitted before adoption */
+    assert(!pv_support(s));
+    pv_bounds(s, 0, 0, 1000, 720);
+    assert(!pv_adopt(s, ""));
+    pv_drag(s, 280, y + 8);
+    pv_release_2d(s, 0, 0);
+    assert(pv_support(s) == 77 && read_frame(s, 0).y == y);
+    pv_windows(s, &perch, 0);
+    assert(!pv_support(s));
+
+    /* Invalid entries consume slots. The 257th entry must never be used. */
+    many[0] = perch;
+    many[0].id = 0;
+    many[1] = perch;
+    many[1].top = NAN;
+    many[2] = perch;
+    many[2].left = many[2].right;
+    many[3] = perch;
+    many[3].bottom = INFINITY;
+    many[256] = perch;
+    pv_windows(s, many, 257);
+    pv_drag(s, 280, 30);
+    pv_release_2d(s, 0, 0);
+    assert(read_frame(s, 4000).y == 624 && !pv_support(s));
+    many[255] = perch;
+    pv_windows(s, many, UINT32_MAX);
+    pv_drag(s, 280, 30);
+    pv_release_2d(s, 0, 0);
+    assert(read_frame(s, 4000).y == y && pv_support(s) == 77);
+    pv_windows(s, NULL, UINT32_MAX);
+    assert(!pv_support(s));
+    pv_close(s);
+}
+
+static void test_hover_and_manual_overrides(void *s) {
+    pv_drag(s, -350, 624);
+    pv_release_2d(s, 0, 0);
+    const PvFrame start = read_frame(s, 350);
+    pv_event(s, 14);
+    assert(read_frame(s, 250).tile == 113);
+    pv_event(s, 15);
+    pv_event(s, 14);
+    assert(read_frame(s, 250).tile == 115); /* no restart */
+    pv_event(s, 16);
+    PvFrame f = read_frame(s, 400);
+    assert(f.action == 18 && fabs(f.x - start.x) == 80 && f.mood == start.mood);
+    pv_event(s, 2);
+    const double x = f.x;
+    f = read_frame(s, 500);
+    assert(f.action == 3 && fabs(f.x - x) == 40);
+    pv_event(s, 3);
+    pv_event(s, 15);
+    pv_event(s, 14);
+    assert(read_frame(s, 0).action == 15); /* within cooldown */
+    pv_event(s, 15);
+    f = read_frame(s, 6000);
+    pv_event(s, 14);
+    assert(read_frame(s, 0).action == 17);
+    pv_event(s, 11);
+    assert(!read_frame(s, 0).next_ms);
+    pv_event(s, 12);
+    pv_event(s, 15);
+    assert(read_frame(s, 280000).x == f.x); /* manual requests preserved quiet time */
+    assert(read_frame(s, 0).mood == start.mood);
+}
+
 int main(void) {
     char buf[512];
     char tiny[7] = "xxxxxx";
@@ -216,7 +288,9 @@ int main(void) {
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
     test_motion(s);
     test_windows(s);
+    test_hover_and_manual_overrides(s);
     pv_close(s);
+    test_snapshot_limits();
     puts("C ABI v1 OK (15 functions, 19 actions, 135 tiles, 12 replies)");
     return 0;
 }

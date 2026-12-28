@@ -39,7 +39,8 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
 /* Visible normal windows, front to back, stable nonzero IDs. Use full,
  * unclipped rectangles in the bounds coordinate system. The core copies at
  * most 256 entries in memory. Pass NULL, 0 to clear. Support is zero in air
- * and on the desktop, otherwise it is the current supporting window ID. */
+ * and on the desktop, otherwise it is the current supporting window ID.
+ * On a window, y + size * 250/256 is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
 void pv_drag(void *ctx, double x, double y);
@@ -47,7 +48,8 @@ void pv_drag(void *ctx, double x, double y);
 void pv_release(void *ctx, double vx);
 /* Let B = 5/6 of frame.size. Below 3B/s, a release within 10 points of
  * the top or either side can hang (4 s) or peek (2 s) and climb. Top wins
- * at corners. A faster release can arc up from the floor, drifting at most 5B.
+ * at corners. Gentle placement also accepts feet up to 8 points below a
+ * clear window edge. A faster release can arc up and drift at most 5B.
  * The core owns the trajectory. Keep the window inside the supplied bounds. */
 void pv_release_2d(void *ctx, double vx, double vy);
 /* 1 pat, 2 walk, 3 front sit, 4 stand, 5/6 pause/resume autonomy,

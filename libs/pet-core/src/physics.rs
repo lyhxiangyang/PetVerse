@@ -26,6 +26,25 @@ impl Bounds {
 
 pub(crate) const SPREAD_MS: u64 = 167;
 
+/// Round forward to a tick. A fractional display origin can turn an exact
+/// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
+pub(crate) fn crossing_ms(seconds: f64) -> u64 {
+    if seconds > 0. {
+        (seconds * 1_000. - 1e-9).ceil().max(1.) as u64
+    } else {
+        0
+    }
+}
+
+fn drop_time(distance_in_bodies: f64, glide: bool) -> f64 {
+    let spread = SPREAD_MS as f64 / 1_000.;
+    if glide && distance_in_bodies > 10. * spread * spread {
+        spread + (distance_in_bodies - 10. * spread * spread) / 2.4
+    } else {
+        (distance_in_bodies / 10.).sqrt()
+    }
+}
+
 pub(crate) fn body(size: f64) -> f64 {
     size * 5. / 6.
 }
@@ -59,12 +78,6 @@ impl Flight {
     /// The original horizontal release and straight, feathered descent.
     pub fn drop(start: (f64, f64), body: f64, height: f64, vx: f64, manual: bool) -> Self {
         let glide = height > 1.5 * body;
-        let spread = 10. * body * (SPREAD_MS as f64 / 1_000.).powi(2);
-        let time = if glide {
-            SPREAD_MS as f64 + 1_000. * (height - spread) / (2.4 * body)
-        } else {
-            1_000. * (height / (10. * body)).sqrt()
-        };
         let vx = if vx.is_finite() && vx.abs() >= 4. * body {
             vx.clamp(-8. * body, 8. * body)
         } else {
@@ -74,7 +87,7 @@ impl Flight {
             start,
             manual,
             glide,
-            duration_ms: time.ceil() as u64,
+            duration_ms: crossing_ms(drop_time(height / body, glide)),
             path: Path::Drop { body, vx },
         }
     }
@@ -98,7 +111,7 @@ impl Flight {
             start: (x, y),
             manual: true,
             glide: height + rise > 1.5 * body,
-            duration_ms: (time * 1_000.).ceil() as u64,
+            duration_ms: crossing_ms(time),
             path: Path::Toss {
                 dx,
                 vy,
@@ -120,15 +133,7 @@ impl Flight {
     pub fn descent(self, y: f64) -> Option<f64> {
         let height = y - self.start.1;
         let t = match self.path {
-            Path::Drop { body, .. } => {
-                let spread = SPREAD_MS as f64 / 1_000.;
-                let distance = height / body;
-                if self.glide && distance > 10. * spread * spread {
-                    spread + (distance - 10. * spread * spread) / 2.4
-                } else {
-                    (distance / 10.).sqrt()
-                }
-            }
+            Path::Drop { body, .. } => drop_time(height / body, self.glide),
             Path::Toss { vy, gravity, .. } => {
                 ((vy * vy + 2. * gravity * height).sqrt() - vy) / gravity
             }
@@ -216,7 +221,7 @@ impl Trip {
             room,
             distance,
             at: now,
-            until: now + ms.min((distance / speed * 1_000.).ceil() as u64),
+            until: now + ms.min(crossing_ms(distance / speed)),
         })
     }
 
