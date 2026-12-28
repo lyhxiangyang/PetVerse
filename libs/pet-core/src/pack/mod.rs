@@ -4,6 +4,7 @@ mod compile;
 mod json;
 mod motion;
 use crate::action::{Clip, Event, Key};
+pub(crate) use compile::proactive::{Line, Topic, When};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../../../assets/starmoon/manifest.json");
@@ -150,6 +151,7 @@ pub(crate) struct Pack {
     pub reunion: Option<[Key; 2]>,
     pub welcome_bubble: Bubble,
     pub replies: [Vec<Reply>; 3],
+    pub proactive: Vec<Line>,
     zones: Vec<Vec<Zone>>,
 }
 

@@ -1,3 +1,4 @@
+pub(super) mod proactive;
 use super::{json::*, *};
 use Event::*;
 use serde_json::Value;
@@ -424,6 +425,7 @@ impl Pack {
                 "manual",
                 "autonomy",
                 "reunion",
+                "proactive",
                 "replies",
                 "welcome",
                 "welcomeBubble",
@@ -460,6 +462,7 @@ impl Pack {
         let activities = b.activities(m)?;
         let reunion = b.reunion(m)?;
         let replies = b.replies(m)?;
+        let proactive = b.proactive(m)?;
         let zones = b.zones(groups)?;
         let events = b.events;
         info.menu_count = menu.len() as u32;
@@ -487,6 +490,7 @@ impl Pack {
             reunion,
             welcome_bubble,
             replies,
+            proactive,
             zones,
         })
     }

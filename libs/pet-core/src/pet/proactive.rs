@@ -1,0 +1,56 @@
+use super::{Event, Key, Mode, Origin, Pet};
+use crate::routine::RESTING;
+
+impl Pet {
+    // Reduced motion still allows a stationary conversation. A supported
+    // window and the desktop floor are both valid, a fall is never valid.
+    pub fn speech_pose(&self) -> Option<Event> {
+        match self.mode {
+            Mode::Still(pose)
+                if self.speech_ready()
+                    && !self.hovering
+                    && self.pending.is_none()
+                    && self.current_transition().is_none()
+                    && self.routine.life.mind != RESTING =>
+            {
+                Some(pose)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn speech_ready(&self) -> bool {
+        self.area.valid()
+            && !self.silent
+            && !self.profile.prefs.paused
+            && !self.chat
+            && self.reunion_at.is_none()
+            && self.now >= self.routine.quiet_until
+    }
+
+    pub fn reading_answer(&self) -> bool {
+        self.speech_ready()
+            && !self.hovering
+            && matches!(self.mode, Mode::Show(_, Origin::Proactive) | Mode::Still(_))
+    }
+
+    pub fn begin_speech(&mut self) {
+        self.speaking = true;
+    }
+
+    pub fn answer(&mut self, clip: Key) {
+        self.set_mode(Mode::Show(clip, Origin::Proactive));
+    }
+
+    // Do not interrupt a new press or disturb other modes and their clocks.
+    pub fn end_speech(&mut self) {
+        if !std::mem::take(&mut self.speaking) {
+            return;
+        }
+        match self.mode {
+            Mode::Show(_, Origin::Proactive) => self.rest(),
+            Mode::Still(_) => self.routine.rest(self.now),
+            _ => (),
+        }
+    }
+}
