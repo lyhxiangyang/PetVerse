@@ -145,3 +145,50 @@ impl Routine {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mood_and_energy_influence_which_clips_appear_early() {
+        let playful = |energy, mood| {
+            (0..4_096)
+                .filter(|&seed| {
+                    let mut r = Routine::new(seed);
+                    r.energy = energy;
+                    matches!(
+                        r.activity(mood),
+                        Action::StarPlay | Action::Roll | Action::Pounce | Action::Flutter
+                    )
+                })
+                .count()
+        };
+        assert!(playful(100, 50) > playful(0, 50));
+        assert!(playful(50, 100) > playful(50, 0));
+    }
+
+    #[test]
+    fn weighted_draws_exclude_the_last_two_and_bound_each_absence() {
+        for seed in 0..64 {
+            let mut r = Routine::new(seed);
+            let mut last = [None; 27];
+            for turn in 0..500 {
+                let action = r.activity((turn * 37) % 101);
+                assert!(!matches!(
+                    action,
+                    Action::HighFive | Action::Chase | Action::Hover
+                ));
+                if let Some(previous) = last[action as usize].replace(turn) {
+                    assert!(turn - previous >= 3);
+                }
+                if turn >= 8 {
+                    assert_eq!(last.iter().flatten().count(), 9);
+                    for seen in last.iter().flatten() {
+                        assert!(turn - seen <= u32::from(MAX_GAP));
+                    }
+                }
+            }
+        }
+    }
+}

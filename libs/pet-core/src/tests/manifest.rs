@@ -38,6 +38,9 @@ fn validate(manifest: &Value) {
     assert_eq!(manifest["cell"], 256);
     assert_eq!(manifest["columns"], 8);
     assert_eq!(manifest["rows"], 28);
+    assert_eq!(manifest["baseline"], 250);
+    assert_eq!(manifest["facing"], "right");
+    assert_eq!(manifest["hit"], "alpha");
     let actions = manifest["actions"].as_array().unwrap();
     assert_eq!(actions.len(), ACTIONS.len());
     let mut start = 0;
@@ -111,7 +114,7 @@ fn contract_matches_reference() {
     ).collect();
     validate(
         &json!({"schema":1,"id":"H.starmoon","version":"0.3.0","cell":256,
-        "columns":8,"rows":28,"actions":actions}),
+        "columns":8,"rows":28,"baseline":250,"facing":"right","hit":"alpha","actions":actions}),
     );
 }
 

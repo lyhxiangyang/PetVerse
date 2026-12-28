@@ -69,7 +69,9 @@ void pv_release_2d(void *ctx, double vx, double vy);
  * 17..20 reserved. Perform once in place with 21 high five, 22 wash,
  * 23 stretch, 24 roll, 25 flutter, 26 star sneeze. A single pat (1)
  * during the raised paw (tile 156) completes the high five. Leaving
- * after the invitation begins does not cancel it. */
+ * after the invitation begins does not cancel it. A continuous eligible
+ * hover can invite after 1200 ms. Automatic invitations require a fresh
+ * enter after a 45 s cooldown. Manual shows also work while paused. */
 void pv_event(void *ctx, uint32_t kind);
 /* 0 greeting, 1 affection, 2 joke. */
 uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
@@ -82,6 +84,7 @@ uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
  * All six are one-shots. High five holds tile 156 from 417 to 3299 ms,
  * then withdraws by 3717 ms or plays 157..162 for 500 ms on a hit.
  * With reduced motion, show 156, 169, 181, 193, 205 or 217 only.
+ * In this mode the raised paw accepts a pat immediately for 2800 ms.
  * Mirror the sprite when facing_left == 1, including on the right edge.
  * Advance by a delta in ms. Zero reads the current state. Returns zero on
  * success. next_ms == 0 means wait for an external event before ticking. */

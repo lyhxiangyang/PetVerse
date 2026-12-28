@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 #[test]
 fn five_minute_activity_distribution_across_adoptions() {
     const DT: u32 = 50;
+    const CLIPS: [u32; 9] = [9, 10, 11, 19, 22, 23, 24, 25, 26];
     for size in [96, 104] {
         let mut first_moves = BTreeSet::new();
         let mut worst_run = 0;
@@ -15,6 +16,10 @@ fn five_minute_activity_distribution_across_adoptions() {
         let mut most_turns = 0;
         let mut walks = 0;
         let mut runs = 0;
+        let mut counts = [0u32; CLIPS.len()];
+        let mut latest_debut = [0u32; CLIPS.len()];
+        let mut play_intervals = 0;
+        let mut total_interval = 0;
         for seed in 0..128 {
             let mut p = pet(seed);
             p.preferences(Preferences {
@@ -35,6 +40,9 @@ fn five_minute_activity_distribution_across_adoptions() {
             let mut first_pounce = None;
             let mut distance = 0.;
             let mut trips = 0;
+            let mut first = [None; CLIPS.len()];
+            let mut last_play = None;
+            let mut num_plays = 0;
             for t in (DT..=300_000).step_by(DT as usize) {
                 let f = step(&mut p, DT);
                 let dx = (f.x - prev.x).abs() / body(f.size);
@@ -73,6 +81,17 @@ fn five_minute_activity_distribution_across_adoptions() {
                             front += 1;
                             switches += u32::from(pose != f.action);
                             pose = f.action;
+                        } else if prev.action != f.action {
+                            let i = CLIPS.iter().position(|&a| a == f.action).unwrap();
+                            first[i].get_or_insert(t);
+                            counts[i] += 1;
+                            num_plays += 1;
+                            if let Some(last) = last_play.replace(t) {
+                                total_interval += t - last;
+                                play_intervals += 1;
+                            } else {
+                                assert_eq!(t, 3_000);
+                            }
                         }
                     }
                     other => panic!("unexpected autonomous action {other}"),
@@ -90,6 +109,13 @@ fn five_minute_activity_distribution_across_adoptions() {
             );
             assert!((12_000..=30_000).contains(&first_move.unwrap()));
             assert_eq!(p.profile, profile);
+            let mean = (last_play.unwrap() - 3_000) / (num_plays - 1);
+            assert!((14_000..=22_000).contains(&mean), "seed {seed}, {mean}ms");
+            for (i, debut) in first.into_iter().enumerate() {
+                let ms = debut.expect("all nine activities must appear on every adoption");
+                assert!(ms <= 180_000, "seed {seed}, action {} at {ms}ms", CLIPS[i]);
+                latest_debut[i] = latest_debut[i].max(ms);
+            }
             first_moves.insert(first_move.unwrap());
             worst_run = worst_run.max(first_run.unwrap());
             worst_pounce = worst_pounce.max(first_pounce.unwrap());
@@ -99,6 +125,10 @@ fn five_minute_activity_distribution_across_adoptions() {
         assert!(first_moves.len() > 60);
         assert!(worst_run <= 150_000 && worst_pounce <= 180_000);
         assert!(runs > 0 && walks > 2 * runs);
+        println!(
+            "{size}pt, {CLIPS:?}: starts {counts:?}, last first appearances (ms) {latest_debut:?}, mean interval {:.2}s",
+            f64::from(total_interval) / f64::from(play_intervals) / 1_000.
+        );
         println!(
             "{size}pt, 128 x 5min: front >= {least_front:.2}% of stationary time, \
                   first move {}..{}ms ({} times), first run <= {worst_run}ms, \
