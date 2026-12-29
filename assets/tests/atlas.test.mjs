@@ -12,6 +12,7 @@ import './grid.test.mjs'
 import './author.test.mjs'
 import './pack-info.mjs'
 import './proactive.test.mjs'
+import './qingya.test.mjs'
 
 const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))

@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
+import { testQingya } from './test-qingya.mjs';
 
 const source = join(import.meta.dirname, '../assets/starmoon');
 const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -153,4 +154,5 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
     '原包、扩展与单帧包共用框架欢迎和问候，拒绝注入及错配图集，程序与图片摘要不变。');
+  testQingya(resolve(process.argv[2]));
 }
