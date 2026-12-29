@@ -390,7 +390,7 @@ fn every_new_reaction_has_a_real_source_and_distinct_frame_pair() {
         }
     }
     assert_eq!(seen.len(), 28);
-    assert_eq!(Event::COUNT, 88);
+    assert_eq!(Event::COUNT, 98);
     for e in Event::ALL {
         assert_eq!(Event::from_code(e.code()), Some(e));
     }

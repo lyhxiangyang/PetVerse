@@ -187,7 +187,12 @@ fn analytic_paths_match_both_sizes_including_a_zero_overshoot_flight() {
 
 #[test]
 fn cooldown_prefers_another_window_but_keeps_the_only_reachable_one() {
-    for alternate in [false, true] {
+    for (alternate, foreground, clear) in [
+        (false, true, false),
+        (true, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
         let h = Host::new(&fictional(true, false), 96);
         let a = ledge(31, 620., 240., 970.);
         let b = ledge(32, 230., 310., 540.);
@@ -207,7 +212,27 @@ fn cooldown_prefers_another_window_but_keeps_the_only_reachable_one() {
         let delay = h.step(350).base.next_ms;
         assert!((90000..=150000).contains(&delay));
         h.request(delay);
-        let both = [a, b];
+        // With a in front the body is still inside a's rectangle at
+        // launch. Aiming for b would travel through the nearer window.
+        let start = h.step(0).base;
+        eprintln!(
+            "cooldown origin=({:.3},{:.3}) body=[{:.3},{:.3}] foot={:.3} alternate={alternate} foreground={foreground} shorter={clear}",
+            start.x,
+            start.y,
+            start.x + 8.,
+            start.x + 88.,
+            start.y + foot(96.)
+        );
+        assert!(start.x + 88. > a.left && start.x + 8. < a.right);
+        assert!(start.y + foot(96.) > a.top && start.y < a.bottom);
+        // Retain both orders. With the shorter front window, b is
+        // unobstructed even with a still first and closer to the origin.
+        let front = if clear {
+            PvWindow { bottom: 250., ..a }
+        } else {
+            a
+        };
+        let both = if foreground { [front, b] } else { [b, front] };
         let rows = &both[..if alternate { 2 } else { 1 }];
         for wait in [350, 620] {
             h.send(FRESH, rows);
@@ -222,7 +247,14 @@ fn cooldown_prefers_another_window_but_keeps_the_only_reachable_one() {
                 break;
             }
         }
-        assert_eq!(h.support(), if alternate { b.id } else { a.id });
+        assert_eq!(
+            h.support(),
+            if alternate && (!foreground || clear) {
+                b.id
+            } else {
+                a.id
+            }
+        );
     }
 }
 
@@ -297,5 +329,33 @@ fn changed_screen_or_drag_takeover_discard_previously_predicted_contacts() {
         assert_eq!(h.step(0).flags & (ROAM_AIR | AIRBORNE), AIRBORNE);
         assert_eq!(h.step(3000).base.y, 624.);
         assert_eq!(h.support(), 0);
+    }
+}
+
+#[test]
+fn a_one_point_strip_hits_only_the_middle_of_the_ascent() {
+    // Default start x=741.28. Destination origin is near x=450. At
+    // launch and at the entire destination column the strip is clear.
+    let goal = ledge(41, 210., 240., 540.);
+    let wall = PvWindow {
+        bottom: 421.,
+        ..ledge(42, 620., 420., 621.)
+    };
+    for front in [false, true] {
+        let h = Host::new(&fictional(true, false), 96);
+        h.probe();
+        h.send(FRESH, &[goal]);
+        h.request(350);
+        h.send(FRESH, &[goal]);
+        h.request(620);
+        let rows = if front { [wall, goal] } else { [goal, wall] };
+        h.send(FRESH, &rows);
+        let f = h.step(0);
+        if front {
+            assert_eq!(f.flags & AIRBORNE, 0);
+            assert_eq!(f.base.next_ms, 30_000);
+        } else {
+            assert_eq!(f.event, 1602);
+        }
     }
 }

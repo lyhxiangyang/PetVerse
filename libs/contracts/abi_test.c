@@ -62,6 +62,8 @@ CHECK_LAYOUT(offsetof(PvEchoState, input_count) == 12, "echo input");
 CHECK_LAYOUT(offsetof(PvEchoState, replay_count) == 16, "echo replay");
 CHECK_LAYOUT(offsetof(PvEchoState, flags) == 20, "echo flags");
 
+/* This exhaustive oracle covers all 232 original tiles with the ledge API off.
+ * ledge_test.h checks the separately opted-in clips on both actors. */
 static unsigned char seen[232];
 
 static PvPack *bundle;
@@ -1165,9 +1167,9 @@ static void test_grid(const char *path, uint32_t extended) {
 static void test_real_press(void) {
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 21);
-    assert(info.physical_count == 231 && info.logical_count == 232);
-    for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == (i < 226u ? 1u : 0u));
+    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 23);
+    assert(info.physical_count == 253 && info.logical_count == 259);
+    for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == 1u);
     void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
     assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
@@ -1614,13 +1616,14 @@ static void test_instances(const char *path) {
 
 #include "single_test.h"
 #include "roam_test.h"
+#include "ledge_test.h"
 #include "play_test.h"
 
 int main(int argc, char **argv) {
     assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
     PvPackInfo info;
     bundle = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.clip_count == 70 && info.menu_count == 6);
+    assert(info.clip_count == 80 && info.menu_count == 6);
     assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
     assert(PV_PACK_API_VERSION == 4 && PV_PACK_SCHEMA == 6);
     test_play();
@@ -1735,6 +1738,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof seen; ++i) if (!seen[i]) fprintf(stderr, "unseen tile %u\n", (unsigned)i);
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     pv_pack_close(bundle);
-    puts("C ABI v2 + pack API v4 + life API v1 + proactive API v2 + echo API v1 OK (6 bubbles, 232 logical tiles, 226 used physical tiles)");
+    puts("C ABI v2 + pack API v4 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 OK (6 bubbles, 259 logical tiles, 253 used physical tiles)");
     return 0;
 }

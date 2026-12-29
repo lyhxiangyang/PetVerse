@@ -95,7 +95,7 @@ fn parse(v: &Value) -> Result<Pack, i32> {
 
 #[test]
 fn both_actors_bind_the_frozen_sequence_and_one_shot_durations() {
-    for (data, first, total) in [(BUNDLED, 33, 70), (QINGYA, 36, 82)] {
+    for (data, first, total) in [(BUNDLED, 33, 80), (QINGYA, 36, 92)] {
         let pack = Pack::parse(data).unwrap();
         assert_eq!(pack.info.clip_count, total);
         for (i, name) in ["land.place_ledge", "land.catch_ledge"]
@@ -112,7 +112,7 @@ fn both_actors_bind_the_frozen_sequence_and_one_shot_durations() {
                 DragSwing => assert_eq!(clip.duration, 460),
                 EchoFirst | EchoSecond | EchoThird => {
                     assert_eq!(clip.duration, 160);
-                    assert_eq!(clip.frames[1], if total == 70 { 225 } else { 134 });
+                    assert_eq!(clip.frames[1], if total == 80 { 225 } else { 134 });
                     assert_eq!((clip.beat(0), clip.beat(85)), ((0, 85), (1, 75)));
                 }
                 LandPlaceLedge | LandCatchLedge => assert_eq!(clip.duration, 183),

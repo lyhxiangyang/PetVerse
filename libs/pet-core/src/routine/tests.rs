@@ -231,3 +231,20 @@ fn inconsistent_resting_values_cannot_underflow_recovery_credit() {
         assert_ne!(r.life.mind, RESTING);
     }
 }
+
+#[test]
+fn scenery_api_defers_only_imminent_decisions_without_recording_an_intent() {
+    let mut r = ready(19, crate::pack::bundled().unwrap());
+    r.pose = Event::Stand;
+    r.pose_at = 11_100;
+    r.play_at = 9_450;
+    r.move_at = 76_000;
+    r.quiet_until = 64_000;
+    let before = r.life;
+    r.after_scene(10_000);
+    assert_eq!((r.pose_at, r.play_at, r.move_at), (12_000, 12_000, 76_000));
+    assert_eq!(r.next(), 12_000);
+    assert_eq!(r.quiet_until, 64_000);
+    assert_eq!(r.pose, Event::Stand);
+    assert_eq!(r.life, before);
+}
