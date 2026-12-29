@@ -30,6 +30,28 @@ fn ready(seed: u64, pack: Arc<Pack>) -> Routine {
 }
 
 #[test]
+fn tired_and_playful_hysteresis_use_the_prior_mind_at_both_edges() {
+    let traits = Temperament {
+        activity: 50,
+        curiosity: 50,
+    };
+    let mut mind = CALM;
+    for (energy, expected) in [
+        (94, CALM),
+        (95, PLAYFUL),
+        (65, PLAYFUL),
+        (64, CALM),
+        (25, CALM),
+        (24, RESTING),
+        (44, RESTING),
+        (45, CALM),
+    ] {
+        mind = traits.mind(mind, 65, energy);
+        assert_eq!(mind, expected, "energy {energy}");
+    }
+}
+
+#[test]
 fn mood_and_energy_influence_which_clips_appear_early() {
     let playful = |energy, mood| {
         (0..4_096)

@@ -118,7 +118,9 @@ fn paired_twenty_minute_desktops_separate_natural_temperaments() {
     assert!(quiet.moves < mid.moves && mid.moves < active.moves);
     assert!(active.recovered > 0);
     // With play costing eight, middle temperaments can stay above 24 for
-    // the whole run. Exercise recovery on every paired stream at the gate.
+    // the whole run. Exercise both crossing the gate and starting on it.
+    let near = sample(ordinary_seed, 25);
+    assert!(near.recovered > 0 && near.recovered == near.rested);
     let tired = sample(ordinary_seed, 24);
     assert_eq!((tired.rested, tired.recovered), (50, 50));
 }
@@ -198,6 +200,95 @@ fn low_energy_alone_can_defer_a_trip_then_recovers_without_input() {
         .filter(|&stream| first_trip(stream, 0) > first_trip(stream, 75))
         .count();
     assert!(delayed >= 40, "{delayed} delayed first trips");
+}
+
+#[test]
+fn only_an_entered_show_commits_even_across_manual_and_sleep_interruptions() {
+    for bytes in [crate::pack::BUNDLED, crate::pack::QINGYA] {
+        let pack = std::sync::Arc::new(crate::pack::Pack::parse(bytes).unwrap());
+        for interrupt_at in [2999, 3000] {
+            let mut life = LifeRecord::new(11, 1);
+            life.intents.wait[1] = 24;
+            let mut p = Pet::restore(pet(11).profile, life, Some(AREA), false, pack.clone());
+            let initial = p.record();
+            p.advance(interrupt_at);
+            if interrupt_at == 3000 {
+                assert_eq!(Intent::from_event(event(&p)), Some(Intent::Play));
+                assert_eq!(p.record().intents.turn, [0, 1, 0, 0, 0, 0]);
+                assert_eq!(p.record().intents.recent, [2, 0]);
+            }
+            // The manual clip interrupts the running show or prevents entry.
+            assert!(p.perform(1));
+            assert_eq!(event(&p), Event::Manual);
+            let committed = p.record();
+            if interrupt_at == 2999 {
+                assert_eq!(committed.intents, initial.intents);
+                assert_eq!(committed.rng_state, initial.rng_state);
+                assert_eq!(committed.energy, 76);
+            } else {
+                assert_ne!(committed.rng_state, initial.rng_state);
+                assert_eq!(committed.energy, 68);
+            }
+            for _ in 0..16 {
+                let frame = p.display();
+                assert_eq!(p.snapshot(false).energy, committed.energy);
+                p.advance(0);
+                assert_eq!(p.display(), frame);
+                assert_eq!(p.record(), committed);
+            }
+            p.advance(1);
+            p.set_silent(true);
+            p.advance(600_000);
+            p.set_silent(false);
+            assert_eq!(p.record(), committed);
+            p.advance(1999);
+            assert_eq!(p.record().intents, committed.intents);
+            assert_eq!(p.record().rng_state, committed.rng_state);
+        }
+    }
+}
+
+#[test]
+fn manual_placement_preserves_idle_shows_before_a_new_trip_is_legal() {
+    for bytes in [crate::pack::BUNDLED, crate::pack::QINGYA] {
+        let pack = std::sync::Arc::new(crate::pack::Pack::parse(bytes).unwrap());
+        for size in [96, 104] {
+            let mut profile = pet(20).profile;
+            profile.prefs.size = size;
+            let mut p = Pet::with_pack(profile, Some(AREA), false, pack.clone());
+            p.drag(400., AREA.floor(f64::from(size)));
+            p.release_2d(0., 0.);
+            assert_eq!(p.record().quiet_left_ms, 300_350);
+            p.advance(3349);
+            assert_eq!(p.record().intents, Default::default());
+            p.advance(1);
+            assert!(Intent::from_event(event(&p)).is_some());
+            let mut now = 3350;
+            while now < 300_349 {
+                let frame = p.frame();
+                assert_eq!(frame.x, 400.);
+                assert!(frame.next_ms > 0);
+                assert!(!matches!(
+                    event(&p),
+                    Event::Walk | Event::Run | Event::TravelTurn
+                ));
+                let dt = frame.next_ms.min(300_349 - now);
+                p.advance(dt);
+                now += dt;
+            }
+            let life = p.record();
+            assert_eq!(life.quiet_left_ms, 1);
+            assert!(life.intents.turn.iter().sum::<u16>() >= 15);
+            p.advance(1);
+            assert_eq!(p.record().quiet_left_ms, 0);
+            while !matches!(event(&p), Event::Walk | Event::Run) {
+                let dt = p.frame().next_ms;
+                assert!(dt > 0 && p.now < 360_000);
+                p.advance(dt);
+            }
+            assert!(p.now >= 312_350);
+        }
+    }
 }
 
 #[test]
