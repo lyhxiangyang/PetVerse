@@ -164,7 +164,7 @@ static void test_play(void) {
     PvPack *sprout = load_manifest("assets/qingya/manifest.json", &info);
     assert(info.columns == 12 && info.rows == 12 && info.clip_count == 46);
     assert(info.physical_count == 144 && info.logical_count == 144);
-    for (uint32_t i = 0; i < 144; ++i) assert(pv_pack_uses_tile(sprout, i) == (i < 135));
+    for (uint32_t i = 0; i < 144; ++i) assert(pv_pack_uses_tile(sprout, i) == (i < 135u ? 1u : 0u));
     for (uint32_t size = 96; size <= 104; size += 8) {
         play_session(bundle, size);
         play_session(sprout, size);
