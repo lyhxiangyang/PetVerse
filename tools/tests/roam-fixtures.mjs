@@ -5,9 +5,22 @@ import { pathToFileURL } from 'node:url';
 import { decode, encode, surface, tile } from '../../assets/tools/png.mjs';
 
 export const roam = {
-  api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   flight: true, hop: true, stay: true, depart: true, fallback: true,
   stale: true, blocked: true, privacy: true, edges: true, answers: true,
+};
+
+export const ledge = {
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
+  jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
+};
+
+// Fixed physical indices independent of both the validator and event bindings.
+const phases = ['hide', 'reveal', 'balance', 'fish', 'nap', 'nest', 'point', 'ready', 'air', 'land'];
+export const ledgeCells = {
+  star: [228, 229, 231, 239, 243, 234, 245, 247, 249, 252],
+  qingya: [177, 178, 180, 188, 192, 183, 194, 196, 198, 201],
 };
 
 export function scaleCell(cell, size, mirror = false) {
@@ -22,7 +35,7 @@ export function scaleCell(cell, size, mirror = false) {
   return result;
 }
 
-export function sourceCells() {
+export function sourceCells(group = 'roam') {
   const cells = new Map();
   for (const [prefix, pack, codes] of [
     ['star', 'starmoon', [66, 13, 14, 9]], ['qingya', 'qingya', [78, 48, 49, 11]],
@@ -30,6 +43,12 @@ export function sourceCells() {
     const dir = join(import.meta.dirname, '../../assets', pack);
     const m = JSON.parse(readFileSync(join(dir, 'manifest.json')));
     const atlas = decode(readFileSync(join(dir, 'atlas.png')));
+    if (group === 'ledge') {
+      for (const [i, phase] of phases.entries()) {
+        cells.set(prefix + '-' + phase + '.png', tile(atlas, ledgeCells[prefix][i]));
+      }
+      continue;
+    }
     for (const [index, phase] of ['rise', 'climb', 'hang', 'rest'].entries()) {
       const frame = m.actions[codes[index] - 1].frames[0];
       cells.set(prefix + '-' + phase + '.png', tile(atlas, m.cellMap?.[frame] ?? frame));
@@ -44,4 +63,7 @@ export function pictures(cells = sourceCells(), size = 96, mirror = false) {
 
 if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
   for (const [name, data] of pictures()) writeFileSync(join(process.argv[2], name), data, { flag: 'wx' });
+  if (process.argv[3]) {
+    for (const [name, data] of pictures(sourceCells('ledge'))) writeFileSync(join(process.argv[3], name), data, { flag: 'wx' });
+  }
 }

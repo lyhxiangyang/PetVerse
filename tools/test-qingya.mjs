@@ -1,7 +1,7 @@
 // The same executable and --self-test-pack route as the other external packs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,7 +9,7 @@ import { decode, tile } from '../assets/tools/png.mjs';
 import { readRegular } from '../assets/tools/pack-info.mjs';
 import { alpha, directory, ends, physical, readQingya, touch } from '../assets/tests/qingya.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { checkPreview, fields, samples, speech } from './native-pack.mjs';
+import { bindings, checkPreview, fields, ledgeKeys, samples, speech } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
 // A join covers the opening beats without delaying the underlying action clock.
@@ -57,8 +57,12 @@ function replay({ m, event }, action, pat, manual, reduced) {
 }
 
 export function checkQingyaReport(report, mac, pack = readQingya()) {
+  checkBuiltinEvents(pack.m);
+  checkReplay(report, mac, pack);
+}
+
+function checkReplay(report, mac, pack) {
   const { m, atlas, event, manual } = pack;
-  checkBuiltinEvents(m);
   checkPreview(report, m, '晴芽 ');
   const base = event('pose.base'), last = manual.at(-1);
   const first = tile(atlas, physical(m, base.frames[0]), m.cell);
@@ -100,18 +104,32 @@ export function checkQingyaReport(report, mac, pack = readQingya()) {
   }
 }
 
-export function testQingya(exe, run = spawnSync) {
-  const pack = readQingya();
+// A second author uses the same art and interactions with independent clip
+// names, reordered actions and no optional pointing gesture.
+export function qingyaVariant(original) {
+  const m = structuredClone(original);
+  m.packId = 'a97dc731-c539-40fe-a690-3f28903f1fb1';
+  m.displayName = m.defaultName = '小雨';
+  for (const [i, key] of ledgeKeys.entries()) {
+    const clip = m.actions.find(a => a.id === m.events[key]);
+    clip.id = m.events[key] = 'rainy.' + i;
+  }
+  delete m.events['cross.point'];
+  m.actions.reverse();
+  return m;
+}
+
+function runPreview(exe, run, input, pack, stage) {
   const out = mkdtempSync(join(tmpdir(), 'petverse-qingya-'));
   try {
     const started = performance.now();
-    const result = run(exe, ['--self-test-pack', directory, out], {
+    const result = run(exe, ['--self-test-pack', input, out], {
       cwd: out, encoding: 'utf8', timeout: 90_000, windowsHide: true,
       env: { ...process.env, PV_PACK_TRACE: '1' },
     });
-    checkPackExit(result, 'qingya', out, started);
+    checkPackExit(result, stage, out, started);
     for (const [name, bytes] of Object.entries(pack.files)) {
-      assert.ok(readRegular(join(directory, name), 32).equals(bytes), '晴芽 changed ' + name);
+      assert.ok(readRegular(join(input, name), 32).equals(bytes), stage + ' changed ' + name);
     }
     let report;
     try {
@@ -119,7 +137,7 @@ export function testQingya(exe, run = spawnSync) {
     } catch {
       assert.fail('晴芽 missing or invalid report.json');
     }
-    checkQingyaReport(report, process.platform === 'darwin', pack);
+    checkReplay(report, process.platform === 'darwin', pack);
     for (const name of ['menu.png', 'face.png']) {
       const { data, width, height } = decode(readRegular(join(out, name), 1), false);
       assert.deepEqual([width, height], [96, 96], name);
@@ -129,7 +147,22 @@ export function testQingya(exe, run = spawnSync) {
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
-  return 'PASS  晴芽菜单、实体触摸、减弱动效、透明角与内存预览权限。';
+}
+
+export function testQingya(exe, run = spawnSync) {
+  const pack = readQingya();
+  checkBuiltinEvents(pack.m);
+  runPreview(exe, run, directory, pack, 'qingya');
+  const input = mkdtempSync(join(tmpdir(), 'petverse-rain-'));
+  try {
+    const m = qingyaVariant(pack.m);
+    const files = { ...pack.files, 'manifest.json': Buffer.from(JSON.stringify(m)) };
+    for (const [name, bytes] of Object.entries(files)) writeFileSync(join(input, name), bytes, { flag: 'wx' });
+    runPreview(exe, run, input, { m, files, atlas: pack.atlas, ...bindings(m) }, 'rain');
+  } finally {
+    rmSync(input, { recursive: true, force: true });
+  }
+  return 'PASS  晴芽及换序无指向作者包的菜单、实体触摸、减弱动效、透明角与内存预览权限。';
 }
 
 if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {

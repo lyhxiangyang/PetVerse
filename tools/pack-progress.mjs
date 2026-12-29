@@ -15,7 +15,8 @@ const stages = new Set(`
 const runs = new Set(['original', 'wave', 'minimal', 'variants', 'welcome', 'style', 'replies', 'proactive',
   'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash', 'schema4', 'schema5', 'partialEcho',
   'shortSwing', 'partialFly', 'partialHop', 'badReady', 'finiteUp', 'loopingDown', 'longDown', 'badReference',
-  'duplicateIdle', 'idleObject', 'hiddenMotion', 'qingya']);
+  'duplicateIdle', 'idleObject', 'hiddenMotion', 'partialHide', 'partialCross', 'hiddenLedge', 'reusedLedge',
+  'aliasedLedge', 'lateCross', 'loopingAir', 'shortBeat', 'solo', 'bridge', 'sameArt', 'mirrorArt', 'qingya', 'rain']);
 
 export function checkPackExit(result, stage, out, started, expected = 0) {
   if (!result.error && !result.signal && result.status === expected) return;

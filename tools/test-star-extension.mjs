@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
+import { bindings, checkPreview, fields, ledgeKeys, read, samples, speech, starId } from './native-pack.mjs';
+import { authorScene } from './ledge-preview.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 import { testQingya } from './test-qingya.mjs';
 
@@ -42,6 +43,7 @@ function variants(original) {
   const m = structuredClone(original);
   m.packId = '4c007f98-3612-45ea-82be-2f8e270a72c8';
   m.displayName = m.defaultName = '小跳';
+  for (const key of ledgeKeys) delete m.events[key];
   for (const phase of ['ready', 'up', 'down']) {
     delete m.events['roam.fly.' + phase];
     const key = 'roam.hop.' + phase;
@@ -109,6 +111,14 @@ function invalidPacks(m, original) {
     duplicateIdle: binding('idle.look', ['idle.look', 'h.starplay']),
     idleObject: binding('idle.look', [{ reaction: 'love' }]),
     hiddenMotion: { ...original, defaults: { 'idle.look': 'land' } },
+    partialHide: binding('ledge.reveal'),
+    partialCross: binding('cross.air'),
+    hiddenLedge: { ...original, defaults: { 'ledge.fish': 'ledge.fish' } },
+    reusedLedge: binding('ledge.nap', 'ledge.fish'),
+    aliasedLedge: change('ledge.balance', { frames: [0, 46] }),
+    lateCross: change('cross.ready', { ms: [100, 321] }),
+    loopingAir: change('cross.air', { loop: true }),
+    shortBeat: change('corner.nest', { ms: [100, 39, 961] }),
   };
 }
 
@@ -126,12 +136,13 @@ export function starCases() {
 
 // Also usable on unchanged native replay reports supplied for independent review.
 export function checkStarReport(stage, report) {
-  const m = starCases().valid[stage];
+  const author = stage === 'solo' || stage === 'bridge';
+  const m = author ? authorScene(stage).manifest : starCases().valid[stage];
   assert.ok(m, 'unknown replay');
   checkPreview(report, m, stage + ' ');
-  if (stage === 'minimal') {
+  if (stage === 'minimal' || author) {
     fields(report, { menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: m.actions[0].frames[0] },
-      'minimal ');
+      stage + ' ');
     return;
   }
   const { event, manual } = bindings(m);
@@ -159,25 +170,28 @@ export function testStarExtension(exe, run = spawnSync) {
     for (const file of ['manifest.json', 'atlas.png', 'portrait.png']) {
       copyFileSync(join(source, file), join(pack, file));
     }
-    const manifest = join(pack, 'manifest.json');
     const { valid, invalid } = starCases();
-    const files = [exe, join(pack, 'atlas.png'), join(pack, 'portrait.png')];
-    if (process.platform === 'win32') files.push(join(dirname(exe), 'pet_core.dll'));
-    const before = files.map(sha256);
-    assert.deepEqual(before.slice(1, 3), [valid.original.sha256['atlas.png'], valid.original.sha256['portrait.png']]);
+    const binaries = [exe];
+    if (process.platform === 'win32') binaries.push(join(dirname(exe), 'pet_core.dll'));
+    const before = binaries.map(sha256);
+    const images = dir => ['atlas.png', 'portrait.png'].map(name => sha256(join(dir, name)));
+    const expectedImages = m => [m.sha256['atlas.png'], m.sha256['portrait.png']];
+    assert.deepEqual(images(pack), expectedImages(valid.original));
 
-    function replay(stage, m, expected = 0) {
+    function replay(stage, m, expected = 0, dir = pack) {
+      const manifest = join(dir, 'manifest.json');
       // Preserve every byte of the shipped manifest for the control replay.
       if (stage !== 'original') writeFileSync(manifest, JSON.stringify(m));
       const digest = sha256(manifest);
       const out = join(temp, stage);
       const started = performance.now();
-      const result = run(exe, ['--self-test-pack', pack, out], {
+      const result = run(exe, ['--self-test-pack', dir, out], {
         cwd: temp, encoding: 'utf8', timeout: 90_000, windowsHide: true,
         env: { ...process.env, PV_PACK_TRACE: '1' },
       });
       checkPackExit(result, stage, out, started, expected);
-      assert.deepEqual(files.map(sha256), before, stage + ' binary or PNG changed');
+      assert.deepEqual(binaries.map(sha256), before, stage + ' binary changed');
+      assert.deepEqual(images(dir), expectedImages(dir === pack ? valid.original : m), stage + ' PNG changed');
       assert.equal(sha256(manifest), digest, stage + ' host changed manifest');
       const file = join(out, 'report.json');
       if (expected === 1) {
@@ -195,6 +209,13 @@ export function testStarExtension(exe, run = spawnSync) {
 
     for (const [stage, m] of Object.entries(valid)) replay(stage, m);
     for (const [stage, m] of Object.entries(invalid)) replay(stage, m, 1);
+    for (const stage of ['solo', 'bridge', 'sameArt', 'mirrorArt']) {
+      const dir = join(temp, 'author-' + stage);
+      mkdirSync(dir);
+      const { manifest, files } = authorScene(stage);
+      for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
+      replay(stage, manifest, stage === 'solo' || stage === 'bridge' ? 0 : 1, dir);
+    }
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -204,6 +225,7 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
-    '原包、扩展、单帧与变体包共用框架问候，拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入及错配图集。');
+    '原包、扩展、单帧、变体、独立钓星与无指向跨窗包共用框架问候。' +
+    '拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入、错配图集、残组、同图与仅镜像两拍。');
   console.log(testQingya(resolve(process.argv[2])));
 }

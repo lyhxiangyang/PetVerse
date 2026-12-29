@@ -10,7 +10,7 @@ import {
 } from '../check-native-report.mjs';
 import { bindings, checkBuiltinPlay } from '../native-pack.mjs';
 import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs';
-import { pictures, roam } from './roam-fixtures.mjs';
+import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const framework = read('libs/pet-core/src/speech/zh-CN.json');
@@ -51,13 +51,13 @@ const adoption = {
   wrong_pack_rejected: true, preview_isolated: true, silent_start: true,
 };
 const play = {
-  api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   ride: true, brake: true, catch: true, place: true, swing: true, release: true,
   echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
 };
 const common = {
-  companions, adoption, play, roam, native_store: true,
-  bubbles, proactive, physical_tiles: 226, transition_tiles: 8, transition_seen: range(207, 215),
+  companions, adoption, play, roam, ledge, native_store: true,
+  bubbles, proactive, physical_tiles: 253, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
@@ -74,8 +74,8 @@ const macReport = {
     reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
     display_sleep_reunions: [false, false, true],
   },
-  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 71),
-  atlas_frames: 228, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
+  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 81),
+  atlas_frames: 255, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
   performance_reduced_tiles: [140, 153, 165, 177, 189, 201], performance_drag_interruptions: 6,
   autonomous_performances: [22, 23, 24, 25, 26], unique_replies_per_button: [4, 4, 4],
   hover_invite_ms: 1200, highfive_withdraw_ms: 3717, passive_elapsed_ms: 360000, window_source: 'synthetic',
@@ -87,11 +87,11 @@ const macReport = {
   windowserver_body_hits: 1, windowserver_clear_passes: 1,
 };
 const winReport = {
-  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 70,
+  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 80,
   life: {
     ...commonLife, locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
   },
-  tiles: 228, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
+  tiles: 255, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
   zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
   autonomousShows: 15, firstFloorActivityMs: 3000, flightSamples: 1, flightTicks: 4, glideSpeed: 176,
   throws: speeds.map((speed, i) => ({ speed, travel: travel[i], rise: rise[i], duration: duration[i] })),
@@ -212,6 +212,7 @@ function playImage(index, width = 288, height = 144) {
 const playNames = ['star-input', 'star-replay', 'qingya-input', 'qingya-replay'];
 const playPngs = playNames.map((_, i) => encode(playImage(i)));
 const roamPngs = pictures();
+const ledgePngs = pictures(sourceCells('ledge'));
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -232,8 +233,10 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'play'));
   const playFile = name => join(dir, 'play', name + '.png');
   playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
-  mkdirSync(join(dir, 'roam'));
-  for (const [name, bytes] of roamPngs) writeFileSync(join(dir, 'roam', name), bytes);
+  for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs]]) {
+    mkdirSync(join(dir, group));
+    for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
+  }
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -254,16 +257,16 @@ function fixture(t, mac) {
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.12.0，星月与晴芽分别为 0.11.0 和 1.2.0', () => {
-  assert.equal(star.version, '0.11.0');
-  assert.equal(qingya.version, '1.2.0');
+test('宿主和锁文件为 0.13.0，星月与晴芽分别为 0.12.0 和 1.3.0', () => {
+  assert.equal(star.version, '0.12.0');
+  assert.equal(qingya.version, '1.3.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.12.0');
+    assert.equal(item.version, '0.13.0');
   }
 });
 
-test('C 头保留 ABI 2，Pack API 4，Echo API 1，88 个非零事件与 46 个入口', () => {
+test('C 头保留 ABI 2，Pack API 4，Echo API 1，Ledge API 1，98 个非零事件与 49 个入口', () => {
   const header = readFileSync('libs/contracts/pet_core.h', 'utf8');
   const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(0x[0-9a-fA-F]+|\d+)u\b/gm)]
     .map(([, name, code]) => [name, Number(code)]));
@@ -273,6 +276,20 @@ test('C 头保留 ABI 2，Pack API 4，Echo API 1，88 个非零事件与 46 个
   assert.equal(macros.PV_LIFE_API_VERSION, 1);
   assert.equal(macros.PV_PROACTIVE_API_VERSION, 2);
   assert.equal(macros.PV_ECHO_API_VERSION, play.api);
+  assert.equal(macros.PV_LEDGE_API_VERSION, ledge.api);
+  assert.deepEqual([macros.PV_FLAG_LEDGE_DUE, macros.PV_FLAG_CROSS_AIR], [0x200000, 0x400000]);
+  for (const [prefix, names, start] of [
+    ['', 'STATE ENABLE FIXTURE RESET SAMPLE MISS OPEN LEFT RIGHT VERIFY AIR CANCEL', 1],
+    ['PHASE_', 'IDLE MENU READY DUE AIR CORNER', 0], ['DIR_', 'LEFT RIGHT', 1],
+  ]) {
+    for (const [i, name] of names.split(' ').entries()) {
+      const key = 'PV_LEDGE_' + prefix + name;
+      assert.equal(macros[key], start + i, key);
+    }
+  }
+  assert.match(header, /^uint32_t pv_ledge_api_version\(void\);/m);
+  assert.match(header, /^int32_t pv_ledge\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t op,\s+const PvWindow \*rows, uint32_t count, PvLedgeState \*out\);/m);
+  assert.match(header, /^int32_t pv_ledge_pair\(const PvPack \*pack, uint32_t event, uint32_t cells\[2\]\);/m);
   const events = Object.keys(macros).filter(name => name.startsWith('PV_EVT_') && name !== 'PV_EVT_NONE');
   assert.equal(events.length, play.events);
   assert.equal(new Set(events.map(key => macros[key])).size, play.events);
@@ -287,18 +304,18 @@ test('C 头保留 ABI 2，Pack API 4，Echo API 1，88 个非零事件与 46 个
   assert.deepEqual([macros.PV_FLAG_SCENE_DUE, macros.PV_FLAG_ROAM_AIR], [0x80000, 0x100000]);
   assert.match(header, /^int32_t pv_roam_scene\(void \*ctx, uint64_t epoch, uint32_t op, const PvWindow \*windows, uint32_t count\);/m);
   const api = new Set([...header.matchAll(/^\w+\s+(pv_\w+)\(/gm)].map(match => match[1]));
-  assert.equal(api.size, 46);
+  assert.equal(api.size, 49);
   const names = `
     version close name bounds windows roam_scene support drag cancel_drag release_2d command
     pack_api_version pack_create pack_is_bundled pack_uses_tile pack_close pack_text pack_capability
     local_identity open_pack_ex identity list_instances adopt adopt_new select_instance rename speech_text
     reply_ex step_v2 perform probe_touch_v2 probe_intent commit_touch cancel_touch echo_api_version echo
     play_reset life_api_version life_sync life_snapshot proactive_api_version proactive_state proactive_set
-    proactive_event proactive_text proactive_preview`.trim().split(/\s+/);
+    proactive_event proactive_text proactive_preview ledge_api_version ledge ledge_pair`.trim().split(/\s+/);
   assert.deepEqual(api, new Set(names.map(name => 'pv_' + name)));
 });
 
-test('双包 88 码逐项检查直绑和动作号，区分部位和菜单入口', () => {
+test('双包 98 码逐项检查直绑和动作号，区分部位和菜单入口', () => {
   for (const pack of [star, qingya]) {
     checkBuiltinEvents(pack);
     for (const key of Object.keys(pack.events)) {
@@ -598,6 +615,22 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     }
   });
 
+  test(name + ' 主报告独立要求 ledge 和二十张原生图，缺图须在存储校验前定位', t => {
+    const { dir, check } = fixture(t, mac);
+    assert.throws(() => check({ ledge: undefined, nested: { ledge } }), /ledge object/);
+    assert.throws(() => check({ ledge: { ...ledge, events: 88 } }), /ledge\.events/);
+    for (const key of Object.keys(ledge)) {
+      assert.throws(() => check({ ledge: { ...ledge, [key]: false } }), new RegExp('ledge\\.' + key));
+    }
+    assert.equal(ledgePngs.size, 20);
+    for (const [file, data] of ledgePngs) {
+      const path = join(dir, 'ledge', file);
+      rmSync(path);
+      assert.throws(() => check({ native_store: false }), new RegExp(file));
+      writeFileSync(path, data);
+    }
+  });
+
   test(name + ' 主报告须精确记录 play 版本、事件数、两档大小、两个包和十一项实测', t => {
     const { check } = fixture(t, mac);
     for (const invalid of [undefined, null, false, true, 1, 'true', []]) {
@@ -609,7 +642,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
       const invalid = Array.isArray(value) ?
         [{ ...value }, value.join(','), value.toReversed(), value.slice(1), [...value, value[0]],
           value.with(1, value[0]), value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
-        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 73, value + 1, String(value)];
+        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 73, 88, value + 1, String(value)];
       for (const wrong of [undefined, null, ...invalid]) {
         assert.throws(() => check({ play: { ...play, [key]: wrong } }), new RegExp('play\\.' + key));
       }
@@ -619,11 +652,12 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   test(name + ' 主报告保留八个实际过渡格，拒绝旧 32、43 段和缺失复用格', t => {
     const { check } = fixture(t, mac);
     const key = mac ? 'atlas_frames' : 'tiles';
-    for (const actions of mac ? [range(1, 33), range(1, 44), range(1, 71).with(31, 33), range(1, 71).with(69, 69)] : [32, 43, 44, '70']) {
+    for (const actions of mac ? [range(1, 33), range(1, 44), range(1, 71), range(1, 81).with(31, 33),
+      range(1, 81).with(69, 69), range(1, 81).with(79, 79)] : [32, 43, 44, 70, '70', '80']) {
       assert.throws(() => check({ actions }), /actions/);
     }
-    for (const bad of [207, 218, 220, 226, 232, '228']) assert.throws(() => check({ [key]: bad }), new RegExp(key));
-    for (const bad of [209, 220, 225, 231, 232, '226']) assert.throws(() => check({ physical_tiles: bad }), /physical_tiles/);
+    for (const bad of [207, 218, 220, 226, 228, 232, '228', 254, '255']) assert.throws(() => check({ [key]: bad }), new RegExp(key));
+    for (const bad of [209, 220, 225, 226, 231, 232, '226', 252, '253']) assert.throws(() => check({ physical_tiles: bad }), /physical_tiles/);
     for (const bad of [range(207, 213), range(207, 226), range(207, 215).toReversed()]) {
       assert.throws(() => check({ transition_seen: bad }), /transition_seen/);
     }
@@ -763,7 +797,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     }
     assert.throws(() => check({ companions: { ...companions, instance_id: 'synthetic' } }), /companions data/);
     assert.throws(() => check({ actions: mac ? range(1, 27) : 26 }), /actions/);
-    assert.throws(() => check({ actions: mac ? range(1, 71).with(19, 21) : '70' }), /actions/);
+    assert.throws(() => check({ actions: mac ? range(1, 81).with(19, 21) : '80' }), /actions/);
   });
 
   test(name + ' 身份、再领养、心形、闪星分别实绘，不可缺失、损坏、留白或重复', t => {
@@ -1050,7 +1084,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   });
 }
 
-test('macOS 的 70 段动作总览仍须遵守 PNG 单边 8192 像素上限', t => {
+test('macOS 的 80 段动作总览仍须遵守 PNG 单边 8192 像素上限', t => {
   const { check, dir } = fixture(t, true);
   for (const width of [8192, 8193, 10148]) {
     const sheet = surface(width, 2);

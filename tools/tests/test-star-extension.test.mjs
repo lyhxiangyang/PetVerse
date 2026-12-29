@@ -1,10 +1,12 @@
 // Synthetic reports and process results only. Never launch a desktop host.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
-import { bindings } from '../native-pack.mjs';
+import { decode, tile } from '../../assets/tools/png.mjs';
+import { bindings, ledgeKeys } from '../native-pack.mjs';
 import { checkStarReport, starCases, testStarExtension } from '../test-star-extension.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -16,7 +18,7 @@ const pat = [206, 18, 18, 18, 18, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21];
 const wave = [134, 134, 134, 134, 134, 136, 136, 136, 137, 138, 138, 139, 139, 139, 139];
 const menu = ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷嚏'];
 const common = {
-  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 21, baseline: 250,
+  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 23, baseline: 250,
   welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
   alpha_hit: true, corner_passthrough: true, samples_ms: samples, ledge_error_pt: 0,
   proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 1,
@@ -36,15 +38,20 @@ const reports = {
   },
 };
 reports.variants = { ...reports.original, id: '4c007f98-3612-45ea-82be-2f8e270a72c8', default_name: '小跳' };
+reports.solo = {
+  ...reports.minimal, id: '9206a0aa-1b23-4b82-af52-d41702ee47c8', default_name: '色块',
+  cell: 128, columns: 3, rows: 1, baseline: 112, hold_tile: 0,
+};
+reports.bridge = { ...reports.solo, id: '1c2a3bb2-6ba8-476b-a236-0d14e30bf1f2' };
 
 test('星月只追加片段、部位、事件绑定和表演，不更换身份、素材、话术或时钟', () => {
   const { valid } = starCases();
   assert.deepEqual(valid.original, star);
   assert.equal(star.schema, 6);
-  assert.equal(star.version, '0.11.0');
-  assert.equal(star.actions.length, 70);
+  assert.equal(star.version, '0.12.0');
+  assert.equal(star.actions.length, 80);
   const extended = structuredClone(valid.wave);
-  assert.equal(extended.actions.length, 71);
+  assert.equal(extended.actions.length, 81);
   const action = extended.actions.pop();
   assert.equal(action.id, 'h.wave');
   assert.equal(action.reduced, 140);
@@ -73,9 +80,10 @@ test('改名换序的作者包只绑定短跳，两个玩耍变体保持顺序�
     assert.throws(() => event('roam.fly.' + phase), /missing event/);
   }
   assert.throws(() => event('answer.spark'), /missing event/);
+  for (const key of ledgeKeys) assert.throws(() => event(key), /missing event/);
 });
 
-test('四份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
+test('六份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
   for (const [stage, report] of Object.entries(reports)) {
     checkStarReport(stage, report);
     const reject = (key, wrong) => assert.throws(() => checkStarReport(stage, { ...report, [key]: wrong }),
@@ -111,8 +119,9 @@ function fakeHost(t, intercept) {
       assert.equal(options.env.PV_PACK_TRACE, '1');
       scratch ??= options.cwd;
       assert.equal(options.cwd, scratch);
-      assert.equal(pack, join(scratch, 'starmoon'));
       const stage = basename(out);
+      const scene = ['solo', 'bridge', 'sameArt', 'mirrorArt'].includes(stage);
+      assert.equal(pack, join(scratch, scene ? 'author-' + stage : 'starmoon'));
       const m = read(join(pack, 'manifest.json'));
       const result = intercept({ stage, m, pack, out });
       if (result) return result;
@@ -136,6 +145,8 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
     partialFly: 'events', partialHop: 'events', badReady: 'actions', finiteUp: 'actions',
     loopingDown: 'actions', longDown: 'actions', badReference: 'events', duplicateIdle: 'events',
     idleObject: 'events', hiddenMotion: 'defaults',
+    partialHide: 'events', partialCross: 'events', hiddenLedge: 'defaults', reusedLedge: 'events',
+    aliasedLedge: 'actions', lateCross: 'actions', loopingAir: 'actions', shortBeat: 'actions',
   };
   const runs = [];
   let minimal;
@@ -169,11 +180,36 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
     }
   });
   assert.deepEqual(runs, ['original', 'wave', 'minimal', 'variants', ...Object.keys(changes),
-    'partialEcho', 'shortSwing', ...Object.keys(mutations)]);
+    'partialEcho', 'shortSwing', ...Object.keys(mutations), 'solo', 'bridge', 'sameArt', 'mirrorArt']);
+});
+
+test('最小作者包独立直绑，坏图对照保留真摘要和不同物理格，仅改变第二拍画面', t => {
+  let solo;
+  fakeHost(t, ({ stage, m, pack }) => {
+    if (!['solo', 'bridge', 'sameArt', 'mirrorArt'].includes(stage)) return;
+    const { event } = bindings(m);
+    const keys = stage === 'bridge' ? ['cross.ready', 'cross.air', 'cross.land'] : ['ledge.fish'];
+    assert.deepEqual(new Set(Object.keys(m.events)), new Set(['pose.base', ...keys]));
+    for (const key of keys) assert.deepEqual(event(key).frames, [1, 2]);
+    for (const [file, hash] of Object.entries(m.sha256)) {
+      assert.equal(createHash('sha256').update(readFileSync(join(pack, file))).digest('hex'), hash);
+    }
+    const atlas = decode(readFileSync(join(pack, 'atlas.png')));
+    const left = tile(atlas, 1, 128).data, right = tile(atlas, 2, 128).data;
+    const mirrored = Buffer.alloc(left.length);
+    for (let i = 0; i < 128 * 128; i++) mirrored.writeUInt32BE(left.readUInt32BE(i * 4), (i ^ 127) * 4);
+    assert.ok(!mirrored.equals(left));
+    if (stage === 'solo') solo = m;
+    if (stage === 'sameArt' || stage === 'mirrorArt') {
+      assert.deepEqual(m, { ...solo, sha256: m.sha256 });
+      assert.ok(right.equals(stage === 'sameArt' ? left : mirrored));
+    } else assert.ok(!right.equals(left) && !right.equals(mirrored));
+  });
 });
 
 test('坏包必须明确拒绝，成功、崩溃、超时或仍产报告都不通过', t => {
-  for (const invalid of ['schema4', 'schema5', 'partialEcho', 'shortSwing', 'partialFly', 'longDown', 'duplicateIdle']) {
+  for (const invalid of ['schema4', 'schema5', 'partialEcho', 'shortSwing', 'partialFly', 'longDown',
+    'duplicateIdle', 'partialCross', 'aliasedLedge', 'sameArt', 'mirrorArt']) {
     assert.throws(() => fakeHost(t, ({ stage }) => stage === invalid && { status: 0 }),
       new RegExp(invalid + ' --self-test-pack'));
   }

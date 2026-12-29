@@ -93,6 +93,16 @@ export const events = [
   [1604, 'roam.hop.ready', 68, 80],
   [1605, 'roam.hop.up', 69, 81],
   [1606, 'roam.hop.down', 70, 82],
+  [1701, 'ledge.hide', 71, 83],
+  [1702, 'ledge.reveal', 72, 84],
+  [1703, 'ledge.balance', 73, 85],
+  [1704, 'ledge.fish', 74, 86],
+  [1705, 'ledge.nap', 75, 87],
+  [1706, 'corner.nest', 76, 88],
+  [1711, 'cross.point', 77, 89],
+  [1712, 'cross.ready', 78, 90],
+  [1713, 'cross.air', 79, 91],
+  [1714, 'cross.land', 80, 92],
 ];
 
 // Checks the declared capabilities only. Trigger and duration witnesses

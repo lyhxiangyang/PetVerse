@@ -6,8 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
 import { bindings, checkPreview, duration, fields, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
-import { checkRoam, checkRoamImages } from './roam-report.mjs';
-export { checkRoam, checkRoamImages };
+import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam-report.mjs';
+export { checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
@@ -87,16 +87,16 @@ function starmoon() {
     ['land.soft', 'land.light', [44, 45], [75, 108], 46],
     ['ledge.lost', 'slip', [190, 192], [40, 40], 190],
   ];
-  assert.equal(codes.length, 26 + extra.length + 11 + 27);
+  assert.equal(codes.length, 26 + extra.length + 11 + 27 + 10);
   for (const [i, [key, id, frames, ms, reduced]] of extra.entries()) {
     assert.equal(code(event(key)), 27 + i, key);
     fields(event(key), { id, frames, ms, reduced, loop: false }, key + '.');
   }
   // Ready reuses 211–214 and place reuses 213–214. The complete
   // transition path must still be observed independently.
-  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 232)]);
+  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 259)]);
   assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
-  assert.deepEqual(used, range(0, 226));
+  assert.deepEqual(used, range(0, 253));
   const expected = range(0, used.length);
   expected.splice(46, 0, 0);
   for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
@@ -327,7 +327,7 @@ function checkAdoption(actual) {
     packId: qingyaId, displayName: '晴芽', defaultName: '晴芽', cellMap: undefined,
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   }, 'qingya.');
-  assert.deepEqual(used, range(0, 175), 'qingya used tiles');
+  assert.deepEqual(used, range(0, 202), 'qingya used tiles');
   proactiveLines(speech(), event, qingya.packId);
   const required = {
     mode: 3, packs: [starId, qingya.packId],
@@ -342,7 +342,7 @@ function checkAdoption(actual) {
 export function checkPlay(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a play object');
   const required = {
-    api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     ride: true, brake: true, catch: true, place: true, swing: true, release: true,
     echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
   };
@@ -597,6 +597,7 @@ export function checkDefault(file, mac) {
   checkAdoption(r.adoption);
   checkPlay(r.play);
   checkRoam(r.roam);
+  checkLedge(r.ledge);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -640,6 +641,7 @@ export function checkDefault(file, mac) {
   checkAdoptionImages(join(directory, 'adoption'));
   checkPlayImages(join(directory, 'play'));
   checkRoamImages(join(directory, 'roam'));
+  checkLedgeImages(join(directory, 'ledge'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindings, checkBuiltinPlay, duration, read } from '../native-pack.mjs';
+import { bindings, checkBuiltinPlay, duration, ledgeKeys, read } from '../native-pack.mjs';
 
 const phases = ['ready', 'up', 'down'];
 const idle = ['look', 'play', 'rest', 'hop', 'tidy', 'stretch', 'roll', 'wave', 'surprise'].map(k => 'idle.' + k);
@@ -132,10 +132,10 @@ test('次选变体和被遮蔽的默认片段均须有有效播放时长', () =>
   assert.throws(() => bindings(m), /idle.look duration/);
 });
 
-test('正式包的准备分拍、上升原格、下降收势和减弱代表格不可挪用', () => {
+test('正式包保留六段飞跳和十段窗边动作的逐拍时序、原格和减弱代表格', () => {
   for (const pack of ['starmoon', 'qingya']) {
     const m = read('assets/' + pack + '/manifest.json');
-    for (const action of m.actions.slice(-6)) {
+    for (const action of m.actions.slice(-16)) {
       const ms = [...action.ms];
       ms[0]++;
       ms[1]--;
@@ -145,4 +145,101 @@ test('正式包的准备分拍、上升原格、下降收势和减弱代表格�
       }
     }
   }
+});
+
+const short = ['ledge.hide', 'ledge.reveal', 'ledge.balance', 'cross.point'];
+const long = ['ledge.fish', 'ledge.nap', 'corner.nest'];
+const cross = ['cross.ready', 'cross.air', 'cross.land'];
+const limits = new Map([
+  ...short.map(k => [k, [300, 600]]), ...long.map(k => [k, [800, 1400]]),
+  ['cross.ready', [420, 420]], ['cross.air', [300, 450]], ['cross.land', [350, 350]],
+]);
+
+function scenes(keys = ledgeKeys) {
+  const m = author();
+  for (const key of keys) {
+    const id = 'custom.' + m.actions.length;
+    const total = limits.get(key)[0];
+    m.actions.unshift({ id, frames: [4, 1, 3], ms: [40, 40, total - 80] });
+    m.events[key] = id;
+  }
+  return m;
+}
+
+test('穷举十项能力子集，藏探成对、跨窗三段齐备、指向可选，其余各自独立', () => {
+  assert.deepEqual(new Set(ledgeKeys), new Set(limits.keys()));
+  for (let bits = 0; bits < 1024; bits++) {
+    const keys = ledgeKeys.filter((_, i) => bits & (1 << i));
+    const m = scenes(keys), has = key => keys.includes(key);
+    const valid = has('ledge.hide') === has('ledge.reveal') &&
+      (cross.every(has) || (!cross.some(has) && !has('cross.point')));
+    if (!valid) {
+      assert.throws(() => bindings(m), /incomplete/);
+      continue;
+    }
+    const { event } = bindings(m);
+    for (const key of ledgeKeys) {
+      if (has(key)) assert.equal(event(key).id, m.events[key]);
+      else assert.throws(() => event(key), /missing event/);
+    }
+  }
+  for (const key of ['cross.flight', 'corner.jump', 'ledge.star']) {
+    const m = author();
+    m.events[key] = 'tap';
+    assert.throws(() => bindings(m), new RegExp(key));
+  }
+});
+
+test('窗边片段按总时长和前两拍独立验限，拒绝重复、别名、越界、接缝、分区和循环', () => {
+  for (const [key, [min, max]] of limits) {
+    const m = scenes();
+    const action = bindings(m).event(key);
+    const update = change => ({ ...m, actions: m.actions.map(a => a === action ? { ...a, ...change } : a) });
+    for (const first of [40, 100]) {
+      for (const total of [min, max]) {
+        bindings(update({ ms: [first, 40, total - first - 40], loop: false, mirror: 'follow' }));
+      }
+    }
+    for (const bad of [
+      { ms: [40, 40, min - 81] }, { ms: [40, 40, max - 79] }, { ms: [39, 41, min - 80] },
+      { ms: [101, 40, min - 141] }, { ms: [41, 39, min - 80] },
+      { ms: [min], frames: [0] }, { frames: [4, 4, 3] }, { frames: [1, 2, 6] },
+      { frames: [-1, 2, 5] }, { reduced: 6 }, { loop: true }, { loop: 0 }, { mirror: 'never' },
+      { zones: 'front' }, { pose: 'front' }, { autoJoin: {} }, { manualJoin: {} },
+      { gait: {} }, { stepFrames: 2 }, { acceptWindowMs: [0, 800] },
+    ]) assert.throws(() => bindings(update(bad)), key);
+    assert.throws(() => bindings({ ...m, cellMap: [0, 1, 2, 3, 1, 5] }), /first two cells/);
+  }
+  const m = scenes(['ledge.fish']);
+  const action = bindings(m).event('ledge.fish');
+  delete action.ms;
+  action.fps = 25;
+  action.frames = Array.from({ length: 20 }, (_, i) => i % 2);
+  bindings(m);
+  action.frames.push(0);
+  action.fps = 26;
+  assert.throws(() => bindings(m), /first two beats/);
+});
+
+test('十项只许 events 独立直绑，拒绝隐藏默认、具名反应、菜单复用和同类片段借用', () => {
+  for (const key of ledgeKeys) {
+    const m = scenes(), id = m.events[key];
+    const reactions = { blank: { clip: id }, spark: { clip: id, fx: 'spark' } };
+    for (const [name, reaction] of Object.entries(reactions)) {
+      const named = { [name]: reaction };
+      assert.throws(() => bindings({ ...m, reactions: named }), key);
+      assert.throws(() => bindings({ ...m, reactions: named, events: { ...m.events, [key]: { reaction: name } } }), key);
+    }
+    for (const bad of [null, [id], 'missing', 'tap']) {
+      assert.throws(() => bindings({ ...m, events: { ...m.events, [key]: bad } }), key);
+    }
+    assert.throws(() => bindings({ ...m, manual: [{ name: '复用', clip: id }] }), /manual incompatible/);
+    assert.throws(() => bindings({ ...m, defaults: { [key]: id } }), /default/);
+    assert.throws(() => bindings({ ...m, events: { ...m.events, 'idle.play': id } }), /incompatible/);
+    delete m.events[key];
+    assert.throws(() => bindings({ ...m, defaults: { [key]: id } }), /default/);
+  }
+  const m = scenes();
+  m.events['ledge.nap'] = m.events['ledge.fish'];
+  assert.throws(() => bindings(m), /incompatible clip reuse/);
 });

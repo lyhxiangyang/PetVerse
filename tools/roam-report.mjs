@@ -4,17 +4,28 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, fields, qingyaId, read, starId } from './native-pack.mjs';
+import { bindings, fields, ledgeKeys, qingyaId, read, starId } from './native-pack.mjs';
 
 export function checkRoam(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a roam object');
   const required = {
-    api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     flight: true, hop: true, stay: true, depart: true, fallback: true,
     stale: true, blocked: true, privacy: true, edges: true, answers: true,
   };
   fields(actual, required, 'roam.');
   assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected roam data');
+}
+
+export function checkLedge(actual) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a ledge object');
+  const required = {
+    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
+    jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
+  };
+  fields(actual, required, 'ledge.');
+  assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected ledge data');
 }
 
 // Average premultiplied RGBA over relative areas. This preserves the full
@@ -63,12 +74,18 @@ function distance(actual, source, limit) {
 
 // Some still poses are close enough to an idle frame to pass both tolerances.
 // The closest matching cell must actually belong to the recorded phase.
-function matches(image, cells, allowed) {
+function closest(image, cells, allowed) {
   const actual = thumbnail(image), mirrored = thumbnail(image, true);
   const error = (source, limit) => Math.min(distance(actual, source, limit), distance(mirrored, source, limit));
-  let best = Infinity;
-  for (const i of allowed) best = Math.min(best, error(cells[i], best));
-  return Number.isFinite(best) && cells.every((cell, i) => allowed.has(i) || error(cell, best) > best);
+  let best = Infinity, index;
+  for (const i of allowed) {
+    const score = error(cells[i], best);
+    if (score < best) {
+      best = score;
+      index = i;
+    }
+  }
+  if (index !== undefined && cells.every((cell, i) => allowed.has(i) || error(cell, best) > best)) return index;
 }
 
 // Cache the small reference views, never the submitted evidence. The
@@ -87,36 +104,45 @@ function reference(pack) {
   assert.deepEqual([atlas.width, atlas.height], [m.cell * m.columns, m.cell * m.rows], pack + ' atlas');
   const cells = Array.from({ length: m.columns * m.rows }, (_, i) => thumbnail(tile(atlas, i, m.cell)));
   const physical = actions => new Set(actions.flatMap(a => a.frames).map(i => m.cellMap?.[i] ?? i));
-  const phases = {
+  const roam = {
     rise: physical([event('roam.fly.up')]), climb: physical([event('edge.climb')]),
     hang: physical([event('edge.hang')]), rest: physical(autonomy),
   };
-  const result = { cells, phases };
+  const ledge = Object.fromEntries(ledgeKeys.map(key => [key.split('.')[1], physical([event(key)])]));
+  const result = { cells, roam, ledge };
   references.set(pack, result);
   return result;
 }
 
-export function checkRoamImages(directory) {
-  assert.ok(lstatSync(directory).isDirectory(), 'expected a roam directory without a link');
+function checkImages(directory, group) {
+  assert.ok(lstatSync(directory).isDirectory(), 'expected a ' + group + ' directory without a link');
   const files = new Set(readdirSync(directory));
   for (const [prefix, pack] of [['star', 'starmoon'], ['qingya', 'qingya']]) {
-    const { cells, phases } = reference(pack);
+    const { cells, [group]: phases } = reference(pack);
+    const seen = new Set();
     for (const [phase, expected] of Object.entries(phases)) {
       const name = prefix + '-' + phase + '.png', file = join(directory, name);
       const stat = files.delete(name) && lstatSync(file);
-      assert.ok(stat && stat.isFile(), name + ': missing regular roam image');
-      assert.ok(stat.size <= 8 * 1024 * 1024, name + ': oversized roam image');
+      assert.ok(stat && stat.isFile(), name + ': missing regular ' + group + ' image');
+      assert.ok(stat.size <= 8 * 1024 * 1024, name + ': oversized ' + group + ' image');
       let image;
       try {
         image = decode(readFileSync(file), false, (w, h) => {
-          assert.ok(w === h && w >= 96, 'expected a complete roam cell at least 96px wide');
+          assert.ok(w === h && w >= 96, 'expected a complete ' + group + ' cell at least 96px wide');
         });
       } catch (error) {
         throw new Error(name + ': ' + error.message, { cause: error });
       }
-      assert.ok(matches(image, cells, expected),
-        name + ': expected visible artwork from the corresponding roam phase');
+      const index = closest(image, cells, expected);
+      assert.ok(index !== undefined, name + ': expected visible artwork from the corresponding ' + group + ' phase');
+      // Hide and reveal share one pose. Re-encoding or flipping that cell
+      // cannot demonstrate both phases of the same performance.
+      if (group === 'ledge') assert.ok(!seen.has(index), name + ': repeated ledge cell');
+      seen.add(index);
     }
   }
-  assert.equal(files.size, 0, 'unexpected roam files');
+  assert.equal(files.size, 0, 'unexpected ' + group + ' files');
 }
+
+export const checkRoamImages = directory => checkImages(directory, 'roam');
+export const checkLedgeImages = directory => checkImages(directory, 'ledge');

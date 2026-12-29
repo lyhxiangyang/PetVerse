@@ -14,7 +14,22 @@ const idle = ['look', 'play', 'rest', 'hop', 'tidy', 'stretch', 'roll', 'wave', 
   .map(name => 'idle.' + name);
 const play = new Set(['idle.play', 'idle.hop', 'idle.roll', 'idle.wave']);
 const roam = ['fly', 'hop'].map(kind => ['ready', 'up', 'down'].map(phase => 'roam.' + kind + '.' + phase));
-const directOnly = new Set(['pose.base', 'invite.offer', 'invite.hit', ...roam.flat()]);
+// Offsets from the first new logical cell, beats and reduced pose. These
+// expectations are independent of both the atlas builder and the engine.
+const ledge = [
+  ['ledge.hide', [0, 1, 2], [90, 130, 240], 2],
+  ['ledge.reveal', [3, 0], [100, 280], 0],
+  ['ledge.balance', [4, 5], [90, 270], 4],
+  ['ledge.fish', [9, 10, 11, 12, 13, 14], [100, 200, 175, 190, 230, 335], 14],
+  ['ledge.nap', [15, 16, 17], [100, 390, 650], 17],
+  ['corner.nest', [6, 7, 8], [100, 340, 660], 8],
+  ['cross.point', [18, 19], [100, 380], 19],
+  ['cross.ready', [20, 21], [100, 320], 21],
+  ['cross.air', [22, 23, 24], [100, 190, 130], 23],
+  ['cross.land', [25, 26], [90, 260], 26],
+];
+export const ledgeKeys = ledge.map(([key]) => key);
+const directOnly = new Set(['pose.base', 'invite.offer', 'invite.hit', ...roam.flat(), ...ledgeKeys]);
 const motion = new Set(['pose.rest', 'pose.stand', 'travel.walk', 'travel.run', 'drag.hold', 'air.fall', 'air.rise',
   'air.glide', 'edge.peek', 'edge.climb', 'edge.hang', 'land', ...roam.flat()]);
 
@@ -52,9 +67,9 @@ export function checkPreview(report, m, prefix = '') {
 export function checkBuiltinPlay(m) {
   const star = m.packId === starId;
   fields(m, star ? {
-    schema: 6, version: '0.11.0', columns: 11, rows: 21,
+    schema: 6, version: '0.12.0', columns: 11, rows: 23,
   } : {
-    schema: 6, packId: qingyaId, version: '1.2.0', columns: 14, rows: 13,
+    schema: 6, packId: qingyaId, version: '1.3.0', columns: 14, rows: 15,
   });
   const start = star ? 32 : 33;
   const quiet = star ? 225 : 134;
@@ -75,7 +90,7 @@ export function checkBuiltinPlay(m) {
     ...['echo.first', 'echo.second', 'echo.third'].map((id, i) =>
       [id, [quiet - 3 + i, quiet], [85, 75], star ? 95 : 1]),
   ];
-  assert.equal(m.actions.length, star ? 70 : 82, 'built-in action count');
+  assert.equal(m.actions.length, star ? 80 : 92, 'built-in action count');
   for (const [i, [id, frames, ms, reduced]] of beats.entries()) {
     assert.equal(m.events[id], id, id + ' direct binding');
     fields(m.actions[start + i], {
@@ -97,7 +112,18 @@ export function checkBuiltinPlay(m) {
     assert.equal(m.actions[start + beats.length + i].id, id, id + ' action order');
   }
   assert.deepEqual(m.defaults, {}, 'built-in defaults');
-  assert.equal(Object.keys(m.events).length, 90, 'built-in direct event keys');
+  assert.equal(Object.keys(m.events).length, 100, 'built-in direct event keys');
+  fields(m, { facing: 'right', cell: 256, baseline: 250 });
+  if (star) {
+    assert.equal(m.cellMap.length, 259, 'logical cell count');
+    assert.deepEqual(m.cellMap.slice(232), Array.from({ length: 27 }, (_, i) => 226 + i), 'ledge cells');
+  } else assert.equal(m.cellMap, undefined, 'qingya physical cells');
+  const first = star ? 232 : 175;
+  for (const [i, [id, offsets, ms, reduced]] of ledge.entries()) {
+    assert.equal(m.events[id], id, id + ' direct binding');
+    assert.deepEqual(m.actions[(star ? 70 : 82) + i],
+      { id, frames: offsets.map(n => first + n), ms, reduced: first + reduced }, id + ' beats');
+  }
   const { event } = bindings(m);
   assert.deepEqual(event('throw.up').ms, [32, 32], 'throw.up');
   assert.equal(event('air.rise').ms[0], 120, 'air.rise');
@@ -153,6 +179,48 @@ function checkRoam(events, clip) {
       const total = duration(action);
       assert.ok(phase === 0 ? total === 620 : total <= (phase === 1 ? 60000 : 2000), key + ' duration');
     }
+  }
+}
+
+// Authors can add a single stationary scene without the roam or cross
+// families. Only direct bindings confer a capability, never the clip name.
+function checkLedge(m, clip) {
+  for (const key of [...Object.keys(m.events), ...Object.keys(m.defaults ?? {})]) {
+    if (/^(ledge|corner|cross)\./.test(key)) {
+      assert.ok(ledgeKeys.includes(key) || ['ledge.lost', 'ledge.blocked', 'ledge.adjust'].includes(key), key);
+    }
+  }
+  const has = key => Object.hasOwn(m.events, key);
+  assert.equal(has('ledge.hide'), has('ledge.reveal'), 'incomplete hide/reveal');
+  const cross = ['cross.ready', 'cross.air', 'cross.land'];
+  if (has('cross.point') || cross.some(has)) assert.ok(cross.every(has), 'incomplete cross');
+  const cell = i => {
+    const p = m.cellMap === undefined ? i : m.cellMap[i];
+    assert.ok(Number.isInteger(i) && i >= 0 && Number.isInteger(p) && p >= 0 && p < m.columns * m.rows,
+      'invalid ledge cell');
+    return p;
+  };
+  for (const key of ledgeKeys.filter(has)) {
+    const id = m.events[key];
+    assert.equal(typeof id, 'string', key + ' requires direct binding');
+    assert.ok(!Object.values(m.reactions ?? {}).some(r => r.clip === id), key + ' reaction');
+    const action = clip(id);
+    checkOptions(action, false, key);
+    for (const option of ['zones', 'pose', 'autoJoin', 'manualJoin']) {
+      assert.ok(!(option in action), key + ' ' + option);
+    }
+    assert.ok(action.mirror === undefined || action.mirror === 'follow', key + ' mirror');
+    const total = duration(action);
+    const [min, max] = ['ledge.fish', 'ledge.nap', 'corner.nest'].includes(key) ? [800, 1400] :
+      key === 'cross.ready' ? [420, 420] : key === 'cross.land' ? [350, 350] :
+      key === 'cross.air' ? [300, 450] : [300, 600];
+    assert.ok(total >= min && total <= max, key + ' duration');
+    const cells = action.frames.map(cell);
+    if (action.reduced !== undefined) cell(action.reduced);
+    assert.ok(cells.length >= 2 && cells[0] !== cells[1], key + ' first two cells');
+    const first = action.ms?.[0] ?? Math.ceil(1000 / action.fps);
+    const second = action.ms?.[1] ?? Math.ceil(2000 / action.fps) - first;
+    assert.ok(first >= 40 && first <= 100 && second >= 40, key + ' first two beats');
   }
 }
 
@@ -224,6 +292,7 @@ export function bindings(m) {
     }
   }
   checkRoam(m.events, clip);
+  checkLedge(m, clip);
   const has = key => choices.has(key);
   assert.ok(has('pose.base'), 'missing pose.base');
   const event = key => {
