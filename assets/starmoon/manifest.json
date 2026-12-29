@@ -1,17 +1,17 @@
 {
   "schema": 6,
   "packId": "fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "cell": 256,
   "columns": 11,
-  "rows": 21,
+  "rows": 23,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "17db77994f5977ebbee41d31f070e1f467ba9c39e691c8289e249441e888b3ba",
+    "atlas.png": "d72913829f10eb2a6942ed828664784bbcdff6549c0b9558e3f61f82fe9c6be2",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   },
   "cellMap": [
@@ -246,7 +246,34 @@
     222,
     223,
     224,
-    225
+    225,
+    226,
+    227,
+    228,
+    229,
+    230,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238,
+    239,
+    240,
+    241,
+    242,
+    243,
+    244,
+    245,
+    246,
+    247,
+    248,
+    249,
+    250,
+    251,
+    252
   ],
   "transitions": {
     "path": [210, 209, 208, 207, 211, 212, 213, 214],
@@ -898,6 +925,66 @@
       "loop": false,
       "reduced": 229,
       "pose": "front"
+    },
+    {
+      "id": "ledge.hide",
+      "frames": [232, 233, 234],
+      "ms": [90, 130, 240],
+      "reduced": 234
+    },
+    {
+      "id": "ledge.reveal",
+      "frames": [235, 232],
+      "ms": [100, 280],
+      "reduced": 232
+    },
+    {
+      "id": "ledge.balance",
+      "frames": [236, 237],
+      "ms": [90, 270],
+      "reduced": 236
+    },
+    {
+      "id": "ledge.fish",
+      "frames": [241, 242, 243, 244, 245, 246],
+      "ms": [100, 200, 175, 190, 230, 335],
+      "reduced": 246
+    },
+    {
+      "id": "ledge.nap",
+      "frames": [247, 248, 249],
+      "ms": [100, 390, 650],
+      "reduced": 249
+    },
+    {
+      "id": "corner.nest",
+      "frames": [238, 239, 240],
+      "ms": [100, 340, 660],
+      "reduced": 240
+    },
+    {
+      "id": "cross.point",
+      "frames": [250, 251],
+      "ms": [100, 380],
+      "reduced": 251
+    },
+    {
+      "id": "cross.ready",
+      "frames": [252, 253],
+      "ms": [100, 320],
+      "reduced": 253
+    },
+    {
+      "id": "cross.air",
+      "frames": [254, 255, 256],
+      "ms": [100, 190, 130],
+      "reduced": 255
+    },
+    {
+      "id": "cross.land",
+      "frames": [257, 258],
+      "ms": [90, 260],
+      "reduced": 258
     }
   ],
   "zones": {
@@ -1057,7 +1144,17 @@
     "roam.fly.down": "roam.fly.down",
     "roam.hop.ready": "roam.hop.ready",
     "roam.hop.up": "roam.hop.up",
-    "roam.hop.down": "roam.hop.down"
+    "roam.hop.down": "roam.hop.down",
+    "ledge.hide": "ledge.hide",
+    "ledge.reveal": "ledge.reveal",
+    "ledge.balance": "ledge.balance",
+    "ledge.fish": "ledge.fish",
+    "ledge.nap": "ledge.nap",
+    "corner.nest": "corner.nest",
+    "cross.point": "cross.point",
+    "cross.ready": "cross.ready",
+    "cross.air": "cross.air",
+    "cross.land": "cross.land"
   },
   "defaults": {},
   "manual": [

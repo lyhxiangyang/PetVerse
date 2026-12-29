@@ -10,6 +10,7 @@ import { extraActions } from './play.mjs'
 import { newActions } from './curiosity.mjs'
 import { swat } from './swat.mjs'
 import { performances } from './performances.mjs'
+import { ledgeFrames } from './ledge.mjs'
 
 export { finalize }
 
@@ -72,11 +73,15 @@ export function render() {
     }
   }
   assert.equal(frames.length, 232)
+  frames.push(...ledgeFrames())
+  assert.equal(frames.length, 259)
   // 动作和时钟始终使用逻辑格。按首次出现顺序装入，复用前核对完整 RGBA。
-  const columns = 11, rows = 21
+  const columns = 11, rows = 23
   const atlas = surface(256 * columns, 256 * rows)
   const packed = new Map()
   const cellMap = frames.map((frame, i) => {
+    // The first new cell must follow the 226 old physical drawings.
+    if (i === 232) assert.equal(packed.size, 226)
     // Only the head and a paw may be visible while peeking from behind the edge.
     const partial = i >= 71 && i < 79
     finalize(frame, 'tile ' + i, partial ? .13 : .25)
@@ -91,8 +96,8 @@ export function render() {
     packed.set(key, { index, data: frame.data })
     return index
   })
-  assert.equal(packed.size, 226)
-  assert.equal(columns * rows - packed.size, 5)
+  assert.equal(packed.size, 253)
+  assert.equal(columns * rows, packed.size)
   return { atlas, portrait, cellMap }
 }
 

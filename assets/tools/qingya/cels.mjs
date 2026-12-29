@@ -238,5 +238,38 @@ export const sheets = [
       [225, 396], [210, 394], [202, 395],
       [224, 400], [192, 373, 136, 226], [211, 400]
     ]
+  },
+  {
+    // Plant the boots as the umbrella opens. Leave room for the entire
+    // balancing pole on both sides, then register the nest on the coat.
+    name: 'qingya-hide', width: 1254, height: 1254, columns: 3, rows: 3,
+    grounded: true, scale: i => i === 4 || i === 5 ? [14, 25] : [3, 5],
+    anchors: [
+      [236, 407], [205, 406], [193, 407],
+      [207, 391], [154, 390, 120, 251], [235, 390, 132, 251],
+      stride(222, 379), stride(196, 376), stride(186, 373)
+    ]
+  },
+  {
+    // Keep the bead above the sprout intact. Hold the boots still while
+    // fishing and follow the hood when one boot tips up in the nap.
+    name: 'qingya-fishing', width: 1254, height: 1254, columns: 3, rows: 3,
+    edges: [0, 413, 836, 1254], grounded: true, scale: () => [9, 16],
+    anchors: [
+      [218, 405], [185, 403], [187, 404],
+      [229, 406], [218, 406], [213, 406],
+      stride(221, 396), stride(209, 396), stride(199, 395)
+    ]
+  },
+  {
+    // Cut above the final leaf tips. Register the arc on the torso so
+    // the closed umbrella can swing clear of the trailing boots.
+    name: 'qingya-bridge', width: 1254, height: 1254, columns: 3, rows: 3,
+    edges: [0, 413, 827, 1254], grounded: [0, 1, 2, 3, 7, 8], scale: () => [8, 13],
+    anchors: [
+      stride(222, 401), stride(201, 401), stride(185, 401),
+      stride(214, 400), [217, 193, 129, 128], [228, 181, 128, 119],
+      [235, 211, 129, 128], stride(209, 398), stride(208, 401)
+    ]
   }
 ]

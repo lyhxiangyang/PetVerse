@@ -34,6 +34,9 @@ export function motion(frames) {
   const [brace, leanBack, float, stop, catchLedge, left, center, right] =
     sheet(frames, 'ride', 9, [0, 1, 2, 3, 4, 5, 6, 7])
   const [leftBoot, rightBoot, tip, rebound] = sheet(frames, 'echo', 4)
+  const hide = sheet(frames, 'qingya-hide', 9)
+  const fishing = sheet(frames, 'qingya-fishing', 9)
+  const bridge = sheet(frames, 'qingya-bridge', 9)
 
   // Each landing gets four beats at 24 fps (183…350 ms). The canopy has
   // its own route to the seat, leaving the ordinary dry and wet routes intact.
@@ -289,7 +292,23 @@ export function motion(frames) {
     { id: 'roam.fly.down', frames: [lower, open], ms: [40, 40], reduced: open },
     { id: 'roam.hop.ready', frames: [lookUp, settle, ready, splash[1]], ms: [200, 100, 210, 110], reduced: lookUp },
     { id: 'roam.hop.up', frames: [lift, tuck], ms: [105, 155], loop: true, reduced: tuck },
-    { id: 'roam.hop.down', frames: [swayRight, hang], ms: [40, 40], reduced: hang }
+    { id: 'roam.hop.down', frames: [swayRight, hang], ms: [40, 40], reduced: hang },
+
+    // Peek past the canopy before folding it. The gesture, preparation,
+    // leap and landing each start at their own first beat.
+    { id: 'ledge.hide', frames: hide.slice(0, 3), ms: [90, 130, 240], reduced: hide[2] },
+    { id: 'ledge.reveal', frames: [hide[3], hide[0]], ms: [100, 280], reduced: hide[0] },
+    { id: 'ledge.balance', frames: hide.slice(4, 6), ms: [90, 270], reduced: hide[4] },
+    {
+      id: 'ledge.fish', frames: fishing.slice(0, 6),
+      ms: [100, 200, 175, 190, 230, 335], reduced: fishing[5]
+    },
+    { id: 'ledge.nap', frames: fishing.slice(6), ms: [100, 390, 650], reduced: fishing[8] },
+    { id: 'corner.nest', frames: hide.slice(6), ms: [100, 340, 660], reduced: hide[8] },
+    { id: 'cross.point', frames: bridge.slice(0, 2), ms: [100, 380], reduced: bridge[1] },
+    { id: 'cross.ready', frames: bridge.slice(2, 4), ms: [100, 320], reduced: bridge[3] },
+    { id: 'cross.air', frames: bridge.slice(4, 7), ms: [100, 190, 130], reduced: bridge[5] },
+    { id: 'cross.land', frames: bridge.slice(7), ms: [90, 260], reduced: bridge[8] }
   ]
 
   // Coordinates are in unmirrored artwork space. An unbound rectangle
