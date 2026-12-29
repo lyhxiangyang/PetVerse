@@ -8,6 +8,7 @@ import { formatManifest } from '../tools/write-images.mjs'
 import { newActions } from '../tools/curiosity.mjs'
 import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
+import { checkPlay } from './play.mjs'
 import './grid.test.mjs'
 import './author.test.mjs'
 import './pack-info.mjs'
@@ -23,10 +24,12 @@ const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('星月 schema 4 原 26 段顺序和实际时钟不变，举爪与接掌分段', () => {
+test('星月 schema 5 原 32 段顺序和实际时钟不变，举爪与接掌分段', () => {
   const { schema, packId, version, cell, columns, rows, baseline, facing, hit, actions } = manifest
   assert.deepEqual([schema, packId, version, cell, columns, rows, baseline, facing, hit],
-    [4, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.9.0', 256, 11, 19, 250, 'right', 'alpha'])
+    [5, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.10.0', 256, 11, 20, 250, 'right', 'alpha'])
+  assert.deepEqual([manifest.displayName, manifest.defaultName], ['星月龙猫', '星月'])
+  assert.equal(actions.length, 43)
   assert.deepEqual(Object.keys(manifest).sort(), ['schema', 'packId', 'version', 'displayName', 'defaultName',
     'cell', 'columns', 'rows', 'baseline', 'facing', 'hit', 'sha256', 'cellMap', 'transitions', 'actions',
     'zones', 'reactions', 'events', 'defaults', 'manual'].sort())
@@ -67,7 +70,7 @@ test('星月 schema 4 原 26 段顺序和实际时钟不变，举爪与接掌分
     [31, 'land.light', [44, 45], [75, 108], false, 46, 'side'],
     [32, 'slip', [190, 192, 34], [60, 60, 47], false, 190, 'front']
   ]
-  assert.deepEqual(actions.map((a, index) => {
+  assert.deepEqual(actions.slice(0, 32).map((a, index) => {
     assert.notEqual('fps' in a, 'ms' in a, a.id)
     assert(!('legacyAction' in a))
     return [index + 1, a.id, a.frames, a.fps ?? a.ms, a.loop, a.reduced, a.pose]
@@ -84,7 +87,7 @@ test('星月 schema 4 原 26 段顺序和实际时钟不变，举爪与接掌分
 test('六种反应首拍可辨，空中反应不超过 180 ms，轻重落地在原 183 ms 收势', () => {
   const { actions, events, defaults, cellMap } = manifest
   const reaction = ['drag.catch', 'drag.wait', 'throw.up', 'land.hard', 'land.soft', 'ledge.lost']
-  assert.deepEqual(reaction.map(key => events[key]), actions.slice(26).map(a => a.id))
+  assert.deepEqual(reaction.map(key => events[key]), actions.slice(26, 32).map(a => a.id))
   assert.deepEqual(defaults, { 'air.rise': 'fall' })
   const clip = key => actions.find(a => a.id === (events[key] ?? defaults[key]))
   const starts = new Set()
@@ -109,6 +112,31 @@ test('六种反应首拍可辨，空中反应不超过 180 ms，轻重落地在�
     } else assert(end <= 180)
   }
   assert.equal(starts.size, 6)
+})
+
+test('星月第 33–43 段直绑窗沿、乘窗、摇摆和三拍，轻放复用起身格', () => {
+  assert.equal(Object.keys(manifest.events).length, 63)
+  checkPlay(manifest, 32, [
+    ['land.place_ledge', [213, 214, 0], [70, 55, 58], 46, 'side'],
+    ['land.catch_ledge', [219, 42, 45], [70, 55, 58], 46, 'side'],
+    ['ride.left', [215, 216], [75, 105], 0, 'side'],
+    ['ride.right', [215, 216], [75, 105], 0, 'side'],
+    ['ride.up', [42, 43], [75, 105], 0, 'side'],
+    ['ride.down', [217, 45, 217], [115, 70, 105], 0, 'side'],
+    ['ride.stop', [218, 44, 0], [90, 70, 80], 0, 'side'],
+    ['drag.swing', [220, 25, 221, 25], [145, 75, 155, 85], 25, 'front'],
+    ['echo.first', [222, 225], [85, 75], 95, 'front'],
+    ['echo.second', [223, 225], [85, 75], 95, 'front'],
+    ['echo.third', [224, 225], [85, 75], 95, 'front']
+  ])
+  const targets = [[108, 118], [90, 120], [132, 128], [132, 128], [128, 136], [108, 75],
+    [94, 133], [120, 40], [73, 55], [87, 63], [73, 45]]
+  for (const [i, a] of manifest.actions.slice(32).entries()) {
+    const [x, y] = targets[i]
+    for (const frame of a.frames) {
+      assert.equal(landmark(frame, x, y, x + 60, y + 60, () => true).count, 3600, a.id + ' ' + frame)
+    }
+  }
 })
 
 test('正坐、趴卧、起身与折返的路径使用逻辑格，快捷衔接使用路径下标', () => {
@@ -221,9 +249,9 @@ test('欢迎语和十二句回复逐句指定气泡，每种外观至少出现�
   for (const style of new Set(all)) assert.ok(all.filter(name => name === style).length >= 2, style)
 })
 
-test('运行时只有三件套，图集为带校验的 52.25 MiB sRGB RGBA8', () => {
+test('运行时只有三件套，图集为带校验的 55 MiB sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2816, 4864, 52.25 * 1024 * 1024])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2816, 5120, 55 * 1024 * 1024])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
@@ -232,14 +260,15 @@ test('运行时只有三件套，图集为带校验的 52.25 MiB sRGB RGBA8', ()
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('207 个动作格和 8 个过渡格覆盖 209 个物理格，无空格、无重复', () => {
+test('原 215 个逻辑格后追加 11 格，226 格映射到 220 个物理格，无空格、无重复', () => {
   const { actions, events, defaults, reactions, manual } = manifest
   const bound = Object.values(events).map(value => typeof value === 'string' ? value : reactions[value.reaction].clip)
   const ids = new Set([...bound, ...Object.values(defaults), ...manual.map(a => a.clip)])
   assert.deepEqual(ids, new Set(actions.map(a => a.id)), '每个动作都有来源')
-  const used = new Set(actions.flatMap(a => [...a.frames, a.reduced]))
-  assert.deepEqual([...used].sort((a, b) => a - b), Array.from({ length: 207 }, (_, i) => i))
-  const all = new Set([...used, ...manifest.transitions.path])
+  const used = clips => clips.flatMap(a => [...a.frames, a.reduced])
+  const old = new Set(used(actions.slice(0, 32)))
+  assert.deepEqual([...old].sort((a, b) => a - b), Array.from({ length: 207 }, (_, i) => i))
+  const all = new Set([...used(actions), ...manifest.transitions.path])
   assert.deepEqual(all, new Set(frames.keys()))
   let next = 0
   const expected = Array.from({ length: 215 }, (_, i) => {
@@ -247,22 +276,25 @@ test('207 个动作格和 8 个过渡格覆盖 209 个物理格，无空格、�
     if ([146, 158, 170, 182, 194].includes(i)) return 94
     return next++
   })
-  assert.deepEqual(manifest.cellMap, expected)
   assert.equal(next, 209)
+  assert.deepEqual(manifest.cellMap.slice(0, 215), expected)
+  assert.deepEqual(manifest.cellMap.slice(215), Array.from({ length: 11 }, (_, i) => 209 + i))
+  assert.equal(frames.length, 226)
+  assert.equal(atlas.width * atlas.height / 256 ** 2, 220)
   const digests = new Set()
-  for (let i = 0; i < next; ++i) {
+  for (let i = 0; i < 220; ++i) {
     const { data } = tile(atlas, i)
     assert(data.some((a, p) => p % 4 === 3 && a === 255))
     digests.add(sha256(data))
   }
-  assert.equal(digests.size, next)
+  assert.equal(digests.size, 220)
 })
 
 test('保留 b1a0a8f 逻辑格 0…134、151…230 的完整 RGBA 和原头像文件', () => {
   // Hash the old tiles in logical order, independently of atlas geometry
   // or PNG compression. Verification needs no Git history or retired art.
   const hash = createHash('sha256')
-  for (const frame of frames) hash.update(frame.data)
+  for (const frame of frames.slice(0, 215)) hash.update(frame.data)
   assert.equal(hash.digest('hex'), '2f2fc4ed6c3f1d84a0d6e74f94ae799c234723eea1dd1a3d9551302f3ba0750f')
   assert.equal(sha256(read('portrait.png')), '0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72')
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
@@ -340,7 +372,7 @@ function pawCenter(frame, left, right) {
 
 test('grounded feet meet y=250, airborne frames clear it, recovery meets idle without a jump', () => {
   for (const [i, frame] of frames.entries()) {
-    const airborne = [121, 125, 126, 130, 131].includes(i) || (i >= 186 && i <= 192)
+    const airborne = [121, 125, 126, 130, 131, 220, 221].includes(i) || (i >= 186 && i <= 192)
     const ground = i < 25 || (i >= 42 && i < 71) || (i >= 95 && !airborne)
     let last = 255
     while (last && !Array.from({ length: 256 }, (_, x) => alpha(frame, x, last)).some(a => a >= 128)) last--
@@ -576,6 +608,21 @@ function atSize(indices, size) {
 }
 
 for (const size of [96, 104]) {
+  test(size + ' 点下星月摇摆时爪垫与尾星反向，前两拍左右倾身，第三拍尾星触地', () => {
+    const { sample } = atSize([220, 221, 222, 223, 224, 225], size)
+    const pads = i => sample(i, [65, 139, 188, 210], peach)
+    const tail = i => sample(i, [0, 150, 256, 256], gold)
+    const horns = i => sample(i, [0, 0, 256, 73], gold)
+    for (const i of [220, 221]) assert(pads(i).count > 25 && tail(i).count > 60)
+    assert(pads(221).x - pads(220).x > 30 && tail(220).x - tail(221).x > 60)
+    assert(horns(222).x < .46 * size && horns(223).x > .6 * size)
+    for (const i of [222, 223, 224, 225]) {
+      const star = tail(i)
+      assert(star.count > 70 && star.x > .7 * size, '尾星 ' + i)
+      assert(i === 224 ? star.y > .88 * size : star.y < .75 * size, '第三拍落点 ' + i)
+    }
+  })
+
   test(size + ' 点下正坐、趴卧、抬头、过渡和轻拨的镜像保持轮廓和颜色', () => {
     for (const i of [95, 103, 111, 4, 5, 6, 7, ...manifest.transitions.path]) {
       // 分别验证原图镜像再采样、采样后镜像。浮点覆盖率在半值处可相差一个色阶。

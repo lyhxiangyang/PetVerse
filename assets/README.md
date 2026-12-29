@@ -1,10 +1,10 @@
 # 离线制作角色包
 
-一个包只要三个文件。用 UTF-8 编写 `manifest.json`，把动作画在 `atlas.png`，头像存为 `portrait.png`。0.10 使用 schema 4，内置[星月](starmoon/) 0.9.0 和[晴芽](qingya/) 1.0.0。下面的纯色方块用来学习和测试。
+一个包只要三个文件。用 UTF-8 编写 `manifest.json`，把动作画在 `atlas.png`，头像存为 `portrait.png`。PetVerse 0.11.0 (13) 仅接受 schema 5，内置[星月](starmoon/) 0.10.0 和[晴芽](qingya/) 1.1.0。下面的纯色方块用来学习和测试。
 
 ## 晴芽的人型扩展包
 
-[晴芽](qingya/) 用 16 张[原画表](qingya-source/prompts.md)编排了 33 个动作。从 0.10 起可以在第一次打开时直接领养。单独用 `--character-pack` 打开 `qingya` 目录仍是临时预览。[查看试玩步骤](../docs/qingya.md)。
+[晴芽](qingya/) 用 18 张[原画表](qingya-source/prompts.md)编排了 46 个动作。首次打开时可以直接领养。单独用 `--character-pack` 打开 `qingya` 目录仍是临时预览。[查看试玩步骤](../docs/qingya.md)。
 
 制作时在仓库根目录用 Node.js 运行以下命令，会从本地原画重写 `assets/qingya/` 下的三个文件。第二条命令需要下文所述的 Python 和本机核心库。
 
@@ -13,7 +13,7 @@ node assets/tools/qingya/build.mjs
 node assets/tools/author.mjs check assets/starmoon assets/qingya
 ```
 
-[定位表](tools/qingya/cels.mjs)独立记录每格的脚底位置、伞顶和腾空偏移。[动作表](tools/qingya/motion.mjs)用画纸名和格号选择帧，定义时长、触区、事件和表演。[构建器](tools/qingya/build.mjs)只收集动作、减弱关键帧和姿态过渡实际引用的格子。图集末行有九格透明留白。更换角色时要生成新的包编号，晴芽的同一作品更新保留原编号。
+[定位表](tools/qingya/cels.mjs)独立记录每格的脚底位置、伞顶和腾空偏移。[动作表](tools/qingya/motion.mjs)用画纸名和格号选择帧，定义时长、触区、事件和表演。[构建器](tools/qingya/build.mjs)按原画顺序收集动作、减弱关键帧和姿态过渡实际引用的格子。图集 12 × 12，每格 256 像素见方。原 0–122 格保留，追加 123–134，共 135 个实画格。未设 `cellMap`，因此 Pack API 报告的逻辑格和物理格容量均为 144，末尾 135–143 格 RGBA 全零。更换角色时要生成新的包编号，晴芽的同一作品更新保留原编号。
 
 ## 先做一个能运行的包
 
@@ -37,7 +37,7 @@ node assets/tools/author.mjs new my-zones --zones
 
 ## 查错、看帧、另存
 
-[作者工具](tools/author.mjs) 的 `check`、`action`、`clone` 调用真实的 Pack API 2，复用项目自己的清单校验。需要本机 Python 3 标准库（Windows 使用 `python`，其余使用 `python3`）和当前版本的 `pet_core` 动态库。已在本机完成项目 release 构建时可直接使用。若本机已经备好 Rust 工具链和锁定依赖，首次可用第一条命令离线构建。动态库从项目的 `target/release` 读取，设置了 `CARGO_TARGET_DIR` 时使用其下的 `release`。
+[作者工具](tools/author.mjs) 的 `check`、`action`、`clone` 调用真实的 Pack API 3（基础 ABI 2），复用项目自己的清单校验。需要本机 Python 3 标准库（Windows 使用 `python`，其余使用 `python3`）和当前版本的 `pet_core` 动态库。已在本机完成项目 release 构建时可直接使用。若本机已经备好 Rust 工具链和锁定依赖，首次可用第一条命令离线构建。动态库从项目的 `target/release` 读取，设置了 `CARGO_TARGET_DIR` 时使用其下的 `release`。
 
 ```sh
 cargo build --offline --locked --release -p pet_core
@@ -53,6 +53,8 @@ node assets/tools/author.mjs check my-zones my-variant
 - **clone** 只接受通过上述清单和图像检查的源包。源包保持原样，另存时只改根 `packId`，保留两张原图、动作、名称、版号和其余清单字节。新目录须在源包外。工具不会复制同目录的草稿或其他文件。
 
 **同一角色改版**时保留原 `packId`，只修改内容和三段数字版号 `version`。即使只重新排版，清单原始字节的摘要也会改变。**另做一个角色**时用 `new` 或 `clone`，两者都会生成小写、带连字符的随机 UUIDv4。查重只覆盖明确列出的目录，建议把会同时使用的包一起检查。正式库只接受随应用编入并验证的包。
+
+从 schema 4 迁移时，先在工作副本里将 `schema` 改为 5，保留身份、提升包版本，再运行 `check`。旧格式会报 `-3`，`clone` 也会拒绝。乘窗、摇摆和学节奏都可省略，单格模板和 A、B 网格可直接作为不带这些能力的例子。
 
 每次领养由核心单独生成 `instance_id`。一份正式档案只领养一位。不同本机档案里同包同名的伙伴也有不同身份。个体昵称、性格种子、养成、授权和冷却只在本机档案中维护。制作工具不打开档案。包内的 `displayName` 和 `defaultName` 分别是展示名称和初次领养的默认名。
 
@@ -77,6 +79,21 @@ node assets/tools/author.mjs check my-zones my-variant
 
 框架决定事件何时发生、是否奖励、如何选自主节目，以及全部欢迎语、帮助、气泡、按钮和台词。清单只提供动作和表现。不要填旧的 `autonomy`、`welcome`、`replies`、`proactive` 或个人数据。双击用 `chat.*` 点缀，独白不依赖动作。缺少 `answer.spark` 时，框架会过滤需要拨星动作的邀请。手动查看六种气泡样式仍可用。
 
+## 可选的乘窗、摇摆和学节奏
+
+这九个事件都使用有限、非循环的原地动作，不带特效、步态、`stepFrames` 或 `acceptWindowMs`，播放期间不开放部位分区。可以通过 `events` 或 `defaults` 指定动作，未生效的默认项也要通过校验。借用图格不会获得能力。
+
+| 事件 | 时长和取帧 |
+| --- | --- |
+| `ride.left`、`ride.right`、`ride.up`、`ride.down` | 各自可选，每段最多 600 ms。持续平移时保留末格 |
+| `ride.stop` | 可选，最多 600 ms，停稳后播一次 |
+| `drag.swing` | 可选，300–1200 ms，松手立即中断 |
+| `echo.first`、`echo.second`、`echo.third` | 三项全有或全无，缺一或两项报 `-6`。每段最多 180 ms，首格即落点，末格作拍间静姿 |
+
+左右乘窗可共用同向原画。水平运动和刹车按实际运动方向与包的 `facing` 决定镜像，竖向沿原朝向。`mirror: "never"` 禁止该动作翻转。绘制时只应用一次核心返回的 `base.facing_left`。
+
+学节奏收拍时宠物静止。两包回拍均为 85 ms 落点、75 ms 回弹。到 160 ms 后继续保持回弹格和本拍事件，直到下一拍或第三拍起 180 ms 转为就绪。用 `PvEchoState.replay_count` 记拍。减弱动效时宠物保持静止。作者工具 `action` 只列出清单中的 160 ms，拍间等待由核心决定。
+
 ## 换成自己的图
 
 1. 用自己的两张 PNG 替换模板图片。图集里的每格同样大，按行从 0 编号。每张图片用单帧、非交错 RGBA8，最多 32 MiB。图集边长最多 8192 像素，总计最多 16,777,216 像素、4096 格。头像每边最多 4096 像素。头像及每张使用的格都要有 alpha 至少为 8 的像素。
@@ -91,11 +108,13 @@ node --test assets/tests/atlas.test.mjs
 node --test assets/tests/author-core.test.mjs
 ```
 
-第一条只用 Node 标准库，覆盖素材、几何模板、原生测试网格、清单和[框架语料](../libs/pet-core/src/speech/zh-CN.json)。[语料测试](tests/proactive.test.mjs) 按编号核对 36 句、16 条邀请及 12 个回答动作。按样式试读的独白依次为 B03、B10、B01、B24、B06、B33。双端按编号实绘的六张代表图取 B03、B07、B13、B19、B26、B33。
+第一条只用 Node 标准库，覆盖素材、几何模板、原生测试网格、清单和[框架语料](../libs/pet-core/src/speech/zh-CN.json)。两包按旧格顺序校验完整 RGBA 摘要和原头像，另核对新增直绑、时序、承重和 96、104 点下的回拍落点。[语料测试](tests/proactive.test.mjs) 按编号核对 36 句、16 条邀请及 12 个回答动作。按样式试读的独白依次为 B03、B10、B01、B24、B06、B33。双端按编号实绘的六张代表图取 B03、B07、B13、B19、B26、B33。
 
 第二条需先构建本机 release 核心库、备好 Python 3 和 C 编译器。macOS 和 Linux 使用 `cc`，Windows 使用 x64 开发者命令行的 `cl.exe`。它实际调用作者工具，用临时目录核验重复身份、转义键、损坏图片、越界、非法复用和注入字段等负例。[动作回放](tests/art-replay.c) 仅用内存预览、合成时钟和矩形，通过真实 API 检查单格停表、分区命中、两种点击效果和星月六段反应的动作、图格与衔接。
 
-[正式清单](starmoon/manifest.json) 直接维护身份和动画。要更新星月图像才运行 `node assets/tools/pack.mjs`，这会重写星月两张 PNG，只更新清单的 `cellMap` 和 `sha256`。普通作者用上面的 `pack-info`。不同 zlib 版本可能产生不同压缩结果，[图集测试](tests/atlas.test.mjs) 逐像素比较重建结果，另按实际文件摘要和映射重建清单并逐字节比较。保留旧逻辑格 0…134、151…230 对应的完整 RGBA 摘要和原头像校验。
+[双包回放](tests/play-replay.c) 在同样的隔离条件下逐毫秒取帧。[测试](tests/author-core.test.mjs) 将实际切帧时刻、事件、动作下标、逻辑格与物理格同清单逐项对照。另查窗沿落地的四拍过渡，以及两组节奏在回拍间隙有无多余切帧。
+
+[正式清单](starmoon/manifest.json) 直接维护身份和动画。要更新星月图像才运行 `node assets/tools/pack.mjs`，这会重写星月两张 PNG，只更新清单的 `cellMap` 和 `sha256`。普通作者用上面的 `pack-info`。不同 zlib 版本可能产生不同压缩结果，[图集测试](tests/atlas.test.mjs) 逐像素比较重建结果，另按实际文件摘要和映射重建清单并逐字节比较。星月当前 0–214 格对应历史版本 `b1a0a8f` 的 0–134、151–230 格，继续沿用原有 RGBA 摘要。
 
 ## 原生回放对照
 
@@ -114,7 +133,7 @@ node --test assets/tests/author-core.test.mjs
 
 ## 取帧与命中
 
-星月有 207 个动作逻辑格和 8 个过渡逻辑格，按首次出现顺序装入 11 列 × 19 行，209 个物理格全部使用。每格 256 × 256，整图 2816 × 4864，解码后 52.25 MiB。基线 y = 250，窗沿接触点在显示格顶部下方 `size × 250 / 256`。
+星月原有 207 个动作逻辑格和 8 个过渡逻辑格，映射到 209 个物理格。末尾追加 11 格后共 226 个逻辑格，按首次出现顺序装入 11 列 × 20 行，220 个物理格全部使用。每格 256 × 256，整图 2816 × 5120，解码后 55 MiB。基线 y = 250，窗沿接触点在显示格顶部下方 `size × 250 / 256`。
 
 | 逻辑格 | 姿势 | 物理格 |
 | --- | --- | --- |
@@ -123,6 +142,11 @@ node --test assets/tests/author-core.test.mjs
 | 206 | 星星喷嚏末帧 | 200 |
 | 207–210 | 正坐到正趴 | 201–204 |
 | 211–214 | 正坐转向起身 | 205–208 |
+| 215–219 | 乘窗、刹车、接窗 | 209–213 |
+| 220、221 | 摇摆两端 | 214、215 |
+| 222–225 | 三拍落点与共用回弹 | 216–219 |
+
+轻放窗沿复用逻辑格 213、214。判断画面是否处于过渡要看 `PV_FLAG_TRANSITION`，同一格也能作为普通动作帧出现。
 
 `PvFrameEx.physical` 是核心按 `cellMap` 换算后的物理格。左上角为 `((physical % columns) × cell, floor(physical / columns) × cell)`。绘制和透明命中使用同一张裁片，按 `base.facing_left` 镜像一次。左边界 x = 0 供探头与攀爬贴边，镜像后贴右边界。抓顶双爪贴 y = 0。
 
@@ -147,7 +171,7 @@ node --test assets/tests/author-core.test.mjs
 | 坐趴 207–210 | 38.65% | 38.55% |
 | 转身 211–214 | 38.77% | 38.91% |
 
-按清单从 1 数，动作 2、9–32 各自保留贯穿全程、位置固定的 60 × 60 源像素实心拖动区，显示为 96 点时约 22.5 点见方。
+按清单从 1 数，动作 2、9–43 各自保留贯穿全程、位置固定的 60 × 60 源像素实心拖动区，显示为 96 点时约 22.5 点见方。
 
 坐趴、转身两段过渡和四个端点 95、103、0、8 在相同位置都有实心拖动区。按覆盖面积采样后，96 点下可连续拖动的正方形至少为 25 × 25 点，104 点下至少为 27 × 27 点。测试还逐拍核对双眼、前爪、肉垫、尾星和轮廓重心。
 
@@ -202,7 +226,7 @@ node --test assets/tests/author-core.test.mjs
 
 ## 六段短反应
 
-星月保留原 26 段的顺序、速度和用格。新增片段只复用现有图格。下表序号是 `clip + 1`，只用来核对当前清单。触发条件由框架控制。
+星月保留原 26 段的顺序、速度和用格。以下六段只复用原有图格。下表序号是 `clip + 1`，只用来核对当前清单。触发条件由框架控制。
 
 | 序号 | 事件与动作 | 逻辑格 | 每拍毫秒 | 实际表现 |
 | --- | --- | --- | --- | --- |
@@ -214,6 +238,25 @@ node --test assets/tests/author-core.test.mjs
 | 32 | `ledge.lost` → `slip` | 190、192、34 | 60、60、47 | 失去窗沿支撑时扑翅，接回下落或滑翔 |
 
 上抛短拍结束后，若仍在上升，`defaults["air.rise"]` 明确使用 `fall`。轻重落地都在 183 ms 开始同一段转身，350 ms 回正。可用 `node assets/tools/author.mjs action assets/starmoon land.deep` 查重落每拍裁片。
+
+## 两包新动作对照
+
+星月追加第 33–43 段。晴芽先在第 34、35 段补上 `drag.catch`（13、10、11）和 `drag.wait`（14、13、11），各三拍，每拍 60 ms。晴芽第 36–46 段和星月按下表同序追加，事件直绑同名动作。表内格号从 0 数。
+
+| 事件 | 星月逻辑格 | 晴芽逻辑格 | 每拍毫秒 |
+| --- | --- | --- | --- |
+| `land.place_ledge` | 213、214、0 | 100、3、1 | 70、55、58 |
+| `land.catch_ledge` | 219、42、45 | 127、72 | 星月 70、55、58，晴芽 88、95 |
+| `ride.left` 和 `ride.right` | 215、216 | 123、124 | 75、105 |
+| `ride.up` | 42、43 | 3、4 | 75、105 |
+| `ride.down` | 217、45、217 | 125、101、125 | 115、70、105 |
+| `ride.stop` | 218、44、0 | 126、101、1 | 90、70、80 |
+| `drag.swing` | 220、25、221、25 | 128、129、130、129 | 145、75、155、85，共 460 |
+| `echo.first` | 222、225 | 131、134 | 85、75 |
+| `echo.second` | 223、225 | 132、134 | 85、75 |
+| `echo.third` | 224、225 | 133、134 | 85、75 |
+
+轻放与下降被接沿用落地时钟。前 183 ms 播上表的动作，接四拍过渡，350 ms 回正。星月用两爪和尾星分别落拍，晴芽用两靴和伞尖点出水纹。可用 `node assets/tools/author.mjs action assets/qingya echo.third` 查看第三拍在图集末行的两张裁片。
 
 ## 表演与击掌
 

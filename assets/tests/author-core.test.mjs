@@ -52,13 +52,44 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.actions, result.usedTiles], [33, 123])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.1.0', 46, 135])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,
     ...['air.fall', 'land'].map(key => physical(m, event(key).reduced)),
     ...['invite.hit', 'invite.timeout'].map(key => ends(event(key)).at(-1))]
   execFileSync(exe, args.map(String), { input: files['manifest.json'], env, cwd: dir, timeout: 15000 })
+})
+
+test('真库在 96、104 点逐毫秒切帧，两包直绑、落地过渡与三拍静姿匹配清单裁片', t => {
+  const dir = scratch(t)
+  const { exe, env } = buildReplay(dir, './play-replay.c')
+  for (const pack of [star, qingya]) {
+    const input = readFileSync(manifest(pack))
+    const m = JSON.parse(input)
+    const place = pack === star ? [214, 213, 212, 211] : [0, 3, 4, 5]
+    const caught = pack === star ? place : [73, 74, 75, 76]
+    const scenes = [
+      [1116, 'land.place_ledge', place], [1502, 'ride.right'], [1503, 'ride.up'],
+      [1504, 'ride.down'], [1501, 'ride.left'], [1505, 'ride.stop'], [1506, 'drag.swing'],
+      [1101, 'drag.catch'], [1104, 'drag.wait'], [1117, 'land.catch_ledge', caught],
+      [1511, 'echo.first'], [1512, 'echo.second'], [1513, 'echo.third']
+    ]
+    const expected = scenes.flatMap(([code, key, join = []]) => {
+      const clip = m.actions.findIndex(a => a.id === m.events[key])
+      const action = m.actions[clip]
+      const starts = [0, ...ends(action).slice(0, -1)]
+      const row = (ms, tile) => [code, ms, clip, tile, physical(m, tile)]
+      return [...action.frames.map((tile, i) => row(starts[i], tile)),
+        ...join.map((tile, i) => row(183 + Math.ceil(i * 1000 / 24), tile))]
+    })
+    for (const size of [96, 104]) {
+      const output = execFileSync(exe, [String(size), pack === star ? '160' : '180'],
+        { input, env, cwd: dir, timeout: 15000, encoding: 'utf8' })
+      const trace = output.trim().split(/\r?\n/).map(line => line.split(' ').map(Number))
+      assert.deepEqual(trace, expected, m.defaultName + ' ' + size)
+    }
+  }
 })
 
 test('按真实 Pack API 统计可见物理格，验证最小包、分区、原生回放夹具及正式清单', t => {
@@ -70,7 +101,8 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   const result = run(['check', ...dirs, star])
   assert.equal(new Set(result.map(m => m.packId)).size, 5)
   assert.deepEqual(result.flatMap(m => m.hints), [])
-  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [32, 209]])
+  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [43, 220]])
+  assert.equal(result.at(-1).version, '0.10.0')
   const moving = run(['action', dirs[1], 'blink'])
   assert.deepEqual(moving, {
     id: 'blink', cell: 128, loop: false, reducedTile: 2,
@@ -85,6 +117,25 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   assert.deepEqual(answer.beats.map(beat => beat.end), [84, 167, 250, 334, 417, 500])
   assert.deepEqual(answer.beats.at(-1), { start: 417, end: 500, logical: 146, tile: 94, x: 1536, y: 2048 })
   run(['action', dirs[0], 'absent'], /动作 ID/)
+})
+
+test('作者工具按映射裁出星月末行摇摆与晴芽末格回弹，保留每拍边界', () => {
+  assert.deepEqual(run(['action', star, 'drag.swing']), {
+    id: 'drag.swing', cell: 256, loop: false, reducedTile: 25,
+    beats: [
+      { start: 0, end: 145, logical: 220, tile: 214, x: 1280, y: 4864 },
+      { start: 145, end: 220, logical: 25, tile: 25, x: 768, y: 512 },
+      { start: 220, end: 375, logical: 221, tile: 215, x: 1536, y: 4864 },
+      { start: 375, end: 460, logical: 25, tile: 25, x: 768, y: 512 }
+    ]
+  })
+  assert.deepEqual(run(['action', qingya, 'echo.third']), {
+    id: 'echo.third', cell: 256, loop: false, reducedTile: 1,
+    beats: [
+      { start: 0, end: 85, logical: 133, tile: 133, x: 256, y: 2816 },
+      { start: 85, end: 160, logical: 134, tile: 134, x: 512, y: 2816 }
+    ]
+  })
 })
 
 test('按顺序检查分区覆盖，空区仍遮挡后区，提示不阻止合法包另存', t => {
@@ -160,7 +211,6 @@ test('另存前严格解析原始字节，禁止把坏清单洗成新包', t => 
     raw.replace('{', '{"p\\u0061ckId":"' + m.packId + '",'),
     raw.replace('"fps":1', '"fps":1.0'),
     raw.replace('"frames":[0]', '"frames":[0],"fr\\u0061mes":[0]'),
-    raw.replace('"schema":4', '"schema":3'),
     raw.replace(m.packId, 'ABCDEFAB-2222-4333-8444-555555555555'),
     raw.replace(m.packId, 'a1111111-2222-5333-8444-555555555555'),
     raw.replace(m.packId, 'a1111111-2222-4333-6444-555555555555'),
@@ -177,6 +227,70 @@ test('另存前严格解析原始字节，禁止把坏清单洗成新包', t => 
   writeFileSync(manifest(src), raw + ' '.repeat(1024 * 1024))
   run(['clone', src, dst], /1 MiB/)
   assert(!existsSync(dst))
+})
+
+test('作者工具严格拒绝旧清单、部分节拍和无效的乘窗、摇摆与回拍绑定', t => {
+  const root = scratch(t)
+  const src = join(root, 'block'), dst = join(root, 'unused')
+  run(['new', src, '--zones'])
+  const m = read(src)
+  function reject(value, error) {
+    write(src, value)
+    run(['clone', src, dst], error)
+    assert(!existsSync(dst))
+  }
+  for (const schema of [3, 4, 6]) reject({ ...m, schema }, /manifest\.json \(-3\)/)
+
+  // Different event and clip names, with a mix of direct, named and default
+  // bindings. The physical cells alone must not grant a missing beat.
+  m.actions.push(
+    { id: 'balance', frames: [1], ms: [600], mirror: 'never' },
+    { id: 'sway', frames: [1, 2], ms: [150, 150] },
+    { id: 'beat', frames: [2, 0], ms: [90, 90] }
+  )
+  m.facing = 'left'
+  m.reactions.drum = { clip: 'beat' }
+  m.events['ride.left'] = 'balance'
+  m.events['drag.swing'] = 'sway'
+  m.events['echo.first'] = { reaction: 'drum' }
+  m.defaults['ride.stop'] = 'balance'
+  m.defaults['echo.second'] = 'beat'
+  m.defaults['echo.third'] = 'beat'
+  write(src, m)
+  assert.deepEqual(run(['check', src])[0].hints, [])
+  const invalid = /manifest\.json \(-6\)/
+  const keys = ['echo.first', 'echo.second', 'echo.third']
+  for (const key of keys) {
+    const bad = structuredClone(m)
+    delete bad.events[key]
+    delete bad.defaults[key]
+    reject(bad, invalid)
+    const single = structuredClone(m)
+    for (const other of keys.filter(k => k !== key)) {
+      delete single.events[other]
+      delete single.defaults[other]
+    }
+    reject(single, invalid)
+  }
+  for (const [id, options] of [
+    ['balance', { ms: [601] }], ['balance', { loop: true }],
+    ['sway', { ms: [149, 150] }], ['sway', { ms: [600, 601] }],
+    ['beat', { ms: [90, 91] }], ['beat', { loop: true }]
+  ]) {
+    const bad = structuredClone(m)
+    Object.assign(bad.actions.find(a => a.id === id), options)
+    reject(bad, invalid)
+  }
+  reject({ ...m, defaults: { ...m.defaults, 'echo.first': 'balance' } }, invalid)
+  reject({ ...m, events: { ...m.events, 'land.place_ledge': 'balance' } }, invalid)
+  reject({ ...m, reactions: { ...m.reactions, drum: { clip: 'beat', fx: 'spark' } } }, invalid)
+  const hidden = structuredClone(m)
+  hidden.actions.find(a => a.id === 'beat').zones = 'front'
+  delete hidden.actions[0].zones
+  reject(hidden, /manifest\.json \(-5\).*unreachable touch part/)
+  m.actions.find(a => a.id === 'sway').ms = [600, 600]
+  write(src, m)
+  assert.equal(run(['action', src, 'sway']).beats.at(-1).end, 1200)
 })
 
 test('图片必须同批、尺寸一致；按 cellMap 核验减弱格和过渡格，允许未用透明格', t => {

@@ -119,8 +119,9 @@ int main(int argc, char **argv) {
     uint32_t capability = 0;
     assert(argc == 2 && !ferror(stdin) && len <= PV_PACK_MAX_JSON);
     assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
-    assert(pv_life_api_version() == PV_LIFE_API_VERSION);
+    assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_echo_api_version() == PV_ECHO_API_VERSION);
     assert(pv_pack_create(data, (uint32_t)len, &pack, &info, NULL, 0) == 0);
+    assert(info.schema == 5 && pv_pack_is_bundled(pack) == (uint32_t)(strcmp(argv[1], "star") == 0));
     assert(pv_pack_capability(pack, PV_EVT_AIR_RISE, &capability) == 0);
     assert(pv_open_pack_ex(":memory:", pack, PV_OPEN_PREVIEW, &ctx) == 0);
     pv_pack_close(pack);
@@ -136,7 +137,7 @@ int main(int argc, char **argv) {
         zones();
     } else {
         assert(strcmp(argv[1], "star") == 0 && capability == PV_CAP_DEFAULT);
-        assert(info.clip_count == 32 && info.physical_count == 209 && info.menu_count == 6);
+        assert(info.clip_count == 43 && info.logical_count == 226 && info.physical_count == 220 && info.menu_count == 6);
         touch(.32, .72, PV_EFFECT_HEART);
         step(900);
         touch(.43, .42, PV_EFFECT_SPARK);

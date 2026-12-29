@@ -167,7 +167,11 @@ int main(int argc, char **argv) {
     assert(argc == 8 && !ferror(stdin) && len <= PV_PACK_MAX_JSON);
     assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
     assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_proactive_api_version() == PV_PROACTIVE_API_VERSION);
+    assert(pv_echo_api_version() == PV_ECHO_API_VERSION);
     assert(!pv_pack_create(data, (uint32_t)len, &pack, &info, NULL, 0));
+    assert(info.schema == 5 && pv_pack_is_bundled(pack) == 1);
+    assert(info.clip_count == 46 && info.logical_count == 144 && info.physical_count == 144 && info.menu_count == 7);
+    for (uint32_t i = 0; i < 144; ++i) assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i < 135));
     preview(pack, argv[1]);
     interrupted_press();
     mirrored_touch();

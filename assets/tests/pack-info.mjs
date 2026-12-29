@@ -65,11 +65,12 @@ test('pack-info 只读两张图片，无清单、非 sRGB 标记或非 JSON 的�
   assert(readFileSync(atlas).equals(withoutTag))
 })
 
-test('pack-info 能直接生成星月与两组临时网格的布局和摘要', t => {
+test('pack-info 能直接生成星月、晴芽与两组临时网格的布局和摘要', t => {
   const root = temporaryDirectory(t)
   writeGrids(root)
   const starmoon = fileURLToPath(new URL('../starmoon/', import.meta.url))
-  for (const dir of [starmoon, join(root, 'a'), join(root, 'b')]) {
+  const qingya = fileURLToPath(new URL('../qingya/', import.meta.url))
+  for (const dir of [starmoon, qingya, join(root, 'a'), join(root, 'b')]) {
     const { cell, columns, rows, sha256 } = JSON.parse(readFileSync(join(dir, 'manifest.json')))
     assert.deepEqual(run([dir, String(cell)]), { cell, columns, rows, sha256 })
   }

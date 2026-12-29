@@ -7,7 +7,7 @@ import sys
 
 
 class PackInfo(c.Structure):
-    # PvPackInfo, libs/contracts/pet_core.h, Pack API 2.
+    # PvPackInfo, libs/contracts/pet_core.h, Pack API 3.
     _fields_ = [(field, c.c_uint32) for field in (
         "schema", "cell", "columns", "rows", "baseline", "physical_count",
         "logical_count", "clip_count", "menu_count", "zone_count",
@@ -19,8 +19,8 @@ def validate(raw):
     root = Path(__file__).resolve().parents[2]
     target = root / os.environ.get("CARGO_TARGET_DIR", "target")
     core = c.CDLL(str(target / "release" / library))
-    if core.pv_version() != 2 or core.pv_pack_api_version() != 2 or c.sizeof(PackInfo) != 104:
-        sys.exit("expected ABI 2 and Pack API 2")
+    if core.pv_version() != 2 or core.pv_pack_api_version() != 3 or c.sizeof(PackInfo) != 104:
+        sys.exit("expected ABI 2 and Pack API 3")
     core.pv_pack_create.argtypes = [c.c_char_p, c.c_uint32, c.POINTER(c.c_void_p),
                                     c.POINTER(PackInfo), c.c_char_p, c.c_uint32]
     core.pv_pack_create.restype = c.c_int32
@@ -34,7 +34,7 @@ def validate(raw):
     if status != 0:
         sys.exit(f"manifest.json ({status}) {error.value.decode('utf-8')}")
     try:
-        if not handle or info.schema != 4 or not 1 <= info.physical_count <= 4096:
+        if not handle or info.schema != 5 or not 1 <= info.physical_count <= 4096:
             sys.exit("incompatible pack data")
         return [i for i in range(info.physical_count) if core.pv_pack_uses_tile(handle, i)]
     finally:
