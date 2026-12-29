@@ -92,8 +92,8 @@ void pv_release_2d(void *ctx, double vx, double vy);
 #define PV_CMD_RUN         16u
 int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 
-#define PV_PACK_API_VERSION       4u
-#define PV_PACK_SCHEMA            6u
+#define PV_PACK_API_VERSION       5u
+#define PV_PACK_SCHEMA            7u  /* also reads 6, info.schema reports input */
 #define PV_PACK_MAX_JSON          1048576u
 #define PV_PACK_MAX_PNG           33554432u  /* each file */
 #define PV_PACK_MAX_DIMENSION     8192u      /* each atlas side */
@@ -241,6 +241,8 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_EVT_CROSS_READY                   1712u
 #define PV_EVT_CROSS_AIR                     1713u
 #define PV_EVT_CROSS_LAND                    1714u
+#define PV_EVT_CHAIN_PAIR                    1801u
+#define PV_EVT_CHAIN_REPEAT                  1802u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -368,6 +370,42 @@ typedef struct PvFrameEx {
     uint32_t event, reserved;  /* 72, 76 (zero) */
     uint64_t input_stamp;      /* 80, opaque */
 } PvFrameEx;
+
+#define PV_CHAIN_API_VERSION      1u
+#define PV_CHAIN_STATE            0u
+#define PV_CHAIN_ENABLE           1u
+#define PV_CHAIN_PRESENT          2u
+#define PV_CHAIN_DISMISS          3u
+#define PV_CHAIN_RESET            4u
+
+#define PV_CHAIN_PHASE_IDLE       0u
+#define PV_CHAIN_PHASE_READY      1u
+#define PV_CHAIN_PHASE_SHOWN      2u
+#define PV_CHAIN_MARK_FEATHER     1u
+#define PV_CHAIN_MARK_STAR        2u
+#define PV_CHAIN_MARK_DROP        3u
+#define PV_CHAIN_MARK_RIPPLE      4u
+#define PV_CHAIN_MARK_RING        5u
+
+typedef struct PvChainState {
+    uint64_t token;
+    double u, v;               /* displayed normalized coordinates, already flipped */
+    uint32_t phase, mark, event, left_ms;
+} PvChainState;                /* 40 bytes, all zero when no hint */
+
+uint32_t pv_chain_api_version(void);
+/* Opt in after adoption once per epoch. STATE (pure read), ENABLE
+ * (idempotent) and RESET take token 0. RESET is a synchronous host
+ * boundary only. It clears chain eligibility, keeping ordinary tickets.
+ * PRESENT uses the original READY token and the actual drawn, still
+ * hittable base frame. All other ops require displayed == NULL. DISMISS
+ * takes the original READY or SHOWN token. On error out is zeroed.
+ * Re-read STATE but never retry an old callback on a new token.
+ * PRESENT starts [0,6000) awake ms. Honor the earlier host/core deadline,
+ * dismiss before a late probe, probe on press BEFORE advancing frames.
+ * Re-read step(0) after changes. Hints must be click-through. */
+int32_t pv_chain(void *ctx, uint64_t epoch, uint64_t token, uint32_t op,
+                 const PvFrameEx *displayed, PvChainState *out);
 
 uint32_t pv_pack_api_version(void);
 
