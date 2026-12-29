@@ -51,10 +51,14 @@ final class Sprite {
 
     /// Point in unflipped view coordinates. Mirroring happens around a pixel edge.
     func contains(_ point: CGPoint, in bounds: CGRect, left: Bool) -> Bool {
-        guard bounds.contains(point) else { return false }
+        alpha(at: point, in: bounds, left: left) > 0
+    }
+
+    func alpha(at point: CGPoint, in bounds: CGRect, left: Bool) -> UInt8 {
+        guard bounds.contains(point) else { return 0 }
         let x = Int((point.x - bounds.minX) * CGFloat(side) / bounds.width)
         let y = Int((point.y - bounds.minY) * CGFloat(side) / bounds.height)
-        return alpha(column: left ? side - 1 - x : x, row: side - 1 - y) > 0
+        return alpha(column: left ? side - 1 - x : x, row: side - 1 - y)
     }
 }
 
@@ -94,6 +98,7 @@ final class Artwork {
                 throw PetError.pack("atlas.png 第 \(p) 格缺少可见主体。")
             }
         }
+        try pack.chainArt?.validate(crop: crop)
         for event in CharacterPack.ledgeEvents where pack.supports(event) {
             guard let pair = pack.ledgePair(event), let a = crop(pair[0]), let b = crop(pair[1]) else {
                 throw PetError.pack("窗沿动作 \(event) 缺少独立画格。")

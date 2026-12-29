@@ -15,6 +15,12 @@ extension ProfileCard {
             summary.textColor = guideInk
             summary.frame = CGRect(x: 43, y: 126, width: leftWidth-80, height: 224)
             summary.preferredMaxLayoutWidth = summary.frame.width
+            if summary.intrinsicContentSize.height > summary.frame.height {
+                summary.stringValue = speech.compact
+            }
+            if summary.intrinsicContentSize.height > summary.frame.height {
+                summary.font = .systemFont(ofSize: 14, weight: .medium)
+            }
             addSubview(summary)
         }
         let rescue = "菜单栏  ›  找回桌宠"

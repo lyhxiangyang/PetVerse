@@ -46,10 +46,20 @@ struct PackDirectory {
 final class CharacterPack {
     let handle: OpaquePointer
     let info: PvPackInfo
+    let chainArt: ChainArt?
 
     static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
-              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 4, PV_PACK_SCHEMA == 6,
+              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 5, PV_PACK_SCHEMA == 7,
+              pv_chain_api_version() == PV_CHAIN_API_VERSION, PV_CHAIN_API_VERSION == 1,
+              MemoryLayout<PvChainState>.size == 40, MemoryLayout<PvChainState>.stride == 40,
+              MemoryLayout<PvChainState>.offset(of: \.token) == 0,
+              MemoryLayout<PvChainState>.offset(of: \.u) == 8,
+              MemoryLayout<PvChainState>.offset(of: \.v) == 16,
+              MemoryLayout<PvChainState>.offset(of: \.phase) == 24,
+              MemoryLayout<PvChainState>.offset(of: \.mark) == 28,
+              MemoryLayout<PvChainState>.offset(of: \.event) == 32,
+              MemoryLayout<PvChainState>.offset(of: \.left_ms) == 36,
               pv_ledge_api_version() == PV_LEDGE_API_VERSION, PV_LEDGE_API_VERSION == 1,
               MemoryLayout<PvLedgeState>.size == 24, MemoryLayout<PvLedgeState>.stride == 24,
               MemoryLayout<PvLedgeState>.offset(of: \.token) == 0,
@@ -97,16 +107,24 @@ final class CharacterPack {
         guard status == PV_PACK_OK, let compiled else {
             throw PetError.pack("manifest.json 无效（\(status)）。")
         }
-        guard layout.schema == PV_PACK_SCHEMA else {
+        guard layout.schema == 6 || layout.schema == PV_PACK_SCHEMA else {
             pv_pack_close(compiled)
             throw PetError.incompatibleCore
+        }
+        do {
+            chainArt = try ChainArt.checked(json, layout: layout, handle: compiled)
+        } catch {
+            pv_pack_close(compiled)
+            throw error
         }
         handle = compiled
         info = layout
         if let role {
-            guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue,
-                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.12.0" : "1.3.0"),
-                  Self.bundledEvents.count == 98,
+            guard info.schema == 7, chainArt != nil, pv_pack_is_bundled(handle) == 1,
+                  text(PV_TEXT_ID) == role.rawValue,
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.13.0" : "1.4.0"),
+                  info.clip_count == (role == .starmoon ? 84 : 95),
+                  Self.bundledEvents.count == 100,
                   Self.bundledEvents.allSatisfy({ capability($0) == PV_CAP_DIRECT }) else {
                 throw PetError.pack("内置角色与版本不符，请检查应用资源。")
             }
@@ -148,7 +166,7 @@ final class CharacterPack {
     static let bundledEvents: [UInt32] = [
         1000...1020, 1101...1128, 1201...1209, 1301...1303,
         1401...1412, 1501...1506, 1511...1513, 1601...1606
-    ].flatMap { Array($0) } + ledgeEvents
+    ].flatMap { Array($0) } + ledgeEvents + [PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT]
 
     static let echoEvents = [PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD]
     static let playEvents = [

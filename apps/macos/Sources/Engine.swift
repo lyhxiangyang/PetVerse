@@ -69,7 +69,7 @@ final class Engine {
     let mode: UInt32
     var preview: Bool { mode == PV_OPEN_PREVIEW }
     var allowsMultiple: Bool { persistent && mode == PV_OPEN_LOCAL }
-    let speech: FrameworkSpeech
+    private(set) var speech: FrameworkSpeech
     private(set) var epoch: UInt64 = 0
     var menuLabels: [String] { speech.performances }
     let uptime: () -> TimeInterval
@@ -138,6 +138,14 @@ final class Engine {
     }
 
     deinit { pv_close(handle) }
+
+    /// The framework supplies role-specific help only after opt-in.
+    func enableChain() -> Bool {
+        guard art.pack.chainArt != nil, chain(PV_CHAIN_ENABLE) != nil,
+              let copy = FrameworkSpeech(handle: handle, pack: art.pack, mode: mode) else { return false }
+        speech = copy
+        return true
+    }
 
     /// Calendar boundaries never advance animation. A busy store still accepts
     /// the supplied host mask. Retry only on the next event, never on a timer.

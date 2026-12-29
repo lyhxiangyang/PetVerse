@@ -199,7 +199,11 @@ extension SelfTest {
         try expect(engine.frame.tile == 6 && !engine.frame.has(PV_FLAG_HOVER_PENDING), "减弱动效仍在播放轻拨或观察指针")
         engine.step(200)
         app.render()
-        try expect(engine.frame.idle && app.nextWake == nil, "减弱动效下轻拨后没有停表")
+        try expect(engine.frame.idle && app.chain.visible && engine.frame.next_ms == 6000 && app.nextWake == 6,
+                   "减弱动效下轻拨后应只有静态提示截止")
+        engine.step(6000)
+        app.render()
+        try expect(engine.frame.idle && !app.chain.visible && app.nextWake == nil, "减弱动效下提示结束后没有停表")
         app.trigger(.sit)
         try mouse(.mouseMoved, app, at: nose)
         try mouse(.leftMouseDown, app, at: nose)

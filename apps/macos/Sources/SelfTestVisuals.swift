@@ -144,7 +144,7 @@ extension SelfTest {
         let data = try Data(contentsOf: root.appendingPathComponent("manifest.json"))
         let manifest = try require(try JSONSerialization.jsonObject(with: data) as? [String: Any], "缺少 manifest")
         // This is an independent oracle for the default bundled fixture only.
-        // Production never parses the JSON in Swift.
+        // Production reads only pixel references after the Rust compiler accepts the exact bytes.
         fixtureCells = try require(manifest["cellMap"] as? [UInt32], "缺少物理格映射")
         let transitions = try require(manifest["transitions"] as? [String: Any], "缺少过渡定义")
         let path = try require(transitions["path"] as? [Int], "缺少过渡路径")
@@ -159,10 +159,10 @@ extension SelfTest {
         let physical = Set(fixtureCells)
         // Both ready clips reuse 211...214. Keep the independent eight
         // transition frames even where their art also belongs to a clip.
-        let actionTiles = Set(0..<207).union(211..<259)
+        let actionTiles = Set(0..<207).union(211..<261)
         try expect(referenced == actionTiles && Set(path) == Set(Self.transitionTiles) &&
-                   physical == Set(UInt32(0)..<253) && fixtureCells.count == 259 && actions.count == 80 &&
-                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 11 * 23 &&
+                   physical == Set(UInt32(0)..<255) && fixtureCells.count == 261 && actions.count == 84 &&
+                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 16 * 16 &&
                    Set((0..<art.pack.info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }) == physical &&
                    art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
         facts["atlas_frames"] = referenced.count
@@ -171,13 +171,13 @@ extension SelfTest {
         var errors: [(String, Any)] = [
             ("schema", 2), ("schema", 3), ("schema", 4), ("schema", 5), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
             ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
-            ("cellMap", [253]), ("cellMap", [-1]), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", ["path": [259]]),
+            ("cellMap", [256]), ("cellMap", [-1]), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", ["path": [261]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
             ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for (key, bad) in [("id", "" as Any), ("frames", [259]), ("frames", []), ("fps", 0),
-                           ("reduced", 259), ("legacyAction", 20), ("zones", "unknown")] {
+        for (key, bad) in [("id", "" as Any), ("frames", [261]), ("frames", []), ("fps", 0),
+                           ("reduced", 261), ("legacyAction", 20), ("zones", "unknown")] {
             var changed = actions
             changed[0][key] = bad
             errors.append(("actions", changed))
@@ -200,7 +200,7 @@ extension SelfTest {
     }
 
     func testSprites() throws {
-        try expect(art.sprite(physical: 253, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
+        try expect(art.sprite(physical: 256, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
                    art.sprite(physical: 225, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
         for tile in [46, 146, 158, 170, 182, 194] {
             let first = tile == 46 ? 0 : 95
@@ -262,9 +262,9 @@ extension SelfTest {
         }
         let info = art.pack.info
         let used = (0..<info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }
-        try expect(actions.count == 92 && info.clip_count == 92 && info.columns == 14 && info.rows == 15 &&
-                   manifest["cellMap"] == nil && used == Array(0..<202) &&
-                   tiles == Set(0..<202).subtracting([96]) && tiles.union(path) == Set(0..<202),
+        try expect(actions.count == 95 && info.clip_count == 95 && info.columns == 14 && info.rows == 16 &&
+                   manifest["cellMap"] == nil && used == Array(0..<214) &&
+                   tiles == Set(0..<214).subtracting([96]) && tiles.union(path) == Set(0..<214),
                    "晴芽动作、过渡或空格数量错误")
         fixtureCells = used
         try actionSheet("actions-qingya")
@@ -295,7 +295,7 @@ extension SelfTest {
         try write(sheet, name)
     }
 
-    /// A guard window above both test panels bounds the hit query. All three are
+    /// A guard window above the pet, hint and target bounds each hit query. All are
     /// below the desktop itself. No events are injected, no display is captured
     /// and no other application's window list is consulted.
     func testNativeHit() throws {
@@ -308,9 +308,9 @@ extension SelfTest {
         let slot = Int(ProcessInfo.processInfo.processIdentifier)
         // 保留最下面三层给旧版探针和自测事件面板。并发任务即使落在同一位置，
         // 也分开上下对照窗之间的查询区间，避免另一套夹具被误算成穿透目标。
-        let groups = (desktop - low - 4) / 3
+        let groups = (desktop - low - 4) / 4
         try expect(groups > 0, "没有可用的隐藏测试层级")
-        let bottom = low + 4 + 3 * (slot % groups)
+        let bottom = low + 4 + 4 * (slot % groups)
         let rect = CGRect(x: area.midX - 48, y: area.midY - 48, width: 96, height: 96)
         let pet = PetView()
         let upper = PetPanel(view: pet)
@@ -319,7 +319,7 @@ extension SelfTest {
         let windows = [lower, upper, guardWindow]
         defer { for window in windows { window.orderOut(nil); window.close() } }
         for (index, window) in windows.enumerated() {
-            window.level = NSWindow.Level(bottom + index)
+            window.level = NSWindow.Level(bottom + (window === guardWindow ? 3 : index))
             // Exclude the fixtures from Space transitions and desktop scaling.
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             window.setFrame(window === upper ? rect : rect.insetBy(dx: -16, dy: -16), display: false)
@@ -346,7 +346,9 @@ extension SelfTest {
         let points = samples.flatMap { $0 } + samples.map { CGPoint(x: $0[1].x, y: $0[1].y - 16) }
         while !points.allSatisfy({ target($0) == lower.windowNumber }) {
             guard ProcessInfo.processInfo.systemUptime < deadline else {
-                throw PetError.test("WindowServer 未能建立自有测试层，尚未开始透明命中检测")
+                let hits = points.filter { target($0) == lower.windowNumber }.count
+                throw PetError.test("WindowServer 未能建立自有测试层，自有下层命中 \(hits)/\(points.count)，" +
+                                    "下层和上层就绪 \(lower.isVisible)/\(guardWindow.isVisible)，尚未开始透明命中检测")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
         }
@@ -386,22 +388,34 @@ extension SelfTest {
         }
         facts["windowserver_clear_passes"] = transparent
         facts["windowserver_body_hits"] = opaque
+        try nativeChainHits(pet: pet, upper: upper, lower: lower, guardWindow: guardWindow, center: rect,
+                            target: target)
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
         // Every pose below uses the same appearance. Avoid invalidating
         // the whole window twice for each individual rasterization.
         upper.appearance = NSAppearance(named: .aqua)
+        facts["compared_alpha_pixels"] = try compareAlpha(upper, pet: pet, cells: fixtureCells)
+    }
+
+    /// Traverse every pixel center, including hairs, interior holes and
+    /// mirrored non-integer atlas boundaries. No mouse events are posted.
+    func compareAlpha(_ upper: PetPanel, pet: PetView, cells: [UInt32]) throws -> Int {
         var compared = 0
         for size in [96, 104] {
             upper.setContentSize(CGSize(width: size, height: size))
             for scale in [1, 2] {
                 let side = size * scale
                 let centers = (0..<side).map { (CGFloat($0) + 0.5) / CGFloat(scale) }
-                for tile in fixtureCells.indices {
-                    let sprite = try require(fixtureSprite(tile, pixels: side), "图块缺失")
+                for (tile, physical) in cells.enumerated() {
+                    let sprite = try require(art.sprite(physical: physical, pixels: side), "图块缺失")
                     for left in [false, true] {
                         try autoreleasepool {
-                            displayFixture(sprite, tile, left)
+                            var frame = PvFrameEx()
+                            frame.base.tile = fixtureCells.isEmpty ? physical : UInt32(tile)
+                            frame.base.facing_left = left ? 1 : 0
+                            frame.physical = physical
+                            pet.display(sprite: sprite, frame: frame)
                             let image = try capture(pet, scale: scale)
                             let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
                             let stride = image.bytesPerRow
@@ -416,12 +430,12 @@ extension SelfTest {
                                     compared += 1
                                 }
                             }
-                            try expect(mismatch == 0, "\(size) 点 \(scale)x 图块 \(tile) 绘制和命中不一致，共 \(mismatch) 个像素")
+                            try expect(mismatch == 0, "\(size) 点 \(scale)x 实格 \(physical) 绘制和命中不一致，共 \(mismatch) 个像素")
                         }
                     }
                 }
             }
         }
-        facts["compared_alpha_pixels"] = compared
+        return compared
     }
 }

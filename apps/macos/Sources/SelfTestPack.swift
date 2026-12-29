@@ -91,7 +91,7 @@ extension SelfTest {
         let alpha = first.pet.hitTest(local(face, first)) === first.pet
         let clear = first.pet.hitTest(CGPoint(x: 0.5, y: first.pet.bounds.height - 0.5)) == nil
         var report: [String: Any] = [
-            "id": pack.text(PV_TEXT_ID), "version": pack.text(PV_TEXT_VERSION),
+            "id": pack.text(PV_TEXT_ID), "version": pack.text(PV_TEXT_VERSION), "schema": info.schema,
             "examples_drawn": fixture.draws,
             "proactive_available": pro.available, "proactive_wake": pro.next_ms, "proactive_options": pro.options,
             "cell": info.cell, "columns": info.columns, "rows": info.rows, "baseline": info.baseline,

@@ -41,6 +41,7 @@ def check_autonomy_rejections():
 
 def check_replay(output, manifest, upgraded):
     result = json.loads((output / "report.json").read_bytes())
+    check(result["schema"] == 6, "旧网格版本必须保持 schema 6")
     check(result["passed"] is True and result["id"] == manifest["packId"] and result["default_name"] == "校验", "领养")
     check([result[k] for k in ("cell", "columns", "rows", "baseline")] ==
           [128, 3, 3 if upgraded else 2, 112], "布局")
@@ -195,6 +196,31 @@ def check_loader(binary, packs):
         home = run(ok=True)
         check(home["passed"] and home["face_clip"] == "rest" and home["menu"] == [],
               "仅绑定搭窝的新包没有独立加载")
+        # Independent files, same accepted geometry. The runtime must
+        # reject equal, reflected and blank chain beats before opening.
+        shutil.rmtree(out)
+        original = data
+        data = json.loads(json.dumps(original))
+        del data["events"]["corner.nest"]
+        data["schema"] = 7
+        data["facing"] = "left"
+        data["zones"] = {"front": [{"part": "pin", "rect": [0.0, 0.0, 1.0, 1.0]}]}
+        data["actions"][0]["zones"] = "front"
+        data["actions"].append({"id": "tap", "frames": [0], "ms": [400]})
+        data["events"].update({"chain.repeat": "home", "touch.part.pin": "tap"})
+        data["chains"] = [{"from": "pin", "to": "pin", "mark": "ring", "at": [0.31, 0.5]}]
+        for beats in ("same", "mirror", "blank"):
+            set_atlas(fixture_png(True, beats))
+            run()
+        data["chains"][0]["at"] = [0.01, 0.5]
+        set_atlas(fixture_png(True, "valid"))
+        run()
+        data["chains"][0]["at"] = [0.31, 0.5]
+        set_atlas(fixture_png(True, "valid"))
+        chain = run(ok=True)
+        check(chain["passed"] and chain["schema"] == 7 and chain["face_clip"] == "tap" and
+              chain["face_next_ms"][-1] == 6000, "合法独立接龙未在完整首段后展示")
+        data = original
         data["actions"].pop()
         del data["events"]["corner.nest"]
         set_atlas(fixture_png(True))
