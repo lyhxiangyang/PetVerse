@@ -14,12 +14,12 @@ void ring(g::Graphics& c, float w, float h, float corner) {
     stroke(c, outline, 0x2a2455, 1.8f);
 }
 
-void weather(g::Graphics& c, bool rain, float w, float floor, bool small) {
-    const float x = small ? 25.f : 34.f, y = small ? 33.f : 40.f;
+void weather(g::Graphics& c, bool rain, float w, float floor, bool compactLayout) {
+    const float x = compactLayout ? 25.f : 34.f, y = compactLayout ? 33.f : 40.f;
     if (rain) {
         const auto saved = c.Save();
         c.TranslateTransform(x, y);
-        if (small) c.ScaleTransform(.72f, .72f);
+        if (compactLayout) c.ScaleTransform(.72f, .72f);
         dot(c, -7, 0, 10, 8, 0xffffff);
         dot(c, 1, -5, 11, 11, 0xffffff);
         dot(c, 10, 0, 9, 8, 0xffffff);
@@ -34,8 +34,8 @@ void weather(g::Graphics& c, bool rain, float w, float floor, bool small) {
         line(c, 0x72c6c3, 1.8f, {{w * .75f, floor - 7}, {w * .79f, floor - 12}});
         dot(c, w * .82f, floor - 6, 2, 2, 0x83d0cc);
     } else {
-        moon(c, x, y, small ? 10.f : 14.f);
-        star(c, x + 14, y - 7, small ? 4.f : 6.f, 0xe9ac44, 0xffedaa);
+        moon(c, x, y, compactLayout ? 10.f : 14.f);
+        star(c, x + 14, y - 7, compactLayout ? 4.f : 6.f, 0xe9ac44, 0xffedaa);
         glint(c, w - x, floor * .43f, 7, 0xfffcf2);
         glint(c, x - 3, floor * .52f, 5, 0xffffff);
         dot(c, w - x - 11, floor * .32f, 2, 2, 0xfff6aa);
@@ -43,10 +43,10 @@ void weather(g::Graphics& c, bool rain, float w, float floor, bool small) {
     }
 }
 
-void card(g::Graphics& c, g::Bitmap& portrait, bool rain, bool small, float w, float h, Key key) {
+void card(g::Graphics& c, g::Bitmap& portrait, bool rain, bool compactLayout, float w, float h, Key key) {
     const auto shade = rain ? jade : plum;
     Path frame(0, 0);
-    frame.rounded(6, 6, w - 12, h - 12, small ? 17.f : 22.f);
+    frame.rounded(6, 6, w - 12, h - 12, compactLayout ? 17.f : 22.f);
     const auto saved = c.Save();
     c.TranslateTransform(0, key.pressed ? 1.5f : 3.f);
     fill(c, frame, shade, key.active ? 70 : 36);
@@ -54,19 +54,19 @@ void card(g::Graphics& c, g::Bitmap& portrait, bool rain, bool small, float w, f
     if (key.pressed) c.TranslateTransform(0, 1);
     wash(c, frame, rain ? 0xc9ede9 : 0xdcd7ff, rain ? 0xecfaf0 : 0xf3edff, 4, h - 6);
     if (key.hover) fill(c, frame, 0xffffff, 40);
-    const float floor = small ? 117.f : 157.f;
-    weather(c, rain, w, floor, small);
-    const float size = (small ? 108.f : 144.f) + (rain ? 6.f : 0.f);
+    const float floor = compactLayout ? 117.f : 157.f;
+    weather(c, rain, w, floor, compactLayout);
+    const float size = (compactLayout ? 108.f : 144.f) + (rain ? 6.f : 0.f);
     drawPortrait(c, portrait, (w - size) / 2, floor - size + 3, size);
     stroke(c, frame, key.active || key.hover ? shade : rain ? 0xa6d5c9 : 0xcabcea,
            key.active ? 3.2f : key.hover ? 2.f : 1.3f);
     if (key.active) {
-        const float cx = w - (small ? 22.f : 27.f), cy = small ? 23.f : 28.f;
+        const float cx = w - (compactLayout ? 22.f : 27.f), cy = compactLayout ? 23.f : 28.f;
         dot(c, cx, cy, 13, 13, 0xffffff);
         dot(c, cx, cy, 11.4f, 11.4f, shade);
         line(c, 0xffffff, 2.6f, {{cx - 5, cy}, {cx - 1.5f, cy + 3.5f}, {cx + 5, cy - 4}});
     }
-    if (key.focus) ring(c, w, h, small ? 20.f : 25.f);
+    if (key.focus) ring(c, w, h, compactLayout ? 20.f : 25.f);
 }
 } // namespace
 
