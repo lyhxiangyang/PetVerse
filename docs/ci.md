@@ -8,7 +8,7 @@
 
 公开 PR 的合并预览和标签只做素材检查与离线策略测试，避免同一次提交在 push 和 PR 两边重复编译。删除引用及内部预留分支 `petverse-release-reservation` 不运行原生检查。PR 或标签检查不能替代 `master` 最新提交的双端验收。
 
-素材检查的入口 `atlas.test.mjs` 一并加载图格、制包工具与框架语料测试。两端原生检查还运行一组需要本机动态库、Python 3 和 C 编译器的制包实测。要在本地复验，构建核心后运行 `node --test assets/tests/author-core.test.mjs`。
+素材检查的入口 `atlas.test.mjs` 一并加载图格、制包工具、框架语料和晴芽的离线重建测试。两端原生检查在星月扩展回放后用同一可执行文件[加载晴芽](../tools/test-qingya.mjs)，另运行一组需要本机动态库、Python 3 和 C 编译器的制包实测。要在本地复验，构建核心后运行 `node --test assets/tests/author-core.test.mjs`。
 
 ## 唯一分发入口
 
