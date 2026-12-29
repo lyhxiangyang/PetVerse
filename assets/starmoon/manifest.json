@@ -1,17 +1,17 @@
 {
-  "schema": 5,
+  "schema": 6,
   "packId": "fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "cell": 256,
   "columns": 11,
-  "rows": 20,
+  "rows": 21,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "ab4890e60061321f0ce02c076b4e571c22832072eda1eb30a7d4e2b7d37733d7",
+    "atlas.png": "17db77994f5977ebbee41d31f070e1f467ba9c39e691c8289e249441e888b3ba",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   },
   "cellMap": [
@@ -240,7 +240,13 @@
     216,
     217,
     218,
-    219
+    219,
+    220,
+    221,
+    222,
+    223,
+    224,
+    225
   ],
   "transitions": {
     "path": [210, 209, 208, 207, 211, 212, 213, 214],
@@ -559,8 +565,8 @@
     },
     {
       "id": "launch",
-      "frames": [34, 36, 39, 33],
-      "ms": [44, 42, 42, 42],
+      "frames": [34, 36],
+      "ms": [32, 32],
       "loop": false,
       "reduced": 34,
       "pose": "front"
@@ -583,8 +589,8 @@
     },
     {
       "id": "slip",
-      "frames": [190, 192, 34],
-      "ms": [60, 60, 47],
+      "frames": [190, 192],
+      "ms": [40, 40],
       "loop": false,
       "reduced": 190,
       "pose": "front"
@@ -675,6 +681,222 @@
       "ms": [85, 75],
       "loop": false,
       "reduced": 95,
+      "pose": "front"
+    },
+    {
+      "id": "air.rise",
+      "frames": [221, 226],
+      "ms": [120, 130],
+      "loop": false,
+      "reduced": 226,
+      "pose": "front"
+    },
+    {
+      "id": "drag.unhook",
+      "frames": [186, 34, 25],
+      "ms": [55, 55, 60],
+      "loop": false,
+      "reduced": 25,
+      "pose": "front"
+    },
+    {
+      "id": "drag.lift",
+      "frames": [32, 25],
+      "ms": [70, 90],
+      "loop": false,
+      "reduced": 25,
+      "pose": "front"
+    },
+    {
+      "id": "place.side",
+      "frames": [220, 25],
+      "ms": [60, 65],
+      "loop": false,
+      "reduced": 25,
+      "pose": "front"
+    },
+    {
+      "id": "place.top",
+      "frames": [25, 186],
+      "ms": [60, 65],
+      "loop": false,
+      "reduced": 186,
+      "pose": "front"
+    },
+    {
+      "id": "throw.level",
+      "frames": [221, 187],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 221,
+      "pose": "front"
+    },
+    {
+      "id": "throw.down",
+      "frames": [30, 32],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 32,
+      "pose": "front"
+    },
+    {
+      "id": "air.apex",
+      "frames": [33, 34, 36],
+      "ms": [50, 55, 62],
+      "loop": false,
+      "reduced": 34,
+      "pose": "front"
+    },
+    {
+      "id": "air.ceiling",
+      "frames": [230, 30],
+      "ms": [85, 80],
+      "loop": false,
+      "reduced": 230,
+      "pose": "front"
+    },
+    {
+      "id": "air.wall_up",
+      "frames": [186, 187],
+      "ms": [80, 90],
+      "loop": false,
+      "reduced": 187,
+      "pose": "front"
+    },
+    {
+      "id": "air.wall_down",
+      "frames": [32, 229],
+      "ms": [80, 90],
+      "loop": false,
+      "reduced": 229,
+      "pose": "front"
+    },
+    {
+      "id": "edge.hang_drop",
+      "frames": [186, 32],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 32,
+      "pose": "front"
+    },
+    {
+      "id": "land.entry",
+      "frames": [42, 45, 0],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "land.climb",
+      "frames": [218, 44, 0],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "land.glide",
+      "frames": [231, 42, 45],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "land.throw",
+      "frames": [43, 217, 45],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "ledge.blocked",
+      "frames": [230, 32],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 230,
+      "pose": "front"
+    },
+    {
+      "id": "ledge.adjust",
+      "frames": [217, 45],
+      "ms": [85, 95],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "travel.turn",
+      "frames": [0, 217],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "chat.open",
+      "frames": [112, 114, 95],
+      "ms": [180, 380, 180],
+      "loop": false,
+      "reduced": 114,
+      "pose": "front"
+    },
+    {
+      "id": "invite.timeout",
+      "frames": [100, 95],
+      "ms": [145, 305],
+      "loop": false,
+      "reduced": 95,
+      "pose": "front"
+    },
+    {
+      "id": "roam.fly.ready",
+      "frames": [211, 212, 213, 214, 0, 42, 43, 217],
+      "ms": [40, 40, 40, 40, 110, 115, 150, 85],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "roam.fly.up",
+      "frames": [226, 227, 228],
+      "ms": [105, 75, 125],
+      "loop": true,
+      "reduced": 226,
+      "pose": "front"
+    },
+    {
+      "id": "roam.fly.down",
+      "frames": [36, 229],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 229,
+      "pose": "front"
+    },
+    {
+      "id": "roam.hop.ready",
+      "frames": [211, 212, 213, 214, 0, 42, 43, 44],
+      "ms": [40, 40, 40, 40, 110, 100, 170, 80],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "roam.hop.up",
+      "frames": [226, 228],
+      "ms": [110, 155],
+      "loop": true,
+      "reduced": 228,
+      "pose": "front"
+    },
+    {
+      "id": "roam.hop.down",
+      "frames": [229, 32],
+      "ms": [40, 40],
+      "loop": false,
+      "reduced": 229,
       "pose": "front"
     }
   ],
@@ -808,11 +1030,36 @@
     "drag.swing": "drag.swing",
     "echo.first": "echo.first",
     "echo.second": "echo.second",
-    "echo.third": "echo.third"
+    "echo.third": "echo.third",
+    "air.rise": "air.rise",
+    "drag.unhook": "drag.unhook",
+    "drag.lift": "drag.lift",
+    "place.side": "place.side",
+    "place.top": "place.top",
+    "throw.level": "throw.level",
+    "throw.down": "throw.down",
+    "air.apex": "air.apex",
+    "air.ceiling": "air.ceiling",
+    "air.wall_up": "air.wall_up",
+    "air.wall_down": "air.wall_down",
+    "edge.hang_drop": "edge.hang_drop",
+    "land.entry": "land.entry",
+    "land.climb": "land.climb",
+    "land.glide": "land.glide",
+    "land.throw": "land.throw",
+    "ledge.blocked": "ledge.blocked",
+    "ledge.adjust": "ledge.adjust",
+    "travel.turn": "travel.turn",
+    "chat.open": "chat.open",
+    "invite.timeout": "invite.timeout",
+    "roam.fly.ready": "roam.fly.ready",
+    "roam.fly.up": "roam.fly.up",
+    "roam.fly.down": "roam.fly.down",
+    "roam.hop.ready": "roam.hop.ready",
+    "roam.hop.up": "roam.hop.up",
+    "roam.hop.down": "roam.hop.down"
   },
-  "defaults": {
-    "air.rise": "fall"
-  },
+  "defaults": {},
   "manual": [
     {
       "name": "洗脸",

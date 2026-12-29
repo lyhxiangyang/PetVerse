@@ -1,17 +1,17 @@
 {
-  "schema": 5,
+  "schema": 6,
   "packId": "75e07656-3743-44e9-9d76-f0a1153be1d3",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "displayName": "晴芽",
   "defaultName": "晴芽",
   "cell": 256,
-  "columns": 12,
-  "rows": 12,
+  "columns": 14,
+  "rows": 13,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "1691ad8964d9a3e53376a59c96d57b94ffff2a3a5cb849d9818a1a993b440029",
+    "atlas.png": "b6481b543a81e619fc845718ee8b2238116f16d57cd58880228b213bc207e5dc",
     "portrait.png": "b5dded6d9a2e07e32ad90450f1e743e17e01ac5e03a9bb0206335119984cf51c"
   },
   "actions": [
@@ -63,8 +63,8 @@
     },
     {
       "id": "brake",
-      "frames": [99],
-      "ms": [130],
+      "frames": [99, 13],
+      "ms": [40, 40],
       "reduced": 15
     },
     {
@@ -156,7 +156,7 @@
     {
       "id": "rise",
       "frames": [16, 17],
-      "ms": [90, 130],
+      "ms": [120, 130],
       "reduced": 17
     },
     {
@@ -370,6 +370,242 @@
       "ms": [85, 75],
       "reduced": 1,
       "pose": "standing"
+    },
+    {
+      "id": "edge.peek",
+      "frames": [141, 142, 141, 142, 143],
+      "ms": [330, 360, 275, 410, 625],
+      "reduced": 141
+    },
+    {
+      "id": "edge.climb",
+      "frames": [147, 148, 149, 150, 151, 152, 153, 154],
+      "fps": 12,
+      "stepFrames": 4,
+      "loop": true,
+      "reduced": 147
+    },
+    {
+      "id": "edge.hang",
+      "frames": [145, 144, 145, 146],
+      "ms": [180, 320, 180, 320],
+      "loop": true,
+      "reduced": 145
+    },
+    {
+      "id": "reunion.calm",
+      "frames": [78, 81, 82, 6],
+      "ms": [240, 330, 520, 210],
+      "reduced": 82
+    },
+    {
+      "id": "drag.unhook",
+      "frames": [156, 13, 11],
+      "ms": [55, 55, 60],
+      "reduced": 11
+    },
+    {
+      "id": "place.side",
+      "frames": [128, 12],
+      "ms": [60, 65],
+      "reduced": 12
+    },
+    {
+      "id": "place.top",
+      "frames": [17, 156],
+      "ms": [60, 65],
+      "reduced": 156
+    },
+    {
+      "id": "throw.up",
+      "frames": [10, 12],
+      "ms": [32, 32],
+      "reduced": 10
+    },
+    {
+      "id": "throw.level",
+      "frames": [14, 15],
+      "ms": [40, 40],
+      "reduced": 14
+    },
+    {
+      "id": "throw.down",
+      "frames": [13, 16],
+      "ms": [40, 40],
+      "reduced": 13
+    },
+    {
+      "id": "air.ceiling",
+      "frames": [156, 13],
+      "ms": [85, 80],
+      "reduced": 13
+    },
+    {
+      "id": "air.wall_up",
+      "frames": [17, 13],
+      "ms": [80, 90],
+      "reduced": 13
+    },
+    {
+      "id": "air.wall_down",
+      "frames": [13, 15],
+      "ms": [80, 90],
+      "reduced": 15
+    },
+    {
+      "id": "edge.hang_drop",
+      "frames": [156, 10],
+      "ms": [40, 40],
+      "reduced": 10
+    },
+    {
+      "id": "land.entry",
+      "frames": [3, 2, 0],
+      "ms": [70, 55, 58],
+      "reduced": 6,
+      "pose": "standing"
+    },
+    {
+      "id": "land.climb",
+      "frames": [155, 3, 1],
+      "ms": [70, 55, 58],
+      "reduced": 6,
+      "pose": "standing"
+    },
+    {
+      "id": "ledge.lost",
+      "frames": [15, 16],
+      "ms": [40, 40],
+      "reduced": 15
+    },
+    {
+      "id": "travel.turn",
+      "frames": [97, 98],
+      "ms": [40, 40],
+      "reduced": 98,
+      "pose": "side"
+    },
+    {
+      "id": "chat.open",
+      "frames": [78, 7, 6],
+      "ms": [340, 130, 250],
+      "reduced": 78
+    },
+    {
+      "id": "idle.tidy",
+      "frames": [81, 163, 164, 165, 83, 6],
+      "ms": [220, 340, 380, 430, 210, 120],
+      "reduced": 164,
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "idle.roll",
+      "frames": [48, 157, 158, 159, 160, 161, 162, 48, 47, 6],
+      "ms": [245, 175, 145, 130, 175, 145, 220, 180, 170, 115],
+      "reduced": 160,
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "idle.surprise",
+      "frames": [36, 166, 167, 168, 86, 6],
+      "ms": [230, 370, 200, 470, 280, 120],
+      "reduced": 168,
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "answer.cozy",
+      "frames": [81, 139, 82, 6],
+      "ms": [235, 720, 340, 160],
+      "reduced": 139
+    },
+    {
+      "id": "answer.breeze",
+      "frames": [73, 72, 71, 70, 138, 137, 138, 137, 70, 71, 72, 73, 74, 75, 76, 6],
+      "ms": [120, 85, 70, 125, 185, 215, 160, 215, 150, 70, 75, 75, 80, 80, 80, 110],
+      "reduced": 137
+    },
+    {
+      "id": "answer.spark",
+      "frames": [169, 170, 171, 170, 171, 169, 6],
+      "ms": [300, 180, 240, 150, 205, 350, 145],
+      "reduced": 170
+    },
+    {
+      "id": "answer.look",
+      "frames": [102, 140, 102, 6],
+      "ms": [250, 620, 265, 145],
+      "reduced": 140
+    },
+    {
+      "id": "answer.tap",
+      "frames": [140, 102, 103, 6],
+      "ms": [420, 215, 360, 160],
+      "reduced": 103
+    },
+    {
+      "id": "answer.gaze",
+      "frames": [8, 174, 8, 6],
+      "ms": [260, 750, 280, 150],
+      "reduced": 174
+    },
+    {
+      "id": "answer.rest",
+      "frames": [48, 49, 50, 52, 47],
+      "ms": [200, 250, 720, 230, 200],
+      "reduced": 50
+    },
+    {
+      "id": "answer.hop",
+      "frames": [27, 172, 173, 172, 174, 3, 5, 6],
+      "ms": [160, 250, 260, 145, 520, 130, 110, 110],
+      "reduced": 174
+    },
+    {
+      "id": "roam.fly.ready",
+      "frames": [8, 76, 75, 74, 73, 72, 71, 70, 135],
+      "ms": [160, 60, 50, 50, 50, 50, 50, 50, 100],
+      "reduced": 8
+    },
+    {
+      "id": "roam.fly.up",
+      "frames": [136, 23, 22],
+      "ms": [160, 135, 180],
+      "loop": true,
+      "reduced": 136
+    },
+    {
+      "id": "roam.fly.down",
+      "frames": [26, 21],
+      "ms": [40, 40],
+      "reduced": 21
+    },
+    {
+      "id": "roam.hop.ready",
+      "frames": [8, 5, 27, 28],
+      "ms": [200, 100, 210, 110],
+      "reduced": 8
+    },
+    {
+      "id": "roam.hop.up",
+      "frames": [10, 13],
+      "ms": [105, 155],
+      "loop": true,
+      "reduced": 13
+    },
+    {
+      "id": "roam.hop.down",
+      "frames": [14, 11],
+      "ms": [40, 40],
+      "reduced": 11
     }
   ],
   "events": {
@@ -419,7 +655,50 @@
     "drag.swing": "drag.swing",
     "echo.first": "echo.first",
     "echo.second": "echo.second",
-    "echo.third": "echo.third"
+    "echo.third": "echo.third",
+    "reunion.play": "wave",
+    "idle.hop": "stomp",
+    "idle.wave": "wave",
+    "answer.tidy": "idle.tidy",
+    "answer.roll": "idle.roll",
+    "answer.surprise": "idle.surprise",
+    "answer.stretch": "stretch",
+    "edge.peek": "edge.peek",
+    "edge.climb": "edge.climb",
+    "edge.hang": "edge.hang",
+    "reunion.calm": "reunion.calm",
+    "drag.unhook": "drag.unhook",
+    "place.side": "place.side",
+    "place.top": "place.top",
+    "throw.up": "throw.up",
+    "throw.level": "throw.level",
+    "throw.down": "throw.down",
+    "air.ceiling": "air.ceiling",
+    "air.wall_up": "air.wall_up",
+    "air.wall_down": "air.wall_down",
+    "edge.hang_drop": "edge.hang_drop",
+    "land.entry": "land.entry",
+    "land.climb": "land.climb",
+    "ledge.lost": "ledge.lost",
+    "travel.turn": "travel.turn",
+    "chat.open": "chat.open",
+    "idle.tidy": "idle.tidy",
+    "idle.roll": "idle.roll",
+    "idle.surprise": "idle.surprise",
+    "answer.cozy": "answer.cozy",
+    "answer.breeze": "answer.breeze",
+    "answer.spark": "answer.spark",
+    "answer.look": "answer.look",
+    "answer.tap": "answer.tap",
+    "answer.gaze": "answer.gaze",
+    "answer.rest": "answer.rest",
+    "answer.hop": "answer.hop",
+    "roam.fly.ready": "roam.fly.ready",
+    "roam.fly.up": "roam.fly.up",
+    "roam.fly.down": "roam.fly.down",
+    "roam.hop.ready": "roam.hop.ready",
+    "roam.hop.up": "roam.hop.up",
+    "roam.hop.down": "roam.hop.down"
   },
   "defaults": {},
   "zones": {

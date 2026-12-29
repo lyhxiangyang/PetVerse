@@ -170,5 +170,73 @@ export const sheets = [
     name: 'echo', width: 1254, height: 1254, columns: 2, rows: 2,
     grounded: true, scale: () => [8, 19],
     anchors: [[333, 597], [275, 597], [363, 596], [304, 590]]
+  },
+  {
+    // The lifting pose has the shaft on the opposite side. Keep her hands
+    // just right of her face, in line with the existing open canopy.
+    name: 'qingya-breeze', width: 1254, height: 1254, columns: 3, rows: 3,
+    mirror: [1], grounded: [0, 3, 4, 6, 7],
+    scale: i => i === 1 ? [5, 8] : [3, 5],
+    anchors: [
+      [259, 416, 155, 251], [165, 8, 150, 7], null,
+      stride(195, 408), stride(175, 408), null,
+      [219, 399], [172, 401], null
+    ]
+  },
+  {
+    // Contact is at the fingertips for the peek and the tip of the hook for
+    // all three swings. The middle pair of boots extends below y=836.
+    name: 'qingya-hook-high', width: 1254, height: 1254, columns: 3, rows: 3,
+    edges: [0, 418, 856, 1254], threshold: 96,
+    contact: ['left', 'left', 'left', 'top', 'top', 'top'],
+    scale: i => i < 3 ? [8, 13] : [59, 100],
+    anchors: [
+      [101, 166, 0, 101], [90, 166, 0, 101], [92, 166, 0, 101],
+      [157, 10, 94, 0], [141, 9, 94, 0], [155, 8, 94, 0],
+      null, null, null
+    ]
+  },
+  {
+    // Alternate grips. The last pose lets go of the wall and plants both
+    // boots, so its hand must once again clear the left gutter.
+    name: 'qingya-wall', width: 1254, height: 1254, columns: 3, rows: 3,
+    threshold: 120, grounded: [8], contact: Array(8).fill('left'),
+    scale: () => [3, 5],
+    anchors: [
+      [114, 13, 0, 7], [97, 12, 0, 7], [82, 13, 0, 7],
+      [118, 12, 0, 8], [102, 11, 0, 6], [92, 16, 0, 8],
+      [122, 9, 0, 7], [95, 11, 0, 7], [209, 402, 116, 251]
+    ]
+  },
+  {
+    // One hand is free and the hook is clear of the ceiling. This drawing
+    // comes from the original sheet, whose lower row has intact boots.
+    name: 'qingya-hook', width: 1254, height: 1254, columns: 3, rows: 3,
+    scale: () => [3, 5],
+    anchors: [null, null, null, null, null, null, null, [128, 9, 86, 7], null]
+  },
+  {
+    // The two horizontal silhouettes cross the nominal first column seam.
+    // Ground on the hip, shoulder and back as she rolls through the turn.
+    name: 'qingya-roll', width: 1254, height: 1254, columns: 3, rows: 3,
+    xEdges: [0, 370, 840, 1254], edges: [0, 400, 800, 1254], threshold: 64,
+    scale: i => i < 6 ? [3, 5] : [1, 2], grounded: true,
+    anchors: [
+      stride(187, 382), stride(230, 327), stride(170, 353),
+      stride(200, 381), stride(253, 322), stride(199, 359),
+      [201, 444], [252, 444], [194, 445]
+    ]
+  },
+  {
+    // Anchor the boots as stars leave the sleeve and bounce off a finger.
+    // Only the middle jump drawing lifts off the baseline.
+    name: 'qingya-sparks', width: 1254, height: 1254, columns: 3, rows: 3,
+    threshold: 96, grounded: [0, 1, 2, 3, 4, 5, 6, 8],
+    scale: i => i < 6 ? [7, 12] : [5, 8],
+    anchors: [
+      [229, 404], [212, 404], [204, 403],
+      [225, 396], [210, 394], [202, 395],
+      [224, 400], [192, 373, 136, 226], [211, 400]
+    ]
   }
 ]

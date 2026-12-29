@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿、31–33 整理的过渡原画和 34–35 的透明修订稿。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿、31–33 整理的过渡原画和 34–36 的透明修订稿。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -437,4 +437,31 @@ The same character every time with the same 2 wings, 2 forepaws and 2 hindpaw pa
 Reference: star-echo.png
 
 Use case: pure background removal, precise alpha matting. The original plush sprite sheet has a translucent gray and purple mist and fringes between its four characters. Isolate exactly these same four sitting violet plushies by removing ALL background and haze, down to the fur. Real transparent PNG RGBA. All empty areas must be zero alpha. No glow, white fringe, shadow, haze, reflection, cast shadow, filled rectangles, gridlines, backdrop or floor. Precisely preserve the four distinct seated poses, left and right paw taps in top pair, the tail-tip star touching the ground in bottom left and raised at bottom right. Each with 2 hind paw pads and two forepaws. Keep character pixels fully opaque with sharp clean hair outlines, each entire cutout with transparent breathing room in its equal cell, exactly the same 2x2 layout, square canvas, articulation, color, fur texture and scale. No redesign.
+```
+
+## v0.11.0 扇翼上窗
+
+### 36 [扬翼、下拍、收腿及收势](star-rise-alpha.png)
+
+[取格表](../tools/pack.mjs)只读透明修订稿前两行。原画按 1 起，成品逻辑格按 0 起。第二、三行的分界取 y = 800，避免带入下一行的角尖。仰头看向窗沿后，226 扬翼拖尾，227 下拍，228 收腿时尾星才向上追。飞行的三拍各占 105、75、125 ms。低跳只取 226、228，落脚前由 229 伸爪减速。230 遇顶护角，231 滑翔落地承重，前爪底在 y = 250。原接窗另用 219、42、45。
+
+初稿 `star-rise.png` 有半透明白雾，仅记录来源。初稿 SHA-256 为 `43c66ddb41c2bb2df4ca8a243bb54f8aac65f5495453d53df55b6875698dce75`。
+
+```text
+References: starmoon/portrait.png, source/poses.png
+
+Production transparent sprite animation sheet for PetVerse. Image 1 is the EXACT official original plush baby Starmoon chinchilla dragon. Image 2 provides its action model. Match the endearing, glossy-eyed studio photograph-like 3D soft fur, deep blueberry violet fluffy fur, lilac muzzle, plump belly and paws, huge violet round ears, tiny brown nose, two golden crescent horns AND a gold crescent on forehead flanked by golden freckles, amber eyes and peach blush, a pair of pale lilac bat wings, ONE long fluffy purple tail with a single gold five-pointed star physically attached at its tip. Small paws without fingers. Preserve EXACT anatomy, palette, size and scale, one soft creature per cell. No other characters. Crystal-clear silhouette at 96px. No rim outlines or stickers. No detached stars, symbols, music notes, lines, text, labels, floors, props, smoke, speed streaks, dividers, grid, backdrop, cast shadows or halos. Fully isolated transparent alpha PNG. No clipping. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+All nine are the same character. In every render the chinchilla faces viewer's RIGHT in an upward 3/4 action view as reference 2, tiny round hind feet, two front paws, exactly one tail curving behind and down toward the LEFT. Keep both ears and both wings visible, anatomically coherent and shorter than the body length. The first six frames show powered flight with vigorous wing beats, the final three show recoil and landing.
+Top row: (1) Airborne, looking UP and RIGHT in delight, ears leaning back a little, front paws pulled in, wings at the TOP of their stroke, raised behind ears. Hind legs hang down and tail trails far below. (2) Strong downstroke both wings LOW, tips angled towards ground, chest lifts high, toes pointing down, ears tipped back, tail trailing. (3) Wings bent close up behind back recovering, hind legs tuck compactly, tail star catches up, head and nose pointing upwards, determined smile.
+Middle row: (4) Gliding to a stop looking down and right, wings slightly lifted and spread wide like an air brake, front paws reaching down for landing, hind feet forward. (5) Almost bumped its head! Head tucked deep into shoulders, eyes scrunched shut, both ears folded low, both front paws on head protecting crescent horns, knees tucked, legs airborne. (6) Actual landing with BOTH front paws planted and compressed, belly low, hind legs just touching, wings half closing, ears settling softly, eyes open, tail star hovering behind.
+Bottom row: (7) Deeply crouched on all four paws, shoulders down, wings half-open, about to pounce upwards, big eyes angled UP. (8) A powerful upward leap with hind toes trailing, wings spread horizontally, happily looking WAY UP, fluffy star-tail streaming out low behind. (9) Tucked limbs and outstretched forepaws reaching up toward the sky, tiny closed wings, eyes bright, tail catching up behind. Each body, horn, paw, wing, tail and attached star must be completely visible. Clear empty margins throughout.
+```
+
+透明修订稿 SHA-256 为 `c72df1224d257f766a64c248195bb78f153ee3e7fb2eaac4a2ea2e3a6ede491b`。
+
+```text
+References: star-rise.png
+
+Use case: pure background removal / exact alpha matting of this original transparent sprite sheet. This is an image edit. The source has a contaminated semi-transparent cloudy off-white backdrop and a halo around the isolated plush sprites. Remove the backdrop and all halos/shadows ENTIRELY. Output a clean transparent RGBA game sprite PNG with absolute zero alpha in all unoccupied pixels including corners AND spaces between the figures. Cut tightly to plush fabric. Retain fine fur details right up to the cutout edge, keep the interiors opaque, with no glow, lighting haze, bloom or diffuse soft aura around the edges, no shadow underneath, no color bleed. No gridlines. Pixels outside the figures must be fully transparent. EXACTLY preserve the given character images, poses, expression, size and grid placement, count and 1:1 canvas. Do not invent any artwork or change their color or style. Preserve exactly 9 figures in a 3x3 centered grid including every paw, horn, wing, ear and yellow tail star. The 9 cutouts must all remain wholly inside their respective cells.
+Keep the star at the tip of the tail physically attached. Do NOT cut off the horns, the tail, or the wing tips. No shadows anywhere.
 ```

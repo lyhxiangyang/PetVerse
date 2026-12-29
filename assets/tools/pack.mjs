@@ -33,6 +33,18 @@ const interactions = [
       [304, 582, 126, 251], [286, 580, 126, 251],
       [305, 586, 126, 251], [300, 579, 126, 251]
     ]
+  },
+  {
+    // Track the near eye as the wings sweep down and the tail catches up.
+    // Only the last drawing bears weight. Row three starts above y=836.
+    name: 'star-rise-alpha', width: 1254, height: 1254, columns: 3, rows: 3,
+    edges: [0, 418, 800, 1254], grounded: [5],
+    scale: i => [[59, 100], [59, 100], [16, 25], [16, 25], [33, 50], [11, 16]][i],
+    anchors: [
+      [292, 102, 174, 64], [289, 100, 171, 63], [282, 104, 167, 74],
+      [311, 167, 181, 117], [264, 175, 161, 128], [255, 350, 160, 251],
+      null, null, null
+    ]
   }
 ]
 
@@ -59,9 +71,9 @@ export function render() {
       if (anchor !== null) frames.push(art.frame(i))
     }
   }
-  assert.equal(frames.length, 226)
+  assert.equal(frames.length, 232)
   // 动作和时钟始终使用逻辑格。按首次出现顺序装入，复用前核对完整 RGBA。
-  const columns = 11, rows = 20
+  const columns = 11, rows = 21
   const atlas = surface(256 * columns, 256 * rows)
   const packed = new Map()
   const cellMap = frames.map((frame, i) => {
@@ -79,7 +91,8 @@ export function render() {
     packed.set(key, { index, data: frame.data })
     return index
   })
-  assert.equal(packed.size, columns * rows)
+  assert.equal(packed.size, 226)
+  assert.equal(columns * rows - packed.size, 5)
   return { atlas, portrait, cellMap }
 }
 

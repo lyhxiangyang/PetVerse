@@ -92,7 +92,7 @@ function build({ source = new URL('../../qingya-source/', import.meta.url),
   assert(portrait, 'Missing portrait source')
   const png = encode(atlas, { filtered: true }), icon = encode(portrait)
   const manifest = {
-    schema: 5, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.1.0',
+    schema: 6, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.2.0',
     displayName: '晴芽', defaultName: '晴芽', cell, columns, rows, baseline,
     facing: 'right', hit: 'alpha',
     sha256: { 'atlas.png': hash(png), 'portrait.png': hash(icon) }
