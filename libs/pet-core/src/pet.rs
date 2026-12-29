@@ -207,7 +207,8 @@ impl Pet {
     }
 
     pub fn windows(&mut self, snapshot: &[PvWindow]) {
-        let prior = self.support;
+        // A replan that ends a trip cannot itself count as idle motion.
+        let prior = self.support.filter(|_| matches!(self.mode, Mode::Still(_)));
         let x = self.x;
         self.update_windows(snapshot);
         self.sample_ride(prior, x);

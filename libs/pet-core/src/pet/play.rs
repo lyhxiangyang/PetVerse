@@ -223,7 +223,8 @@ impl Pet {
         let (old, new) = (old.window, new.window);
         let (dx, dy) = (new.left - old.left, new.top - old.top);
         let correction = (self.x - x - dx).abs();
-        if !matches!(self.mode, Mode::Still(_))
+        if skip
+            || !matches!(self.mode, Mode::Still(_))
             || !self.autonomous()
             || self.hovering
             || self.pending.is_some()
@@ -238,8 +239,7 @@ impl Pet {
             self.adjusted = true;
             self.cue(Event::LedgeAdjust);
         }
-        if skip
-            || self.now < self.ride.after
+        if self.now < self.ride.after
             || self.cue.is_some()
             || old.id != new.id
             || correction > EPS

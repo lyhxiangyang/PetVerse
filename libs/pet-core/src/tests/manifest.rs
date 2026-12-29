@@ -1266,6 +1266,12 @@ fn orphan_part_on_unused_clip_or_noninteractive_frame_is_rejected_even_as_a_defa
         "air.apex",
         "ledge.adjust",
         "chat.open",
+        "ride.left",
+        "ride.right",
+        "ride.up",
+        "ride.down",
+        "ride.stop",
+        "drag.swing",
     ] {
         let mut only = v.clone();
         only["events"][event] = json!("blink");

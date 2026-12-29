@@ -121,7 +121,10 @@ fn an_unbound_ledge_landing_still_uses_the_complete_original_strip() {
     for size in [96, 104] {
         for left in [true, false] {
             let mut p = original_art(93);
-            p.preferences(Preferences { size, ..p.profile.prefs });
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
             p.drag(if left { AREA.end(f64::from(size)) } else { 0. }, 200.);
             p.release_2d(0., 0.);
             p.windows(&[LEDGE]);
@@ -132,12 +135,18 @@ fn an_unbound_ledge_landing_still_uses_the_complete_original_strip() {
             for (ms, tile) in [(0, 42), (42, 43), (84, 44), (125, 45), (183, 214)] {
                 let frame = step(&mut p, ms - t);
                 assert_eq!((frame.tile, frame.action), (tile, 8));
-                assert_eq!((frame.x, frame.y, frame.facing_left), (440., y, left.into()));
+                assert_eq!(
+                    (frame.x, frame.y, frame.facing_left),
+                    (440., y, left.into())
+                );
                 assert_eq!(event(&p), Event::LandPlaceLedge);
                 assert_eq!(p.display().zone_set, 0);
                 t = ms;
             }
-            assert_eq!(series(&mut p, 8, &[214, 213, 212, 211], &[42, 42, 41, 42]).tile, 95);
+            assert_eq!(
+                series(&mut p, 8, &[214, 213, 212, 211], &[42, 42, 41, 42]).tile,
+                95
+            );
             assert_eq!(p.support(), LEDGE.id);
         }
     }

@@ -55,7 +55,14 @@ CHECK_LAYOUT(PV_BUBBLE_CLOUD == 1 && PV_BUBBLE_EARS == 2 && PV_BUBBLE_NIGHT == 3
              PV_BUBBLE_NOTE == 4 && PV_BUBBLE_BURST == 5 && PV_BUBBLE_MIST == 6,
              "bubble style numbers");
 
-static unsigned char seen[215];
+CHECK_LAYOUT(sizeof(PvEchoState) == 24, "echo state v1");
+CHECK_LAYOUT(offsetof(PvEchoState, token) == 0, "echo token");
+CHECK_LAYOUT(offsetof(PvEchoState, phase) == 8, "echo phase");
+CHECK_LAYOUT(offsetof(PvEchoState, input_count) == 12, "echo input");
+CHECK_LAYOUT(offsetof(PvEchoState, replay_count) == 16, "echo replay");
+CHECK_LAYOUT(offsetof(PvEchoState, flags) == 20, "echo flags");
+
+static unsigned char seen[226];
 
 static PvPack *bundle;
 static const int64_t now_ms = INT64_C(1704099600000);
@@ -126,7 +133,7 @@ static void pat(void *s) {
 /* This oracle is specific to the artwork under test. Neither the host nor
  * the public API needs the layout or preassigned action numbers. */
 static uint32_t expected_cell(uint32_t tile) {
-    assert(tile < 215);
+    assert(tile < 226);
     if (tile == 46) return 0;
     uint32_t cell = tile - (tile > 46 ? 1u : 0u);
     for (uint32_t last = 146; last <= 194; last += 12) {
@@ -142,17 +149,26 @@ static PvFrame read_frame(void *s, uint32_t ms) {
                                      183, 195, 207};
     const PvFrameEx displayed = step_ex(s, ms);
     const PvFrame f = displayed.base;
-    assert(f.adopted && f.action >= 1 && f.action <= 32);
-    if (f.tile >= 207) {
-        assert(f.tile < 215 && !f.reduced && f.next_ms && f.next_ms <= 42);
+    assert(f.adopted && f.action >= 1 && f.action <= 43);
+    if (displayed.flags & PV_FLAG_TRANSITION) {
+        assert(f.tile >= 207 && f.tile < 215 && !f.reduced && f.next_ms && f.next_ms <= 42);
         assert(f.action == 1 || f.action == 3 || f.action == 4 ||
-               (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) || f.action >= 22);
+               (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) ||
+               (f.action >= 22 && f.action <= 34));
         assert(!displayed.zone_set);
     } else if (f.action > 26) {
         static const uint32_t events[] = {PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
-                                          PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST};
+                                          PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST,
+                                          PV_EVT_LAND_PLACE_LEDGE, PV_EVT_LAND_CATCH_LEDGE,
+                                          PV_EVT_RIDE_LEFT, PV_EVT_RIDE_RIGHT, PV_EVT_RIDE_UP,
+                                          PV_EVT_RIDE_DOWN, PV_EVT_RIDE_STOP, PV_EVT_DRAG_SWING,
+                                          PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD};
         static const uint32_t art[][4] = {{32,30,28,28}, {186,187,188,187}, {34,36,39,33},
-                                         {43,44,45,46}, {44,45,46,46}, {190,192,34,190}};
+                                         {43,44,45,46}, {44,45,46,46}, {190,192,34,190},
+                                         {213,214,0,46}, {219,42,45,46}, {215,216,215,216},
+                                         {215,216,215,216}, {42,43,42,43}, {217,45,217,45},
+                                         {218,44,0,0}, {220,25,221,25}, {222,225,222,225},
+                                         {223,225,223,225}, {224,225,224,225}};
         const uint32_t *tiles = art[f.action - 27];
         assert(events[f.action - 27] == displayed.event);
         assert(f.tile == tiles[0] || f.tile == tiles[1] || f.tile == tiles[2] || f.tile == tiles[3]);
@@ -163,7 +179,9 @@ static PvFrame read_frame(void *s, uint32_t ms) {
     }
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     assert(displayed.physical == expected_cell(f.tile));
-    assert(!!(displayed.flags & PV_FLAG_TRANSITION) == (f.tile >= 207));
+    /* Only the new placement reuses transition cells 213/214 as ordinary art. */
+    if (f.action != 33)
+        assert(!!(displayed.flags & PV_FLAG_TRANSITION) == (f.tile >= 207 && f.tile < 215));
     seen[f.tile] = 1;
     return f;
 }
@@ -412,9 +430,12 @@ static void test_transitions(uint32_t size, uint32_t left) {
     pv_windows(s, &perch, 1);
     pv_drag(s, 420, perch.top - size * 250.0 / 256);
     pv_release_2d(s, 0, 0);
-    assert(pv_support(s) == perch.id && read_frame(s, 0).tile == 42);
-    assert(read_frame(s, 183).tile == 214);
-    PvFrame f = transition_strip(s, 8, 214, 211);
+    assert(pv_support(s) == perch.id && read_frame(s, 0).tile == 213);
+    assert(!(step_ex(s, 0).flags & PV_FLAG_TRANSITION));
+    assert(read_frame(s, 70).tile == 214 && !(step_ex(s, 0).flags & PV_FLAG_TRANSITION));
+    assert(read_frame(s, 55).tile == 0 && read_frame(s, 58).tile == 214);
+    assert(step_ex(s, 0).flags & PV_FLAG_TRANSITION);
+    PvFrame f = transition_strip(s, 33, 214, 211);
     assert(f.action == 15 && f.tile == 95 && f.facing_left == left);
     command(s, PV_CMD_STAND);
     assert(transition_strip(s, 1, 211, 214).tile == 0);
@@ -821,6 +842,8 @@ static void test_pack_errors(void) {
     assert(pv_open_pack_ex(":memory:", bundle, PV_OPEN_LOCAL, NULL) == PV_PACK_INVALID_ARG);
     const uint8_t old[] = "{\"schema\":3}";
     assert(pv_pack_create(old, sizeof old - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
+    const uint8_t v4[] = "{\"schema\":4}";
+    assert(pv_pack_create(v4, sizeof v4 - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
     uint32_t kind = UINT32_MAX;
     assert(pv_pack_capability(bundle, PV_EVT_NONE, &kind) == PV_PACK_INVALID_ARG && !kind);
     assert(pv_pack_capability(bundle, 1129, &kind) == PV_PACK_INVALID_ARG && !kind);
@@ -844,7 +867,7 @@ static void test_pack_errors(void) {
     /* Unused map entries do not require opaque padding. The three set bits
      * come from frames, reduced and path, respectively, after remapping. */
     const uint8_t sparse[] =
-        "{\"schema\":4,\"packId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"1.0.0\","
+        "{\"schema\":5,\"packId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"1.0.0\","
         "\"displayName\":\"A\",\"defaultName\":\"B\","
         "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
         "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
@@ -1029,8 +1052,8 @@ static void test_grid(const char *path, uint32_t extended) {
 static void test_real_press(void) {
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 19);
-    assert(info.physical_count == 209 && info.logical_count == 215);
+    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 20);
+    assert(info.physical_count == 220 && info.logical_count == 226);
     for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i));
     void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
@@ -1102,7 +1125,7 @@ static PvLifeSnapshot status_of(void *s) {
 static void test_offer_boundaries(void) {
     /* Same timing as the bundle, no ordinary touch. */
     const uint8_t no_pat[] =
-        "{\"schema\":4,\"packId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"1.0.0\","
+        "{\"schema\":5,\"packId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"1.0.0\","
         "\"displayName\":\"A\",\"defaultName\":\"B\","
         "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
         "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
@@ -1477,14 +1500,16 @@ static void test_instances(const char *path) {
 }
 
 #include "single_test.h"
+#include "play_test.h"
 
 int main(int argc, char **argv) {
     assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
     PvPackInfo info;
     bundle = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.clip_count == 32 && info.menu_count == 6);
+    assert(info.clip_count == 43 && info.menu_count == 6);
     assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
-    assert(PV_PACK_API_VERSION == 2 && PV_PACK_SCHEMA == 4);
+    assert(PV_PACK_API_VERSION == 3 && PV_PACK_SCHEMA == 5);
+    test_play();
     test_instances(argv[1]);
     test_single_profiles(argv[1], argv[2], argv[3]);
     char buf[512];
@@ -1594,6 +1619,6 @@ int main(int argc, char **argv) {
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     pv_pack_close(bundle);
-    puts("C ABI v2 + pack API v2 + life API v1 + proactive API v2 OK (6 bubbles, 215 logical tiles, 209 physical tiles)");
+    puts("C ABI v2 + pack API v3 + life API v1 + proactive API v2 + echo API v1 OK (6 bubbles, 226 logical tiles, 220 physical tiles)");
     return 0;
 }

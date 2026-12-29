@@ -6,6 +6,7 @@ mod gestures;
 mod manifest;
 mod motion;
 mod perform;
+mod play;
 mod profile;
 mod statistics;
 mod transitions;
