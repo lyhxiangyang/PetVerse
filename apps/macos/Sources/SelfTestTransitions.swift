@@ -62,7 +62,8 @@ extension SelfTest {
                 let pose = Pose(ms: ms, frame: engine.frame, image: image)
                 try expect(pose.frame.size == Double(size) && app.pet.bounds.size == pose.frame.rect.size,
                            "过渡中改变了显示尺寸")
-                if Self.transitionTiles.contains(pose.tile) {
+                if pose.frame.has(PV_FLAG_TRANSITION) {
+                    try expect(Self.transitionTiles.contains(pose.tile), "过渡格超出已确认范围")
                     try expect((1...42).contains(pose.frame.next_ms), "过渡停留过久")
                     seen.insert(pose.tile)
                 }
@@ -111,7 +112,7 @@ extension SelfTest {
             return try snap()
         }
         func staticChange(_ title: String, after prior: Pose, path: [Int]) throws -> [Pose] {
-            let clips = try play(title, after: prior) { engine.frame.tile < 207 }
+            let clips = try play(title, after: prior) { engine.frame.tile < 207 && !engine.frame.has(PV_FLAG_TRANSITION) }
             try expect(clips.dropFirst().map(\.tile) == path &&
                        clips.dropFirst().map { $0.ms - clips[1].ms } == [0, 42, 84, 125, 167] &&
                        clips.allSatisfy { $0.frame.rect == prior.frame.rect && $0.left == left },
@@ -307,6 +308,7 @@ extension SelfTest {
             try expect(app.pet.tile == 212, "安静模式前没有开始转身")
             app.trigger(mode)
             try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 207 &&
+                       !engine.frame.has(PV_FLAG_TRANSITION) &&
                        !engine.frame.has(PV_FLAG_HOVER_PENDING), "安静模式下过渡未停表")
             app.trigger(.sit)
             try expect(app.pet.tile == 95 && app.nextWake == nil, "安静模式下坐姿唤醒了计时器")

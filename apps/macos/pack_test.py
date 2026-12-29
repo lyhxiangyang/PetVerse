@@ -108,10 +108,12 @@ def check_loader(binary, packs):
                 stream.truncate(32 * 1024 * 1024 + 1)
             run()
             shutil.copyfile(source / file.name, file)
-        manifest.write_bytes(b'{"schema":4,' + manifest.read_bytes()[1:])
+        manifest.write_bytes(b'{"schema":5,' + manifest.read_bytes()[1:])
         run()
         shutil.copyfile(source / manifest.name, manifest)
         raw = json.loads(manifest.read_bytes())
+        manifest.write_text(json.dumps({**raw, "schema": 4}))
+        run()
         for bad in ("cloud", "Cloud", "path/to/a/font", 1, None):
             manifest.write_text(json.dumps({**raw, "welcomeBubble": bad}))
             run()

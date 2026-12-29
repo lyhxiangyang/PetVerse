@@ -290,7 +290,8 @@ extension SelfTest {
                                      right: area.width, bottom: area.maxY)
                 windows = [ledge]
                 for _ in 0..<100 where engine.frame.flying { try tick() }
-                try expect(engine.frame.action == 8 && engine.support == ledge.id &&
+                try expect(engine.frame.event == PV_EVT_LAND_CATCH_LEDGE && engine.frame.action == 34 &&
+                           engine.support == ledge.id &&
                            abs(engine.frame.y + art.pack.foot(size) - ledge.top) < 0.01 &&
                            abs(engine.frame.x - wall) > 1, "窗沿先命中时没有截住滑翔")
                 ledgeCatches += 1
