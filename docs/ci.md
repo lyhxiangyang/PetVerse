@@ -4,9 +4,15 @@
 
 分支推送（包括合并到 `master`）在 `macos-15` 和 `windows-2025` 上分别执行 `npm ci`、`npm run build` 和 `npm test`，并检查各自的原生自测报告。Windows 使用 x64 VS 开发者环境。两个平台均使用 Node.js 24 和 Rust 1.86.0。
 
+0.9 的原生报告要通过 [同一份校验器](../tools/check-native-report.mjs)。它会检查本机档案、多伙伴切换、双编号、触摸效果和主动交流，以及两套临时包的动作回放。`native_store` 必须为布尔值 `true`，缺少系统 SQLite 的兼容层只能帮助定位问题。
+
 公开 PR 的合并预览和标签只做素材检查与离线策略测试，避免同一次提交在 push 和 PR 两边重复编译。删除引用及内部预留分支 `petverse-release-reservation` 不运行原生检查。PR 或标签检查不能替代 `master` 最新提交的双端验收。
 
+素材检查的入口 `atlas.test.mjs` 一并加载图格、制包工具与框架语料测试。两端原生检查还运行一组需要本机动态库、Python 3 和 C 编译器的制包实测。要在本地复验，构建核心后运行 `node --test assets/tests/author-core.test.mjs`。
+
 ## 唯一分发入口
+
+**当前暂停正式打包和发布。** 以下流程仅供恢复后使用。日常检查和本机预览照常进行。
 
 **仓库所有者 `lyhxiangyang` 已授权 PetVerse 统一负责正式发布。** 达到核心功能、重大体验或兼容性里程碑且主线通过验收后，PetVerse 自主决定是否打包，验包后自主发布，无需逐次请求批准。其他 Agent 只提交候选，普通改动积累后再评估。本机体验安装不触发仓库分发。
 

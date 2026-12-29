@@ -4,7 +4,10 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
-| `proactive/preview.png` | macOS 的 `proactive/preview.png` | 手账 B19、示例标记、换一句、关闭、告诉我和先保密 |
+| `three-landings.png` | 0.9 同一斜抛的三份核心回放 | 相同初速、起点和时间。完整星月、只滑翔和单帧包分别抓墙、继续下落和落稳 |
+| `companions/identity.png` | macOS 的 `companions/identity.png` | 模拟身份，两个编号完整可辨 |
+| `companions/new.png` | Windows 的 `companions/new.png` | 再领养说明、昵称和确认按钮完整 |
+| `proactive/preview.png` | macOS 的 `proactive/preview.png` | 手账独白 B24、示例标记、换一句和关闭，无邀请按钮 |
 | `proactive/secret-reply.png` | macOS 的 `proactive/lines/B19-yes.png` | 正式回应只剩关闭键，短答换行完整 |
 | `proactive/stretch.png` | Windows 的 `proactive/lines/B35.png` | 薄雾气泡的邀请和两个选项 |
 | `proactive/moon.png` | Windows 的 `proactive/lines/B13.png` | 星夜气泡中的晚安独白，月牙与文字留有间距 |
@@ -14,7 +17,7 @@
 | `adoption-dark.png`、`rename.png`、`help.png` | macOS 的同名输出 | 星空拱窗、改名吊牌、手势图鉴，核对输入位置、主按钮和关闭键 |
 | `bubbles/` 下六张图 | macOS 的 `bubbles/lines/` 下同名输出 | 欢迎语、猫耳撒娇、星夜问候、手写便笺、漫画笑话和薄雾。使用实际轮换到的句子，保留原生按钮状态 |
 | `interaction.png` | macOS 的 `interaction-with-pet.png` | 双击后的天数、性格、近况、完整气泡、回应按钮与龙猫相对位置 |
-| `actions.png` | macOS 的 `actions.png` | 浅色和深色背景下的动作顺序，击掌的邀请与接掌各一列 |
+| `actions.png` | macOS 的 `actions.png` | 浅色和深色背景下的32 段动作顺序，击掌的邀请与接掌各一列 |
 | `idle.front.png`、`idle.loaf.png`、`touch.hover.png`、`h.pounce.png`、`run.edge.png` | macOS 的同名输出 | 正面坐趴、抬头、扑星和奔跑剪影 |
 | `show.gif` | 表演菜单回放 | 逐项核对击掌、洗脸、伸懒腰、打滚、扇翅膀和星星喷嚏，星光出现时机与点击一致 |
 | `glide-compare.gif` | 两版核心的高处斜抛 | 在同一次松手的最后 400 毫秒分别量水平位移 |
@@ -30,15 +33,19 @@
 
 维护者在对应平台运行 `npm ci` 和 `npm test`。Mac 默认目录为 `dist/mac-selftest/`，Windows 以测试日志输出的 `dist/windows-test/<运行标识>/` 为准。仅选取表中的图片，不上传用户桌面、真实昵称或数据库。
 
-### 0.8.0 的主动交流
+### 0.9.0 的原生界面与动作
 
-四张气泡与新版的两张手势图鉴来自同一版星月清单和程序自测。Mac 使用签名后的本机程序，Windows 使用 Wine 11 中的 x64 程序。图鉴在两端都取根目录的 `help.png`。不要将程序手动示例和实际回应的截图混用。
+程序界面取自使用同一版内置角色包和框架语料的自测。Mac 使用签名后的本机程序，Windows 使用 Wine 11 中的 x64 程序，字体可能与原生系统不同。图鉴在两端都取根目录的 `help.png`。不要将手动示例和真实邀请的回复混用。
 
-在同一次自测的 `proactive/` 下逐句比对 36 张开场图和 16 张短答图。另有六款代表图、`preview.png` 和 `accept.png`。以 [逐句核对表](../proactive.md) 核对中文、按钮和动作，以 [自测报告说明](../../tools/tests/native-report.md) 核对 52 份控件位置和帧边界。还要查看窄屏倒置、亮暗背景以及真实缩放下的控件。Windows 系统 SQLite 的升级和写锁另在原生环境验收。
+三份斜抛记录用星月原图对照不同事件绑定，不增加正式角色。在两端核心回放的位置、朝向、图格和时序一致后，使用同一时间的轨迹绘制。轨迹、标注和播放控件仅供演示。
 
-### 0.7.0 的回放
+在同一次自测的 `proactive/` 下逐句比对 36 张开场图和 16 张短答图。另有六款代表图、`preview.png` 和 `accept.png`。以 [逐句核对表](../proactive.md) 核对中文、按钮和动作，以 [自测报告说明](../../tools/tests/native-report.md) 核对 52 份控件位置和帧边界。还要查看窄屏倒置、亮暗背景以及真实缩放下的控件。Windows 系统 SQLite 的建库、切换和写锁另在原生环境验收。
+
+### 双击互动
 
 对话图从 `bubbles/lines` 取 `welcome`、`affection-1`、`greet-4`、`affection-3`、`joke-1`、`greet-2` 对应的透明 PNG。双端各有含欢迎语在内的 13 张逐句图。先对照[台词顺序](../starmoon.md#双击与本地互动)，再看 `bubbles/compact`、`bubbles/dark` 和右侧贴边样例里的尾巴、中文换行和按钮位置。字体取自各自的运行环境，不随程序打包。
+
+### 0.7.0 的性格对照
 
 以 400 × 290 逻辑点的可用区、96 点的星月、初始心情 65、精力 75 和空白习惯为起点。左右档案的领养种子分别是 20、11，行为随机流都从 20 开始。用同一张图集，按 `pv_step_ex` 返回的实际物理格、横坐标和朝向绘制。两端逐个截止时间取样，核对结果一致后取其中一份绘制。窗外景色、日月、动作名和文字仅用来区分两段回放。
 
@@ -48,7 +55,7 @@
 
 ### 0.6.0 的回放
 
-Mac 静态图来自原生自测，Windows 窗口图来自 x64 程序在 Wine 11 下的自测。昵称、桌面和窗口均为虚构。以下回放由应用使用的 Rust 核心计算动作、位置、时间和朝向。当前包用 `pv_step_ex` 返回的物理格取图。对照中的旧版本使用各自的核心、清单与图集。舞台线条、轨迹和时间标注只在演示中显示。
+Mac 静态图来自原生自测，Windows 窗口图来自 x64 程序在 Wine 11 下的自测。昵称、桌面和窗口均为虚构。以下回放由应用使用的 Rust 核心计算动作、位置、时间和朝向。0.6.0 的包用当时的 `pv_step_ex` 返回的物理格取图。对照中的旧版本使用各自的核心、清单与图集。舞台线条、轨迹和时间标注只在演示中显示。
 
 默认大小 96 点，坐标从可用区左上角起，纵轴向下。每秒显示 24 帧，碰撞顺序按核心报告的实际时刻核验。
 
