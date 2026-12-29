@@ -12,7 +12,7 @@ fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
     assert_eq!(
         (star.info.columns, star.info.rows, star.info.logical_count),
-        (11, 23, 259)
+        (16, 16, 261)
     );
     let original = [
         "idle.stand",
@@ -69,13 +69,13 @@ fn compiled_geometry_and_semantic_codes() {
     for data in [BUNDLED, GRID_A, GRID_B] {
         let pack = Pack::parse(data).unwrap();
         let count = if data == BUNDLED {
-            253
+            255
         } else {
             pack.used.len()
         };
         assert!(pack.used[..count].iter().all(|&yes| yes));
         assert!(pack.used[count..].iter().all(|&yes| !yes));
-        assert_eq!(pack.info.schema, 6);
+        assert_eq!(pack.info.schema, if data == BUNDLED { 7 } else { 6 });
         for (index, clip) in pack.clips.iter().enumerate() {
             assert_eq!(clip.code, index as u32 + 1);
             assert!(clip.sample(0).1 > 0);

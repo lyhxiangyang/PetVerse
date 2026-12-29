@@ -73,7 +73,7 @@ static void check_roam(const PvPack *pack, uint32_t size, uint32_t hop) {
 static void test_roam(const PvPack *pack) {
     static const uint32_t ranges[][2] = {
         {1000,1020}, {1101,1128}, {1201,1209}, {1301,1303},
-        {1401,1412}, {1501,1506}, {1511,1513}, {1601,1606}, {1701,1706}, {1711,1714}
+        {1401,1412}, {1501,1506}, {1511,1513}, {1601,1606}, {1701,1706}, {1711,1714}, {1801,1802}
     };
     uint32_t count = 0;
     for (size_t i = 0; i < sizeof ranges / sizeof ranges[0]; ++i) {
@@ -82,7 +82,7 @@ static void test_roam(const PvPack *pack) {
             ++count;
         }
     }
-    assert(count == 98);
+    assert(count == 100);
     for (uint32_t size = 96; size <= 104; size += 8) {
         check_roam(pack, size, 0);
         check_roam(pack, size, 1);

@@ -65,7 +65,7 @@ fn starmoon_original_sheet_and_clip_order_stay_intact() {
     let p = pet(0);
     assert_eq!(
         (p.pack.info.logical_count, p.pack.info.physical_count),
-        (259, 253)
+        (261, 256)
     );
     let starts = [
         0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103, 111, 119, 127, 135, 141, 147,

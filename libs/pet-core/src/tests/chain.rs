@@ -11,8 +11,10 @@ use crate::{
 use serde_json::{Value, json};
 use std::ptr;
 
+mod actors;
 mod boundaries;
 mod manifests;
+mod programs;
 
 fn actor() -> Value {
     let mut v = super::roam::fictional(false, false);

@@ -131,18 +131,21 @@ fn first_two_real_cells_and_exact_boundaries_are_mandatory() {
 }
 
 #[test]
-fn both_atlases_append_all_27_cells_in_the_new_clips_only() {
-    for (data, start, physical, cap) in [(BUNDLED, 70, 226, 253), (QINGYA, 82, 175, 210)] {
+fn all_27_ledge_cells_remain_exclusive_to_their_original_clips() {
+    for (data, start, physical, cap, count) in
+        [(BUNDLED, 70, 226, 256, 84), (QINGYA, 82, 175, 224, 95)]
+    {
         let pack = Pack::parse(data).unwrap();
         let handle = TestPack::new(data);
         assert_eq!(pack.used.len(), cap);
-        assert_eq!(pack.clips.len(), start + 10);
+        assert_eq!(pack.clips.len(), count);
         let mut seen = [false; 27];
         for (i, clip) in pack.clips.iter().enumerate() {
             for &f in clip.frames.iter().chain([&clip.reduced]) {
                 let cell = pack.cells[f as usize] as usize;
-                assert_eq!(cell < physical, i < start);
-                if i >= start {
+                let ledge = (start..start + 10).contains(&i);
+                assert_eq!((physical..physical + 27).contains(&cell), ledge);
+                if ledge {
                     seen[cell - physical] = true;
                 }
             }

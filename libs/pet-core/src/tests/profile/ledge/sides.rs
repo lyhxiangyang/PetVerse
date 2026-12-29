@@ -67,6 +67,60 @@ fn each_real_side_hides_first_then_reveals_only_on_confirmed_reopening() {
 }
 
 #[test]
+fn slow_hide_finishes_its_second_beat_before_a_fresh_wide_reveal() {
+    let mut actor = packs::tiny(&["ledge.hide", "ledge.reveal"]);
+    let hide = actor["actions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["id"] == "ledge.hide")
+        .unwrap();
+    hide["frames"] = json!([1, 2, 3]);
+    hide["ms"] = json!([100, 250, 250]);
+    let bytes = serde_json::to_vec(&actor).unwrap();
+    let wide = [FRONT, WIDE];
+    let thin = margins(96, 0.15, 2.);
+    for scenario in 0..5 {
+        let h = fixture(&bytes, 96);
+        place(&h, 452., 360., &wide);
+        sample(&h, 300, &wide);
+        sample(&h, 100, &thin);
+        let first = sample(&h, 300, &thin);
+        assert_eq!(
+            (first.event, first.base.tile, first.base.next_ms),
+            (1701, 1, 100)
+        );
+        assert_eq!(sample(&h, 1, &wide).base.tile, 1);
+        assert_eq!(sample(&h, 299, &wide).base.tile, 2);
+        assert_eq!(sample(&h, 1, &wide).event, 1701);
+        let second = sample(&h, 48, &wide);
+        assert_eq!(
+            (second.event, second.base.tile, second.base.next_ms),
+            (1701, 2, 1)
+        );
+        match scenario {
+            0 => assert_eq!(sample(&h, 1, &wide).event, 1702),
+            1 => assert_eq!(sample(&h, 1, &thin).event, 1701),
+            2 => {
+                send(&h, 0, MISS, &[]);
+                assert_ne!(sample(&h, 1, &wide).event, 1702);
+            }
+            3 => {
+                h.command(14);
+                assert_ne!(sample(&h, 1, &wide).event, 1702);
+            }
+            _ => {
+                for _ in 0..15 {
+                    assert_ne!(sample(&h, 300, &thin).event, 1702);
+                }
+                sample(&h, 1, &wide);
+                assert_ne!(sample(&h, 300, &wide).event, 1702);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_second_narrow_margin_prioritizes_balance_without_granting_a_reveal() {
     for data in [BUNDLED, QINGYA] {
         for size in [96, 104] {
