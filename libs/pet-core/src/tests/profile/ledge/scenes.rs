@@ -47,7 +47,7 @@ fn both_sizes_individual_day_and_energy_decide_one_real_show_without_moving() {
         for size in [96, 104] {
             for seed in [4, 20] {
                 for left in [false, true] {
-                    let (h, _file) = seeded(data, seed, size);
+                    let (_file, h) = seeded(data, seed, size);
                     if seed == 20 {
                         h.step(116_000);
                         assert_eq!(h.life().mind, 2);
@@ -160,7 +160,7 @@ fn reliable_samples_allow_short_busy_gaps_but_never_replay_after_a_reset() {
 
 #[test]
 fn a_visible_show_yields_to_real_touches_before_the_underlying_zones_return() {
-    let (h, _file) = seeded(BUNDLED, 19, 96);
+    let (_file, h) = seeded(BUNDLED, 19, 96);
     send(&h, 0, ENABLE, &[]);
     ready(&h, true);
     place(&h, 400., WIDE.top, &[WIDE]);
@@ -221,7 +221,7 @@ fn every_undisturbed_autonomous_visit_plays_once_before_the_earliest_return() {
         for size in [96, 104] {
             for seed in [1, 2, 4, 8, 11, 19, 20, 31] {
                 for (hop, display) in [(true, true), (true, false), (false, true), (false, false)] {
-                    let (h, _file) = seeded(data, seed, size);
+                    let (_file, h) = seeded(data, seed, size);
                     send(&h, 0, ENABLE, &[]);
                     ready(&h, true);
                     let w = PvWindow {
@@ -260,7 +260,7 @@ fn every_undisturbed_autonomous_visit_plays_once_before_the_earliest_return() {
 fn persisted_stream_and_intent_history_match_a_control_across_a_real_presentation() {
     for data in [BUNDLED, QINGYA] {
         let exercise = |enabled| {
-            let (h, file) = seeded(data, 4, 96);
+            let (file, h) = seeded(data, 4, 96);
             let before = identity(h.0);
             if enabled {
                 send(&h, 0, ENABLE, &[]);
@@ -325,7 +325,7 @@ fn each_cold_static_actor_stays_asleep_until_an_actual_corner_is_reached() {
 fn automatic_ascent_then_show_still_leaves_on_a_verified_sample() {
     for data in [BUNDLED, QINGYA] {
         for size in [96, 104] {
-            let (h, _file) = seeded(data, 19, size);
+            let (_file, h) = seeded(data, 19, size);
             send(&h, 0, ENABLE, &[]);
             ready(&h, true);
             let w = PvWindow {
