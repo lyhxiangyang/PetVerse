@@ -286,15 +286,7 @@ impl Pet {
         if matches!(self.mode, Mode::Cross(_)) {
             self.windows.update(&[]);
             self.clamp();
-            let f = Flight::drop(
-                (self.x, self.y),
-                self.body(),
-                self.floor() - self.y,
-                0.,
-                true,
-                false,
-            );
-            self.launch(f, Cause::Reset);
+            self.drop(0., true, Cause::CrossReset);
         }
     }
 }

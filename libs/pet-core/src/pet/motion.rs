@@ -12,6 +12,7 @@ pub(super) enum Cause {
     Drop,
     Depart(u64),
     Reset,
+    CrossReset,
 }
 
 #[derive(Clone, Copy)]
@@ -242,7 +243,7 @@ impl Pet {
             (self.floor() - self.y).max(0.),
             vx,
             manual,
-            self.can_glide(),
+            !matches!(cause, Cause::CrossReset) && self.can_glide(),
         );
         self.launch(f, cause);
     }
@@ -274,7 +275,7 @@ impl Pet {
         let (speed, glided) = flight.impact();
         let event = match cause {
             Cause::Entry => Event::LandEntry,
-            Cause::Reset => Event::Land,
+            Cause::Reset | Cause::CrossReset => Event::Land,
             _ if hit.is_some() => Event::LandCatchLedge,
             _ if speed >= 5. => Event::LandHard,
             _ if glided => Event::LandGlide,

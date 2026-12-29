@@ -5,7 +5,7 @@ mod cross;
 mod sides;
 mod visit;
 
-use super::{Cause, Cue, Event, Flight, Mode, Origin, Pet, PvWindow, Support};
+use super::{Cause, Cue, Event, Mode, Origin, Pet, PvWindow, Support};
 use crate::{
     api::{INVALID, REJECTED, next_token},
     windows::Crossing,

@@ -482,6 +482,7 @@ impl Pet {
         match self.mode {
             Mode::Held => (),
             Mode::Roam(..) => self.stop_lift(LiftLoss::Reset),
+            Mode::Air(_, _, Cause::CrossReset) => self.drop(0., true, Cause::CrossReset),
             Mode::Air(f, ..) => self.drop(0., f.manual, Cause::Reset),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
             _ => {
