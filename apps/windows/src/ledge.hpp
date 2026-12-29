@@ -8,8 +8,8 @@ namespace pv {
 // Only TrackPopupMenuEx can return one of these choices. There is no
 // pv_command equivalent and no fallback to a different direction.
 inline unsigned jumpDirection(unsigned choice) {
-    return choice == id(Command::JumpLeft) ? PV_LEDGE_DIR_LEFT :
-           choice == id(Command::JumpRight) ? PV_LEDGE_DIR_RIGHT : 0u;
+    return choice == static_cast<unsigned>(id(Command::JumpLeft)) ? PV_LEDGE_DIR_LEFT :
+           choice == static_cast<unsigned>(id(Command::JumpRight)) ? PV_LEDGE_DIR_RIGHT : 0u;
 }
 
 struct JumpOffer {
@@ -111,7 +111,7 @@ public:
             send(core, PV_LEDGE_CANCEL, offer.token);
             return false;
         }
-        const auto op = choice == id(Command::JumpLeft) ? PV_LEDGE_LEFT : PV_LEDGE_RIGHT;
+        const auto op = choice == static_cast<unsigned>(id(Command::JumpLeft)) ? PV_LEDGE_LEFT : PV_LEDGE_RIGHT;
         if (!send(core, op, s.token, &list)) return false;
         const auto ready = state(core);
         if (ready.phase != PV_LEDGE_PHASE_READY || ready.token == s.token ||
