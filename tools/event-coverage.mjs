@@ -227,8 +227,11 @@ function verifyLedgeFrames(m, { trial, clock }, row, cells) {
   assert.deepEqual(cells, row.pair);
   assert.deepEqual(cells, action.frames.slice(0, 2).map(t => physical(m, t)));
   const duration = event === 1713 ? 490 : beats.reduce((a, b) => a + b);
-  const minimum = event === 1714 ? 183 : duration; // a landing may join the next pose
-  assert(end >= contact + minimum && end <= contact + duration + slack);
+  assert(end >= contact + duration && end <= contact + duration + slack);
+  // These fixtures split an interval only at the ordinary support timer
+  // or when stopping at the end of the 350 ms landing. A shorter interval
+  // with the same pixels could otherwise pass as an extra display tick.
+  const samples = trial.inputs.filter(i => i.op === 'ledge' && i.data.op === 5);
   for (const f of frames) {
     assert.equal(f.zones, 0);
     assert.equal(f.flags & 0x500008, event === 1713 ? 0x400008 : 0);
@@ -237,11 +240,12 @@ function verifyLedgeFrames(m, { trial, clock }, row, cells) {
     let age = f.at - contact, i = 0;
     while (i + 1 < beats.length && age >= beats[i]) age -= beats[i++];
     assert.equal(f.tile, action.frames[i], 'clip beat at ' + f.at);
-    if (clock === '60hz') {
-      const phase = f.at % 50;
-      const next = phase < 16 ? 16 : phase < 33 ? 33 : 50;
-      assert(f.ms <= next - phase, 'skipped display tick');
-    }
+    const phase = f.at % 50;
+    const tick = (phase < 16 ? 16 : phase < 33 ? 33 : 50) - phase;
+    const delay = clock === '60hz' ? tick : f.next_ms;
+    const nextSample = samples.find(i => i.at > f.at)?.at ?? Infinity;
+    const stop = event === 1714 ? contact + 350 : Infinity;
+    assert.equal(f.ms, Math.min(delay, nextSample - f.at, stop - f.at), 'unscheduled frame interval');
   }
 }
 
@@ -371,6 +375,7 @@ function verifyCross({ trial, size, clock }, calls, settled, left) {
   const end = trial.inputs.find(i => i.op === 'landed');
   assert(end);
   assert.deepEqual([end.at, end.data.quiet, end.data.support], [air.start + 490 + 350, 300000, 'B']);
+  assert.equal(land.end, end.at);
   // Analytic equal-height arc. Reconstruct every sample-before-step request
   // from the recorded positive intervals, including the last contact step.
   const refresh = [];
@@ -419,6 +424,11 @@ function verifyTrace(m, record) {
     const lastDrag = inputs.findLast(i => i.op === 'drag');
     assert(lastDrag);
     assert.deepEqual(lastDrag.data, [landing.frames[0].x, landing.frames[0].y + (corner ? 0 : 3)]);
+    if (!corner) {
+      const placed = inputs.find(i => i.op === 'windows');
+      assert(placed && placed.at < release.at);
+      assert.deepEqual(placed.data, calls.find(i => i.data.op === 5)?.data.windows);
+    }
   }
   for (const row of claims) {
     assert.equal(row.param.left, left);
@@ -430,13 +440,23 @@ function verifyTrace(m, record) {
       assert.equal(trigger.data.support, row.frames[0].support);
     }
   }
-  for (const {data: d} of calls) {
+  for (const {at, data: d} of calls) {
     assert.equal(d.rc, 0);
     assert.equal(d.ticket, d.op >= 8);
     assert.equal(d.changed, d.op >= 7 && d.op <= 10);
     assert([2,5,7,8,9,10,11].includes(d.op));
     if (d.op === 2) assert.deepEqual([d.phase, d.windows], [0, []]);
     if (!jump) assert([2,5].includes(d.op) || corner && d.op === 10);
+    if (d.op === 5 || d.op === 11) {
+      const active = claims.find(r => r.start <= at && at < r.end);
+      if (!active) assert(!ledge.has(d.event));
+      else {
+        const frame = active.frames.find(f => f.at === at);
+        assert(frame, 'missing post-sample frame');
+        assert.deepEqual([d.event, d.support, d.x, d.y, d.flags],
+          [active.event, frame.support, frame.x, frame.y, frame.flags]);
+      }
+    }
   }
   const sample = calls.filter(i => i.data.op === 5);
   for (const [n, {at, data:d}] of sample.entries()) {
@@ -596,6 +616,7 @@ function check(book, records, size, clock) {
       assert(Number.isSafeInteger(input.at) && input.at >= at);
       at = input.at;
     }
+    let context = record.trial.scene;
     try {
       verifyTrace(book.m, record);
       const { scene } = record.trial;
@@ -604,21 +625,17 @@ function check(book, records, size, clock) {
       if (!witness || scene === 'fly' || scene === 'hop') {
         oldRows += cases.filter(r => !ledge.has(r.event)).length;
       }
-    } catch (e) {
-      e.message = [book.pack, size, clock, line + 1, record.trial.scene, e.message].join(' ');
-      throw e;
-    }
-    for (const [index, row] of cases.entries()) {
-      try {
+      for (const [index, row] of cases.entries()) {
+        context = [scene, index, row.name].join(' ');
         const result = verifyRow(book, record, row);
         const item = key(row, result.left);
         rows.push({ line: line + 1, index, item, ...result });
         seen.add(item);
         codes.add(row.event);
-      } catch (e) {
-        e.message = [book.pack, size, clock, line + 1, row.name, e.message].join(' ');
-        throw e;
       }
+    } catch (e) {
+      e.stack = [book.pack, size, clock].join('-') + '.jsonl:' + (line + 1) + ' ' + context + '\n' + e.stack;
+      throw e;
     }
   }
   assert.deepEqual(codes, new Set(wire.keys()));
@@ -678,7 +695,13 @@ function negatives(book, records) {
   corrupt('missing-sample', 'balance', t => { t.inputs.splice(t.inputs.indexOf(call(t, 5)), 1); });
   corrupt('reversed-facing', 'balance', t => { for (const f of row(t, 1703).frames) f.left ^= 1; });
   corrupt('late-pair', 'fish', t => { row(t, 1704).pair.reverse(); });
-  corrupt('spliced-frames', 'fish', t => { row(t, 1704).frames[1].at++; });
+  corrupt('spliced-frames', 'fish', t => {
+    const frames = row(t, 1704).frames;
+    const first = frames[0];
+    assert(first.ms > 1);
+    frames.splice(1, 0, { ...first, at: first.at + 1, ms: first.ms - 1 });
+    first.ms = 1;
+  });
   corrupt('changed-protection', 'fish', t => { row(t, 1704).life.quiet_ms++; });
   corrupt('missing-rest', 'fish', t => { t.inputs.find(i => i.op === 'life_sync' && i.data[1] === 1).data[1] = 0; });
   corrupt('wrong-energy', 'nap', t => { row(t, 1705).life.energy = 100; });

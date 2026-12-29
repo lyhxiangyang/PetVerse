@@ -127,9 +127,14 @@ pub(super) fn controls(s: &Suite) {
     let new = menu(&mut h, &rows, false);
     assert_ne!(old, new);
     let frame = h.frame();
-    assert_eq!(send(&h, old, 9, &rows).0, api::REJECTED);
+    let rejected = send(&h, old, 9, &rows).0;
+    assert_eq!(rejected, api::REJECTED);
     assert_eq!(state(&h).token, new);
     assert_eq!(h.frame(), frame);
+    control(
+        &h,
+        json!({"old_pick":rejected,"preserved":state(&h).token==new}),
+    );
     assert_eq!(call(&mut h, new, 12, &[]).phase, 0);
 
     // Withdraw the target on the first in-flight sample. A lower ordinary
@@ -152,4 +157,8 @@ pub(super) fn controls(s: &Suite) {
     assert!(h.now - start > 490);
     assert!(f.base.x + h.size / 2. > rows[1].left + 0.59 * h.body());
     assert_eq!(f.base.y + h.foot(), low.top);
+    control(
+        &h,
+        json!({"flight_ms":h.now-start,"x":f.base.x,"y":f.base.y,"top":low.top}),
+    );
 }

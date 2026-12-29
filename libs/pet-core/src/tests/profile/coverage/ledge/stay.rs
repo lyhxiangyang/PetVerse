@@ -174,6 +174,7 @@ pub(super) fn controls(s: &Suite) {
         h.sample(h.delay(&f).min(75_000 - h.now));
     }
     assert!(empty > 0);
+    control(&h, json!({"empty_surveys":empty}));
     let mut h = Host::open(s, "reduced", 19, T, T);
     enable(&mut h);
     place(&mut h, 400., &[WIDE]);
@@ -184,5 +185,9 @@ pub(super) fn controls(s: &Suite) {
         h.samples[first..]
             .iter()
             .all(|s| s.frame.event < 1701 && s.frame.base.reduced == 1)
+    );
+    control(
+        &h,
+        json!({"reduced":h.frame().base.reduced,"observed":h.samples.len()-first}),
     );
 }

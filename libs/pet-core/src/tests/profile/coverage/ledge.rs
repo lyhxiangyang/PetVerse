@@ -59,9 +59,7 @@ fn call(h: &mut Host, token: u64, op: u32, rows: &[PvWindow]) -> PvLedgeState {
         h.scene, h.now, before.phase
     );
     let frame = h.frame();
-    let check = state(h);
-    let fields = |s: &PvLedgeState| (s.token, s.phase, s.directions, s.contact_ms);
-    assert_eq!(fields(&out), fields(&check));
+    assert_eq!(out, state(h));
     h.note(
         "ledge",
         json!({
@@ -72,6 +70,18 @@ fn call(h: &mut Host, token: u64, op: u32, rows: &[PvWindow]) -> PvLedgeState {
         }),
     );
     out
+}
+
+// Keep live negative controls in the --nocapture log, distinct from
+// positive two-cell witnesses and the verifier's in-memory mutations.
+fn control(h: &Host, detail: Value) {
+    let events: BTreeSet<_> = h.samples.iter().map(|s| s.frame.event).collect();
+    println!(
+        "control {}",
+        json!({"pack":h.book.name,"size":h.size,"clock":if h.display {"60hz"} else {"next"},
+        "scene":h.scene,"at":h.now,"events":events,"last":h.frame().event,
+        "support":host::alias(h.support()),"detail":detail})
+    );
 }
 
 pub(super) fn enable(h: &mut Host) {
@@ -182,13 +192,18 @@ fn boundary(s: &Suite) {
     call(&mut h, 0, SAMPLE, &tight);
     h.advance(299);
     call(&mut h, 0, SAMPLE, &tight);
-    assert_ne!(h.frame().event, 1701);
+    let at_299 = h.frame().event;
+    assert_ne!(at_299, 1701);
     h.advance(1);
-    assert_ne!(h.frame().event, 1701, "a timer is not a geometry check");
+    let timer = h.frame().event;
+    assert_ne!(timer, 1701, "a timer is not a geometry check");
     call(&mut h, 0, SAMPLE, &tight);
     assert_eq!(h.frame().event, 1701);
-    // Busy and reduced runs are covered separately. Here, no new evidence
-    // arrives while a transient contraction is reversed before confirmation.
+    control(
+        &h,
+        json!({"at299":at_299,"timer300":timer,"sample300":h.frame().event}),
+    );
+    // Reverse a transient contraction before its first confirmation.
     let mut h = Host::open(s, "side-noise", 19, T, T);
     enable(&mut h);
     place(&mut h, 500., &[WIDE]);
@@ -198,6 +213,10 @@ fn boundary(s: &Suite) {
     h.advance(299);
     observe(&mut h, &[WIDE], 5);
     assert!(h.samples[start..].iter().all(|s| s.frame.event < 1701));
+    control(
+        &h,
+        json!({"narrow_ms":299,"observed":h.samples.len()-start}),
+    );
 }
 
 pub(super) fn run(s: &mut Suite) {
