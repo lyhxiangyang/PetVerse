@@ -30,6 +30,7 @@ void App::resetCompanion() {
     foregroundNotifications(false);
     tray(false);
     dispatched_ = nullptr;
+    drum_.close();
     prompt_.close();
     panel_.close();
     setHand(false);
@@ -76,7 +77,7 @@ void App::resetCompanion() {
     speechSaveFailure_ = nullptr;
     scheduledTicket_ = previewIndex_ = 0;
     speechAnchor_ = {};
-    lastTick_ = now();
+    lastTick_ = awake();
     core_.windows({});
     core_.bounds(screen_);
     core_.sync(calendar(), visibility_.mask());

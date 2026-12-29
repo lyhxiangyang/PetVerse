@@ -41,6 +41,9 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
  * At rest on a window, y + size * baseline / cell is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
+/* First real drag establishes the hold. Advance elapsed awake time exactly
+ * once BEFORE each further sample (including the final release position),
+ * even when next_ms was zero. Sample step(0) after input and reschedule. */
 void pv_drag(void *ctx, double x, double y);
 /* Capture loss: safe placement without a throw or edge attachment. */
 void pv_cancel_drag(void *ctx);
@@ -75,8 +78,8 @@ void pv_release_2d(void *ctx, double vx, double vy);
 #define PV_CMD_RUN         16u
 int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 
-#define PV_PACK_API_VERSION       2u
-#define PV_PACK_SCHEMA            4u
+#define PV_PACK_API_VERSION       3u
+#define PV_PACK_SCHEMA            5u
 #define PV_PACK_MAX_JSON          1048576u
 #define PV_PACK_MAX_PNG           33554432u  /* each file */
 #define PV_PACK_MAX_DIMENSION     8192u      /* each atlas side */
@@ -199,6 +202,15 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_EVT_ANSWER_HOP                    1410u
 #define PV_EVT_ANSWER_ROLL                   1411u
 #define PV_EVT_ANSWER_STRETCH                1412u
+#define PV_EVT_RIDE_LEFT                     1501u
+#define PV_EVT_RIDE_RIGHT                    1502u
+#define PV_EVT_RIDE_UP                       1503u
+#define PV_EVT_RIDE_DOWN                     1504u
+#define PV_EVT_RIDE_STOP                     1505u
+#define PV_EVT_DRAG_SWING                    1506u
+#define PV_EVT_ECHO_FIRST                    1511u
+#define PV_EVT_ECHO_SECOND                   1512u
+#define PV_EVT_ECHO_THIRD                    1513u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -385,6 +397,46 @@ uint64_t pv_probe_touch_v2(void *ctx, const PvFrameEx *displayed, double u, doub
 uint64_t pv_probe_intent(void *ctx, const PvFrameEx *displayed, uint32_t intent);
 int32_t pv_commit_touch(void *ctx, uint64_t ticket);
 void pv_cancel_touch(void *ctx, uint64_t ticket);
+
+/* Transient play. Read state even when the physical tile did not change. */
+#define PV_ECHO_API_VERSION  1u
+#define PV_ECHO_OPEN         1u
+#define PV_ECHO_TAP          2u
+#define PV_ECHO_CLOSE        3u
+#define PV_ECHO_STATE        4u
+
+#define PV_ECHO_CLOSED       0u
+#define PV_ECHO_LISTENING    1u
+#define PV_ECHO_PAUSING      2u
+#define PV_ECHO_REPLAYING    3u
+#define PV_ECHO_READY        4u
+
+#define PV_ECHO_AVAILABLE    1u
+#define PV_ECHO_CAN_OPEN     2u
+#define PV_ECHO_CAN_TAP      4u
+#define PV_ECHO_REDUCED      8u
+
+typedef struct PvEchoState {
+    uint64_t token;                                  /* 0, zero when closed */
+    uint32_t phase, input_count, replay_count, flags; /* 8,12,16,20 */
+} PvEchoState;                                       /* 24 bytes */
+
+uint32_t pv_echo_api_version(void);
+/* STATE is a pure read. STATE and OPEN require token 0. OPEN returns a
+ * fresh panel token. TAP and CLOSE require the originating epoch and token.
+ * Advance awake time once before input. Use step(0) afterwards. next_ms
+ * includes all beat, retry and idle deadlines. Intervals 180..1500 ms,
+ * first reply 300 ms after tap three, idle close after 12 s. Early taps
+ * succeed unchanged. Probe the displayed pet BEFORE closing to keep a tap.
+ * Invalid arguments -1, stale epoch -14, expired token or unavailable -7.
+ * On error out is cleared. Discard it and re-read STATE for the live UI.
+ * Never close a newer panel in response to an old callback. */
+int32_t pv_echo(void *ctx, uint64_t epoch, uint64_t token, uint32_t op, PvEchoState *out);
+/* Synchronous host boundary only (e.g. display/Space change, blocked
+ * geometry sample). Cancels play and skips ride detection on the next
+ * pv_windows, preserving physics, press tickets, cooldown and any swing
+ * already consumed by this hold. Use token-bound CLOSE for panel callbacks. */
+int32_t pv_play_reset(void *ctx, uint64_t epoch);
 
 /* Life API v1. */
 #define PV_LIFE_API_VERSION        1u

@@ -39,10 +39,47 @@ export function checkPreview(report, m, prefix = '') {
     prefix + 'ledge_error_pt');
 }
 
-// These are assertions about the three trusted fixtures, not another pack loader.
+// These exact sequences belong only to the two shipped packs. External
+// previews may omit ride/swing, use defaults or have no echo capability.
+export function checkBuiltinPlay(m) {
+  const star = m.packId === starId;
+  fields(m, star ? {
+    schema: 5, version: '0.10.0', columns: 11, rows: 20,
+  } : {
+    schema: 5, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.1.0', columns: 12, rows: 12,
+  });
+  const start = star ? 32 : 33;
+  const quiet = star ? 225 : 134;
+  const rest = star ? 0 : 1;
+  const beats = [
+    ...(star ? [] : [
+      ['drag.catch', [13, 10, 11], [60, 60, 60], 11],
+      ['drag.wait', [14, 13, 11], [60, 60, 60], 11],
+    ]),
+    ['land.place_ledge', star ? [213, 214, 0] : [100, 3, 1], [70, 55, 58], star ? 46 : 6],
+    ['land.catch_ledge', star ? [219, 42, 45] : [127, 72], star ? [70, 55, 58] : [88, 95], star ? 46 : 6],
+    ['ride.left', star ? [215, 216] : [123, 124], [75, 105], rest],
+    ['ride.right', star ? [215, 216] : [123, 124], [75, 105], rest],
+    ['ride.up', star ? [42, 43] : [3, 4], [75, 105], rest],
+    ['ride.down', star ? [217, 45, 217] : [125, 101, 125], [115, 70, 105], rest],
+    ['ride.stop', star ? [218, 44, 0] : [126, 101, 1], [90, 70, 80], rest],
+    ['drag.swing', star ? [220, 25, 221, 25] : [128, 129, 130, 129], [145, 75, 155, 85], star ? 25 : 11],
+    ...['echo.first', 'echo.second', 'echo.third'].map((id, i) =>
+      [id, [quiet - 3 + i, quiet], [85, 75], star ? 95 : 1]),
+  ];
+  assert.equal(m.actions.length, start + beats.length, 'built-in action count');
+  for (const [i, [id, frames, ms, reduced]] of beats.entries()) {
+    assert.equal(m.events[id], id, id + ' direct binding');
+    fields(m.actions[start + i], {
+      id, frames, ms, reduced, loop: star ? false : undefined, mirror: undefined, zones: undefined,
+    }, id + '.');
+  }
+}
+
+// These are assertions about the trusted fixtures, not another pack loader.
 // Keep optional presentation bindings separate from any implementation fallback.
 export function bindings(m) {
-  assert.equal(m.schema, 4);
+  assert.equal(m.schema, 5, 'pack schema');
   assert.match(m.packId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   keys(m, 'schema packId version displayName defaultName cell columns rows baseline facing hit sha256 ' +
     'cellMap transitions actions zones events defaults reactions manual');
@@ -74,6 +111,8 @@ export function bindings(m) {
     return resolve(item.clip ?? item);
   });
   assert.equal(has('invite.offer'), has('invite.hit'), 'paired invitation');
+  const echo = ['echo.first', 'echo.second', 'echo.third'].filter(has);
+  assert.ok(echo.length === 0 || echo.length === 3, 'incomplete echo bindings');
   if (has('invite.offer')) manual.unshift(event('invite.offer'));
   const autonomy = ['look', 'play', 'rest', 'hop', 'tidy', 'stretch', 'roll', 'wave', 'surprise']
     .map(name => 'idle.' + name).filter(has).map(event);

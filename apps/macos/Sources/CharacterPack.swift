@@ -48,7 +48,15 @@ final class CharacterPack {
     let info: PvPackInfo
 
     static func checkABI() throws {
-        guard pv_version() == PV_ABI_VERSION, pv_pack_api_version() == PV_PACK_API_VERSION,
+        guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
+              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 3, PV_PACK_SCHEMA == 5,
+              pv_echo_api_version() == PV_ECHO_API_VERSION, PV_ECHO_API_VERSION == 1,
+              MemoryLayout<PvEchoState>.size == 24, MemoryLayout<PvEchoState>.stride == 24,
+              MemoryLayout<PvEchoState>.offset(of: \.token) == 0,
+              MemoryLayout<PvEchoState>.offset(of: \.phase) == 8,
+              MemoryLayout<PvEchoState>.offset(of: \.input_count) == 12,
+              MemoryLayout<PvEchoState>.offset(of: \.replay_count) == 16,
+              MemoryLayout<PvEchoState>.offset(of: \.flags) == 20,
               pv_proactive_api_version() == PV_PROACTIVE_API_VERSION,
               MemoryLayout<PvProactiveInput>.size == 32, MemoryLayout<PvProactiveState>.size == 56,
               MemoryLayout<PvProactiveInput>.offset(of: \.idle) == 24,
@@ -89,7 +97,9 @@ final class CharacterPack {
         handle = compiled
         info = layout
         if let role {
-            guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue else {
+            guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue,
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.10.0" : "1.1.0"),
+                  Self.playEvents.allSatisfy(supports) else {
                 throw PetError.pack("内置角色与版本不符，请检查应用资源。")
             }
         }
@@ -113,6 +123,13 @@ final class CharacterPack {
         let kind = capability(event)
         return kind == PV_CAP_DIRECT || kind == PV_CAP_DEFAULT
     }
+
+    static let echoEvents = [PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD]
+    static let playEvents = [
+        PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_LAND_PLACE_LEDGE, PV_EVT_LAND_CATCH_LEDGE,
+        PV_EVT_RIDE_LEFT, PV_EVT_RIDE_RIGHT, PV_EVT_RIDE_UP, PV_EVT_RIDE_DOWN, PV_EVT_RIDE_STOP,
+        PV_EVT_DRAG_SWING
+    ] + echoEvents
 
     func foot(_ size: CGFloat) -> CGFloat { size * CGFloat(info.baseline) / CGFloat(info.cell) }
 

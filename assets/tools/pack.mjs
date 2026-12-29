@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { writeImages } from './write-images.mjs'
 import { pathToFileURL } from 'node:url'
 import { copy, surface, tile } from './png.mjs'
+import { finalize, readSheet } from './cels.mjs'
 import { sheet } from './layers.mjs'
 import { animate } from './motion.mjs'
 import { extraActions } from './play.mjs'
@@ -10,18 +11,30 @@ import { newActions } from './curiosity.mjs'
 import { swat } from './swat.mjs'
 import { performances } from './performances.mjs'
 
-// Generated plush interiors often peak at 252–253. PNG stores straight RGB:
-// restore only near-opaque coverage, never multiply or lighten the edge colors.
-export function finalize(image, name, minimum = .25) {
-  let solid = 0
-  for (let i = 3; i < image.data.length; i += 4) {
-    if (image.data[i] < 250) continue
-    image.data[i] = 255
-    solid++
+export { finalize }
+
+// Split above the bottom row horns. Align the two planted forepaws on
+// the train, the brow during suspension and the seated pads for each tap.
+const interactions = [
+  {
+    name: 'ride', width: 1254, height: 1254, columns: 3, rows: 3,
+    edges: [0, 418, 808, 1254], grounded: [0, 1, 2, 3, 4],
+    scale: i => i < 5 ? [[13, 20], [8, 13], [8, 11], [12, 19], [7, 10]][i] : [13, 20],
+    anchors: [
+      [279, 357, 177, 251], [287, 352, 177, 251], [202, 362, 128, 251],
+      [245, 349, 157, 251], [208, 350, 128, 251], [231, 80, 145, 57],
+      null, [212, 100, 145, 57], null
+    ]
+  },
+  {
+    name: 'echo', width: 1254, height: 1254, columns: 2, rows: 2,
+    grounded: true, scale: () => [3, 7],
+    anchors: [
+      [304, 582, 126, 251], [286, 580, 126, 251],
+      [305, 586, 126, 251], [300, 579, 126, 251]
+    ]
   }
-  assert(solid >= image.width * image.height * minimum, name + ' lacks an opaque interior')
-  return image
-}
+]
 
 export function render() {
   const source = sheet('poses.png', 1536, 1024, true)
@@ -38,8 +51,17 @@ export function render() {
   const poses = sheet('transitions.png', 1024, 512, true)
   for (let i = 0; i < 8; i++) frames.push(tile(poses, i))
   assert.equal(frames.length, 215)
+  // Append after the original transition path. A null anchor means the
+  // source pose is unused, even if it would fit in the physical grid.
+  for (const spec of interactions) {
+    const art = readSheet(new URL('../source/', import.meta.url), spec)
+    for (const [i, anchor] of spec.anchors.entries()) {
+      if (anchor !== null) frames.push(art.frame(i))
+    }
+  }
+  assert.equal(frames.length, 226)
   // 动作和时钟始终使用逻辑格。按首次出现顺序装入，复用前核对完整 RGBA。
-  const columns = 11, rows = 19
+  const columns = 11, rows = 20
   const atlas = surface(256 * columns, 256 * rows)
   const packed = new Map()
   const cellMap = frames.map((frame, i) => {

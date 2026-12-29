@@ -42,15 +42,15 @@ struct Timeline {
             std::bitset<transitionTiles> seen;
             for (const auto& s : samples) {
                 const auto& f = s.shot.frame;
-                if (f.size == size && transition(f.tile)) seen.set(f.tile - actionTiles);
+                if (f.size == size && transition(f)) seen.set(f.tile - firstTransition);
             }
             check(seen.all(), "incomplete transition timeline at one size");
         }
         // 新旧格的实际接点，包含同一格在折返前后的两个朝向。
         for (std::size_t i = 1; i < samples.size(); ++i) {
             const auto& first = samples[i];
-            if (first.shot.frame.size != 96 || !transition(first.shot.frame.tile) ||
-                transition(samples[i - 1].shot.frame.tile)) continue;
+            if (first.shot.frame.size != 96 || !transition(first.shot.frame) ||
+                transition(samples[i - 1].shot.frame)) continue;
             int column = 0;
             ++height;
             for (auto j = i - 1; j < samples.size(); ++j) {
@@ -63,7 +63,7 @@ struct Timeline {
                 }
                 current.row = height;
                 current.column = ++column;
-                if (j > i && !transition(f.tile)) break;
+                if (j > i && !transition(f)) break;
             }
             width = std::max(width, column);
         }
@@ -95,7 +95,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     const auto record = [&](const char* scene, Time elapsed) {
         checkFrame(f);
         check(f.size == size, "transition size");
-        if (transition(f.tile)) {
+        if (transition(f)) {
             check(f.next_ms <= 42 && driver.delay() && driver.delay() <= f.next_ms,
                   "transition deadline");
         }
@@ -146,7 +146,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             auto previous = snapshot(driver);
             waited += advance();
             if (f.action != 16) continue;
-            check(previous.frame.action == 15 && !transition(previous.frame.tile) && f.tile == 207,
+            check(previous.frame.action == 15 && !transition(previous.frame) && f.tile == 207,
                   "missing start of settle");
             const auto at = -static_cast<std::int64_t>(previous.wake);
             log.append(scene, at, std::move(previous));
@@ -200,7 +200,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         bool approach = false, depart = false, turnIn = false, turnOut = false;
         record(scene, 0);
         driver.command(run ? Command::Run : Command::Walk);
-        check(f.action == action && transition(f.tile), "abrupt trip start");
+        check(f.action == action && transition(f), "abrupt trip start");
         Time elapsed = 0;
         for (;;) {
             record(scene, elapsed);
@@ -211,7 +211,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             if (elapsed >= duration) break;
             check(f.action == action && f.next_ms <= 16, "trip interrupted");
             const bool outward = f.facing_left == unsigned(left);
-            if (!transition(f.tile)) {
+            if (!transition(f)) {
                 if (!approach)
                     check(outward && elapsed == (run ? 32U : 42U), "late first step");
                 gait.set(f.tile - starts[action - 1]);
@@ -224,9 +224,9 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             elapsed += advance();
         }
         check(elapsed == duration && gait.count() == (run ? 8U : 10U) && approach &&
-                  (!run || (turnIn && turnOut && depart)) && f.action == 15 && transition(f.tile),
+                  (!run || (turnIn && turnOut && depart)) && f.action == 15 && transition(f),
               "incomplete gait, turn or return to sit");
-        while (transition(f.tile) && elapsed < duration + 250) {
+        while (transition(f) && elapsed < duration + 250) {
             elapsed += advance();
             record(scene, elapsed);
         }
@@ -249,8 +249,8 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         record("hover", now);
         check(f.action == (now < 200 ? 16U : now < 1200 ? 17U : 20U),
               "hover timing before offering paw");
-        if (now == 200) check(transition(f.tile) && f.has(PV_FLAG_HOVER_GREETING), "hover skipped rise");
-        if (f.action == 17 && !transition(f.tile)) {
+        if (now == 200) check(transition(f) && f.has(PV_FLAG_HOVER_GREETING), "hover skipped rise");
+        if (f.action == 17 && !transition(f)) {
             if (greeting.none()) check(now == 284 && f.tile == 111, "late hover response");
             greeting.set(f.tile - 111);
         }
@@ -283,7 +283,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
             check(f.action == action && f.x == home.x && f.y == home.y,
                   "manual performance from loaf lost position or action");
             if (now < 84) {
-                check(transition(f.tile), "manual performance skipped rise");
+                check(transition(f), "manual performance skipped rise");
             } else {
                 check(now == (originals ? originals * 125 : 84) &&
                           f.tile == starts[action - 1] + originals, "manual rise displaced a show frame");
@@ -305,27 +305,27 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     record("ledge", 0);
     driver.command(Command::Stand);
     record("ledge", 0);
-    check(transition(f.tile) && driver.delay() == 30, "transition delayed ledge watch");
+    check(transition(f) && driver.delay() == 30, "transition delayed ledge watch");
     list = {};
     const auto y = f.y;
     now = advance();
     record("ledge", now);
-    check(f.has(PV_FLAG_AIRBORNE) && !driver.support() && !transition(f.tile) && f.y == y,
+    check(f.has(PV_FLAG_AIRBORNE) && !driver.support() && !transition(f) && f.y == y,
           "lost ledge retained a transition");
 
     driver.command(Command::Find);
     driver.command(Command::Stand);
     driver.tick(42);
     const auto interrupted = f.tile;
-    check(transition(interrupted), "early transition cutoff");
+    check(transition(f), "early transition cutoff");
     driver.command(Command::Sit);
     check(f.tile == interrupted && f.action == 15, "interruption restarted a full turn");
     original(driver, 15);
     for (const auto mode : {Command::Pause, Command::Reduce}) {
         driver.command(Command::Stand);
-        check(transition(f.tile), "missing transition before quiet mode");
+        check(transition(f), "missing transition before quiet mode");
         driver.command(mode);
-        check(!driver.delay() && !f.next_ms && !transition(f.tile), "quiet clock kept transition alive");
+        check(!driver.delay() && !f.next_ms && !transition(f), "quiet clock kept transition alive");
         driver.command(Command::Sit);
         check(f.tile == 95 && !driver.delay(), "quiet sit transition");
         if (mode == Command::Reduce) {

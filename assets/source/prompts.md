@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿和 31–33 整理的过渡原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿、31–33 整理的过渡原画和 34–35 的透明修订稿。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -375,3 +375,66 @@ Four separate complete sprites. Ensure clear transparent space around each sprit
 ```
 
 三张原始输出均为 1254 × 1254，分别滤去 alpha 小于 80、40、40 的底噪。用 [分层工具](../tools/layers.mjs) 在预乘 alpha 下按面积缩小，按脚底 y = 250 套准。坐趴分开调整颈肩和尾尖，保留双爪接触位置。转身时分开耳翼与尾巴，213 和 214 的尾尖分别比入选原画低 17 和 21 个格内像素。按两端紫绒毛校色后保存为直通 RGBA，金色部位保持原色。
+
+## v0.10.0 乘窗、摇摆与学节奏
+
+两张原画各为 1254 × 1254。初稿有半透明底雾，分别用初稿作唯一参考修订透明背景。仓库只收录修订稿。[合图工具](../tools/pack.mjs)按行从左至右选格，滤去 alpha 小于 32 的底噪，按预乘面积采样。下文的原画格序从 1 开始，动作格号从 0 开始。
+
+### 34 [乘窗、接窗与摇摆](ride.png)
+
+选第 1–5、6、8 格，依次占 215–221。底行从 y = 808 起切，避开月角。前两格的支撑爪对齐 x = 177，给后伸的星尾留边。下行先踮脚再回落，刹停时前爪压到 x = 157，接窗时抱星伏低。着地末行均为 y = 250。悬空时眉心对齐 (145, 57)，两端之间插入原有悬挂格 25，按 145 / 75 / 155 / 85 ms 回中。原画第 7、9 格不入图集。
+
+初稿 SHA-256 为 `8407b783e2c2f841091149c36c3c631ec94d64ba959646f66be461a3a072aaf5`。
+
+```text
+References: starmoon/portrait.png, source/poses.png
+
+Production transparent sprite animation sheet for PetVerse. Image 1 is the EXACT official original plush baby Starmoon chinchilla dragon. Image 2 provides its action model. Match the endearing, glossy-eyed studio photograph-like 3D soft fur, deep blueberry violet fluffy fur, lilac muzzle, plump belly and paws, huge violet round ears, tiny brown nose, two golden crescent horns AND a gold crescent on forehead flanked by golden freckles, amber eyes and peach blush, a pair of pale lilac bat wings, ONE long fluffy purple tail with a single gold five-pointed star physically attached at its tip. Small paws without fingers. Preserve EXACT anatomy, palette, size and scale, one soft creature per cell. No other characters. Crystal-clear silhouette at 96px. No rim outlines or stickers. No detached stars, symbols, music notes, lines, text, labels, floors, props, smoke, speed streaks, dividers, grid, backdrop, cast shadows or halos. Fully isolated transparent alpha PNG. No clipping. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+Top row, full body on all fours, body and head facing to the RIGHT in 3/4 profile like top left model in image 2.
+1. Accelerating to the right, planted paws wide, soft ears swept left, lifts one paw, eyes widen. Tail streams low behind to the left.
+2. Same view and paw placement, more emphatic counterbalance against wind, body lowers, ears flattened back, wings stretch for balance, tail stretches horizontally to the left. Joyful eyes looking right.
+3. Elevator descending, stands tall on tippy toes, forepaws braced, ears lifted, both wings perk up and tail floats upward. Mouth a small surprised O.
+Middle row, same right facing 3/4 profile.
+4. Sudden brake, both front legs stretched forward and planted, hindquarters rise slightly, ears forward, squinting, fluffy tail curves up and OVER the back from inertia.
+5. Caught by a lower ledge. Deep impact crouch with paws firmly planted, wings spread, chin lowered, relieved closed-eye smile as it hugs its own tail star at its chest.
+6. Suspended upright facing forward, soft forepaws in by chest, two hind feet swing together distinctly toward viewer LEFT with pink pads visible, counter-balancing tail star to RIGHT. No support, strings or hands.
+Bottom row all suspended upright front facing, same head/shoulders as pose 6.
+7. Central swing tucked knees and feet together under chin, delighted closed eyes and rosy cheeks, wings relaxed, tail sweeps under.
+8. Legs now swing fully to viewer RIGHT, joyous, forepaws held up and tail star counterbalances far LEFT.
+9. Swing settles, hind paws dangle vertically again, little smile, tail curling slightly.
+Exact full anatomy. Keep at least 8% clear transparent padding to the edges in each of the nine squares.
+```
+
+透明修订稿 SHA-256 为 `27e5aedde7c4ff31959ef0322d60644496d5c7b5df1829a1ad290be1bc95cd4f`。
+
+```text
+Reference: star-ride.png
+
+Use case: pure background removal / exact alpha matting of this original transparent sprite sheet. This is an image edit. The source has a contaminated semi-transparent cloudy off-white backdrop and a halo around the isolated plush sprites. Remove the backdrop and all halos/shadows ENTIRELY. Output a clean transparent RGBA game sprite PNG with absolute zero alpha in all unoccupied pixels including corners AND spaces between the figures. Cut tightly to plush fabric. Retain fine fur details right up to the cutout edge, keep the interiors opaque, with no glow, lighting haze, bloom or diffuse soft aura around the edges, no shadow underneath, no color bleed. No gridlines. Pixels outside the figures must be fully transparent. EXACTLY preserve the given character images, poses, expression, size and grid placement, count and 1:1 canvas. Do not invent any artwork or change their color or style. Preserve exactly 9 figures in a 3x3 centered grid including every paw, horn, wing, ear and yellow tail star. The 9 cutouts must all remain wholly inside their respective cells.
+```
+
+### 35 [两爪与星尾打拍](echo.png)
+
+四格依次占 222–225。以两只后爪的中点 x = 126 和脚线 y = 250 对齐坐姿。回演每拍先用 85 ms 给出左爪、右爪或尾星的触地姿势，再用 75 ms 回到同一抬爪姿势。
+
+初稿 SHA-256 为 `1ab6af078b47adb4a068102fa5f3b77ee11b3ef64d1df8181c3a47ec3e261ad9`。
+
+```text
+References: starmoon/portrait.png, source/edges.png
+
+Production transparent sprite animation sheet for PetVerse. Image 1 is the EXACT official original plush baby Starmoon chinchilla dragon. Image 2 provides its action model. Match the endearing, glossy-eyed studio photograph-like 3D soft fur, deep blueberry violet fluffy fur, lilac muzzle, plump belly and paws, huge violet round ears, tiny brown nose, two golden crescent horns AND a gold crescent on forehead flanked by golden freckles, amber eyes and peach blush, a pair of pale lilac bat wings, ONE long fluffy purple tail with a single gold five-pointed star physically attached at its tip. Small paws without fingers. Preserve EXACT anatomy, palette, size and scale, one soft creature per cell. No other characters. Crystal-clear silhouette at 96px. No rim outlines or stickers. No detached stars, symbols, music notes, lines, text, labels, floors, props, smoke, speed streaks, dividers, grid, backdrop, cast shadows or halos. Fully isolated transparent alpha PNG. No clipping. Create exactly FOUR complete full-body renders evenly spaced 2 across, 2 down on a SQUARE sheet. Invisible grid with 4 identical square cells. Exactly one centered full character per cell, leave clear 8 percent empty transparent alpha margin around all 4 sides WITHIN each cell, especially between figures. Lock the front-facing camera, size, head position and foot baseline. 4 DIFFERENT animation poses of the same creature showing the precise contact moment of three distinct rhythmic taps plus one upbeat. Read in rows left to right.
+The small plush dragon is seated upright front-on exactly as in the first portrait in all four cells, both hind feet with pink pads facing the camera and balanced slightly apart, tail visible curling around on viewer RIGHT. Its single golden 5-pointed star is the connected furry tail tip only, never detached. Forepaws are its two cute lavender mitten paws, clearly separated from its two pink-padded hind feet. No drum, no stage. It drums on the imaginary floor directly in front between its own hind paws.
+TOP LEFT: beat one, leans forward to viewer LEFT, front paw on the viewer's LEFT clearly extended down to slap the floor near the left foot, other front paw raised by cheek. Eyes follow the slap, joyful.
+TOP RIGHT: beat two, leans in the OPPOSITE direction toward viewer RIGHT. Front paw on viewer RIGHT touching the floor, viewer LEFT front paw raised to cheek. Tail same side as before, tip lifted. A happy open-mouth smile.
+BOTTOM LEFT: finale, both forepaws lifted to its cheeks. The end of the fluffy tail has swung right to the front, its connected gold star tip presses softly onto the ground at the viewer's right next to its foot. Happy squinting eyes, a tiny wink.
+BOTTOM RIGHT: recovery, eyes open. Both paws hover ready to tap in front of its chest, star on the tip of the tail springs up to the RIGHT just above foot level.
+The same character every time with the same 2 wings, 2 forepaws and 2 hindpaw pads and one star tail. Make the different paw actions in the upper pair unmistakable at small scale. No excess limbs.
+```
+
+透明修订稿 SHA-256 为 `7e34d1a73f27aee727017a640c750456d3ad3668716d50cb9733b38e9255ce6f`。
+
+```text
+Reference: star-echo.png
+
+Use case: pure background removal, precise alpha matting. The original plush sprite sheet has a translucent gray and purple mist and fringes between its four characters. Isolate exactly these same four sitting violet plushies by removing ALL background and haze, down to the fur. Real transparent PNG RGBA. All empty areas must be zero alpha. No glow, white fringe, shadow, haze, reflection, cast shadow, filled rectangles, gridlines, backdrop or floor. Precisely preserve the four distinct seated poses, left and right paw taps in top pair, the tail-tip star touching the ground in bottom left and raised at bottom right. Each with 2 hind paw pads and two forepaws. Keep character pixels fully opaque with sharp clean hair outlines, each entire cutout with transparent breathing room in its equal cell, exactly the same 2x2 layout, square canvas, articulation, color, fur texture and scale. No redesign.
+```

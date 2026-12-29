@@ -215,3 +215,37 @@ fn the_two_second_lease_is_shared_and_visibility_is_a_separate_ack() {
     assert_eq!(a.line_id, fresh.line_id);
     assert_eq!(fresh.remaining_ms, 15000);
 }
+
+#[test]
+fn echo_suppresses_poll_and_revokes_unpainted_rounds_without_revoking_consent() {
+    use crate::pet::echo::{CAN_OPEN, CLOSE, OPEN, PvEchoState, STATE, pv_echo};
+    for phase in 0..=3 {
+        let db = FileDb::new();
+        let mut h = Host::ready(&db, &invitations(), T, 3);
+        for op in [POLL, VERIFY, SHOWN].into_iter().take(phase) {
+            h.event(op);
+        }
+        let before = h.state();
+        let mut out = PvEchoState::default();
+        let epoch = epoch(h.ctx);
+        assert_eq!(unsafe { pv_echo(h.ctx, epoch, 0, STATE, &mut out) }, 0);
+        if phase == 3 {
+            assert_eq!(out.flags & CAN_OPEN, 0);
+            assert_eq!(unsafe { pv_echo(h.ctx, epoch, 0, OPEN, &mut out) }, -7);
+            assert_eq!(h.state(), before);
+            h.event(CANCEL);
+        }
+        assert_eq!(unsafe { pv_echo(h.ctx, epoch, 0, OPEN, &mut out) }, 0);
+        let token = out.token;
+        assert_eq!(h.state().token, 0);
+        h.advance(1000);
+        assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (0, 0));
+        assert_eq!(h.event(POLL).token, 0);
+        assert_eq!(unsafe { pv_echo(h.ctx, epoch, token, CLOSE, &mut out) }, 0);
+        let after = h.state();
+        assert_eq!(
+            (after.options, after.missed, after.token),
+            (before.options, before.missed, 0)
+        );
+    }
+}

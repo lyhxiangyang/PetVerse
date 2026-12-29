@@ -4,6 +4,7 @@ import SQLite3
 extension SelfTest {
     func checkAdoptionFailures(in dir: URL, root: URL) throws {
         let fm = FileManager.default
+        try checkPlayStore(in: dir)
         let f = TalkFixture()
         let file = dir.appendingPathComponent("并行.sqlite3")
         let empty = try Engine(art: art, storage: .single(file), uptime: { 0 }, calendarClock: f.clock.calendar)
@@ -61,6 +62,41 @@ extension SelfTest {
                    "遇到异版档案未终止")
         newer.stop()
         try checkBundleIsolation(in: dir, root: root, file: file)
+    }
+
+    func checkPlayStore(in dir: URL) throws {
+        let single = dir.appendingPathComponent("新档.sqlite3")
+        let local = dir.appendingPathComponent("本地多实例.sqlite3")
+        let old = dir.appendingPathComponent("旧版合成.sqlite3")
+        let missing = try Engine.localIdentity(single)
+        try expect(LocalLaunch.profileName == "profiles-0.11.sqlite3" && missing == nil &&
+                   !FileManager.default.fileExists(atPath: single.path), "新版本探查误建档或路径错误")
+        for storage in [Engine.Storage.single(single), .file(local)] {
+            let engine = try makeEngine(storage: storage, uptime: { 100 })
+            try expect(engine.save(name: "团子", renaming: false), "隔离格式样本建立失败")
+        }
+        // SQLite file headers are big-endian. Keep user_version identical to
+        // prove it is the application ID that rejects an otherwise valid PV10.
+        var data = try Data(contentsOf: single)
+        try expect(data.count > 72 && data[60..<64].elementsEqual([0, 0, 0, 3]) &&
+                   data[68..<72].elementsEqual("PV11".utf8), "正式档头不是 PV11 / 3")
+        data[71] = 0x30
+        try data.write(to: old)
+        for (file, mode) in [(single, PV_OPEN_LOCAL), (old, PV_OPEN_SINGLE), (local, PV_OPEN_SINGLE)] {
+            let before = try Data(contentsOf: file)
+            var context: UnsafeMutableRawPointer?
+            let status = file.path.withCString { pv_open_pack_ex($0, art.pack.handle, mode, &context) }
+            if let context { pv_close(context) }
+            try expect(status == PV_STORE_VERSION && context == nil, "串开档案未隔离")
+            if mode == PV_OPEN_SINGLE {
+                do {
+                    _ = try Engine.localIdentity(file)
+                    throw PetError.test("错误档头通过只读探查")
+                } catch PetError.profile(PV_STORE_VERSION) {}
+            }
+            let after = try Data(contentsOf: file)
+            try expect(after == before, "串开改写了已有档案")
+        }
     }
 
     private func checkBundleIsolation(in dir: URL, root: URL, file: URL) throws {

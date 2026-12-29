@@ -157,23 +157,26 @@ extension SelfTest {
             if let reduced = action["reduced"] as? Int { referenced.insert(reduced) }
         }
         let physical = Set(fixtureCells)
-        try expect(referenced == Set(0..<207) && Set(path) == Set(Self.transitionTiles) &&
-                   physical == Set(UInt32(0)..<209) && fixtureCells.count == 215 &&
+        // The original turn art at 213 and 214 now also appears in a
+        // landing clip. Check both uses without renumbering older frames.
+        let actionTiles = Set(0..<207).union(213..<226)
+        try expect(referenced == actionTiles && Set(path) == Set(Self.transitionTiles) &&
+                   physical == Set(UInt32(0)..<220) && fixtureCells.count == 226 && actions.count == 43 &&
                    art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == physical.count &&
                    art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
         facts["atlas_frames"] = referenced.count
         facts["transition_tiles"] = path.count
         facts["physical_tiles"] = physical.count
         var errors: [(String, Any)] = [
-            ("schema", 2), ("schema", 3), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
+            ("schema", 2), ("schema", 3), ("schema", 4), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
             ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
-            ("cellMap", [209]), ("cellMap", [-1]), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", ["path": [215]]),
+            ("cellMap", [220]), ("cellMap", [-1]), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", ["path": [226]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
             ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for (key, bad) in [("id", "" as Any), ("frames", [215]), ("frames", []), ("fps", 0),
-                           ("reduced", 215), ("legacyAction", 20), ("zones", "unknown")] {
+        for (key, bad) in [("id", "" as Any), ("frames", [226]), ("frames", []), ("fps", 0),
+                           ("reduced", 226), ("legacyAction", 20), ("zones", "unknown")] {
             var changed = actions
             changed[0][key] = bad
             errors.append(("actions", changed))
@@ -196,22 +199,29 @@ extension SelfTest {
     }
 
     func testSprites() throws {
-        try expect(art.sprite(physical: 209, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
-                   art.sprite(physical: 208, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
+        try expect(art.sprite(physical: 220, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
+                   art.sprite(physical: 219, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
         for tile in [46, 146, 158, 170, 182, 194] {
             let first = tile == 46 ? 0 : 95
             let sprite = try require(fixtureSprite(first, pixels: 192), "缺少复用格")
             try expect(fixtureSprite(tile, pixels: 192) === sprite, "收势 \(tile) 没有复用原图和命中数据")
         }
-        let columns = Int(art.pack.info.clip_count)
-        let sheet = try bitmap(CGSize(width: columns * 118, height: 240))
+        // Each strip keeps the original 96/104 pt pair at 2x. Wrapping
+        // avoids a 10,148 px single row, beyond the native PNG read limit.
+        let columns = Int(art.pack.info.columns)
+        let strips = (fixtureFirstFrames.count + columns - 1) / columns
+        let sheet = try bitmap(CGSize(width: columns * 118, height: strips * 240))
+        try expect(sheet.pixelsWide <= 8192 && sheet.pixelsHigh <= 8192 &&
+                   sheet.pixelsWide * sheet.pixelsHigh <= 16_777_216, "动作预览超出 PNG 尺寸预算")
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext
         var checked = Set<Int>()
         for (row, size) in [96, 104].enumerated() {
-            let originY = row == 0 ? 120 : 0
+            func originY(_ strip: Int) -> Int { (strips - 1 - strip) * 240 + (1 - row) * 120 }
             cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
-            cg.fill(CGRect(x: 0, y: originY, width: columns * 118, height: 120))
+            for strip in 0..<strips {
+                cg.fill(CGRect(x: 0, y: originY(strip), width: columns * 118, height: 120))
+            }
             for scale in [1, 2] {
                 for tile in fixtureCells.indices {
                     let sprite = try require(fixtureSprite(tile, pixels: size * scale), "缺少图块 \(tile)")
@@ -244,8 +254,8 @@ extension SelfTest {
             }
             for (index, first) in fixtureFirstFrames.enumerated() {
                 let sprite = try require(fixtureSprite(first, pixels: size * 2), "动作预览帧缺失")
-                cg.draw(sprite.image, in: CGRect(x: index * 118 + (118 - size) / 2, y: originY + 8,
-                                                 width: size, height: size))
+                let x = index % columns * 118 + (118 - size) / 2
+                cg.draw(sprite.image, in: CGRect(x: x, y: originY(index / columns) + 8, width: size, height: size))
             }
         }
         try write(sheet, "actions")

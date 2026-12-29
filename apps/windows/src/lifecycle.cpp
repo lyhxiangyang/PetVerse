@@ -110,12 +110,12 @@ void App::setSource(bool Visibility::*source, bool on) {
 void App::settleBoundary() {
     if (visibility_.hidden() || inMenu_ || gesture_.held() || pendingHighFive() ||
         !frame_.adopted || fault_) return;
-    const auto current = now();
-    if (current != lastTick_) frame_ = core_.step(current - lastTick_);
-    lastTick_ = current;
+    const auto elapsed = consumeAwake(lastTick_, awake(), true);
+    if (elapsed) frame_ = core_.step(elapsed);
 }
 
 void App::sync(bool find, Visibility target) {
+    resetPlay();
     withdrawSpeech();
     syncing_ = false;
     const auto before = visibility_;
@@ -154,7 +154,7 @@ void App::sync(bool find, Visibility target) {
     visibility_ = target;
     if (before.hidden() || target.hidden()) {
         // Never charge a sleep interval to the pose, idle clock or physics.
-        lastTick_ = now();
+        lastTick_ = awake();
         animation_ = {};
         timer_ = {};
         windows_ = {};
@@ -190,6 +190,7 @@ void App::saveExit() {
     if (exitSaved_) return;
     try {
         if (!exitStarted_) {
+            resetPlay();
             withdrawSpeech();
             timer_ = {};
             if (pet_ && !testing_) KillTimer(pet_, timerId(tickTimer));

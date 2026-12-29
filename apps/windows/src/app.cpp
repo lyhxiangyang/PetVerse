@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <realtimeapiset.h>
 
 
 namespace pv {
@@ -32,6 +33,7 @@ App::~App() {
     if (displayNotification_) UnregisterPowerSettingNotification(displayNotification_);
     if (shellNotification_) shellNotifications(false);
     setHand(false);
+    drum_.close();
     panel_.close();
     tray(false);
     if (effect_) DestroyWindow(effect_);
@@ -114,14 +116,31 @@ int App::run() {
     return 0;
 }
 
+Awake App::awake() const {
+    if (testing_) return std::max(testTime_, lastTick_);
+    ULONGLONG ticks = 0;
+    // Some MinGW import libraries only contain the coarse entry. Resolve
+    // the precise Win10 clock once, with the same sleep-excluding fallback.
+    using Precise = VOID (WINAPI*)(PULONGLONG);
+    static const auto precise = [] {
+        const auto base = GetModuleHandleW(L"kernelbase.dll");
+        auto proc = base ? GetProcAddress(base, "QueryUnbiasedInterruptTimePrecise") : nullptr;
+        Precise read = nullptr;
+        static_assert(sizeof(proc) == sizeof(read));
+        std::memcpy(&read, &proc, sizeof(proc));
+        return read;
+    }();
+    if (precise) precise(&ticks);
+    else require(QueryUnbiasedInterruptTime(&ticks) != FALSE, "awake time");
+    return std::max<Awake>(ticks / 10000, lastTick_);
+}
+
 // next_ms == 0 suppresses the timer, not the passage of time. Settle once
 // before an event changes the paused/chat state, while autonomy is still off.
 Time App::settleIdle() {
     if (!frame_.adopted || frame_.next_ms || gesture_.held() || visibility_.hidden()) return 0;
-    const Time current = now();
-    const Time elapsed = current - lastTick_;
+    const auto elapsed = consumeAwake(lastTick_, awake(), true);
     if (elapsed) frame_ = core_.step(elapsed);
-    lastTick_ = current;
     return elapsed;
 }
 
@@ -161,6 +180,10 @@ void App::render() {
 }
 
 void App::refreshWindows() {
+    // Even an identical snapshot may be the fresh confirmation of a stop.
+    // A contact without a touch ticket must still suppress a ride.
+    if (!drum_.window() && (inMenu_ || gesture_.held() || gesture_.waiting() ||
+        panel_.view() != View::Hidden || prompt_.window())) resetPlay();
     if (testing_) {
         ++testReads_;
         if (testWindows_) core_.windows(*testWindows_);
@@ -189,13 +212,19 @@ Time App::nextWake(Time current) const {
 void App::schedule() {
     const Time current = now();
     const Time delay = nextWake(current);
+    const bool precise = delay && (drum_.state_.phase == PV_ECHO_PAUSING ||
+                                  drum_.state_.phase == PV_ECHO_REPLAYING);
     if (!testing_) {
-        if (!delay) KillTimer(pet_, timerId(tickTimer));
+        const auto id = timerId(tickTimer);
+        if (!delay) KillTimer(pet_, id);
         else {
-            if (!timer_.due(current) && timer_.remaining(current) == delay) return;
-            require(SetTimer(pet_, timerId(tickTimer), delay, nullptr) != 0, "pet timer");
+            if (precise == preciseTimer_ && !timer_.due(current) && timer_.remaining(current) == delay) return;
+            const auto timer = precise ? SetCoalescableTimer(pet_, id, delay, nullptr, TIMERV_NO_COALESCING)
+                                       : SetTimer(pet_, id, delay, nullptr);
+            require(timer != 0, "pet timer");
         }
     }
+    preciseTimer_ = precise;
     timer_.set(current, delay);
 }
 
@@ -205,13 +234,11 @@ void App::serviceTimer() {
     if (!quitting_ && !visibility_.hidden() && !inMenu_ && timer_.due(now())) step(true);
 }
 
-void App::step(bool advance) {
-    const Time current = now();
+void App::advanceFrame(Awake sample, bool advance) {
+    const auto current = static_cast<Time>(sample);
     const bool pressed = gesture_.held() && !gesture_.dragging();
-    const Time delta = advance && !pressed && !pendingHighFive() && !visibility_.hidden()
-                           ? current - lastTick_ : 0;
-    lastTick_ = current;
-    const auto before = frame_;
+    const auto delta = consumeAwake(lastTick_, sample,
+                                    advance && !pressed && !pendingHighFive() && !visibility_.hidden());
     const auto ledge = (gesture_.waiting() || pressed) ? core_.support() : 0;
     if (visibility_.hidden() || inMenu_ || (gesture_.held() && !ledge)) {
         frame_ = core_.step(delta);
@@ -227,6 +254,14 @@ void App::step(bool advance) {
         releaseCapture();
         if (!testing_) KillTimer(pet_, timerId(clickTimer));
     }
+}
+
+void App::stepAt(Awake sample, bool advance) {
+    const auto before = frame_;
+    advanceFrame(sample, advance);
+    if (!frame_.adopted || visibility_.hidden()) return;
+    syncEcho();
+    const auto current = static_cast<Time>(sample);
     animation_.frame(current, before, frame_);
     render();
     if (!speechBusy_ && speechEnabled_)
@@ -283,7 +318,7 @@ bool App::touch(Ticket ticket) {
 bool App::resolveClick() {
     if (!testing_) KillTimer(pet_, timerId(clickTimer));
     if (!gesture_.waiting()) return false;
-    const auto delay = gesture_.delay(now());
+    const auto delay = gesture_.delay(clickTime());
     if (delay) {
         if (!testing_) require(SetTimer(pet_, timerId(clickTimer), delay, nullptr) != 0, "click timer");
         return false;
@@ -291,7 +326,7 @@ bool App::resolveClick() {
     // 确认时窗沿可能刚刚失效，不能等到下一轮 200 ms 检查。
     if (core_.support()) windows_.invalidate();
     step(true);
-    if (const auto ticket = gesture_.flush(now())) return touch(ticket);
+    if (const auto ticket = gesture_.flush(clickTime())) return touch(ticket);
     step();
     return false;
 }
@@ -346,7 +381,7 @@ void App::hover(Point point, WPARAM buttons) {
     if (!inMenu_ && !visibility_.hidden() && trackLeave()) setHand(true);
     if (hover_.inside()) return;
     if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
-        feedback_ || gesture_.waiting() || panel_.view() != View::Hidden) {
+        feedback_ || gesture_.waiting() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
     }
@@ -363,7 +398,15 @@ void App::press(Point point) {
     if (inMenu_ || visibility_.hidden() || !frame_.adopted || gesture_.held() || !hit(point)) return;
     // Capture intent on the displayed frame before a leave, tick, or a prior
     // independent tap can change its zone or invitation phase.
-    const auto ticket = core_.probe(frame_, {point.x - origin_.x, point.y - origin_.y}, sprite_.width());
+    const auto grip = origin_;
+    const auto support = core_.support();
+    const auto ticket = core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
+    closeEcho(); // CLOSE retains the ticket taken from the displayed frame.
+    if ((support && core_.support() != support) || visibility_.hidden()) {
+        core_.cancel(ticket);
+        return;
+    }
+    resetPlay();
     withdrawSpeech();
     leaveHover();
     hover_.ignore(point);
@@ -386,8 +429,8 @@ void App::press(Point point) {
         core_.cancel(pending);
         core_.cancel(ticket);
     }
-    grabX_ = screen_.scale.points(point.x - origin_.x);
-    grabY_ = screen_.scale.points(point.y - origin_.y);
+    grabX_ = screen_.scale.points(point.x - grip.x);
+    grabY_ = screen_.scale.points(point.y - grip.y);
     speed_.reset(time, {screen_.scale.points(point.x), screen_.scale.points(point.y)});
     if (!testing_) {
         SetCapture(pet_);
@@ -401,7 +444,7 @@ void App::press(Point point) {
     else step();
 }
 
-void App::move(Point point) {
+void App::move(Point point, bool finalSample) {
     if (!gesture_.held()) return;
     const auto area = screen_.work;
     const bool outside = point.x < area.left || point.x >= area.right ||
@@ -417,6 +460,14 @@ void App::move(Point point) {
         stopFeedback();
         if (panel_.view() == View::Chat) dismiss();
     }
+    const auto sample = awake();
+    const auto binding = epoch_;
+    if (gesture_.dragging()) {
+        // The first real move ends the frozen press. Subsequent samples,
+        // including button-up, settle the old hold before moving the anchor.
+        if (wasDragging) advanceFrame(sample, true);
+        else lastTick_ = sample;
+    }
     const auto previous = screen_.id;
     const auto dpi = screen_.scale.dpi;
     if (gesture_.dragging() && !testing_ && outside &&
@@ -426,6 +477,7 @@ void App::move(Point point) {
             cancel();
             return;
         }
+        resetPlay();
         screen_ = *next;
         if (fullscreen()) {
             sync(false, visibility_);
@@ -438,9 +490,11 @@ void App::move(Point point) {
     const Vector cursor{screen_.scale.points(point.x), screen_.scale.points(point.y)};
     if (previous != screen_.id || dpi != screen_.scale.dpi) speed_.reset(eventTime(), cursor);
     else speed_.add(eventTime(), cursor);
-    if (!gesture_.dragging()) return;
+    if (!gesture_.dragging() || !current(binding) || visibility_.hidden()) return;
     core_.drag(cursor.x - grabX_, cursor.y - grabY_);
-    step(wasDragging);
+    // A pose triggered only at button-up must never flash on the screen.
+    if (!finalSample) stepAt(sample);
+    else frame_ = core_.step();
 }
 
 void App::releaseCapture() {
@@ -453,17 +507,17 @@ void App::releaseCapture() {
 void App::release(Point point) {
     const auto binding = epoch_;
     if (!gesture_.held()) return;
-    move(point);
-    if (!gesture_.held()) return;
+    move(point, true);
+    if (!current(binding) || !gesture_.held()) return;
     const auto action = gesture_.up();
     releaseCapture();
     if (action == Release::Drop) {
         refreshWindows();
-        windows_.sampled(now());
+        windows_.sampled(static_cast<Time>(lastTick_));
         core_.release(speed_.release());
     }
     speed_ = {};
-    step();
+    stepAt(action == Release::Drop ? lastTick_ : awake());
     if (action == Release::Chat) command(binding, Command::Open);
     if (action == Release::Pending && !testing_) resolveClick();
 }
@@ -536,6 +590,11 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch)) return;
+    if (code == Command::Echo) {
+        echoInput(epoch, 0, PV_ECHO_OPEN);
+        return;
+    }
+    if (drum_.window()) closeEcho();
     if (!core_.multi() && (code == Command::Another || code == Command::ConfirmAnother ||
                            code == Command::Adopt)) return;
     if (id(code) >= id(Command::Speak) && id(code) <= id(Command::Examples)) {
@@ -663,6 +722,11 @@ HMENU App::menu() const {
         if (!contact.intent)
             EnableMenuItem(list, id(contact.command()), MF_BYCOMMAND | MF_GRAYED);
     }
+    if (core_.supports(PV_EVT_ECHO_FIRST) && core_.supports(PV_EVT_ECHO_SECOND) &&
+        core_.supports(PV_EVT_ECHO_THIRD)) {
+        item(list, Command::Echo, L"学节奏…(&B)");
+        if (!canOpenEcho()) EnableMenuItem(list, id(Command::Echo), MF_BYCOMMAND | MF_GRAYED);
+    }
     if (frame_.has(PV_FLAG_CAN_WALK)) item(list, Command::Walk, L"沿边走几步(&W)");
     if (frame_.has(PV_FLAG_CAN_RUN)) item(list, Command::Run, L"小跑几步(&R)");
     if (core_.info().menu_count) {
@@ -730,6 +794,7 @@ HMENU App::menu() const {
 }
 
 void App::beginMenu() {
+    closeEcho();
     menuEpoch_ = epoch_;
     if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
@@ -737,6 +802,11 @@ void App::beginMenu() {
     interruptReunion();
     stopFeedback();
     settleIdle();
+    resetPlay();
+    if (frame_.adopted && !visibility_.hidden()) {
+        frame_ = core_.step();
+        render();
+    }
     menuTouch_ = MenuTouch(frame_, core_.support(), !visibility_.hidden());
     inMenu_ = true;
     schedule();
@@ -747,6 +817,7 @@ bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
     if (!core_.multi() && (choice >= companionBase || choice == static_cast<unsigned>(id(Command::Another)) ||
                            choice == static_cast<unsigned>(id(Command::ConfirmAnother)) ||
                            choice == static_cast<unsigned>(id(Command::Adopt)))) return false;
+    if (choice == static_cast<unsigned>(id(Command::Echo))) return echoInput(epoch, 0, PV_ECHO_OPEN);
     if (choice == static_cast<unsigned>(id(Command::Pat)) ||
         choice == static_cast<unsigned>(id(Command::Accept))) {
         if (inMenu_ || visibility_.hidden() || gesture_.held() ||
@@ -786,13 +857,13 @@ bool App::endMenu(Epoch epoch, unsigned choice) {
     inMenu_ = false;
     // Opening a submenu can take longer than a whole performance. Start the
     // selected action at its first frame and recheck the window underneath.
-    lastTick_ = now();
+    lastTick_ = awake();
     animation_ = {};
     windows_.invalidate();
     if (core_.support()) step();
     const bool dispatched = choice && dispatch(epoch, choice, contact);
     roster_.clear();
-    if (!quitting_ && current(epoch)) step();
+    if (!quitting_ && current(epoch) && !drum_.window()) step();
     return dispatched;
 }
 
@@ -915,6 +986,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         cancel();
         break;
     case WM_RBUTTONDOWN:
+        closeEcho();
+        resetPlay();
         withdrawSpeech();
         cancel();
         interruptReunion();
@@ -951,12 +1024,13 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DISPLAYCHANGE:
-        if (pet_) cancel();
+        if (pet_) { resetPlay(); cancel(); }
         [[fallthrough]];
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            resetPlay();
             withdrawSpeech();
             leaveHover(true);
             syncing_ = true;

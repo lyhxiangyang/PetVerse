@@ -10,7 +10,7 @@ fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
     assert_eq!(
         (star.info.columns, star.info.rows, star.info.logical_count),
-        (11, 19, 215)
+        (11, 20, 226)
     );
     let original = [
         "idle.stand",
@@ -67,7 +67,7 @@ fn compiled_geometry_and_semantic_codes() {
     for data in [BUNDLED, GRID_A, GRID_B] {
         let pack = Pack::parse(data).unwrap();
         assert!(pack.used.iter().all(|&yes| yes));
-        assert_eq!(pack.info.schema, 4);
+        assert_eq!(pack.info.schema, 5);
         for (index, clip) in pack.clips.iter().enumerate() {
             assert_eq!(clip.code, index as u32 + 1);
             assert!(clip.sample(0).1 > 0);
@@ -265,7 +265,7 @@ fn reunion_is_optional_independent_of_hover_and_bounded() {
 fn strict_utf8_duplicates_even_after_unescaping_and_exact_document_end() {
     let bytes = serde_json::to_string(&grid_a()).unwrap();
     for (old, new) in [
-        (r#""schema":4"#, r#""schema":4,"schem\u0061":3"#),
+        (r#""schema":5"#, r#""schema":5,"schem\u0061":3"#),
         (
             r#""pose.base":"sit""#,
             r#""pose.base":"sit","pose.base":"sit""#,
@@ -303,8 +303,9 @@ fn geometry_names_paths_and_numeric_budgets() {
     for (field, value) in [
         ("schema", json!(2)),
         ("schema", json!(3)),
-        ("schema", json!(4.0)),
-        ("schema", json!(5)),
+        ("schema", json!(4)),
+        ("schema", json!(5.0)),
+        ("schema", json!(6)),
         ("script", json!("x")),
         ("atlas", json!("../image.png")),
         ("id", json!("../a")),
@@ -521,7 +522,7 @@ fn rectangles_transitions_and_gait_have_bounded_indices() {
     }
     for (field, value) in [
         ("path", json!([])),
-        ("path", json!([215])),
+        ("path", json!([226])),
         ("poses", json!({"front":9})),
         ("turnIndices", json!([8])),
         ("turnIndices", json!([])),
@@ -725,7 +726,7 @@ fn rejects_speech_policy_personal_data_and_old_schema_at_all_entry_points() {
         v["actions"][1][key] = json!(1);
         rejects(&v);
     }
-    for schema in [json!(1), json!(2), json!(3), json!(5), json!("4")] {
+    for schema in [json!(1), json!(2), json!(3), json!(4), json!(6), json!("5")] {
         let mut v = grid_a();
         v["schema"] = schema;
         v["welcome"] = json!("legacy");
@@ -756,7 +757,7 @@ fn capabilities_distinguish_author_grants_from_safe_picture_fallbacks() {
     use Event::*;
     let mut v = minimal();
     let pack = parse(&v).unwrap();
-    assert_eq!(Event::COUNT, 73);
+    assert_eq!(Event::COUNT, 82);
     for event in Event::ALL {
         let expected = match event {
             Front => Capability::Direct,
@@ -1265,6 +1266,12 @@ fn orphan_part_on_unused_clip_or_noninteractive_frame_is_rejected_even_as_a_defa
         "air.apex",
         "ledge.adjust",
         "chat.open",
+        "ride.left",
+        "ride.right",
+        "ride.up",
+        "ride.down",
+        "ride.stop",
+        "drag.swing",
     ] {
         let mut only = v.clone();
         only["events"][event] = json!("blink");

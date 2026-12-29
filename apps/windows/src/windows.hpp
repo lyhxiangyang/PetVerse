@@ -202,6 +202,8 @@ class Core {
     decltype(&pv_proactive_event) proEvent_ = bind<decltype(&pv_proactive_event)>("pv_proactive_event");
     decltype(&pv_proactive_text) line_ = bind<decltype(&pv_proactive_text)>("pv_proactive_text");
     decltype(&pv_proactive_preview) example_ = bind<decltype(&pv_proactive_preview)>("pv_proactive_preview");
+    decltype(&pv_echo) echo_ = bind<decltype(&pv_echo)>("pv_echo");
+    decltype(&pv_play_reset) reset_ = bind<decltype(&pv_play_reset)>("pv_play_reset");
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     void* session_ = nullptr;
@@ -220,10 +222,11 @@ public:
         require(version() == PV_ABI_VERSION && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
                     PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION &&
                     bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
-                    PV_PROACTIVE_API_VERSION, "pet_core.dll ABI mismatch");
+                    PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
+    unsigned echoVersion() { return bind<decltype(&pv_echo_api_version)>("pv_echo_api_version")(); }
     ~Core() {
         close();
         if (pack_) freePack_(pack_);
@@ -372,6 +375,12 @@ public:
     int commit(Ticket ticket) { return commit_(session_, ticket); }
     void cancel(Ticket ticket) { if (ticket) cancel_(session_, ticket); }
     int event(Epoch epoch, Command cmd) { return event_(session_, epoch, id(cmd)); }
+    int echo(Epoch epoch, Ticket token, unsigned op, PvEchoState& state) const {
+        return echo_(session_, epoch, token, op, &state);
+    }
+    void resetPlay(Epoch epoch) {
+        require(reset_(session_, epoch) == PV_PACK_OK, "pv_play_reset");
+    }
     void drag(double x, double y) { drag_(session_, x, y); }
     void release(Vector velocity) { release2d_(session_, velocity.x, velocity.y); }
     void cancelDrag() { cancelDrag_(session_); } // No edge attachment after capture loss.

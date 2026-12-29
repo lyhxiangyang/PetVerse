@@ -36,7 +36,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let root = Bundle.main.resourceURL else { throw PetError.pack("无法打开内置角色。") }
                 let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                             appropriateFor: nil, create: false)
-                let file = directory.appendingPathComponent("PetVerse/profiles-0.10.sqlite3")
+                let file = directory.appendingPathComponent("PetVerse").appendingPathComponent(LocalLaunch.profileName)
                 let launch = LocalLaunch(file: file, root: root)
                 local = launch
                 launch.start()

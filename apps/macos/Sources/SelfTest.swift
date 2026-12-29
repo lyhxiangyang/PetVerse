@@ -18,7 +18,7 @@ final class SelfTest {
     var liveTiles: [Int: CGImage] = [:]
     var performanceTiles: [Int: CGImage] = [:]
     private var observedActions = Set<UInt32>()
-    private var assertions = 0
+    private(set) var assertions = 0
     private var sequence = 0
     private var timestamp: TimeInterval = 100
     let base = Desktop(top: 800, displays: [
@@ -76,6 +76,7 @@ final class SelfTest {
         try test.testGlide()
         try test.testPerformances()
         try test.testHoverGate()
+        try test.testDesktopPlay(in: temp)
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -108,6 +109,10 @@ final class SelfTest {
         assertions += 1
     }
 
+    func includeAssertions(from other: SelfTest) {
+        if other !== self { assertions += other.assertions }
+    }
+
     func require<T>(_ value: T?, _ error: String) throws -> T {
         guard let value else { throw PetError.test(error) }
         return value
@@ -136,15 +141,17 @@ final class SelfTest {
     /// 只推进到本动作的首张原画，保留换姿前后的动作、帧号与截止时间检查。
     func finishTransition(_ app: DesktopController, action: UInt32) throws {
         let engine = app.engine
-        for _ in 0..<8 where Self.transitionTiles.contains(Int(engine.frame.tile)) {
+        for _ in 0..<8 where engine.frame.has(PV_FLAG_TRANSITION) {
             try observe(engine.frame)
             let frame = engine.frame
             try expect(frame.action == action && app.pet.tile == frame.tile &&
+                       Self.transitionTiles.contains(Int(frame.tile)) &&
                        (1...42).contains(frame.next_ms) && engine.step(frame.next_ms), "过渡被打断或没有按期推进")
             app.render()
         }
         try observe(engine.frame)
-        try expect(engine.frame.action == action && engine.frame.tile < 207, "未回到动作 \(action) 的原画")
+        try expect(engine.frame.action == action && engine.frame.tile < 207 &&
+                   !engine.frame.has(PV_FLAG_TRANSITION), "未回到动作 \(action) 的原画")
     }
 
     private func testGeometryAndInput() throws {
@@ -239,7 +246,7 @@ final class SelfTest {
 
     private func settle(_ engine: Engine) throws {
         for _ in 0..<450 {
-            if engine.frame.idle && engine.frame.tile < 207 { return }
+            if engine.frame.idle && engine.frame.tile < 207 && !engine.frame.has(PV_FLAG_TRANSITION) { return }
             try expect(engine.step(16), "运动推进失败")
         }
         throw PetError.test("动作未回到待机")
@@ -256,8 +263,8 @@ final class SelfTest {
     }
 
     func mouse(_ type: NSEvent.EventType, _ app: DesktopController, at point: CGPoint,
-                       clicks: Int = 1, after delta: TimeInterval = 0.02) throws {
-        timestamp += delta
+               clicks: Int = 1, after delta: TimeInterval = 0.02, atTime: TimeInterval? = nil) throws {
+        timestamp = atTime ?? (timestamp + delta)
         sequence += 1
         let pos = app.panel.convertPoint(fromScreen: app.desktop.flip(point))
         let event = try require(NSEvent.mouseEvent(with: type, location: pos, modifierFlags: [],
@@ -273,6 +280,7 @@ final class SelfTest {
             case .leftMouseDown: app.pet.mouseDown(with: event)
             case .leftMouseUp: app.pet.mouseUp(with: event)
             case .leftMouseDragged: app.pet.mouseDragged(with: event)
+            case .rightMouseDown: app.pet.rightMouseDown(with: event)
             case .mouseMoved: app.pet.mouseMoved(with: event)
             default: throw PetError.test("不支持的离屏事件")
             }
@@ -706,7 +714,7 @@ extension SelfTest {
                 try observe(frame)
             } else if (9...11).contains(frame.action) {
                 if firstActivity == nil { firstActivity = elapsed }
-                if frame.tile < 207 && idlePoses.insert(frame.action).inserted {
+                if frame.tile < 207 && !frame.has(PV_FLAG_TRANSITION) && idlePoses.insert(frame.action).inserted {
                     try observe(frame)
                     app.render()
                     try export(app.pet, art.pack.text(PV_TEXT_CLIP_ID, frame.clip))

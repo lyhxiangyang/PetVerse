@@ -35,6 +35,9 @@ extension SelfTest {
         try expect(first.engine.frame.event == PV_EVT_POSE_BASE && first.engine.frame.has(PV_FLAG_CAN_SIT),
                    "预览初始姿态不是可坐下的基础姿态")
         for surface in [root, bar] {
+            let echo = surface.item(withTitle: "学节奏…")
+            try expect((echo != nil) == CharacterPack.echoEvents.allSatisfy(pack.supports),
+                       "节奏入口与外包实际能力不符")
             let stand = surface.item(withTitle: "站起来")
             try expect(surface.item(withTitle: "坐下") == nil &&
                        (pack.supports(PV_EVT_POSE_STAND) ? stand?.isEnabled == true : stand == nil),

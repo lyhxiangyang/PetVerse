@@ -2,7 +2,7 @@ import AppKit
 
 extension DesktopController: NSMenuDelegate {
     private enum Command {
-        case adopt, chat, rename, help, quit, example, permission(UInt32)
+        case adopt, chat, echo, rename, help, quit, example, permission(UInt32)
         case adoptAgain, identity, select(String), touch(PvFrameEx)
         case event(PetEvent), perform(UInt32)
     }
@@ -72,6 +72,9 @@ extension DesktopController: NSMenuDelegate {
         } else if state.hasPet {
             if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right", enabled: !dormant)
+            if echo.available {
+                item("学节奏…", .echo, symbol: "hand.tap", enabled: echo.canOpen)
+            }
             if state.awaitingHighFive || art.pack.supports(PV_EVT_TOUCH_PAT) {
                 let enabled = state.awaitingHighFive || state.has(PV_FLAG_CAN_PAT)
                 item(state.awaitingHighFive ? engine.speech.accept : engine.speech.pat, .touch(pet.displayed),
@@ -223,6 +226,7 @@ extension DesktopController: NSMenuDelegate {
         case .select(let id):
             afterMenu { [weak self] in self?.changeCompanion(.select(id), origin: origin) }
         case .chat: showInteraction()
+        case .echo: afterMenu { [weak self] in self?.echo.open(origin: origin) }
         case .help: showProfile(.help)
         case .rename: showProfile(.rename)
         case .quit: quit()

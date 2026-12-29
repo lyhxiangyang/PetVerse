@@ -31,6 +31,9 @@ export function motion(frames) {
   const [look, angle, stepOut, brake, balance, steady, boots, tap, flick] = sheet(frames, 'turn', 9)
   const play = sheet(frames, 'play', 9)
   const post = sheet(frames, 'post', 9)
+  const [brace, leanBack, float, stop, catchLedge, left, center, right] =
+    sheet(frames, 'ride', 9, [0, 1, 2, 3, 4, 5, 6, 7])
+  const [leftBoot, rightBoot, tip, rebound] = sheet(frames, 'echo', 4)
 
   // Each landing gets four beats at 24 fps (183…350 ms). The canopy has
   // its own route to the seat, leaving the ordinary dry and wet routes intact.
@@ -165,7 +168,34 @@ export function motion(frames) {
     {
       id: 'stomp', frames: splash, ms: [90, 120, 110, 60, 95, 100, 110, 140, 350],
       reduced: laugh, pose: 'front'
-    }
+    },
+
+    // Catch and wait only use suspended cels. The boot testing a ledge
+    // and the closed umbrella absorbing a fall have distinct ways to sit.
+    { id: 'drag.catch', frames: [tuck, lift, hang], ms: [60, 60, 60], reduced: hang },
+    { id: 'drag.wait', frames: [swayRight, tuck, hang], ms: [60, 60, 60], reduced: hang },
+    {
+      id: 'land.place_ledge', frames: [balance, bend, stand], ms: [70, 55, 58],
+      reduced: sit, pose: 'standing'
+    },
+    { id: 'land.catch_ledge', frames: [catchLedge, crouch], ms: [88, 95], reduced: sit, pose: 'folding' },
+
+    // Right-facing originals. The core mirrors horizontal travel and its
+    // brake once, and holds the last riding posture across window samples.
+    { id: 'ride.left', frames: [brace, leanBack], ms: [75, 105], reduced: stand, pose: 'standing' },
+    { id: 'ride.right', frames: [brace, leanBack], ms: [75, 105], reduced: stand, pose: 'standing' },
+    { id: 'ride.up', frames: [bend, squat], ms: [75, 105], reduced: stand, pose: 'standing' },
+    { id: 'ride.down', frames: [float, steady, float], ms: [115, 70, 105], reduced: stand, pose: 'standing' },
+    { id: 'ride.stop', frames: [stop, steady, stand], ms: [90, 70, 80], reduced: stand, pose: 'standing' },
+    {
+      id: 'drag.swing', frames: [left, center, right, center],
+      ms: [145, 75, 155, 85], reduced: hang
+    },
+
+    // Contact at t=0. Leave 20 ms for the quiet pose at minimum spacing.
+    { id: 'echo.first', frames: [leftBoot, rebound], ms: [85, 75], reduced: stand, pose: 'standing' },
+    { id: 'echo.second', frames: [rightBoot, rebound], ms: [85, 75], reduced: stand, pose: 'standing' },
+    { id: 'echo.third', frames: [tip, rebound], ms: [85, 75], reduced: stand, pose: 'standing' }
   ]
 
   // Coordinates are in unmirrored artwork space. An unbound rectangle
@@ -224,7 +254,20 @@ export function motion(frames) {
     'idle.stretch': 'stretch',
     'chat.greet': 'wave',
     'chat.affection': 'peekaboo',
-    'chat.joke': 'tease'
+    'chat.joke': 'tease',
+    'drag.catch': 'drag.catch',
+    'drag.wait': 'drag.wait',
+    'land.place_ledge': 'land.place_ledge',
+    'land.catch_ledge': 'land.catch_ledge',
+    'ride.left': 'ride.left',
+    'ride.right': 'ride.right',
+    'ride.up': 'ride.up',
+    'ride.down': 'ride.down',
+    'ride.stop': 'ride.stop',
+    'drag.swing': 'drag.swing',
+    'echo.first': 'echo.first',
+    'echo.second': 'echo.second',
+    'echo.third': 'echo.third'
   }
   const manual = [
     { name: '撑伞', clip: 'canopy' },

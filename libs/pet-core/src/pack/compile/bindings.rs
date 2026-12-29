@@ -45,6 +45,9 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         Offer => (Role::Offer, 6000),
         Hit => (Role::Hit, 2000),
         Part => (Role::Show, 3000),
+        RideLeft | RideRight | RideUp | RideDown | RideStop => (Role::Show, 600),
+        DragSwing => (Role::Show, 1200),
+        EchoFirst | EchoSecond | EchoThird => (Role::Show, 180),
         ReunionCalm | ReunionPlay | ChatOpen | ChatGreet | ChatAffection | ChatJoke
         | AnswerCozy | AnswerTidy | AnswerBreeze | AnswerSpark | AnswerLook | AnswerTap
         | AnswerGaze | AnswerRest | AnswerSurprise | AnswerHop | AnswerRoll | AnswerStretch => {
@@ -64,7 +67,7 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         _ => !clip.looping,
     };
     check(
-        loop_ok && clip.duration <= limit,
+        loop_ok && clip.duration <= limit && (event != DragSwing || clip.duration >= 300),
         Error(-6, "incompatible event timing"),
     )?;
     check(
@@ -225,6 +228,10 @@ fn invitation(events: &Events, clips: &[Clip]) -> Result<Option<OfferTiming>> {
 fn validate_dependencies(events: &Events) -> Result<()> {
     let has = |e: Event| events[e as usize].is_some();
     check(has(Front), Error(-5, "missing pose.base"))?;
+    check(
+        has(EchoFirst) == has(EchoSecond) && has(EchoSecond) == has(EchoThird),
+        Error(-6, "incomplete echo"),
+    )?;
     check(
         (!has(InviteTimeout) || has(Offer))
             && (!has(HangDrop) || has(Hang))

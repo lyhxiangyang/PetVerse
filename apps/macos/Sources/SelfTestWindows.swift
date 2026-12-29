@@ -201,7 +201,7 @@ extension SelfTest {
         let turnedAt = clock
         app.trigger(.stand)
         var turn: [UInt32] = []
-        for _ in 0..<8 where engine.frame.tile >= 207 {
+        for _ in 0..<8 where engine.frame.has(PV_FLAG_TRANSITION) {
             if turn.last != app.pet.tile { turn.append(app.pet.tile) }
             try expect(engine.support == baseID && engine.frame.rect == landed, "窗沿转身时改变了落脚点")
             try tick()
@@ -210,7 +210,7 @@ extension SelfTest {
                    abs(clock - turnedAt - 0.167) < 0.0001, "窗沿轮询打断或延迟了转身")
         facts["window_transition_seen"] = turn
         app.trigger(.sit)
-        for _ in 0..<8 where engine.frame.tile >= 207 { try tick() }
+        for _ in 0..<8 where engine.frame.has(PV_FLAG_TRANSITION) { try tick() }
         try expect(engine.support == baseID && app.pet.tile == 95, "窗沿转身后没有坐稳")
         if !native {
             var idleTiles = Set<UInt32>()

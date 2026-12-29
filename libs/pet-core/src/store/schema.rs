@@ -13,7 +13,7 @@ const VERSION: i64 = 3;
 // the schema so a racing LOCAL client cannot claim a new SINGLE database.
 fn application_id(mode: Mode) -> i32 {
     if mode == Mode::Single {
-        i32::from_be_bytes(*b"PV10")
+        i32::from_be_bytes(*b"PV11")
     } else {
         0
     }

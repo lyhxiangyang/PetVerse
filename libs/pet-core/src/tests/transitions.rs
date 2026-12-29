@@ -1,5 +1,5 @@
 //! 用可公开复现的事件、时钟和窗口矩形验证实际显示格。
-use super::motion::{AREA, event, pet, step};
+use super::motion::{AREA, event, original_art, pet, step};
 use crate::{
     PvFrame,
     action::Event,
@@ -92,16 +92,17 @@ fn all_eight_tiles_play_in_both_directions_and_land_turns_in_place() {
             p.drag(f.x, f.y);
             p.release(0.);
             let mut t = 0;
-            for (ms, tile) in [(0, 42), (42, 43), (84, 44), (125, 45), (183, 214)] {
+            for (ms, tile) in [(0, 213), (70, 214), (125, 0), (183, 214)] {
                 let frame = step(&mut p, ms - t);
-                assert_eq!((frame.tile, frame.action), (tile, 8));
+                assert_eq!((frame.tile, frame.action), (tile, 33));
+                assert_eq!(p.display().flags & crate::flags::TRANSITION != 0, ms >= 183);
                 assert_eq!(
                     (frame.x, frame.y, frame.facing_left),
                     (f.x, f.y, left.into())
                 );
                 t = ms;
             }
-            assert_eq!(series(&mut p, 8, &[214, 213, 212, 211], BEATS).tile, 95);
+            assert_eq!(series(&mut p, 33, &[214, 213, 212, 211], BEATS).tile, 95);
             assert_eq!(until_loaf(&mut p).tile, 207);
             assert_eq!(series(&mut p, 16, &[207, 208, 209, 210], BEATS).tile, 103);
             p.gesture(Event::Front);
@@ -110,6 +111,42 @@ fn all_eight_tiles_play_in_both_directions_and_land_turns_in_place() {
             assert_eq!(series(&mut p, 1, &[211, 212, 213, 214], BEATS).tile, 0);
             p.gesture(Event::Front);
             assert_eq!(series(&mut p, 15, &[214, 213, 212, 211], BEATS).tile, 95);
+            assert_eq!(p.support(), LEDGE.id);
+        }
+    }
+}
+
+#[test]
+fn an_unbound_ledge_landing_still_uses_the_complete_original_strip() {
+    for size in [96, 104] {
+        for left in [true, false] {
+            let mut p = original_art(93);
+            p.preferences(Preferences {
+                size,
+                ..p.profile.prefs
+            });
+            p.drag(if left { AREA.end(f64::from(size)) } else { 0. }, 200.);
+            p.release_2d(0., 0.);
+            p.windows(&[LEDGE]);
+            let y = LEDGE.top - foot(f64::from(size));
+            p.drag(440., y);
+            p.release(0.);
+            let mut t = 0;
+            for (ms, tile) in [(0, 42), (42, 43), (84, 44), (125, 45), (183, 214)] {
+                let frame = step(&mut p, ms - t);
+                assert_eq!((frame.tile, frame.action), (tile, 8));
+                assert_eq!(
+                    (frame.x, frame.y, frame.facing_left),
+                    (440., y, left.into())
+                );
+                assert_eq!(event(&p), Event::LandPlaceLedge);
+                assert_eq!(p.display().zone_set, 0);
+                t = ms;
+            }
+            assert_eq!(
+                series(&mut p, 8, &[214, 213, 212, 211], &[42, 42, 41, 42]).tile,
+                95
+            );
             assert_eq!(p.support(), LEDGE.id);
         }
     }

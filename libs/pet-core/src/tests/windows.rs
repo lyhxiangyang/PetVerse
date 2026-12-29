@@ -96,7 +96,7 @@ fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
             remaining -= delta;
             assert_eq!(p.support(), 0);
         }
-        assert_eq!(step(&mut p, 1).action, 8);
+        assert_eq!(step(&mut p, 1).action, 34);
         assert_eq!(event(&p), Event::LandCatchLedge);
         assert_on(&p, 8, 100. + 80. * TOSS_DX_AT_600_MS, top);
     }
@@ -165,7 +165,7 @@ fn a_visible_ledge_must_beat_the_wall_even_inside_one_millisecond() {
             let f = step(&mut p, 1);
             if caught {
                 assert_eq!(event(&p), Event::LandCatchLedge);
-                assert_eq!(f.action, 8);
+                assert_eq!(f.action, 34);
                 assert_on(&p, 20, x + sign * range(0.7002), before.top);
             } else {
                 assert_eq!(event(&p), Event::Climb);

@@ -1,0 +1,105 @@
+// Independent, synthetic --self-test-pack reports. Only the official atlas,
+// manifest and framework lines are read from the repository.
+import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { directory, readQingya } from '../../assets/tests/qingya.mjs';
+import { encode, surface } from '../../assets/tools/png.mjs';
+import { speech } from '../native-pack.mjs';
+import { checkQingyaReport, testQingya } from '../test-qingya.mjs';
+
+const pack = readQingya();
+const times = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
+
+function fixture(mac) {
+  const report = {
+    passed: true, id: '75e07656-3743-44e9-9d76-f0a1153be1d3', default_name: '晴芽',
+    cell: 256, columns: 12, rows: 12, baseline: 250, samples_ms: times,
+    menu: ['击掌', '撑伞', '伞下听雨', '寄晴信', '嫩芽接雨', '伸懒腰', '踩水花'],
+    end_clip: 'stomp', hold_tile: 11, alpha_hit: true, corner_passthrough: true, ledge_error_pt: 0,
+    welcome_text: speech().welcome, greet_reply: speech().replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
+    proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 6,
+  };
+  if (mac) {
+    Object.assign(report, {
+      version: '1.1.0', ledge_error_104_pt: 0, greet_clip: 'wave', can_walk: true, can_run: true,
+      menu_first_clips: ['offer', 'canopy', 'rain', 'post', 'raindrop', 'stretch', 'stomp'],
+    });
+  } else report.speech_queries = 0;
+
+  // Fixed physical cells and absolute deadlines, independent of manifest
+  // traversal. None of the sampled 400 ms sequences reaches the end.
+  function trace(key, clip, first, deadlines) {
+    const offsets = times.map(t => deadlines.findIndex(end => t < end));
+    report[key + '_tiles'] = offsets.map(i => first + i);
+    if (mac || key !== 'reduced') report[key + '_clip'] = clip;
+    if (mac) {
+      report[key + '_clips'] = times.map(() => clip);
+      report[key + '_next_ms'] = times.map((t, i) => key === 'reduced' ? 250 : deadlines[offsets[i]] - t);
+      report[key + '_flipped'] = key !== 'turned_zone';
+    }
+  }
+  trace('menu', 'stomp', 27, [90, 210, 320, 380, 475]);
+  trace('reduced', 'stomp', 35, [1075]);
+  trace('face', 'tease', 84, [390, 670]);
+  trace('zone', 'rain', 105, [220, 380, 740]);
+  if (mac) {
+    trace('turned_zone', 'rain', 105, [220, 380, 740]);
+    trace('opposite', 'pat', 81, [155, 435]);
+  }
+  return report;
+}
+
+for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 晴芽 1.1.0 专项回放保留原菜单、抓取、点区、物理格和时序，拒绝缺项或伪值', () => {
+    const good = fixture(mac);
+    checkQingyaReport(good, mac, pack);
+    for (const [key, expected] of Object.entries(good)) {
+      const reject = value => assert.throws(() => checkQingyaReport({ ...good, [key]: value }, mac, pack),
+        new RegExp('晴芽 ' + key));
+      reject(undefined);
+      if (Array.isArray(expected)) {
+        reject(expected.slice(1));
+        for (const i of expected.keys()) reject(expected.with(i, null));
+      } else {
+        reject(typeof expected === 'boolean' ? Number(expected) : typeof expected === 'string' ? 'wrong' : -1);
+      }
+    }
+    assert.throws(() => checkQingyaReport({ ...good, rows: 11 }, mac, pack), /晴芽 rows/);
+    if (mac) assert.throws(() => checkQingyaReport({ ...good, version: '1.0.0' }, mac, pack), /晴芽 version/);
+  });
+}
+
+test('晴芽执行入口只向临时目录发送外包回放，拒绝角落不透明或空白的图', () => {
+  const image = surface(96, 96);
+  for (let y = 24; y < 72; ++y) {
+    image.data.fill(255, 4 * (96 * y + 24), 4 * (96 * y + 72));
+  }
+  const valid = encode(image);
+  image.data[3] = 255;
+  const opaqueCorner = encode(image);
+  const run = face => {
+    let output;
+    try {
+      testQingya('synthetic-host', (exe, args, options) => {
+        output = options.cwd;
+        assert.equal(exe, 'synthetic-host');
+        assert.deepEqual(args, ['--self-test-pack', directory, output]);
+        assert.equal(options.timeout, 90_000);
+        assert.equal(options.windowsHide, true);
+        assert.equal(options.env.PV_PACK_TRACE, '1');
+        writeFileSync(join(output, 'report.json'), JSON.stringify(fixture(process.platform === 'darwin')));
+        writeFileSync(join(output, 'menu.png'), valid);
+        writeFileSync(join(output, 'face.png'), face);
+        return { status: 0 };
+      });
+    } finally {
+      assert.ok(output && !existsSync(output), 'cleaned temporary output');
+    }
+  };
+  run(valid);
+  for (const bad of [opaqueCorner, encode(surface(96, 96)), encode(surface(95, 96))]) {
+    assert.throws(() => run(bad), /face\.png/);
+  }
+});
