@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     const size_t len = fread(data, 1, sizeof data, stdin);
     PvPackInfo info;
     PvPack *pack = NULL;
-    PvIdentity id;
+    PvIdentity id = {0};
     assert(argc == 3 && !ferror(stdin) && len <= PV_PACK_MAX_JSON);
     assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
     assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_echo_api_version() == PV_ECHO_API_VERSION);
@@ -138,7 +138,9 @@ int main(int argc, char **argv) {
     pv_pack_close(pack);
     pv_bounds(ctx, 0, 0, 1100, 720);
     assert(!pv_life_sync(ctx, 1735689600000LL, 480, 0));
-    assert(!pv_adopt(ctx, "") && !pv_identity(ctx, &id));
+    assert(!pv_adopt(ctx, ""));
+    assert(!pv_identity(ctx, &id));
+    assert(id.epoch != 0);
     epoch = id.epoch;
     assert(!pv_command(ctx, epoch, PV_CMD_RECOVER));
     const uint32_t size = (uint32_t)atoi(argv[1]);
