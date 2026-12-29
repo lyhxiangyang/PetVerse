@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { decode, tile } from '../assets/tools/png.mjs';
+import { checkBuiltinEvents } from './builtin-events.mjs';
+import { bindings, fields, qingyaId, read, starId } from './native-pack.mjs';
+
+export function checkRoam(actual) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a roam object');
+  const required = {
+    api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    flight: true, hop: true, stay: true, depart: true, fallback: true,
+    stale: true, blocked: true, privacy: true, edges: true, answers: true,
+  };
+  fields(actual, required, 'roam.');
+  assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected roam data');
+}
+
+// Average premultiplied RGBA over relative areas. This preserves the full
+// silhouette, including intentional wall/ceiling contact, across native DPI
+// settings. Unseen RGB outside the sprite contributes nothing.
+const side = 32;
+function thumbnail({ data, width }, mirror = false) {
+  const pixels = new Uint8Array(side * side * 4);
+  const edge = i => Math.round(i * width / side);
+  for (let y = 0; y < side; ++y) {
+    for (let x = 0; x < side; ++x) {
+      const left = edge(x), right = edge(x + 1), top = edge(y), bottom = edge(y + 1);
+      const n = (right - left) * (bottom - top);
+      let red = 0, green = 0, blue = 0, alpha = 0;
+      for (let row = top; row < bottom; ++row) {
+        for (let col = left; col < right; ++col) {
+          const src = 4 * (row * width + col), a = data[src + 3];
+          red += data[src] * a;
+          green += data[src + 1] * a;
+          blue += data[src + 2] * a;
+          alpha += a;
+        }
+      }
+      const dst = 4 * (y * side + (mirror ? side - 1 - x : x));
+      pixels[dst] = Math.round(red / (255 * n));
+      pixels[dst + 1] = Math.round(green / (255 * n));
+      pixels[dst + 2] = Math.round(blue / (255 * n));
+      pixels[dst + 3] = Math.round(alpha / n);
+    }
+  }
+  return pixels;
+}
+
+function distance(actual, source, limit) {
+  let alpha = 0, silhouette = 0, color = 0;
+  for (let i = 0; i < source.length; i += 4) {
+    alpha += source[i + 3];
+    silhouette += Math.abs(actual[i + 3] - source[i + 3]);
+    for (let c = 0; c < 3; ++c) color += Math.abs(actual[i + c] - source[i + c]);
+    if (silhouette + color > limit) return Infinity;
+  }
+  // Allow interpolation and subpixel rounding. Do not count transparent
+  // margins as matches, especially on narrow climbing sprites.
+  return alpha > 0 && silhouette <= 0.06 * alpha && color <= 3 * 0.075 * alpha ? silhouette + color : Infinity;
+}
+
+// Some still poses are close enough to an idle frame to pass both tolerances.
+// The closest matching cell must actually belong to the recorded phase.
+function matches(image, cells, allowed) {
+  const actual = thumbnail(image), mirrored = thumbnail(image, true);
+  const error = (source, limit) => Math.min(distance(actual, source, limit), distance(mirrored, source, limit));
+  let best = Infinity;
+  for (const i of allowed) best = Math.min(best, error(cells[i], best));
+  return Number.isFinite(best) && cells.every((cell, i) => allowed.has(i) || error(cell, best) > best);
+}
+
+// Cache the small reference views, never the submitted evidence. The
+// preview verifier runs outside the checkout and must not use candidate art.
+const references = new Map();
+function reference(pack) {
+  if (references.has(pack)) return references.get(pack);
+  const directory = join(import.meta.dirname, '../assets', pack);
+  const m = read(join(directory, 'manifest.json'));
+  assert.equal(m.packId, pack === 'starmoon' ? starId : qingyaId, pack + ' identity');
+  checkBuiltinEvents(m);
+  const { event, autonomy } = bindings(m);
+  const bytes = readFileSync(join(directory, 'atlas.png'));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), m.sha256['atlas.png'], pack + ' digest');
+  const atlas = decode(bytes);
+  assert.deepEqual([atlas.width, atlas.height], [m.cell * m.columns, m.cell * m.rows], pack + ' atlas');
+  const cells = Array.from({ length: m.columns * m.rows }, (_, i) => thumbnail(tile(atlas, i, m.cell)));
+  const physical = actions => new Set(actions.flatMap(a => a.frames).map(i => m.cellMap?.[i] ?? i));
+  const phases = {
+    rise: physical([event('roam.fly.up')]), climb: physical([event('edge.climb')]),
+    hang: physical([event('edge.hang')]), rest: physical(autonomy),
+  };
+  const result = { cells, phases };
+  references.set(pack, result);
+  return result;
+}
+
+export function checkRoamImages(directory) {
+  assert.ok(lstatSync(directory).isDirectory(), 'expected a roam directory without a link');
+  const files = new Set(readdirSync(directory));
+  for (const [prefix, pack] of [['star', 'starmoon'], ['qingya', 'qingya']]) {
+    const { cells, phases } = reference(pack);
+    for (const [phase, expected] of Object.entries(phases)) {
+      const name = prefix + '-' + phase + '.png', file = join(directory, name);
+      const stat = files.delete(name) && lstatSync(file);
+      assert.ok(stat && stat.isFile(), name + ': missing regular roam image');
+      assert.ok(stat.size <= 8 * 1024 * 1024, name + ': oversized roam image');
+      let image;
+      try {
+        image = decode(readFileSync(file), false, (w, h) => {
+          assert.ok(w === h && w >= 96, 'expected a complete roam cell at least 96px wide');
+        });
+      } catch (error) {
+        throw new Error(name + ': ' + error.message, { cause: error });
+      }
+      assert.ok(matches(image, cells, expected),
+        name + ': expected visible artwork from the corresponding roam phase');
+    }
+  }
+  assert.equal(files.size, 0, 'unexpected roam files');
+}

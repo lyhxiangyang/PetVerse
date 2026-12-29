@@ -5,7 +5,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bindings, checkBuiltinPlay, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
+import { checkBuiltinEvents } from './builtin-events.mjs';
+import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 import { testQingya } from './test-qingya.mjs';
 
@@ -35,6 +36,25 @@ function extend(original) {
   return m;
 }
 
+// A new author can keep the same touch art and menu while providing only
+// short hops, two play variants and no answer to the star invitations.
+function variants(original) {
+  const m = structuredClone(original);
+  m.packId = '4c007f98-3612-45ea-82be-2f8e270a72c8';
+  m.displayName = m.defaultName = '小跳';
+  for (const phase of ['ready', 'up', 'down']) {
+    delete m.events['roam.fly.' + phase];
+    const key = 'roam.hop.' + phase;
+    const action = m.actions.find(a => a.id === m.events[key]);
+    action.id = m.events[key] = 'spring.' + phase;
+  }
+  delete m.events['answer.spark'];
+  m.actions.push(structuredClone(wave));
+  m.actions.reverse();
+  m.events['idle.play'] = [m.events['idle.play'], wave.id];
+  return m;
+}
+
 // A different identity and a single pose, without any chat, touch or answer
 // bindings. Point directly at the same physical cell without a logical map.
 function minimal(m) {
@@ -55,6 +75,16 @@ function invalidPacks(m, original) {
   delete partialEcho.events['echo.third'];
   const shortSwing = structuredClone(original);
   shortSwing.actions.find(a => a.id === 'drag.swing').ms = [75, 40, 65, 119]; // 299 ms
+  const binding = (key, value) => {
+    const events = { ...original.events };
+    if (value === undefined) delete events[key];
+    else events[key] = value;
+    return { ...original, events };
+  };
+  const change = (key, options) => ({
+    ...original, actions: original.actions.map(a => a.id === original.events[key] ? { ...a, ...options } : a),
+  });
+  const ready = bindings(original).event('roam.fly.ready');
   return {
     welcome: { ...m, welcome: '替换欢迎' },
     style: { ...m, welcomeBubble: 'night' },
@@ -67,17 +97,31 @@ function invalidPacks(m, original) {
     instance: { ...m, instance_id: starId },
     hash: { ...m, sha256: { ...m.sha256, 'atlas.png': '0'.repeat(64) } },
     schema4: { ...m, schema: 4 },
+    schema5: { ...m, schema: 5 },
     partialEcho, shortSwing,
+    partialFly: binding('roam.fly.down'),
+    partialHop: binding('roam.hop.up'),
+    badReady: change('roam.fly.ready', { ms: ready.ms.with(0, ready.ms[0] - 1) }),
+    finiteUp: change('roam.hop.up', { loop: false }),
+    loopingDown: change('roam.fly.down', { loop: true }),
+    longDown: change('roam.hop.down', { ms: [40, 1961] }),
+    badReference: binding('roam.fly.up', 'missing'),
+    duplicateIdle: binding('idle.look', ['idle.look', 'h.starplay']),
+    idleObject: binding('idle.look', [{ reaction: 'love' }]),
+    hiddenMotion: { ...original, defaults: { 'idle.look': 'land' } },
   };
 }
 
 export function starCases() {
   const original = read(join(source, 'manifest.json'));
   assert.equal(original.packId, starId);
-  checkBuiltinPlay(original);
+  checkBuiltinEvents(original);
   assert.equal(bindings(original).manual.length, 6);
   const single = minimal(original);
-  return { valid: { original, wave: extend(original), minimal: single }, invalid: invalidPacks(single, original) };
+  return {
+    valid: { original, wave: extend(original), minimal: single, variants: variants(original) },
+    invalid: invalidPacks(single, original),
+  };
 }
 
 // Also usable on unchanged native replay reports supplied for independent review.
@@ -92,7 +136,7 @@ export function checkStarReport(stage, report) {
   }
   const { event, manual } = bindings(m);
   const sneeze = event('touch.part.face'), action = manual.at(-1);
-  const original = stage === 'original';
+  const original = stage !== 'wave';
   assert.equal(sneeze.id, 'h.sneeze');
   assert.equal(action.id, original ? sneeze.id : wave.id);
   const menuTiles = tiles(action, m.cellMap);
@@ -160,6 +204,6 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
-    '原包、扩展与单帧包共用框架欢迎和问候，拒绝旧格式、缺拍、过短摇摆、注入及错配图集，程序与图片摘要不变。');
+    '原包、扩展、单帧与变体包共用框架问候，拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入及错配图集。');
   console.log(testQingya(resolve(process.argv[2])));
 }

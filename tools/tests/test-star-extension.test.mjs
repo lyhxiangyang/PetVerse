@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
+import { bindings } from '../native-pack.mjs';
 import { checkStarReport, starCases, testStarExtension } from '../test-star-extension.mjs';
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -15,7 +16,7 @@ const pat = [206, 18, 18, 18, 18, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21];
 const wave = [134, 134, 134, 134, 134, 136, 136, 136, 137, 138, 138, 139, 139, 139, 139];
 const menu = ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷嚏'];
 const common = {
-  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 20, baseline: 250,
+  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 21, baseline: 250,
   welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
   alpha_hit: true, corner_passthrough: true, samples_ms: samples, ledge_error_pt: 0,
   proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 1,
@@ -34,15 +35,16 @@ const reports = {
     menu_clip: '', reduced_tiles: [], hold_tile: 94,
   },
 };
+reports.variants = { ...reports.original, id: '4c007f98-3612-45ea-82be-2f8e270a72c8', default_name: '小跳' };
 
 test('星月只追加片段、部位、事件绑定和表演，不更换身份、素材、话术或时钟', () => {
   const { valid } = starCases();
   assert.deepEqual(valid.original, star);
-  assert.equal(star.schema, 5);
-  assert.equal(star.version, '0.10.0');
-  assert.equal(star.actions.length, 43);
+  assert.equal(star.schema, 6);
+  assert.equal(star.version, '0.11.0');
+  assert.equal(star.actions.length, 70);
   const extended = structuredClone(valid.wave);
-  assert.equal(extended.actions.length, 44);
+  assert.equal(extended.actions.length, 71);
   const action = extended.actions.pop();
   assert.equal(action.id, 'h.wave');
   assert.equal(action.reduced, 140);
@@ -57,7 +59,23 @@ test('星月只追加片段、部位、事件绑定和表演，不更换身份�
   assert.deepEqual(valid.minimal.sha256, star.sha256);
 });
 
-test('三份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
+test('改名换序的作者包只绑定短跳，两个玩耍变体保持顺序，移除拨星应答', () => {
+  const { valid: { variants } } = starCases();
+  const { event, autonomy } = bindings(variants);
+  assert.notEqual(variants.packId, star.packId);
+  assert.deepEqual(variants.sha256, star.sha256);
+  assert.equal(variants.actions[0].id, 'h.wave');
+  assert.equal(event('idle.play').id, 'h.starplay');
+  assert.deepEqual(autonomy.map(a => a.id), ['idle.look', 'h.starplay', 'h.wave', 'idle.rest', 'h.pounce',
+    'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze']);
+  for (const phase of ['ready', 'up', 'down']) {
+    assert.equal(event('roam.hop.' + phase).id, 'spring.' + phase);
+    assert.throws(() => event('roam.fly.' + phase), /missing event/);
+  }
+  assert.throws(() => event('answer.spark'), /missing event/);
+});
+
+test('四份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
   for (const [stage, report] of Object.entries(reports)) {
     checkStarReport(stage, report);
     const reject = (key, wrong) => assert.throws(() => checkStarReport(stage, { ...report, [key]: wrong }),
@@ -66,7 +84,7 @@ test('三份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照�
     for (const [key, wrong] of Object.entries({
       id: 'H.starmoon', welcome_text: '替换欢迎', greet_reply: '替换问候', welcome_bubble: 3, greet_bubble: 4,
       proactive_available: true, proactive_options: 1, proactive_wake: 1, examples_drawn: false,
-      menu: stage === 'original' ? reports.wave.menu : menu, ledge_error_pt: '0',
+      menu: report.menu === menu ? reports.wave.menu : menu, ledge_error_pt: '0',
     })) reject(key, wrong);
     for (const key of ['samples_ms', 'menu_tiles', 'face_tiles', 'zone_tiles', 'reduced_tiles']) {
       const values = report[key];
@@ -112,7 +130,12 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
   const changes = {
     welcome: 'welcome', style: 'welcomeBubble', replies: 'replies', proactive: 'proactive',
     permissions: 'permissions', autonomy: 'autonomy', reward: 'actions', temperament: 'temperament',
-    instance: 'instance_id', hash: 'sha256', schema4: 'schema',
+    instance: 'instance_id', hash: 'sha256', schema4: 'schema', schema5: 'schema',
+  };
+  const mutations = {
+    partialFly: 'events', partialHop: 'events', badReady: 'actions', finiteUp: 'actions',
+    loopingDown: 'actions', longDown: 'actions', badReference: 'events', duplicateIdle: 'events',
+    idleObject: 'events', hiddenMotion: 'defaults',
   };
   const runs = [];
   let minimal;
@@ -127,6 +150,12 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
       assert.deepEqual(m, { ...minimal, [key]: m[key] });
     }
     if (stage === 'schema4') assert.equal(m.schema, 4);
+    if (stage === 'schema5') assert.equal(m.schema, 5);
+    if (stage in mutations) {
+      const key = mutations[stage];
+      assert.deepEqual(m, { ...star, [key]: m[key] });
+      assert.throws(() => bindings(m), stage);
+    }
     if (stage === 'partialEcho') {
       const expected = structuredClone(star);
       delete expected.events['echo.third'];
@@ -139,11 +168,12 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
       assert.deepEqual(m, star);
     }
   });
-  assert.deepEqual(runs, ['original', 'wave', 'minimal', ...Object.keys(changes), 'partialEcho', 'shortSwing']);
+  assert.deepEqual(runs, ['original', 'wave', 'minimal', 'variants', ...Object.keys(changes),
+    'partialEcho', 'shortSwing', ...Object.keys(mutations)]);
 });
 
 test('坏包必须明确拒绝，成功、崩溃、超时或仍产报告都不通过', t => {
-  for (const invalid of ['schema4', 'partialEcho', 'shortSwing']) {
+  for (const invalid of ['schema4', 'schema5', 'partialEcho', 'shortSwing', 'partialFly', 'longDown', 'duplicateIdle']) {
     assert.throws(() => fakeHost(t, ({ stage }) => stage === invalid && { status: 0 }),
       new RegExp(invalid + ' --self-test-pack'));
   }

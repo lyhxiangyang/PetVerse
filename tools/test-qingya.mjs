@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { readRegular } from '../assets/tools/pack-info.mjs';
 import { alpha, directory, ends, physical, readQingya, touch } from '../assets/tests/qingya.mjs';
-import { checkBuiltinPlay, checkPreview, fields, samples, speech } from './native-pack.mjs';
+import { checkBuiltinEvents } from './builtin-events.mjs';
+import { checkPreview, fields, samples, speech } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
 // A join covers the opening beats without delaying the underlying action clock.
@@ -57,7 +58,7 @@ function replay({ m, event }, action, pat, manual, reduced) {
 
 export function checkQingyaReport(report, mac, pack = readQingya()) {
   const { m, atlas, event, manual } = pack;
-  checkBuiltinPlay(m);
+  checkBuiltinEvents(m);
   checkPreview(report, m, '晴芽 ');
   const base = event('pose.base'), last = manual.at(-1);
   const first = tile(atlas, physical(m, base.frames[0]), m.cell);

@@ -12,8 +12,10 @@ const stages = new Set(`
   passive adoption confirm wake ledge report cleanup returned
 `.trim().split(/\s+/).map(name => `PV_PACK ${name}`));
 
-const runs = new Set(['original', 'wave', 'minimal', 'welcome', 'style', 'replies', 'proactive',
-  'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash', 'schema4', 'partialEcho', 'shortSwing', 'qingya']);
+const runs = new Set(['original', 'wave', 'minimal', 'variants', 'welcome', 'style', 'replies', 'proactive',
+  'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash', 'schema4', 'schema5', 'partialEcho',
+  'shortSwing', 'partialFly', 'partialHop', 'badReady', 'finiteUp', 'loopingDown', 'longDown', 'badReference',
+  'duplicateIdle', 'idleObject', 'hiddenMotion', 'qingya']);
 
 export function checkPackExit(result, stage, out, started, expected = 0) {
   if (!result.error && !result.signal && result.status === expected) return;

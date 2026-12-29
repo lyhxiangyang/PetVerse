@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, globSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
-import { bindings, checkBuiltinPlay, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
+import { checkBuiltinEvents } from './builtin-events.mjs';
+import { bindings, checkPreview, duration, fields, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
+import { checkRoam, checkRoamImages } from './roam-report.mjs';
+export { checkRoam, checkRoamImages };
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
@@ -49,7 +53,7 @@ function pack(file) {
 
 function starmoon() {
   const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
-  checkBuiltinPlay(m);
+  checkBuiltinEvents(m);
   fields(m, {
     packId: starId, displayName: '星月龙猫', defaultName: '星月',
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
@@ -78,21 +82,21 @@ function starmoon() {
   const extra = [
     ['drag.catch', 'catch.tuck', [32, 30, 28], [50, 60, 50], 28],
     ['drag.wait', 'held.flap', [186, 187, 188], [55, 65, 60], 187],
-    ['throw.up', 'launch', [34, 36, 39, 33], [44, 42, 42, 42], 34],
+    ['throw.up', 'launch', [34, 36], [32, 32], 34],
     ['land.hard', 'land.deep', [43, 44, 45], [89, 40, 54], 46],
     ['land.soft', 'land.light', [44, 45], [75, 108], 46],
-    ['ledge.lost', 'slip', [190, 192, 34], [60, 60, 47], 190],
+    ['ledge.lost', 'slip', [190, 192], [40, 40], 190],
   ];
-  assert.equal(codes.length, 26 + extra.length + 11);
+  assert.equal(codes.length, 26 + extra.length + 11 + 27);
   for (const [i, [key, id, frames, ms, reduced]] of extra.entries()) {
     assert.equal(code(event(key)), 27 + i, key);
     fields(event(key), { id, frames, ms, reduced, loop: false }, key + '.');
   }
-  // Place reuses 213 and 214. These two also remain required in the
-  // independently observed transition path, not just the action inventory.
-  assert.deepEqual(actionFrames, [...range(0, 207), ...range(213, 226)]);
+  // Ready reuses 211–214 and place reuses 213–214. The complete
+  // transition path must still be observed independently.
+  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 232)]);
   assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
-  assert.deepEqual(used, range(0, 220));
+  assert.deepEqual(used, range(0, 226));
   const expected = range(0, used.length);
   expected.splice(46, 0, 0);
   for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
@@ -133,7 +137,8 @@ function validText(value) {
 
 // Framework speech carries event semantics only. Check the actual performance
 // separately against the full release pack, never against the host's totals.
-export function proactiveLines(framework, event) {
+export function proactiveLines(framework, event, packId = starId) {
+  assert.ok(packId === starId || packId === qingyaId, 'expected a built-in pack');
   const library = framework.proactive;
   assert.ok(Array.isArray(library?.lines) && library.lines.length === 36, 'framework proactive.lines');
   assert.deepEqual(Object.keys(library), ['lines'], 'framework proactive fields');
@@ -146,10 +151,14 @@ export function proactiveLines(framework, event) {
     B25: 'surprise', B26: 'spark', B27: 'breeze', B28: 'hop', B29: 'roll',
     B30: 'tidy', B35: 'stretch',
   };
-  const clips = {
+  const clips = packId === starId ? {
     cozy: 'touch.pat', tidy: 'idle.wash', breeze: 'h.flutter', spark: 'h.starplay', look: 'idle.look',
     tap: 'touch.swat', gaze: 'touch.hover', rest: 'idle.rest', surprise: 'h.sneeze', hop: 'h.pounce',
     roll: 'play.roll', stretch: 'idle.yawn',
+  } : {
+    cozy: 'answer.cozy', tidy: 'idle.tidy', breeze: 'answer.breeze', spark: 'answer.spark', look: 'answer.look',
+    tap: 'answer.tap', gaze: 'answer.gaze', rest: 'answer.rest', surprise: 'idle.surprise', hop: 'answer.hop',
+    roll: 'idle.roll', stretch: 'stretch',
   };
   const texts = new Set();
   for (const n of range(1, 37)) {
@@ -181,12 +190,15 @@ export function proactiveLines(framework, event) {
     texts.add(invite.reply);
     const action = event(invite.event);
     assert.equal(action.id, clips[answer], id + ' answer binding');
-    assert.equal(action.loop, false, id + ' non-looping clip');
-    const duration = action.ms ? action.ms.reduce((sum, t) => sum + t, 0) :
-      Math.ceil(action.frames.length * 1000 / action.fps);
-    assert.ok(duration > 0 && duration <= 2000, id + ' clip duration');
+    assert.equal(packId === qingyaId && action.loop === undefined ? false : action.loop,
+      false, id + ' non-looping clip');
+    assert.ok(duration(action) <= 2000, id + ' clip duration');
   }
   assert.equal(texts.size, 52, 'expected 36 distinct sentences and 16 distinct responses');
+  // The two packs share all original lines, buttons and replies verbatim.
+  const copy = lines.map(({ id, text, invite }) => [id, text, invite?.accept, invite?.later, invite?.reply]);
+  assert.equal(createHash('sha256').update(JSON.stringify(copy)).digest('hex'),
+    'eb4581f41228fe23a63ccb1ae00a06b6d9315aa48ea338fc20c0351283ff8b77', 'framework speech changed');
   return lines;
 }
 
@@ -298,7 +310,7 @@ function checkPreviews(directory, names, compare = false) {
 function checkCompanions(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a companions object');
   const required = {
-    schema: 5, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
+    schema: 6, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
     state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
     framework_speech: true,
   };
@@ -309,13 +321,14 @@ function checkCompanions(actual) {
 // SINGLE is the normal app route. LOCAL's independent menu_switch test is still required.
 function checkAdoption(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected an adoption object');
-  const { m: qingya, used } = pack('assets/qingya/manifest.json');
-  checkBuiltinPlay(qingya);
+  const { m: qingya, used, event } = pack('assets/qingya/manifest.json');
+  checkBuiltinEvents(qingya);
   fields(qingya, {
-    packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', displayName: '晴芽', defaultName: '晴芽',
+    packId: qingyaId, displayName: '晴芽', defaultName: '晴芽', cellMap: undefined,
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   }, 'qingya.');
-  assert.deepEqual(used, range(0, 135), 'qingya used tiles');
+  assert.deepEqual(used, range(0, 175), 'qingya used tiles');
+  proactiveLines(speech(), event, qingya.packId);
   const required = {
     mode: 3, packs: [starId, qingya.packId],
     initial_empty: true, cancel_clean: true, can_repick: true, keyboard: true,
@@ -329,7 +342,7 @@ function checkAdoption(actual) {
 export function checkPlay(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a play object');
   const required = {
-    api: 1, events: 82, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     ride: true, brake: true, catch: true, place: true, swing: true, release: true,
     echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
   };
@@ -583,6 +596,7 @@ export function checkDefault(file, mac) {
   checkCompanions(r.companions);
   checkAdoption(r.adoption);
   checkPlay(r.play);
+  checkRoam(r.roam);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -625,6 +639,7 @@ export function checkDefault(file, mac) {
   checkProactiveImages(join(directory, 'proactive'), mac, s.proactive, manual);
   checkAdoptionImages(join(directory, 'adoption'));
   checkPlayImages(join(directory, 'play'));
+  checkRoamImages(join(directory, 'roam'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');
@@ -718,9 +733,14 @@ export function checkGrid(stage, mac, directory = join('dist/pack-test', stage))
       turned_zone_flipped: !r.zone_flipped, opposite_clip: 'tap', turned_zone_clip: zone.id,
     });
     assert.equal(typeof r.zone_flipped, 'boolean');
-    assert.ok(Array.isArray(r.autonomous_starts) && r.autonomous_starts.length === 2);
+    // The first two draws may repeat. Retain the original 25 s count and
+    // require the third draw from that same uninterrupted preview.
+    const starts = r.autonomous_starts, coverage = r.autonomous_coverage;
+    assert.ok(Array.isArray(starts) && starts.length === 2, 'autonomous_starts');
+    assert.ok(Array.isArray(coverage) && coverage.length === 3, 'autonomous_coverage');
+    assert.deepEqual(coverage.slice(0, 2), starts, 'autonomous_coverage prefix');
     assert.deepEqual(grid.autonomy.map(a => a.id), expanded ? ['tap', 'flash'] : ['tap']);
-    assert.deepEqual(new Set(r.autonomous_starts), new Set(grid.autonomy.map(a => a.id)));
+    assert.deepEqual(new Set(coverage), new Set(grid.autonomy.map(a => a.id)), 'autonomous_coverage clips');
     probes.turned_zone = zone;
     probes.opposite = pat;
   } else {

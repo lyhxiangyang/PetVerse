@@ -1,9 +1,9 @@
-# PetVerse 0.11.0 构建 13 双端原生自测证据
+# PetVerse 0.12.0 构建 14 双端原生自测证据
 
 在项目根目录使用项目指定版本的 Node。所有回放只使用隐藏的测试面板、自有窗口的离屏实绘、合成输入与临时档案。禁止截取桌面。报告和图像不得包含个人档案、领养实例编号、路径或原始输入。
 
 - `npm run test:tools` 运行 Node 工具测试，`python3 -B -m unittest discover -s tools/tests -v` 验证双包六件、许可与里程碑防护。均使用独立临时目录或模拟调用，不启动应用。
-- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.10.0（12）与备份 0.9.0（11），不启动旧程序。验证旧库、新库的合成文件和修改时间均未变化。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。验图失败、工具缺失或超时均须中止。
+- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.11.0（13）与备份 0.10.0（12），不启动旧程序。验证旧库、新库的合成文件和修改时间均未变化。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。验图失败、工具缺失或超时均须中止。
 - `node tools/test-star-extension.mjs <PetVerse 可执行文件>` 使用本次构建的测试程序，每次只调用 `--self-test-pack DIR OUT`。原生测试脚本已接入此项。
 - `node tools/check-native-report.mjs` 只读本次平台回放。先核对 `dist/pack-test/a` 与 `dist/pack-test/b`，再核对 macOS 的 `dist/mac-selftest/results.json` 或 Windows 唯一的 `dist/windows-test/*/report.json`。Windows 同目录的 `results.json` 必须与 `report.json` 逐字节相同，根目录仍为 33 张 PNG。上述合成测试不能代替原生回放。
 
@@ -13,7 +13,7 @@
 
 | 字段 | 要求 |
 | --- | --- |
-| `api`、`events` | Echo API 1，82 个事件。宿主另须核对 ABI 2、Pack API 3、Life 1、Proactive 2 与全部 45 个入口 |
+| `api`、`events` | Echo API 1，88 个事件。宿主另须核对 ABI 2、Pack API 4、Life 1、Proactive 2 与全部 46 个入口 |
 | `sizes`、`packs` | 有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
 | `ride`、`brake` | 同窗平移、转向、按真实运动镜像、停稳收势与失撑抢占 |
 | `catch`、`place`、`swing`、`release` | 空中接住、轻放与下降接窗、同次提起最多摇摆一次、释放速度与轨迹对照 |
@@ -23,14 +23,34 @@
 
 独立复核可从 `tools/check-native-report.mjs` 导入 `checkPlay(report.play)` 和 `checkPlayImages(directory)`，后者传入 `play/` 目录。专项证据只覆盖这些字段与图片，不能证明完整主报告、焦点、读屏或真机输入通过。
 
+## 自主上窗、停留与返程
+
+主报告另须包含顶层对象 `roam`，只允许下表中的 14 个字段。十项结果各自要求布尔真值，不能用数字、字符串或空对象替代。两包两档按真实回放断言写入。
+
+| 字段 | 要求 |
+| --- | --- |
+| `api`、`events` | 数字 1、88 |
+| `sizes`、`packs` | 有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
+| `flight`、`hop` | 普通窗自主升空、近低窗自主短跳 |
+| `stay`、`depart` | 接窗停留、原地活动与安全返程 |
+| `fallback`、`stale` | 目标失效安全下落，过期样本不得支持旧目标着陆 |
+| `blocked`、`privacy` | 保护与打断、预览实窗隔离 |
+| `edges`、`answers` | 左右攀爬、顶边悬挂与确认邀请后的应答动作 |
+
+主报告校验和预览守卫共用 `checkRoamImages(directory)`。传入的 `roam/` 目录只收八张普通 PNG，不收链接。每位角色按 `star-` 或 `qingya-` 前缀分别提交 `rise.png`（自主上升）、`climb.png`（抓墙攀爬）、`hang.png`（挂顶）和 `rest.png`（上窗落稳后的原地自主活动）。以完整透明方格实绘，边长至少 96 像素，支持高分屏和水平镜像。单图上限 8 MiB，使用项目 PNG 解码器验证尺寸、格式、CRC 和完整数据。
+
+校验器按对应角色和动作，将实绘与正式图集的可选原格逐张比对。以 32 × 32 个区域平均预乘 RGBA，按原格的透明度总和归一化，轮廓绝对误差不超过 6%，三色通道平均绝对误差不超过 7.5%。在符合两项误差上限的原格中，当前动作和其镜像的最小绝对误差总和必须严格小于任一其他原格。替换角色、错用动作、留白、只改透明像素均不能作为正确画面。图像比对只能确认画面相符，实际触发、时刻和持续时间仍由原生回放与独立的逐码取证确认。合成裁片仅供校验器测试。
+
+内置包的 88 个直接绑定由 `tools/builtin-events.mjs` 逐项对照 1 起动作号。四部位按参数、菜单按项目顺序核对。作者包仍可只声明基础姿态。自主飞行和短跳分别要求三段直绑，准备非循环恰 620 毫秒，上升循环，下降非循环且至多 2000 毫秒。仅 `events` 的九个 `idle.*` 可用片段字符串数组。按事件码再按作者顺序展开，同一意图最多八段，四种玩耍共用上限。被遮蔽的默认绑定仍须校验角色和引用，仅可达自主片段参与去重。
+
 ## 正式领养
 
-两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.11.0。两个角色包沿用各自独立的版本号。
+两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.12.0。两个角色包沿用各自独立的版本号。
 
 | 字段 | 取值与实测要求 |
 | --- | --- |
 | `mode` | 数字 3，对应正式单伙伴模式 `PV_OPEN_SINGLE` |
-| `packs` | 两个字符串组成的有序数组。第一项为星月 0.10.0 的 `fb6c7cf4-b606-4283-8bf0-b0661dcdba05`，第二项为晴芽 1.1.0 的 `75e07656-3743-44e9-9d76-f0a1153be1d3` |
+| `packs` | 两个字符串组成的有序数组。第一项为星月 0.11.0 的 `fb6c7cf4-b606-4283-8bf0-b0661dcdba05`，第二项为晴芽 1.2.0 的 `75e07656-3743-44e9-9d76-f0a1153be1d3` |
 | `initial_empty`、`cancel_clean`、`can_repick`、`keyboard` | 空档初始未选，取消不领养，确认前可改选，未选时回车无效 |
 | `default_names`、`custom_names`、`reopened`、`preferences` | 两位伙伴分库验证默认名与自定义名。同版重启直接恢复原包、实例、昵称和偏好，核对 96 / 104 两档大小及主动交流默认关闭和授权开关 |
 | `single_only`、`wrong_pack_rejected`、`preview_isolated`、`silent_start` | 正式菜单、直接命令和核心均禁止二领与切换，拒绝调包和错包重开，同素材外部预览隔离，全屏或锁定时安静等待 |
@@ -47,20 +67,20 @@
 
 | 字段 | 实测要求 |
 | --- | --- |
-| `schema`、`store_version` | 数字 5、3。SINGLE 使用 PV11 的 `profiles-0.11.sqlite3`，与 PV10、LOCAL 隔离 |
+| `schema`、`store_version` | 数字 6、4。SINGLE 使用 PV12 的 `profiles-0.12.sqlite3`，与 PV11、LOCAL 隔离 |
 | `distinct_instances`、`same_pack`、`reopened_active` | 两个独立且稳定的领养身份，重开恢复当前伙伴，均为布尔真 |
 | `state_isolated`、`stale_input_rejected`、`preview_isolated` | 个人状态隔离、拒绝旧输入、临时预览隔离，均为布尔真 |
 | `menu_switch`、`framework_speech` | 通过真实菜单切换，实显取自框架，均为布尔真 |
 
 `companions/identity.png`、`companions/new.png`、`companions/effects/heart.png`、`companions/effects/spark.png` 必须齐全、有可见内容且能相互区分。身份图只用明确标注的模拟身份。
 
-Windows 的 `abi` 为数字 2。两端都使用全新的 v3 测试库，拒绝旧的 `upgraded` 字段。最后一步要求根字段 `native_store` 严格等于布尔值 `true`。宿主需通过原生系统 SQLite 打开核心创建的合成库，检查双实例关联、持锁时撤权与切换保护、解锁恢复以及旧库和损坏库拒绝。Wine 缺少系统 SQLite 时保留原始 `false`，校验器会在其它证据检查完后报错。兼容层回放不能据此声称原生 Windows 通过。
+Windows 的 `abi` 为数字 2。两端都使用全新的 v4 测试库，拒绝旧的 `upgraded` 字段。最后一步要求根字段 `native_store` 严格等于布尔值 `true`。宿主需通过原生系统 SQLite 打开核心创建的合成库，检查双实例关联、持锁时撤权与切换保护、解锁恢复以及旧库和损坏库拒绝。Wine 缺少系统 SQLite 时保留原始 `false`，校验器会在其它证据检查完后报错。兼容层回放不能据此声称原生 Windows 通过。
 
 ## 角色包回放
 
-星月、晴芽和两组几何清单均为 schema 5，`id` 取对应清单的 `packId`。四个固定 UUID 各不相同。按清单先解析专属绑定、命名反应与显式默认，再核对物理格。星月 43 段动作按清单索引加一编号，原序 26 段中的邀请和回应分别为 20、21，27–32 仍复用原图格，33–43 另验。击掌由框架插入首项，再接包内五个表演短名。
+星月、晴芽和两组几何清单均为 schema 6，`id` 取对应清单的 `packId`。四个固定 UUID 各不相同。按清单先解析专属绑定、命名反应与显式默认，再核对物理格。星月 70 段动作按清单索引加一编号，原序 26 段中的邀请和回应分别为 20、21，27–32 仍复用原图格，33–43 核对接放、乘窗、摇摆与回演，44–64 补齐旧事件，65–70 为自主升空和短跳。击掌由框架插入首项，再接包内五个表演短名。
 
-星月 11 × 20，共 226 个逻辑格、220 个物理格。动作及减弱用到的逻辑格去重后为 0–206 与 213–225，共 220 格，分别对应 macOS 的 `atlas_frames` 和 Windows 的 `tiles`。轻放复用 213、214，`transition_seen` 仍需实测 207–214 全部八格。晴芽 12 × 12，46 段动作共用到 135 个物理格，尾部九格留空。
+星月 11 × 21，共 232 个逻辑格、226 个有画面的物理格，尾部五格为空。升空与短跳的准备复用 211–214，轻放仍复用 213、214。动作及减弱用到的逻辑格去重后为 0–206 与 211–231，共 228 格，对应 macOS 的 `atlas_frames` 和 Windows 的 `tiles`。`transition_seen` 仍需独立实测 207–214 全部八格。晴芽 14 × 13，无 `cellMap`。82 段动作与过渡共用 175 个物理格，尾部七格为空。
 
 两包内置摇摆均为 460 毫秒。三拍均为 85 + 75 毫秒，静止收势保持在星月 225、晴芽 134，直至下一拍或 READY。核对拍数以 `replay_count` 为准。网格和单姿态包可不提供整组三拍，提供部分绑定必须拒绝。
 
@@ -72,16 +92,20 @@ Windows 的 `abi` 为数字 2。两端都使用全新的 v3 测试库，拒绝�
 | 几何 B | flash | 显式默认 flash | flash |
 | 星月 | h.sneeze | 普通 touch.pat | h.sneeze |
 | 星月追加动作 | h.sneeze | h.wave | h.wave |
+| 改名换序的短跳包 | h.sneeze | 普通 touch.pat | h.sneeze |
+| 晴芽 | tease | rain | stomp |
 
 每组从 0 到 400 毫秒采样 15 次，核对菜单、点区、脸部与减弱帧。几何包另验 96 × 96 离屏图、抓取格 0 / 7 与窗沿误差。macOS 再验镜像、另一侧、各段截止与自主动作。扩展只修改临时清单，在 `actions`、`events`、`zones.front` 和 `manual` 中加入同一个挥手动作。二进制、Windows DLL、图集与头像的 SHA-256 必须不变。
 
-扩展脚本另建一个新身份，仅保留单帧基础姿态，无表演或回复动作，仍须读取相同的话语与示例。分别向这个已通过的包注入欢迎、样式、回复、主动语料、权限、行为策略、奖励、性格和领养身份，并测试错误图集摘要和旧 schema 4。另从原包分别移除第三拍绑定、缩短摇摆至 299 毫秒。每例必须退出 1 且不能写出报告。单次上限 90 秒，诊断只保留已知阶段、用时、退出信息与文件是否存在。
+macOS 网格在同一被动场景每次推进 100 毫秒，前 25 秒的 `autonomous_starts` 仍须恰好两项。继续同一场景直至第三次启动，累计上限 60 秒，不重启补抽。`autonomous_coverage` 恰好三项且前两项逐一匹配 `autonomous_starts`，全程 `autonomous_moved` 为假。A 三项均为 `tap`。B 的两个意图允许连中两次，第三次禁止三连，三项集合必须恰为 `tap` 和 `flash`。Windows 保留原网格报告约定。
+
+扩展脚本另验独立身份的短跳包，重排动作、改名、提供两个 `idle.play` 变体，保留飞行素材但不绑定自主升空，并移除 `answer.spark`。单帧包也用新身份，仅保留单帧基础姿态，无表演或回复动作，仍须读取相同的话语与示例。分别向这个已通过的包注入欢迎、样式、回复、主动语料、权限、行为策略、奖励、性格和领养身份，并测试错误图集摘要和旧 schema 4、5。另从原包分别移除第三拍绑定、缩短摇摆至 299 毫秒，验证飞跳缺段、准备时间 619 毫秒、上升不循环、下降循环或超长、坏引用、重复变体、数组内对象和被遮蔽的冲突默认绑定。每例必须退出 1 且不能写出报告。单次上限 90 秒，诊断只保留已知阶段、用时、退出信息与文件是否存在。
 
 扩展脚本还调用 `tools/test-qingya.mjs`，独立核对晴芽的菜单、实体触摸、减弱动效、透明边角与外包预览权限。两种角色的外包回放都不能代替主报告的正式领养断言。
 
 ## 框架语料与图片
 
-校验器从框架语料核对欢迎、三组各四句聊天、B01–B36 及 16 个邀请的 `answer.*` 事件，再核对星月每个应答片段的用途与时长。`bubbles/` 分别保留六个主题与 13 张逐句图。两端默认报告的 `proactive` 必须有实测的 `variants`、`lines`、`invitations`，并逐项通过以下检查。
+校验器从框架语料核对欢迎、三组各四句聊天、B01–B36 及 16 个邀请的 `answer.*` 事件，按原文摘要核验正文、按钮与短答，再独立核对两包各 12 种应答片段的用途与时长。`bubbles/` 分别保留六个主题与 13 张逐句图。两端默认报告的 `proactive` 必须有实测的 `variants`、`lines`、`invitations`，并逐项通过以下检查。
 
 | 场景 | 要求 |
 | --- | --- |
