@@ -86,7 +86,7 @@ export function checkArtwork(m, image) {
       for (const backdrop of [0, 1]) {
         const visible = indices.map(i => seen.get(physical(m, i))[backdrop])
         assert(visible.some(frame => different(frame, visible[0])), [a.id, size, '缺少第二张可辨原画'].join(' '))
-        if (ledgeKeys.includes(a.id)) {
+        if (ledgeKeys.includes(a.id) || a.id.startsWith('chain.')) {
           const [first, second] = a.frames.map(i => seen.get(physical(m, i))[backdrop])
           assert(different(first, second) && different(first, second, size),
             [a.id, size, backdrop, '首两拍相同、仅镜像或变化不足'].join(' '))

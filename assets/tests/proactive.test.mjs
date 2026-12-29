@@ -14,7 +14,7 @@ const byId = new Map(lines.map(line => [line.id, line]))
 
 test('框架按稳定编号分配六款气泡和七个话题，保留时段与阶段限制', () => {
   for (const pack of packs) {
-    assert.equal(pack.schema, 6)
+    assert.equal(pack.schema, 7)
     assert(!('proactive' in pack))
   }
   assert(bytes.length <= 1024 * 1024)
@@ -90,7 +90,7 @@ test('二十句独白不带选项，十六条邀请只绑定十二段真实原�
     assert.equal(new Set(answers.map(event => events[event])).size, 12)
     // 按事件实际绑定排除，即使换了动作名或清单顺序也不能借到位移或接掌。
     const unavailable = new Set(Object.entries({ ...pack.defaults, ...events })
-      .filter(([event]) => /^(?:pose|travel|drag|air|edge|invite|land|ride|echo|roam|ledge|corner|cross)\b/.test(event))
+      .filter(([event]) => /^(?:pose|travel|drag|air|edge|invite|land|ride|echo|roam|ledge|corner|cross|chain)\b/.test(event))
       .map(([, id]) => id))
     for (const { id, invite } of invitations) {
       assert.deepEqual(Object.keys(invite).sort(), ['accept', 'event', 'later', 'reply'], id)

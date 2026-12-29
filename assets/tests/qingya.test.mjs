@@ -26,13 +26,13 @@ test('晴芽图集支持 1 到 256 格，末格落在最后一行且填充计入
     assert.equal(Math.floor((count - 1) / columns), rows - 1, '末格 ' + count)
   }
   for (const [count, columns, rows] of [[1, 1, 1], [123, 12, 11], [135, 12, 12], [175, 14, 13],
-    [202, 14, 15], [251, 16, 16], [256, 16, 16]]) {
+    [202, 14, 15], [214, 14, 16], [251, 16, 16], [256, 16, 16]]) {
     assert.deepEqual(layout(count), { columns, rows })
   }
   for (const count of [-1, 0, 1.5, 257]) assert.throws(() => layout(count), '格数 ' + count)
 })
 
-test('晴芽 1.3.0 独立包', async t => {
+test('晴芽 1.4.0 独立包', async t => {
   const { m, files, atlas, event, manual, autonomy } = readQingya()
   const image = i => tile(atlas, physical(m, i), m.cell)
   const base = event('pose.base')
@@ -43,7 +43,8 @@ test('晴芽 1.3.0 独立包', async t => {
     const sheets = [
       'air', 'bud', 'echo', 'glide', 'greet', 'home', 'land', 'middle', 'palm', 'play', 'post', 'rest',
       'ride', 'run', 'splash', 'step', 'turn', 'walk', 'qingya-breeze', 'qingya-hook-high', 'qingya-wall',
-      'qingya-hook', 'qingya-roll', 'qingya-sparks', 'qingya-hide', 'qingya-fishing', 'qingya-bridge'
+      'qingya-hook', 'qingya-roll', 'qingya-sparks', 'qingya-hide', 'qingya-fishing', 'qingya-bridge',
+      'qingya-drop', 'qingya-welcome'
     ]
     assert.deepEqual(source.filter(name => name !== 'prompts.md').sort(), sheets.map(name => name + '.png').sort())
     const notes = readFileSync(new URL('../qingya-source/prompts.md', import.meta.url), 'utf8')
@@ -129,15 +130,15 @@ test('晴芽 1.3.0 独立包', async t => {
     assert.deepEqual(m.actions[18], { id: 'rise', frames: [16, 17], ms: [120, 130], reduced: 17 })
   })
 
-  await t.test('保留 0.12 全部动作、175 格 RGBA 和头像，核对三张新增原稿和 27 格映射', () => {
+  await t.test('晴芽锁定 0.12 和 0.13 的旧格、头像、窗沿编排及接龙、重逢、应答新节拍', () => {
     auditLedgeArt(m, image)
     assert.equal(createHash('sha256').update(decode(files['portrait.png']).data).digest('hex'),
       'a7efb36768d5916a9e3e804332d97ed96916cdc0d365a8fecb4b4eb1542265b4')
   })
 
   await t.test('第 34–46 段直绑抓住、久拎、窗沿、乘窗、摇摆和三拍', () => {
-    assert.equal(m.actions.length, 92)
-    assert.equal(Object.keys(m.events).length, 100)
+    assert.equal(m.actions.length, 95)
+    assert.equal(Object.keys(m.events).length, 102)
     assert.deepEqual(m.defaults, {})
     checkPlay(m, 33, [
       ['drag.catch', [13, 10, 11], [60, 60, 60], 11],
@@ -156,14 +157,14 @@ test('晴芽 1.3.0 独立包', async t => {
     ])
   })
 
-  await t.test('202 张实画无重复，仅指定接触边可贴边，末行剩余八格全空', () => {
+  await t.test('214 张实画无重复，仅指定接触边可贴边，末行剩余十格全空', () => {
     const actionsOnly = new Set(m.actions.flatMap(frames))
-    assert.equal(actionsOnly.size, 201)
+    assert.equal(actionsOnly.size, 213)
     assert.deepEqual(m.transitions.path.filter(i => !actionsOnly.has(i)), [96])
     const logical = [...actionsOnly, ...m.transitions.path]
     const used = new Set(logical.map(i => physical(m, i)))
-    assert.deepEqual(used, new Set(Array.from({ length: 202 }, (_, i) => i)))
-    assert.deepEqual([atlas.width, atlas.height, m.rows * m.columns - used.size], [3584, 3840, 8])
+    assert.deepEqual(used, new Set(Array.from({ length: 214 }, (_, i) => i)))
+    assert.deepEqual([atlas.width, atlas.height, m.rows * m.columns - used.size], [3584, 4096, 10])
     const seen = new Set()
     for (let i = 0; i < m.rows * m.columns; i++) {
       const { data, width } = tile(atlas, i, m.cell)

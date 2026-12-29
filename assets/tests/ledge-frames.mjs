@@ -4,7 +4,7 @@ import { bindings } from '../../tools/native-pack.mjs'
 import { tile } from '../tools/png.mjs'
 import { ends, physical, touch } from './qingya.mjs'
 
-const names = new Map(events.filter(([code]) => code >= 1701).map(([code, key]) => [code, key]))
+const names = new Map(events.filter(([code]) => code >= 1701 && code <= 1714).map(([code, key]) => [code, key]))
 export const scenes = {
   side: [1701, 1702], balance: [1703], fish: [1704], nap: [1705], corner: [1706], jump: [1711, 1712, 1713, 1714]
 }

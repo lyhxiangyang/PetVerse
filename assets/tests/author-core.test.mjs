@@ -10,8 +10,11 @@ import { decode, encode } from '../tools/png.mjs'
 import { buildReplay, filenames, read, run, scratch } from './author-helpers.mjs'
 import './author-schema.mjs'
 import './author-ledge.mjs'
+import './author-chain.mjs'
 import './scenes.mjs'
 import './ledge.mjs'
+import './chains.mjs'
+import './social.mjs'
 import { writeGrids } from './grid.mjs'
 import { directory as qingya, ends, physical, readQingya } from './qingya.mjs'
 
@@ -37,7 +40,7 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.3.0', 92, 202])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.4.0', 95, 214])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,
@@ -64,7 +67,8 @@ test('真库在 96、104 点逐毫秒切帧，两包直绑、落地过渡与三�
       const clip = m.actions.findIndex(a => a.id === m.events[key])
       const action = m.actions[clip]
       const starts = [0, ...ends(action).slice(0, -1)]
-      const row = (ms, tile) => [code, ms, clip, tile, physical(m, tile)]
+      // This route starts facing left. Only the rightward ride turns it.
+      const row = (ms, tile) => [code, ms, clip, tile, physical(m, tile), Number(code !== 1502)]
       return [...action.frames.map((tile, i) => row(starts[i], tile)),
         ...join.map((tile, i) => row(183 + Math.ceil(i * 1000 / 24), tile))]
     })
@@ -86,8 +90,18 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   const result = run(['check', ...dirs, star])
   assert.equal(new Set(result.map(m => m.packId)).size, 5)
   assert.deepEqual(result.flatMap(m => m.hints), [])
-  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [80, 253]])
-  assert.equal(result.at(-1).version, '0.12.0')
+  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [84, 255]])
+  assert.equal(result.at(-1).version, '0.13.0')
+  for (const source of dirs.slice(2)) {
+    const original = read(source), dest = source + '-copy'
+    assert.equal(original.schema, 6)
+    const { packId } = run(['clone', source, dest])
+    assert.notEqual(packId, original.packId)
+    assert.deepEqual(read(dest), { ...original, packId })
+    for (const name of ['atlas.png', 'portrait.png']) {
+      assert(readFileSync(join(source, name)).equals(readFileSync(join(dest, name))))
+    }
+  }
   const moving = run(['action', dirs[1], 'blink'])
   assert.deepEqual(moving, {
     id: 'blink', cell: 128, loop: false, reducedTile: 2,
@@ -100,7 +114,7 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   })
   const answer = run(['action', star, 'touch.answer'])
   assert.deepEqual(answer.beats.map(beat => beat.end), [84, 167, 250, 334, 417, 500])
-  assert.deepEqual(answer.beats.at(-1), { start: 417, end: 500, logical: 146, tile: 94, x: 1536, y: 2048 })
+  assert.deepEqual(answer.beats.at(-1), { start: 417, end: 500, logical: 146, tile: 94, x: 3584, y: 1280 })
   run(['action', dirs[0], 'absent'], /动作 ID/)
 })
 
@@ -108,10 +122,10 @@ test('作者工具按映射裁出星月摇摆与晴芽三拍回弹，保留每�
   assert.deepEqual(run(['action', star, 'drag.swing']), {
     id: 'drag.swing', cell: 256, loop: false, reducedTile: 25,
     beats: [
-      { start: 0, end: 145, logical: 220, tile: 214, x: 1280, y: 4864 },
-      { start: 145, end: 220, logical: 25, tile: 25, x: 768, y: 512 },
-      { start: 220, end: 375, logical: 221, tile: 215, x: 1536, y: 4864 },
-      { start: 375, end: 460, logical: 25, tile: 25, x: 768, y: 512 }
+      { start: 0, end: 145, logical: 220, tile: 214, x: 1536, y: 3328 },
+      { start: 145, end: 220, logical: 25, tile: 25, x: 2304, y: 256 },
+      { start: 220, end: 375, logical: 221, tile: 215, x: 1792, y: 3328 },
+      { start: 375, end: 460, logical: 25, tile: 25, x: 2304, y: 256 }
     ]
   })
   assert.deepEqual(run(['action', qingya, 'echo.third']), {
@@ -124,12 +138,16 @@ test('作者工具按映射裁出星月摇摆与晴芽三拍回弹，保留每�
 })
 
 test('两包末个实画格按新行宽裁片，星月用 cellMap，晴芽保持逻辑号', () => {
+  assert.deepEqual(run(['action', star, 'chain.repeat']).beats[1],
+    { start: 120, end: 640, logical: 260, tile: 254, x: 3584, y: 3840 })
+  assert.deepEqual(run(['action', qingya, 'answer.tap']).beats[2],
+    { start: 220, end: 480, logical: 213, tile: 213, x: 768, y: 3840 })
   assert.deepEqual(run(['action', star, 'cross.land']).beats[1],
-    { start: 90, end: 350, logical: 258, tile: 252, x: 2560, y: 5632 })
+    { start: 90, end: 350, logical: 258, tile: 252, x: 3072, y: 3840 })
   assert.deepEqual(run(['action', qingya, 'cross.land']).beats[1],
     { start: 90, end: 350, logical: 201, tile: 201, x: 1280, y: 3584 })
   assert.deepEqual(run(['action', star, 'land.glide']).beats[0],
-    { start: 0, end: 70, logical: 231, tile: 225, x: 1280, y: 5120 })
+    { start: 0, end: 70, logical: 231, tile: 225, x: 256, y: 3584 })
   assert.deepEqual(run(['action', qingya, 'answer.gaze']).beats[1],
     { start: 260, end: 1010, logical: 174, tile: 174, x: 1536, y: 3072 })
 })
@@ -225,7 +243,7 @@ test('另存前严格解析原始字节，禁止把坏清单洗成新包', t => 
   assert(!existsSync(dst))
 })
 
-test('作者工具严格拒绝旧清单、部分节拍和无效的乘窗、摇摆与回拍绑定', t => {
+test('作者工具严格拒绝不支持的清单、部分节拍和无效的乘窗、摇摆与回拍绑定', t => {
   const root = scratch(t)
   const src = join(root, 'block'), dst = join(root, 'unused')
   run(['new', src, '--zones'])
@@ -235,7 +253,7 @@ test('作者工具严格拒绝旧清单、部分节拍和无效的乘窗、摇�
     run(['clone', src, dst], error)
     assert(!existsSync(dst))
   }
-  for (const schema of [3, 4, 5, 7]) reject({ ...m, schema }, /manifest\.json \(-3\)/)
+  for (const schema of [3, 4, 5, 8]) reject({ ...m, schema }, /manifest\.json \(-3\)/)
 
   // Different event and clip names, with a mix of direct, named and default
   // bindings. The physical cells alone must not grant a missing beat.

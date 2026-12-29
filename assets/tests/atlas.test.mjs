@@ -26,15 +26,15 @@ const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('星月 schema 6 原 32 段顺序不变，仅上抛与失撑改两拍，举爪与接掌分段', () => {
+test('星月 schema 7 原 32 段顺序不变，仅上抛与失撑改两拍，举爪与接掌分段', () => {
   const { schema, packId, version, cell, columns, rows, baseline, facing, hit, actions } = manifest
   assert.deepEqual([schema, packId, version, cell, columns, rows, baseline, facing, hit],
-    [6, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.12.0', 256, 11, 23, 250, 'right', 'alpha'])
+    [7, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.13.0', 256, 16, 16, 250, 'right', 'alpha'])
   assert.deepEqual([manifest.displayName, manifest.defaultName], ['星月龙猫', '星月'])
-  assert.equal(actions.length, 80)
+  assert.equal(actions.length, 84)
   assert.deepEqual(Object.keys(manifest).sort(), ['schema', 'packId', 'version', 'displayName', 'defaultName',
     'cell', 'columns', 'rows', 'baseline', 'facing', 'hit', 'sha256', 'cellMap', 'transitions', 'actions',
-    'zones', 'reactions', 'events', 'defaults', 'manual'].sort())
+    'zones', 'reactions', 'events', 'defaults', 'manual', 'chains'].sort())
   const pat = [18, 18, 19, 19, 20, 20, 21, 21, 21, 21, 22, 22, 23, 23, 24, 24, 24]
   const raise = [135, 136, 137, 138, 139, 140, 139, 138, 137, 136, 135]
   const range = (first, length) => Array.from({ length }, (_, i) => first + i)
@@ -118,7 +118,7 @@ test('六种反应首拍可辨，空中反应不超过 180 ms，轻重落地在�
 })
 
 test('星月第 33–43 段直绑窗沿、乘窗、摇摆和三拍，轻放复用起身格', () => {
-  assert.equal(Object.keys(manifest.events).length, 100)
+  assert.equal(Object.keys(manifest.events).length, 102)
   checkPlay(manifest, 32, [
     ['land.place_ledge', [213, 214, 0], [70, 55, 58], 46, 'side'],
     ['land.catch_ledge', [219, 42, 45], [70, 55, 58], 46, 'side'],
@@ -214,7 +214,7 @@ test('九项自主节目仅绑定表现，重逢、聊天开场及三种回应�
     'idle.tidy': 'idle.wash', 'idle.stretch': 'idle.yawn', 'idle.roll': 'play.roll',
     'idle.wave': 'h.flutter', 'idle.surprise': 'h.sneeze'
   })
-  assert.deepEqual(bindings('reunion.'), { 'reunion.calm': 'idle.yawn', 'reunion.play': 'h.flutter' })
+  assert.deepEqual(bindings('reunion.'), { 'reunion.calm': 'reunion.calm', 'reunion.play': 'reunion.play' })
   assert.deepEqual(bindings('chat.'), {
     'chat.open': 'chat.open', 'chat.greet': 'touch.pat', 'chat.affection': 'touch.pat', 'chat.joke': 'touch.swat'
   })
@@ -252,9 +252,9 @@ test('欢迎语和十二句回复逐句指定气泡，每种外观至少出现�
   for (const style of new Set(all)) assert.ok(all.filter(name => name === style).length >= 2, style)
 })
 
-test('运行时只有三件套，图集为带校验的 11 × 23 格 sRGB RGBA8', () => {
+test('运行时只有三件套，图集为带校验的 16 × 16 格 sRGB RGBA8', () => {
   assert.deepEqual(readdirSync(dir).sort(), ['atlas.png', 'manifest.json', 'portrait.png'])
-  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [2816, 5888, 2816 * 5888 * 4])
+  assert.deepEqual([atlas.width, atlas.height, atlas.data.length], [4096, 4096, 4096 * 4096 * 4])
   assert.deepEqual([portrait.width, portrait.height], [512, 512])
   assert.deepEqual(manifest.sha256, { 'atlas.png': sha256(read('atlas.png')), 'portrait.png': sha256(read('portrait.png')) })
   assert.equal(read('manifest.json').includes(13), false, 'manifest must stay LF on every platform')
@@ -263,7 +263,7 @@ test('运行时只有三件套，图集为带校验的 11 × 23 格 sRGB RGBA8',
   assert.throws(() => decode(damaged), /CRC/)
 })
 
-test('沿用 232 个逻辑格，追加 27 格，253 张实画无重复且无空格', () => {
+test('沿用 259 个逻辑格，追加 2 格，255 张实画无重复，末格留空', () => {
   const { actions, events, defaults, reactions, manual } = manifest
   const bound = Object.values(events).map(value => typeof value === 'string' ? value : reactions[value.reaction].clip)
   const ids = new Set([...bound, ...Object.values(defaults), ...manual.map(a => a.clip)])
@@ -272,7 +272,7 @@ test('沿用 232 个逻辑格，追加 27 格，253 张实画无重复且无空�
   const old = new Set(used(actions.slice(0, 32)))
   assert.deepEqual([...old].sort((a, b) => a - b), Array.from({ length: 207 }, (_, i) => i))
   const actionsOnly = new Set(used(actions))
-  assert.equal(actionsOnly.size, 255)
+  assert.equal(actionsOnly.size, 257)
   assert.deepEqual([...frames.keys()].filter(i => !actionsOnly.has(i)), [207, 208, 209, 210])
   const all = new Set([...actionsOnly, ...manifest.transitions.path])
   assert.deepEqual(all, new Set(frames.keys()))
@@ -284,16 +284,17 @@ test('沿用 232 个逻辑格，追加 27 格，253 张实画无重复且无空�
   })
   assert.equal(next, 209)
   assert.deepEqual(manifest.cellMap.slice(0, 215), expected)
-  assert.deepEqual(manifest.cellMap.slice(215), Array.from({ length: 44 }, (_, i) => 209 + i))
-  assert.equal(frames.length, 259)
-  assert.equal(atlas.width * atlas.height / 256 ** 2, 253)
+  assert.deepEqual(manifest.cellMap.slice(215), Array.from({ length: 46 }, (_, i) => 209 + i))
+  assert.equal(frames.length, 261)
+  assert.equal(atlas.width * atlas.height / 256 ** 2, 256)
   const digests = new Set()
-  for (let i = 0; i < 253; ++i) {
+  for (let i = 0; i < 255; ++i) {
     const { data } = tile(atlas, i)
     assert(data.some((a, p) => p % 4 === 3 && a === 255))
     digests.add(sha256(data))
   }
-  assert.equal(digests.size, 253)
+  assert.equal(digests.size, 255)
+  assert(tile(atlas, 255).data.every(v => !v))
 })
 
 test('保留 b1a0a8f 逻辑格 0…134、151…230 的完整 RGBA 和原头像文件', () => {
@@ -309,7 +310,7 @@ test('保留 b1a0a8f 逻辑格 0…134、151…230 的完整 RGBA 和原头像�
   assert.equal(sha256(portrait.data), 'a5a406c03aa52fb926f463405cdfee0a83844db5bcac519380a8d7f18acf67a3')
 })
 
-test('星月保留 0.12 全部动作、232 逻辑格及 226 实画，核对三张新增原稿和 27 格映射', () => {
+test('星月锁定 0.12 和 0.13 的旧格、窗沿编排、接龙与重逢新节拍', () => {
   auditLedgeArt(manifest, i => frames[i])
 })
 

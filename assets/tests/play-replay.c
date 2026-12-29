@@ -37,7 +37,7 @@ static void trace(uint32_t event, uint32_t duration, uint32_t flip) {
             assert(wake <= t);
             tile = f.base.tile;
             physical = f.physical;
-            printf("%u %u %u %u %u\n", event, t, clip, tile, physical);
+            printf("%u %u %u %u %u %u\n", event, t, clip, tile, physical, f.base.facing_left);
         }
         assert(f.base.next_ms && f.base.next_ms <= duration - t);
         if (wake < t + f.base.next_ms) wake = t + f.base.next_ms;

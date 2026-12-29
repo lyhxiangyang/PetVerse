@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
     assert(pv_pack_capability(pack, PV_EVT_AIR_RISE, &capability) == 0);
     assert(pv_open_pack_ex(":memory:", pack, PV_OPEN_PREVIEW, &ctx) == 0);
     if (pv_pack_is_bundled(pack)) {
-        for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == 1u);
+        for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i < 255u));
     }
     pv_pack_close(pack);
     pv_bounds(ctx, 0, 0, 1000, 720);
@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
         zones();
     } else {
         assert(strcmp(argv[1], "star") == 0 && capability == PV_CAP_DIRECT);
-        assert(info.clip_count == 80 && info.logical_count == 259 && info.physical_count == 253 && info.menu_count == 6);
+        assert(info.schema == 7 && info.clip_count == 84 && info.logical_count == 261 && info.physical_count == 256 && info.menu_count == 6);
         touch(.32, .72, PV_EFFECT_HEART);
         step(900);
         touch(.43, .42, PV_EFFECT_SPARK);
