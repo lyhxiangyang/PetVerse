@@ -68,6 +68,8 @@ void App::resetCompanion() {
     gesture_ = {};
     speed_ = {};
     hover_ = {};
+    body_ = {};
+    roamReady_ = contextPress_ = false;
     lastHit_ = {};
     frame_ = {};
     painted_ = {};

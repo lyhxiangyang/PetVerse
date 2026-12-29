@@ -26,7 +26,7 @@ inline PvLifeSnapshot snapshotOf(void* session) {
 
 inline void* openSession(const std::string& path, PvPack* pack, unsigned mode = PV_OPEN_LOCAL) {
     void* handle = nullptr;
-    check(!pv_open_pack_ex(path.c_str(), pack, mode, &handle) && handle, "open v3 session");
+    check(!pv_open_pack_ex(path.c_str(), pack, mode, &handle) && handle, "open v4 session");
     return handle;
 }
 

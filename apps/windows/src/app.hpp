@@ -30,6 +30,7 @@ class App {
     friend class Prompt;
     friend class Drum;
     friend struct PlayTest;
+    friend struct RoamTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
@@ -83,6 +84,9 @@ class App {
     std::tuple<int, unsigned, bool, bool> painted_{};
     Gesture gesture_;
     Hover hover_;
+    Hover body_; // local input also blocks departures without a greeting binding
+    bool roamReady_ = false;
+    bool contextPress_ = false;
     Velocity speed_;
     WindowWatch windows_;
     Deadline animation_;
@@ -91,6 +95,8 @@ class App {
     const MSG* dispatched_ = nullptr;
     const WindowSnapshot* testWindows_ = nullptr;
     unsigned testReads_ = 0;
+    unsigned testGround_ = 0, testAir_ = 0, testLate_ = 0, testFailed_ = 0;
+    Time testCaptureMs_ = 0;
     std::optional<Point> testPointer_;
     bool testCovered_ = false;
     Foreground testForeground_{{}, false, false, false, true};
@@ -131,14 +137,18 @@ class App {
     void displayHint(bool foreground);
     std::optional<Monitor> monitorAt(Point point) const;
     bool fullscreen() const;
-    void settleBoundary();
+    void settleBoundary(bool freezing = false);
     void sync(bool find, Visibility target);
     void refreshVisibility();
     void setSource(bool Visibility::*source, bool on);
     void saveExit();
     void adoptPreview();
     void interruptReunion();
-    void refreshWindows();
+    bool canRoam() const;
+    bool setRoam(bool ready);
+    void retireRoam();
+    WindowSnapshot sampleWindows();
+    bool refreshWindows(Sample reason = Sample::Passive);
     void render();
     void advanceFrame(Awake sample, bool advance);
     void stepAt(Awake sample, bool advance = false);

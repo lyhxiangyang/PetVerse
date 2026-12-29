@@ -11,8 +11,8 @@ namespace pv {
 // these ranges. Some actions share cells, including two transition cells.
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
                             103, 111, 119, 127, 135, 141, 147, 159, 171, 183, 195, 207};
-constexpr unsigned legacyActions = 32, actionCount = 43, firstTransition = 207, transitionTiles = 8;
-constexpr unsigned physicalTiles = 220, tileCount = 226, actionTiles = tileCount - transitionTiles + 2;
+constexpr unsigned legacyActions = 32, priorActions = 43, actionCount = 70, firstTransition = 207, transitionTiles = 8;
+constexpr unsigned physicalTiles = 226, tileCount = 232, actionTiles = tileCount - transitionTiles + 4;
 inline unsigned actionIndex(unsigned tag) { return tag - 1; }
 inline bool transitionCell(unsigned tile) { return tile >= firstTransition && tile < firstTransition + transitionTiles; }
 inline bool transition(const Frame& frame) { return frame.has(PV_FLAG_TRANSITION); }
@@ -38,7 +38,8 @@ inline void checkFrame(const Frame& f) {
           f.stamp && !f.reserved && f.tile < tileCount &&
           f.physical == expectedPhysical(f.tile) &&
           (transition(f) ? transitionCell(f.tile) :
-           !transitionCell(f.tile) || (f.action == 33 && f.tile >= 213)),
+           !transitionCell(f.tile) || (f.action == 33 && f.tile >= 213) ||
+           ((f.action == 65 || f.action == 68) && f.tile >= 211)),
           "action/tile mismatch");
     if (transition(f)) {
         check(!f.reduced && f.next_ms && !f.zoneSet, "transition metadata");
@@ -49,20 +50,51 @@ inline void checkFrame(const Frame& f) {
               (f.tile >= starts[f.action - 1] && f.tile < starts[f.action]), "action/tile range");
         return;
     }
+    if (f.action > priorActions) {
+        // 44..70 in the bundled star manifest. Include reduced cells and
+        // check the event even where the new reaction borrows older art.
+        struct Binding {
+            unsigned event;
+            std::initializer_list<unsigned> cells;
+        };
+        static const Binding bindings[]{
+            {PV_EVT_AIR_RISE, {221, 226}}, {PV_EVT_DRAG_UNHOOK, {186, 34, 25}},
+            {PV_EVT_DRAG_LIFT, {32, 25}}, {PV_EVT_PLACE_SIDE, {220, 25}},
+            {PV_EVT_PLACE_TOP, {25, 186}}, {PV_EVT_THROW_LEVEL, {221, 187}},
+            {PV_EVT_THROW_DOWN, {30, 32}}, {PV_EVT_AIR_APEX, {33, 34, 36}},
+            {PV_EVT_AIR_CEILING, {230, 30}}, {PV_EVT_AIR_WALL_UP, {186, 187}},
+            {PV_EVT_AIR_WALL_DOWN, {32, 229}}, {PV_EVT_EDGE_HANG_DROP, {186, 32}},
+            {PV_EVT_LAND_ENTRY, {42, 45, 0, 46}}, {PV_EVT_LAND_CLIMB, {218, 44, 0, 46}},
+            {PV_EVT_LAND_GLIDE, {231, 42, 45, 46}}, {PV_EVT_LAND_THROW, {43, 217, 45, 46}},
+            {PV_EVT_LEDGE_BLOCKED, {230, 32}}, {PV_EVT_LEDGE_ADJUST, {217, 45, 0}},
+            {PV_EVT_TRAVEL_TURN, {0, 217}}, {PV_EVT_CHAT_OPEN, {112, 114, 95}},
+            {PV_EVT_INVITE_TIMEOUT, {100, 95}},
+            {PV_EVT_ROAM_FLY_READY, {211, 212, 213, 214, 0, 42, 43, 217}},
+            {PV_EVT_ROAM_FLY_UP, {226, 227, 228}}, {PV_EVT_ROAM_FLY_DOWN, {36, 229}},
+            {PV_EVT_ROAM_HOP_READY, {211, 212, 213, 214, 0, 42, 43, 44}},
+            {PV_EVT_ROAM_HOP_UP, {226, 228}}, {PV_EVT_ROAM_HOP_DOWN, {229, 32}},
+        };
+        static_assert(std::size(bindings) == actionCount - priorActions);
+        const auto& binding = bindings[f.action - priorActions - 1];
+        check(f.event == binding.event && !f.zoneSet &&
+              std::find(binding.cells.begin(), binding.cells.end(), f.tile) != binding.cells.end(),
+              "wrong new reaction or logical cell");
+        return;
+    }
     constexpr unsigned events[]{PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
                                 PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST,
                                 PV_EVT_LAND_PLACE_LEDGE, PV_EVT_LAND_CATCH_LEDGE,
                                 PV_EVT_RIDE_LEFT, PV_EVT_RIDE_RIGHT, PV_EVT_RIDE_UP, PV_EVT_RIDE_DOWN,
                                 PV_EVT_RIDE_STOP, PV_EVT_DRAG_SWING, PV_EVT_ECHO_FIRST,
                                 PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD};
-    constexpr unsigned frames[][4]{{32, 30, 28, 28}, {186, 187, 188, 187}, {34, 36, 39, 33},
-                                   {43, 44, 45, 46}, {44, 45, 45, 46}, {190, 192, 34, 190},
+    constexpr unsigned frames[][4]{{32, 30, 28, 28}, {186, 187, 188, 187}, {34, 36, 34, 36},
+                                   {43, 44, 45, 46}, {44, 45, 45, 46}, {190, 192, 190, 192},
                                    {213, 214, 0, 46}, {219, 42, 45, 46},
                                    {215, 216, 215, 216}, {215, 216, 215, 216},
                                    {42, 43, 42, 43}, {45, 217, 45, 217}, {218, 44, 0, 0},
                                    {220, 25, 221, 25}, {222, 225, 222, 225},
                                    {223, 225, 223, 225}, {224, 225, 224, 225}};
-    static_assert(std::size(events) == actionCount - 26 && std::size(frames) == std::size(events));
+    static_assert(std::size(events) == priorActions - 26 && std::size(frames) == std::size(events));
     const auto& cells = frames[f.action - 27];
     check(f.event == events[f.action - 27] && !f.zoneSet &&
           std::find(std::begin(cells), std::end(cells), f.tile) != std::end(cells),
@@ -167,7 +199,10 @@ unsigned performances(Driver& driver) {
     driver.tick(416);
     check(driver.frame().tile == 135, "unanswered high-five skipped the return");
     driver.tick(1);
-    check(driver.frame().action != 20 && driver.frame().action != 21 && driver.frame().mood == mood, "high-five timeout penalty");
+    check(driver.frame().action == 64 && driver.frame().event == PV_EVT_INVITE_TIMEOUT &&
+          driver.frame().mood == mood, "high-five timeout or penalty");
+    driver.tick(450);
+    check(driver.frame().action == 15 && driver.frame().mood == mood, "timeout did not settle");
 
     driver.command(Command::Pause);
     for (const bool reduced : {false, true}) {
@@ -218,7 +253,7 @@ Arc arc(Driver& driver) {
         result.duration += 2;
         const auto f = driver.frame();
         check(f.x > before.x && f.x <= -f.size, "toss froze, reversed or crossed a wall");
-        if (f.action == 7 && !result.spread) {
+        if (f.event == PV_EVT_AIR_APEX && !result.spread) {
             result.spread = result.duration;
             result.apex = {f.x + 1000, f.y + 720};
             check(start.y - f.y > .9 * body && start.y - f.y <= 2.5 * body &&
@@ -232,7 +267,7 @@ Arc arc(Driver& driver) {
     result.landing = {end.x + 1000, end.y + 720};
     check(result.spread && result.duration - result.spread > 500 && std::abs(result.descent / body - 2.2) < .01,
           "missing slow glide after apex");
-    check(end.action == 8 && end.y == start.y && end.x - start.x > 3.1 * body, "short toss or missed landing");
+    check(end.action == 58 && end.event == PV_EVT_LAND_GLIDE && end.y == start.y && end.x - start.x > 3.1 * body, "short toss or missed landing");
     return result;
 }
 
@@ -250,7 +285,7 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
             driver.command(Command::Find);
             driver.command(Command::Sit);
             driver.toss(x, y, flick.pixels * sign, flick.pixels * vertical, flick.ms);
-            check(driver.frame().action == (vertical < 0 ? 29u : 6u), "no launch after flick");
+            check(driver.frame().action == (vertical < 0 ? 29u : 49u), "no launch after flick");
         };
         const auto contact = [&] {
             bool glided = false;
@@ -289,10 +324,10 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
             launch(edge - sign * 100, -320, sign);
             const Time catchMs = size == 96 ? 253 : 242;
             driver.tick(catchMs - 1);
-            check(driver.frame().has(PV_FLAG_AIRBORNE) && driver.frame().action == 6 &&
+            check(driver.frame().has(PV_FLAG_AIRBORNE) && driver.frame().action == 44 &&
                   (edge - driver.frame().x) * sign > 0, "early wall catch");
             driver.tick(1);
-            check(driver.frame().action == 13 && driver.frame().x == edge &&
+            check(driver.frame().action == 53 && driver.frame().has(PV_FLAG_EDGE) && driver.frame().x == edge &&
                       driver.frame().facing_left == unsigned(sign > 0), "airborne wall catch");
             const auto y = driver.frame().y;
             driver.tick(50);
@@ -303,20 +338,25 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
             check(y < first && first < driver.frame().y && driver.frame().x == edge,
                   "wall descent did not step down");
             for (int i = 0; driver.frame().action == 13 && i < 300; ++i) driver.tick(16);
-            check(driver.frame().action == 8 && driver.frame().y == -size, "climb did not land");
+            check(driver.frame().action == 57 && driver.frame().event == PV_EVT_LAND_CLIMB &&
+                  driver.frame().y == -size, "climb did not land");
             launch(edge - sign * 250, -320, sign);
             driver.tick(size == 96 ? 779 : 718);
             check(driver.frame().action == 7 && (edge - driver.frame().x) * sign > 0, "early glide catch");
             driver.tick(1);
-            check(driver.frame().action == 13 && driver.frame().x == edge, "late glide catch");
+            check(driver.frame().action == 54 && driver.frame().has(PV_FLAG_EDGE) &&
+                  driver.frame().x == edge, "late glide catch");
         }
         launch(-300, -400, 1);
-        check(contact() && driver.frame().action == 13 && driver.frame().x == -size &&
+        check(contact() && driver.frame().action == 54 && driver.frame().has(PV_FLAG_EDGE) &&
+                  driver.frame().x == -size &&
                   driver.frame().facing_left, "gliding pet missed wall");
+        driver.tick(170);
+        check(driver.frame().action == 13 && driver.frame().facing_left, "wall cue swallowed climb");
         if (size == 96) driver.image(L"wall-catch.png");
 
         launch(-size - 24, -size - 8, 1, 0);
-        check(!contact() && driver.frame().action == 8 && driver.frame().x == -size && driver.frame().y == -size,
+        check(!contact() && driver.frame().action == 59 && driver.frame().x == -size && driver.frame().y == -size,
               "insufficient clearance for wall climb");
 
         // 与右墙相交的抛物线先穿过窗沿。支撑位置须保持到窗口消失。
@@ -387,7 +427,7 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     };
     const auto floor = [&] {
         for (int i = 0; driver.frame().has(PV_FLAG_AIRBORNE) && i < 300; ++i) driver.tick(16);
-        check(!driver.support() && driver.frame().action == 8 && driver.frame().y == -96,
+        check(!driver.support() && driver.frame().action == 58 && driver.frame().y == -96,
               "floor after ledge loss");
         const auto before = driver.reads();
         for (int i = 0; i < 12; ++i) driver.tick(250);
@@ -424,7 +464,11 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
     driver.command(Command::Open);
     normal();
     driver.tick(200);
-    check(perched(dropX, -360) && !driver.frame().next_ms, "chat lost support or restarted activity");
+    check(perched(dropX, -360) && driver.frame().event == PV_EVT_CHAT_OPEN &&
+          driver.frame().paused, "chat lost support or opening feedback");
+    driver.tick(540);
+    check(perched(dropX, -360) && !driver.frame().next_ms && driver.frame().paused,
+          "chat restarted activity after opening");
     driver.command(Command::Close);
     driver.command(Command::Resume);
     driver.command(Command::Walk);
@@ -456,7 +500,7 @@ WindowResults windows(Driver& driver, WindowSnapshot& list) {
 
     land();
     driver.command(Command::Pause);
-    list = {}; // Minimized, cloaked, closed or unavailable.
+    list = {}; // Reliably empty after minimize, cloaking or close.
     lose("missing window left a paused pet suspended");
     floor();
     check(!driver.delay() && driver.frame().paused, "quiet ground must not schedule a wakeup");

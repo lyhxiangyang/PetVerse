@@ -107,14 +107,20 @@ void App::setSource(bool Visibility::*source, bool on) {
     sync(false, next);
 }
 
-void App::settleBoundary() {
+void App::settleBoundary(bool freezing) {
     if (visibility_.hidden() || inMenu_ || gesture_.held() || pendingHighFive() ||
         !frame_.adopted || fault_) return;
     const auto elapsed = consumeAwake(lastTick_, awake(), true);
-    if (elapsed) frame_ = core_.step(elapsed);
+    if (!elapsed) return;
+    // Hidden/exit paths retired the trip already. Do not sample the desktop
+    // across a boundary. Speech verifies supported geometry separately.
+    if (freezing || core_.support()) frame_ = core_.step(elapsed);
+    else frame_ = windows_.advance(core_, frame_, static_cast<Time>(lastTick_), elapsed,
+                                   [this](Sample reason) { refreshWindows(reason); });
 }
 
 void App::sync(bool find, Visibility target) {
+    retireRoam();
     resetPlay();
     withdrawSpeech();
     syncing_ = false;
@@ -138,7 +144,7 @@ void App::sync(bool find, Visibility target) {
         target.fullscreen = !target.noScreen && fullscreen();
     }
     if (!before.hidden() && target.hidden()) {
-        settleBoundary();
+        settleBoundary(true);
         visibility_ = target; // cancellation must neither render nor sample a ledge
         cancel();
         stopFeedback();
@@ -190,11 +196,12 @@ void App::saveExit() {
     if (exitSaved_) return;
     try {
         if (!exitStarted_) {
+            retireRoam();
             resetPlay();
             withdrawSpeech();
             timer_ = {};
             if (pet_ && !testing_) KillTimer(pet_, timerId(tickTimer));
-            settleBoundary();
+            settleBoundary(true);
             core_.cancel(gesture_.cancel());
             exitStarted_ = true;
         }

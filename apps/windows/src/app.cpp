@@ -158,7 +158,10 @@ void App::render() {
         const auto pos = dispatched_->pt;
         const Point cursor{static_cast<int>(pos.x), static_cast<int>(pos.y)};
         if ((moved || !hit(cursor)) && cursor.x >= point.x && cursor.x < point.x + side &&
-            cursor.y >= point.y && cursor.y < point.y + side) hover_.ignore(cursor);
+            cursor.y >= point.y && cursor.y < point.y + side) {
+            hover_.ignore(cursor);
+            body_.ignore(cursor);
+        }
     }
     if (key != painted_) {
         sprite_.resize(side, side);
@@ -177,20 +180,6 @@ void App::render() {
     }
     if (moved && panel_.view() == View::Chat) panel_.follow(screen_, point, side);
     if (!testing_ && !IsWindowVisible(pet_)) ShowWindow(pet_, SW_SHOWNOACTIVATE);
-}
-
-void App::refreshWindows() {
-    // Even an identical snapshot may be the fresh confirmation of a stop.
-    // A contact without a touch ticket must still suppress a ride.
-    if (!drum_.window() && (inMenu_ || gesture_.held() || gesture_.waiting() ||
-        panel_.view() != View::Hidden || prompt_.window())) resetPlay();
-    if (testing_) {
-        ++testReads_;
-        if (testWindows_) core_.windows(*testWindows_);
-        else core_.windows({});
-    } else {
-        core_.windows(desktopWindows(screen_));
-    }
 }
 
 bool App::pendingHighFive() const {
@@ -239,12 +228,13 @@ void App::advanceFrame(Awake sample, bool advance) {
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const auto delta = consumeAwake(lastTick_, sample,
                                     advance && !pressed && !pendingHighFive() && !visibility_.hidden());
+    if (!canRoam()) setRoam(false); // input and visibility beat a due departure
     const auto ledge = (gesture_.waiting() || pressed) ? core_.support() : 0;
     if (visibility_.hidden() || inMenu_ || (gesture_.held() && !ledge)) {
         frame_ = core_.step(delta);
     } else {
-        frame_ = windows_.advance(core_, frame_.has(PV_FLAG_AIRBORNE), current, delta,
-                                  [this] { refreshWindows(); });
+        frame_ = windows_.advance(core_, frame_, current, delta,
+                                  [this](Sample reason) { refreshWindows(reason); });
     }
     if (!frame_.adopted || visibility_.hidden()) return;
     if (ledge && ledge != core_.support()) {
@@ -254,6 +244,9 @@ void App::advanceFrame(Awake sample, bool advance) {
         releaseCapture();
         if (!testing_) KillTimer(pet_, timerId(clickTimer));
     }
+    // Settle the entire blocked interval before arming. A zero read is
+    // necessary even when the same tile now has a different deadline.
+    if (setRoam(canRoam())) frame_ = core_.step();
 }
 
 void App::stepAt(Awake sample, bool advance) {
@@ -360,10 +353,11 @@ bool App::hit(Point point) const {
 }
 
 void App::leaveHover(bool resume) {
-    if (!hover_.leave()) return;
+    const bool greeting = hover_.leave();
+    if (!body_.leave() && !greeting) return;
     const bool advance = resume && !visibility_.hidden() && !inMenu_ && !gesture_.held();
     if (advance) step(true);
-    core_.event(epoch_, Command::Leave);
+    if (greeting) core_.event(epoch_, Command::Leave);
     if (advance) step();
 }
 
@@ -371,6 +365,7 @@ void App::hover(Point point, WPARAM buttons) {
     if (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) {
         leaveHover(true);
         hover_.ignore(point);
+        body_.ignore(point);
         return;
     }
     if (!hit(point)) {
@@ -379,6 +374,11 @@ void App::hover(Point point, WPARAM buttons) {
         return;
     }
     if (!inMenu_ && !visibility_.hidden() && trackLeave()) setHand(true);
+    if (tracking_ && body_.enter(point) && setRoam(false)) {
+        // Actual local body contact also cancels preparation for a pack
+        // that has no hover reaction. A fly-by never cancels lift in air.
+        step(true);
+    }
     if (hover_.inside()) return;
     if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
         feedback_ || gesture_.waiting() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
@@ -406,10 +406,13 @@ void App::press(Point point) {
         core_.cancel(ticket);
         return;
     }
+    setRoam(false);
+    if (frame_.has(PV_FLAG_ROAM_AIR)) windows_.invalidate();
     resetPlay();
     withdrawSpeech();
     leaveHover();
     hover_.ignore(point);
+    body_.ignore(point);
     // 以用户看到的举爪帧判定。按下时不推进到下一帧，避免提前点击变成击掌。
     settleIdle();
     if (!testing_) KillTimer(pet_, timerId(clickTimer));
@@ -523,6 +526,7 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    const bool context = std::exchange(contextPress_, false);
     setHand(false);
     leaveHover(true);
     const bool dragged = gesture_.dragging();
@@ -538,7 +542,7 @@ void App::cancel() {
         }
         core_.cancelDrag();
     }
-    if (interrupted) step();
+    if (interrupted || context) step();
 }
 
 void App::show(Epoch epoch, View view) {
@@ -558,14 +562,17 @@ void App::show(Epoch epoch, View view) {
         core_.event(epoch, Command::Open);
         step();
     }
+    setRoam(false);
     panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
                 view == View::Chat ? statusLine(core_.life()) : L"", core_.identity());
-    if (speechEnabled_) schedule();
+    if (frame_.adopted) step();
+    else if (speechEnabled_) schedule();
 }
 
 void App::dismiss() {
     const auto previous = panel_.view();
     if (previous == View::Hidden) return;
+    if (epoch_ && !visibility_.hidden() && !inMenu_ && !gesture_.held()) settleBoundary();
     panel_.close();
     if (previous == View::Chat) {
         core_.event(epoch_, Command::Close);
@@ -574,9 +581,12 @@ void App::dismiss() {
             updateSpeech(true);
             schedule();
         }
-    } else if (speechEnabled_) {
-        updateSpeech();
-        schedule();
+    } else if (frame_.adopted) {
+        step();
+        if (speechEnabled_) {
+            updateSpeech();
+            schedule();
+        }
     }
 }
 
@@ -795,6 +805,8 @@ HMENU App::menu() const {
 
 void App::beginMenu() {
     closeEcho();
+    inMenu_ = true;
+    setRoam(false);
     menuEpoch_ = epoch_;
     if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
@@ -808,7 +820,6 @@ void App::beginMenu() {
         render();
     }
     menuTouch_ = MenuTouch(frame_, core_.support(), !visibility_.hidden());
-    inMenu_ = true;
     schedule();
 }
 
@@ -985,11 +996,21 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_XBUTTONDOWN:
         cancel();
         break;
+    case WM_RBUTTONUP:
+        contextPress_ = false;
+        // Preserve DefWindowProc's synchronous WM_CONTEXTMENU dispatch.
+        {
+            const auto result = DefWindowProcW(window, message, wp, lp);
+            if (!inMenu_ && !quitting_) step();
+            return result;
+        }
     case WM_RBUTTONDOWN:
         closeEcho();
         resetPlay();
         withdrawSpeech();
         cancel();
+        contextPress_ = true;
+        if (setRoam(false)) step();
         interruptReunion();
         return 0;
     case WM_CONTEXTMENU:
@@ -1024,16 +1045,17 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DISPLAYCHANGE:
-        if (pet_) { resetPlay(); cancel(); }
+        if (pet_) { retireRoam(); resetPlay(); cancel(); }
         [[fallthrough]];
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            syncing_ = true;
+            retireRoam();
             resetPlay();
             withdrawSpeech();
             leaveHover(true);
-            syncing_ = true;
             if (testing_) sync(false, visibility_);
             else PostMessageW(window, syncMessage, epoch_, 0);
         }

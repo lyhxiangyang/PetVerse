@@ -138,7 +138,7 @@ void tag(g::Graphics& c, g::Bitmap& portrait) {
     line(c, 0x85afa0, 1.5f, {{292, 90}, {381, 90}});
 }
 
-void book(g::Graphics& c, g::Bitmap& portrait) {
+void book(g::Graphics& c, g::Bitmap& portrait, bool visitsWindows) {
     Path binding(0, 0);
     cover(binding, View::Help);
     c.Clear(color(0x342f57));
@@ -171,12 +171,13 @@ void book(g::Graphics& c, g::Bitmap& portrait) {
     dot(c, 64, 69, 30, 30, 0xeee5ff);
     drawPortrait(c, portrait, 36, 41, 56);
     glint(c, 35, 56, 6, 0xf49938);
+    for (const float x : {78.f, 186.f, 338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
+    if (visitsWindows) return; // The right page carries the window tip instead.
     moon(c, 322, 65, 16);
     line(c, 0xe4a248, 1, {{342, 75}, {357, 56}, {381, 72}});
     glint(c, 342, 75, 5, 0xe4a248);
     glint(c, 357, 56, 8, 0xeb973c);
     glint(c, 381, 72, 5, 0xe4a248);
-    for (const float x : {78.f, 186.f, 338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
 }
 } // namespace
 
@@ -270,7 +271,7 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Identity) return identityArt(c);
     if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
-    else book(c, *assets_.portrait);
+    else book(c, *assets_.portrait, assets_.visitsWindows);
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
@@ -318,6 +319,10 @@ void Panel::formLabels(HDC dc) {
     } else {
         label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
         label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
+        if (assets_.visitsWindows) {
+            label(dc, L"闲时会上窗", 286, 41, 110, 24, 15, ink, FW_SEMIBOLD);
+            label(dc, L"稍后自己下来", 286, 67, 110, 22, 13, detail);
+        }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         label(dc, L"互动与设置", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         paragraph(dc, assets_.help, 29, 155, 212, 182, 15);

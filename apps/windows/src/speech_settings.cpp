@@ -95,7 +95,9 @@ void App::showExample(bool next) {
         if (!entry.line_id) continue;
         const auto layout = promptLayout(screen_.work, screen_.scale, origin_, sprite_.width(),
                                          true, entry.kind == PV_PRO_ASK);
+        setRoam(false);
         if (!layout || !prompt_.prepare(entry, 0, *layout) || !prompt_.present()) prompt_.close();
+        step();
         updateSpeech();
         schedule();
         return;

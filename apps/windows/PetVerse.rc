@@ -2,13 +2,19 @@
 
 1 24 "PetVerse.manifest"
 2 10 "test-profile.sqlite3"
+3 10 "starmoon-4.sqlite3"
+4 10 "starmoon-19.sqlite3"
+5 10 "starmoon-tired.sqlite3"
+6 10 "qingya-4.sqlite3"
+7 10 "qingya-19.sqlite3"
+8 10 "qingya-tired.sqlite3"
 #ifdef PV_HAS_ICON
 1 ICON "PetVerse.ico"
 #endif
 
 1 VERSIONINFO
- FILEVERSION 0,11,0,13
- PRODUCTVERSION 0,11,0,13
+ FILEVERSION 0,12,0,14
+ PRODUCTVERSION 0,12,0,14
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -17,11 +23,11 @@ BEGIN
         BLOCK "080404B0"
         BEGIN
             VALUE "FileDescription", "PetVerse\0"
-            VALUE "FileVersion", "0.11.0\0"
+            VALUE "FileVersion", "0.12.0\0"
             VALUE "InternalName", "PetVerse\0"
             VALUE "OriginalFilename", "PetVerse.exe\0"
             VALUE "ProductName", "PetVerse\0"
-            VALUE "ProductVersion", "0.11.0\0"
+            VALUE "ProductVersion", "0.12.0\0"
         END
     END
     BLOCK "VarFileInfo"

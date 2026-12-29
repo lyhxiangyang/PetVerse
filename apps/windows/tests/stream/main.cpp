@@ -4,6 +4,8 @@
 #include "speech.hpp"
 #include "companions.hpp"
 #include "single.hpp"
+#include "roam.hpp"
+#include "answers.hpp"
 #include "../life.hpp"
 #include <bitset>
 #include <fstream>
@@ -179,10 +181,13 @@ public:
     const auto& seen() const { return seen_; }
     void drop(double x = dropX, double y = dropY, bool cancelCapture = false) {
         const bool airborne = frame_.has(PV_FLAG_AIRBORNE) && !frame_.reduced;
+        const bool edge = frame_.has(PV_FLAG_EDGE) && !frame_.reduced;
+        const bool lifted = support() && !frame_.reduced;
         pv_drag(core_.get(), x, y);
         frame_ = step(0);
-        check(frame_.has(PV_FLAG_HELD) && frame_.action == (airborne ? 27u : 5u) &&
-              frame_.event == (airborne ? PV_EVT_DRAG_CATCH : PV_EVT_DRAG_HOLD), "drag");
+        check(frame_.has(PV_FLAG_HELD) && frame_.action == (airborne ? 27u : edge ? 45u : lifted ? 46u : 5u) &&
+              frame_.event == (airborne ? PV_EVT_DRAG_CATCH : edge ? PV_EVT_DRAG_UNHOOK :
+                               lifted ? PV_EVT_DRAG_LIFT : PV_EVT_DRAG_HOLD), "drag");
         refresh();
         watch_.sampled(now_);
         if (cancelCapture) pv_cancel_drag(core_.get());
@@ -308,6 +313,9 @@ void touches(Driver& driver) {
 }
 
 void actions(Driver& driver) {
+    driver.drop(-500, -96, true);
+    check(driver.frame().action == 8, "ordinary landing after capture loss");
+    driver.tick(350);
     driver.command(Command::Stand);
     const auto mood = driver.frame().mood;
     driver.command(Command::Hover);
@@ -325,8 +333,12 @@ void actions(Driver& driver) {
     check(std::abs(std::abs(driver.frame().x - x) - 25) < 1, "run speed");
     driver.replies();
     driver.drop(-500, -720);
+    check(driver.frame().action == 48, "top contact");
+    driver.tick(125);
     check(driver.frame().action == 14, "hang");
     driver.drop(-1000, -460);
+    check(driver.frame().action == 47, "side contact");
+    driver.tick(125);
     check(driver.frame().action == 12, "peek");
     driver.tick(2100);
     check(driver.frame().action == 13, "climb");
@@ -336,6 +348,8 @@ void actions(Driver& driver) {
         driver.tick(125);
         if (driver.complete()) return;
     }
+    for (unsigned i = 0; i < pv::actionCount; ++i)
+        if (!driver.seen().test(i)) std::cerr << "Missing action " << i + 1 << '\n';
     throw std::runtime_error("incomplete action coverage");
 }
 
@@ -357,9 +371,11 @@ int main(int argc, char** argv) {
             driver.menuContacts();
             driver.finish();
         }
+        std::bitset<pv::actionCount> entry;
         LifeEvidence life;
         for (int i = 0; i < 5; ++i) {
             Driver driver(list, pack);
+            entry |= driver.seen();
             if (!i) dates(driver, life);
             else if (i == 1) oneReunion(driver, life);
             else if (i == 2) quietAndInterrupt(driver);
@@ -441,7 +457,12 @@ int main(int argc, char** argv) {
             playBoundaries(pack, size);
             playBoundaries(rain, size);
         }
-        check((driver.seen() | play).all(), "new live action coverage");
+        answerStreams(pack, rain, input.parent_path());
+        const auto roam = roamStreams(pack, rain, input.parent_path());
+        const auto coverage = driver.seen() | entry | play | roam;
+        for (unsigned i = 0; i < pv::actionCount; ++i)
+            if (!coverage.test(i)) std::cerr << "Not yet covered " << i + 1 << std::endl;
+        check(coverage.all(), "new live action coverage");
         driver.finish();
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {

@@ -58,8 +58,11 @@ struct Calendar {
 class WindowSnapshot {
     std::array<PvWindow, 256> entries_{};
     std::uint32_t count_ = 0;
+    bool complete_ = true;
 
 public:
+    void fail() { complete_ = false; }
+    bool reliable() const { return complete_ && !full(); }
     bool full() const { return count_ == entries_.size(); }
     std::uint32_t count() const { return count_; }
     const PvWindow* data() const { return count_ ? entries_.data() : nullptr; }
@@ -68,6 +71,12 @@ public:
         if (full() || !windowId || rect.left >= rect.right || rect.top >= rect.bottom ||
             rect.right <= work.left || rect.bottom <= work.top ||
             rect.left >= work.right || rect.top >= work.bottom) return;
+        for (std::uint32_t i = 0; i < count_; ++i) {
+            if (entries_[i].id == windowId) {
+                fail();
+                return;
+            }
+        }
         entries_[count_++] = {windowId, scale.points(rect.left), scale.points(rect.top),
                               scale.points(rect.right), scale.points(rect.bottom)};
     }
@@ -96,19 +105,22 @@ public:
     }
 };
 
+enum class Sample { Passive, Ground, Air, Late };
+
 // Use the frame timer for all deadlines. A sleeping pet on a window still
 // needs geometry updates. A sleeping pet on the floor needs no timer at all.
 class WindowWatch {
     static constexpr Time airMs = 96;
     static constexpr Time supportedMs = 200;
     Time sampled_ = 0;
+    Time airAge_ = 0; // core elapsed since the last *pre-step* autonomous sample
     bool fresh_ = false;
     static Time interval(bool airborne, bool supported) {
         return airborne ? airMs : supported ? supportedMs : 0;
     }
 
 public:
-    void invalidate() { fresh_ = false; }
+    void invalidate() { fresh_ = false; airAge_ = 0; }
     void sampled(Time now) { sampled_ = now; fresh_ = true; }
     bool due(Time now, bool airborne, bool supported) const {
         const auto period = interval(airborne, supported);
@@ -120,6 +132,38 @@ public:
         const Time elapsed = now - sampled_;
         const Time poll = !fresh_ || elapsed >= period ? 1 : period - elapsed;
         return earlier(next, poll);
+    }
+
+    // Autonomous flight and passive support share one timer. No polling
+    // while grounded. A reply is consumed once, before the next render.
+    template<class Session, class Refresh>
+    Frame advance(Session& core, const Frame& before, Time now, Time delta, Refresh refresh) {
+        Frame frame;
+        if (before.has(PV_FLAG_ROAM_AIR)) {
+            // Never backdate a new capture over a stalled step. Failed
+            // replies retire the old collision target in the core too.
+            if (delta && (delta > 150 || !fresh_ || airAge_ + delta >= 80)) {
+                refresh(delta > 150 ? Sample::Late : Sample::Air);
+                sampled(now);
+                airAge_ = 0;
+            }
+            frame = core.step(delta);
+            if (frame.has(PV_FLAG_ROAM_AIR)) airAge_ += delta;
+            else if (!core.support() && !frame.has(PV_FLAG_AIRBORNE)) invalidate();
+        } else {
+            frame = advance(core, before.has(PV_FLAG_AIRBORNE), now, delta,
+                            [&] { refresh(Sample::Passive); });
+        }
+        if (frame.has(PV_FLAG_SCENE_DUE)) {
+            refresh(Sample::Ground);
+            frame = core.step(0);
+            if (frame.has(PV_FLAG_ROAM_AIR)) {
+                // The third ground reply doubles as the launch sample.
+                sampled(now);
+                airAge_ = 0;
+            }
+        }
+        return frame;
     }
 
     // In flight, refresh before crossing a ledge. On a ledge, advance the

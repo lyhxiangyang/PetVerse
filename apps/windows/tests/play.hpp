@@ -21,10 +21,7 @@ unsigned eventCount(Capability capability) {
     const auto group = [&](unsigned first, unsigned last) {
         for (unsigned code = first; code <= last; ++code) {
             const auto kind = capability(code);
-            check(kind <= PV_CAP_SAFE_POSE, "invalid event capability");
-            if (code >= PV_EVT_RIDE_LEFT || code == PV_EVT_DRAG_CATCH || code == PV_EVT_DRAG_WAIT ||
-                code == PV_EVT_LAND_PLACE_LEDGE || code == PV_EVT_LAND_CATCH_LEDGE)
-                check(kind == PV_CAP_DIRECT, "missing bundled play binding");
+            check(kind == PV_CAP_DIRECT, "missing direct bundled event");
             ++n;
         }
     };
@@ -35,7 +32,8 @@ unsigned eventCount(Capability capability) {
     group(PV_EVT_ANSWER_COZY, PV_EVT_ANSWER_STRETCH);
     group(PV_EVT_RIDE_LEFT, PV_EVT_DRAG_SWING);
     group(PV_EVT_ECHO_FIRST, PV_EVT_ECHO_THIRD);
-    check(n == 82, "play event table");
+    group(PV_EVT_ROAM_FLY_READY, PV_EVT_ROAM_HOP_DOWN);
+    check(n == 88, "play event table");
     return n;
 }
 

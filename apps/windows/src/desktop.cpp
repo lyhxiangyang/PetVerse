@@ -1,5 +1,6 @@
 #include "windows.hpp"
 #include <dwmapi.h>
+#include <chrono>
 
 namespace pv {
 namespace {
@@ -10,57 +11,70 @@ struct Exclusions {
     HWND desktop = GetDesktopWindow();
 };
 
-bool shellClass(HWND window) {
+enum class Kind { Excluded, Ordinary, Unknown };
+
+Kind classify(HWND window, const Exclusions& list, DWORD& pid, LONG_PTR& style) {
+    if (window == list.desktop || window == list.shell ||
+        !IsWindowVisible(window) || IsIconic(window)) return Kind::Excluded;
+    if (!GetWindowThreadProcessId(window, &pid) || !pid) return Kind::Unknown;
+    if (pid == list.self) return Kind::Excluded;
+    SetLastError(ERROR_SUCCESS);
+    style = GetWindowLongPtrW(window, GWL_STYLE);
+    if (!style && GetLastError()) return Kind::Unknown;
+    SetLastError(ERROR_SUCCESS);
+    const auto extra = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (!extra && GetLastError()) return Kind::Unknown;
+    if ((style & WS_CHILD) || (extra & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
+        (!(extra & WS_EX_APPWINDOW) && GetWindow(window, GW_OWNER))) return Kind::Excluded;
     // Class metadata only. Never ask for a title or send a message to a peer.
     wchar_t name[64]{};
-    if (!GetClassNameW(window, name, static_cast<int>(std::size(name)))) return true;
+    if (!GetClassNameW(window, name, static_cast<int>(std::size(name)))) return Kind::Unknown;
     for (const auto* excluded : {L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd",
                                  L"Windows.UI.Core.CoreWindow", L"#32768", L"tooltips_class32"}) {
-        if (!lstrcmpiW(name, excluded)) return true;
+        if (!lstrcmpiW(name, excluded)) return Kind::Excluded;
     }
-    return false;
-}
-
-bool normalWindow(HWND window, const Exclusions& list, DWORD& pid, bool* reliable = nullptr) {
-    if (window == list.desktop || window == list.shell ||
-        !GetWindowThreadProcessId(window, &pid) || !pid || pid == list.self ||
-        !IsWindowVisible(window) || IsIconic(window)) return false;
-    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
-    const auto extra = GetWindowLongPtrW(window, GWL_EXSTYLE);
-    if ((style & WS_CHILD) || (extra & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) ||
-        (!(extra & WS_EX_APPWINDOW) && GetWindow(window, GW_OWNER)) || shellClass(window)) return false;
     DWORD cloaked = 0;
-    const bool known = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)));
-    if (reliable) *reliable = known;
-    return !known || !cloaked;
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))))
+        return Kind::Unknown;
+    return cloaked ? Kind::Excluded : Kind::Ordinary;
 }
 
+using Clock = std::chrono::steady_clock;
 struct Enumeration {
     const Monitor& screen;
     WindowSnapshot& snapshot;
     Exclusions excluded{};
+    Clock::time_point start = Clock::now();
 };
 
 BOOL CALLBACK collect(HWND window, LPARAM param) {
     auto& list = *reinterpret_cast<Enumeration*>(param);
+    if (Clock::now() - list.start > std::chrono::milliseconds(100)) return FALSE;
     DWORD pid = 0;
-    if (!normalWindow(window, list.excluded, pid)) return TRUE;
+    LONG_PTR style = 0;
+    const auto kind = classify(window, list.excluded, pid, style);
+    if (kind == Kind::Excluded) return TRUE;
 
-    // PerMonitorV2: both the visible DWM frame (no resize gutters) and the
-    // fallback are physical desktop pixels. Use the pet's DPI, not the peer's.
+    // PerMonitorV2 physical pixels. A resize gutter cannot stand in for
+    // the visible top edge. Use an outer rect only to prove nonintersection.
     RECT rect{};
-    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect))) &&
-        !GetWindowRect(window, &rect)) return TRUE;
-    // USER handles carry 32 significant bits on x64. Include the process to
-    // distinguish handles recycled across apps. Enumeration rank is not an ID.
+    const bool visible = SUCCEEDED(DwmGetWindowAttribute(
+        window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)));
+    if (!visible && !GetWindowRect(window, &rect)) return FALSE;
+    if (rect.right <= rect.left || rect.bottom <= rect.top) return FALSE;
+    const auto& work = list.screen.work;
+    if (rect.left >= work.right || rect.right <= work.left ||
+        rect.top >= work.bottom || rect.bottom <= work.top) return TRUE;
+    if (!visible || kind != Kind::Ordinary) return FALSE;
+    // Handles carry 32 significant bits. Keep the complete unclipped frame.
     const auto windowId = (static_cast<std::uint64_t>(pid) << 32) | HandleToULong(window);
-    list.snapshot.add(windowId, pixelsOf(rect), list.screen.work, list.screen.scale);
-    return list.snapshot.full() ? FALSE : TRUE;
+    list.snapshot.add(windowId, pixelsOf(rect), work, list.screen.scale);
+    return list.snapshot.reliable() ? TRUE : FALSE;
 }
 
 } // namespace
 
-Foreground foregroundWindow(const Monitor& screen) {
+Foreground foregroundWindow(const Monitor& screen, bool forScene) {
     const auto window = GetForegroundWindow();
     if (!window) return {};
     const auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
@@ -69,20 +83,20 @@ Foreground foregroundWindow(const Monitor& screen) {
         return {{}, false, false, false, true};
     DWORD pid = 0;
     RECT visible{};
-    bool reliable = false;
-    if (!normalWindow(window, {}, pid, &reliable) ||
-        FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))))
-        return {};
-    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
-    if (!style || visible.right <= visible.left || visible.bottom <= visible.top) return {};
-    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION, IsZoomed(window) != FALSE, reliable};
+    LONG_PTR style = 0;
+    const auto kind = classify(window, {}, pid, style);
+    if (kind == Kind::Excluded) return {{}, false, false, false, forScene};
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible))) ||
+        !style || visible.right <= visible.left || visible.bottom <= visible.top) return {};
+    return {pixelsOf(visible), true, (style & WS_CAPTION) == WS_CAPTION,
+            IsZoomed(window) != FALSE, kind == Kind::Ordinary};
 }
 
 WindowSnapshot desktopWindows(const Monitor& screen) {
     WindowSnapshot snapshot;
     Enumeration list{screen, snapshot};
-    // Keep the top-level Z order. Only the explicit cap is a successful stop.
-    if (!EnumWindows(collect, reinterpret_cast<LPARAM>(&list)) && !snapshot.full()) return {};
+    // An abort, truncation or an unknown occluder is not an empty desktop.
+    if (!EnumWindows(collect, reinterpret_cast<LPARAM>(&list))) snapshot.fail();
     return snapshot;
 }
 

@@ -35,7 +35,8 @@ struct PlayTest {
     Point grip() const {
         const auto side = app.sprite_.width();
         for (int y = side / 4; y < side; ++y) {
-            for (int x = side / 3; x < side; ++x) {
+            for (int i = 0; i < side; ++i) {
+                const int x = (side / 3 + i) % side;
                 if (app.sprite_.pixels()[y * side + x].a > 220) return {x, y};
             }
         }
@@ -258,7 +259,7 @@ struct PlayTest {
             const auto all = [&](bool test::PlayChecks::*field) {
                 return std::all_of(sets.begin(), sets.end(), [field](const auto& item) { return item.*field; });
             };
-            require(api == 1 && events == 82 && sizes == std::set<int>{96, 104} &&
+            require(api == 1 && events == 88 && sizes == std::set<int>{96, 104} &&
                     packs == std::vector<std::string>{"starmoon", "qingya"} && keyboard.all() && cancel.all() &&
                     std::all_of(sets.begin(), sets.end(), [](const auto& item) { return item.complete(); }),
                     "missing play evidence");
@@ -285,12 +286,12 @@ struct PlayTest {
             const bool rain = packId == bundledPacks[1].id;
             require(packId == pack.id && (rain || packId == bundledPacks[0].id), "play pack identity");
             const auto& info = core.info();
-            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.1.0" : L"0.10.0"), "play version");
-            require(info.clip_count == (rain ? 46U : 43U), "play clip count");
-            require(info.rows == (rain ? 12U : 20U) && info.columns == (rain ? 12U : 11U) &&
-                    info.physical_count == (rain ? 144U : 220U), "play atlas geometry");
+            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.2.0" : L"0.11.0"), "play version");
+            require(info.clip_count == (rain ? 82U : 70U), "play clip count");
+            require(info.rows == (rain ? 13U : 21U) && info.columns == (rain ? 14U : 11U) &&
+                    info.physical_count == (rain ? 182U : 231U), "play atlas geometry");
             for (unsigned i = 0; i < info.physical_count; ++i)
-                require(core.used(i) == (!rain || i < 135), "bundled play grid");
+                require(core.used(i) == (i < (rain ? 175U : 226U)), "bundled play grid");
             evidence.api = core.echoVersion();
             evidence.events = test::eventCount([&](unsigned code) { return core.capability(code); });
             evidence.packs.push_back(utf8(pack.folder));

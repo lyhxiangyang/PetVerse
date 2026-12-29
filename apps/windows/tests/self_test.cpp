@@ -3,6 +3,8 @@
 #include "../src/panel_art.hpp"
 #include "motion.hpp"
 #include "play.hpp"
+#include "roam_contacts.hpp"
+#include "answers.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
@@ -124,8 +126,8 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
 }
 
 unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
-    require(info.cell == 256 && info.columns == 11 && info.rows == 20 && info.clip_count == actionCount && info.baseline == 250 &&
-                info.logical_count == tileCount && info.physical_count == physicalTiles,
+    require(info.cell == 256 && info.columns == 11 && info.rows == 21 && info.clip_count == actionCount && info.baseline == 250 &&
+                info.logical_count == tileCount && info.physical_count == info.columns * info.rows,
             "unexpected bundled atlas metadata");
     std::bitset<physicalTiles> decoded;
     unsigned checked = 0;
@@ -163,7 +165,7 @@ unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
                 }
             }
         }
-        if (!transitionCell(i) || i == 213 || i == 214) ++checked;
+        if (!transitionCell(i) || i >= 211) ++checked;
     }
     require(decoded.all() && assets.atlas.bytes() < physicalTiles * info.cell * info.cell * sizeof(Pixel), "atlas cache size");
     return checked;
@@ -703,6 +705,8 @@ void SelfTest::zones() {
         for (bool left : {false, true}) {
             // 两侧轻放后再拖回中间，朝向来自核心，不改写测试帧。
             drop(left ? -size : -1000, -400);
+            require(frame().action == 47 && frame().has(PV_FLAG_EDGE), "touch side contact");
+            tick(125);
             require(frame().action == 12 && frame().facing_left == unsigned(left), "touch orientation");
             drop(-540, -size);
             waitFor(15);
@@ -840,7 +844,10 @@ void SelfTest::interaction() {
     require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting(),
             "double click must only open chat");
     mouse({body.x - 2, body.y});
-    require(!app.hover_.inside() && !app.frame_.next_ms, "hover interrupted chat");
+    require(!app.hover_.inside() && frame().event == PV_EVT_CHAT_OPEN &&
+            frame().action == 63, "hover interrupted chat opening");
+    tick(740);
+    require(!app.frame_.next_ms && frame().action == 15, "chat opening failed to settle");
     for (int group = 0; group < 3; ++group) {
         std::set<std::wstring> lines;
         for (int i = 0; i < 4; ++i) {
@@ -907,10 +914,10 @@ void SelfTest::falling() {
                 frame().event == PV_EVT_DRAG_HOLD && frame().action == 5, "drag hold");
         const double x = app.frame_.x;
         pointer(WM_LBUTTONUP, {448 + sign * 30, 108}, 10);
-        require(app.frame_.action == 6 && !app.gesture_.waiting(), "drop without click");
+        require(app.frame_.action == 49 && !app.gesture_.waiting(), "level throw without click");
         waitFor(7);
         if (sign > 0) capture(L"glide.png", app.sprite_);
-        waitFor(8);
+        waitFor(58);
         const double travel = (app.frame_.x - x) * sign;
         require(travel > 0 && travel <= app.frame_.size * 25 / 6 + .1, "throw direction or limit");
         waitFor(15);
@@ -1004,14 +1011,15 @@ void SelfTest::play() {
     const auto scale = app.screen_.scale;
     const auto grab = [&](int x, int y) {
         const bool airborne = frame().has(PV_FLAG_AIRBORNE);
+        const bool edgeGrip = frame().has(PV_FLAG_EDGE);
         const Point ink = grip();
         const Point target{scale.pixels(x) + ink.x - app.origin_.x,
                            scale.pixels(y) + ink.y - app.origin_.y};
         pointer(WM_LBUTTONDOWN, ink, 1);
         pointer(WM_MOUSEMOVE, target, 200);
         require(app.gesture_.dragging() && frame().has(PV_FLAG_HELD) &&
-                frame().action == (airborne ? 27u : 5u) &&
-                frame().event == (airborne ? PV_EVT_DRAG_CATCH : PV_EVT_DRAG_HOLD), "drag takeover");
+                frame().action == (airborne ? 27u : edgeGrip ? 45u : 5u) &&
+                frame().event == (airborne ? PV_EVT_DRAG_CATCH : edgeGrip ? PV_EVT_DRAG_UNHOOK : PV_EVT_DRAG_HOLD), "drag takeover");
         return target;
     };
     const auto dropAt = [&](int x, int y) {
@@ -1452,7 +1460,9 @@ void SelfTest::visibility() {
     test::sleepAndWake(*this);
     require(silent() && app.visibility_.fullscreen, "resume bypassed fullscreen");
     app.screen_ = {nullptr, test::work, test::scale, {-1500, -1080, 0, 60}};
-    app.testForeground_.onMonitor = false;
+    // The foreground belongs to the old monitor. This is a known
+    // non-covering observation, not an unknown foreground on this screen.
+    app.testForeground_ = {bounds, false, false, false, true};
     send(WM_DISPLAYCHANGE);
     tick(800);
     require(!app.visibility_.hidden() && !(life().flags & test::reunion) && app.origin_.x < 0 &&
@@ -1462,8 +1472,19 @@ void SelfTest::visibility() {
     app.testWindows_ = &list;
     list.add(test::ledgeId, test::ledge, test::work, test::scale);
     drop(test::dropX, -448);
+    require(support() == test::ledgeId && frame().event == PV_EVT_LAND_PLACE_LEDGE,
+            "sleeping ledge placement");
     tick(350);
     require(support() == test::ledgeId, "sleeping ledge setup");
+    const auto failed = app.testFailed_;
+    const auto held = frame();
+    app.testForeground_ = {};
+    list = {};
+    tick(200);
+    require(app.testFailed_ == failed + 1 && support() == test::ledgeId &&
+            frame().x == held.x && frame().y == held.y, "unknown coverage displaced sleeping ledge");
+    app.testForeground_ = {bounds, false, false, false, true};
+    list.add(test::ledgeId, test::ledge, test::work, test::scale);
     const auto y = frame().y;
     command(Command::Pause);
     sleep();
@@ -1667,7 +1688,7 @@ void SelfTest::rewards() {
 
 void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Evidence& proof,
                        const fs::path& file) {
-    // This fixed v3 profile is also exercised when winsqlite3.dll is absent.
+    // This fixed v4 profile is also exercised when winsqlite3.dll is absent.
     // No calls between sync and first bounds that can cancel a cold reunion.
     test::fixedProfile(core, file);
     constexpr Time secondOpen = 2000;
@@ -1760,6 +1781,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "menu_flow.hpp"
 #include "adoption_flow.hpp"
 #include "play_flow.hpp"
+#include "roam_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1769,6 +1791,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
+    const auto roam = RoamTest::run(profiles.root, output / L"roam");
     const auto companions = SelfTest::companions(core, assets, profiles.root, output, evidence);
     const auto menuFile = profiles.root / L"菜单.sqlite3";
     test::fixedProfile(core, menuFile);
@@ -1859,6 +1882,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         for (unsigned i = 0; i < legacyActions; ++i)
             require(evidence.actions.test(i), "incomplete original action coverage");
         evidence.actions |= play.actions;
+        evidence.actions |= roam.actions;
         require(evidence.actions.all(), "incomplete action coverage");
     }
     for (int i = 0; i < 3; ++i) {
@@ -1892,6 +1916,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     companions.report(report);
     adoption.report(report);
     play.report(report);
+    roam.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore
