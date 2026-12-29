@@ -1,0 +1,445 @@
+{
+  "schema": 4,
+  "packId": "75e07656-3743-44e9-9d76-f0a1153be1d3",
+  "version": "1.0.0",
+  "displayName": "晴芽",
+  "defaultName": "晴芽",
+  "cell": 256,
+  "columns": 12,
+  "rows": 11,
+  "baseline": 250,
+  "facing": "right",
+  "hit": "alpha",
+  "sha256": {
+    "atlas.png": "79c394dbd8a8c1fdb218cf8aec99e906d445d4fb11106af0bdfbe6a1d67694c8",
+    "portrait.png": "b5dded6d9a2e07e32ad90450f1e743e17e01ac5e03a9bb0206335119984cf51c"
+  },
+  "actions": [
+    {
+      "id": "sit",
+      "frames": [6, 7, 6, 7],
+      "ms": [2380, 120, 3700, 110],
+      "loop": true,
+      "reduced": 6,
+      "pose": "front",
+      "zones": "seated"
+    },
+    {
+      "id": "stand",
+      "frames": [0, 1, 2, 1],
+      "ms": [1050, 1400, 120, 1800],
+      "loop": true,
+      "reduced": 0,
+      "pose": "standing",
+      "zones": "standing"
+    },
+    {
+      "id": "rest",
+      "frames": [50, 51],
+      "ms": [1620, 1840],
+      "loop": true,
+      "reduced": 50,
+      "pose": "front",
+      "zones": "resting"
+    },
+    {
+      "id": "walk",
+      "frames": [54, 55, 56, 63, 59, 60, 64, 65],
+      "ms": [105, 140, 155, 95, 105, 135, 155, 100],
+      "loop": true,
+      "reduced": 55,
+      "pose": "side"
+    },
+    {
+      "id": "run",
+      "frames": [57, 58, 66, 67, 61, 62, 68, 69],
+      "fps": 14,
+      "loop": true,
+      "reduced": 58,
+      "pose": "side",
+      "gait": {
+        "startOrder": [1, 5, 2, 6, 7]
+      }
+    },
+    {
+      "id": "brake",
+      "frames": [99],
+      "ms": [130],
+      "reduced": 15
+    },
+    {
+      "id": "balance",
+      "frames": [100, 101],
+      "ms": [85, 95],
+      "reduced": 101
+    },
+    {
+      "id": "wave",
+      "frames": [78, 79, 80, 79, 80, 79, 6],
+      "ms": [175, 150, 190, 150, 155, 110, 70],
+      "reduced": 80,
+      "pose": "front"
+    },
+    {
+      "id": "peekaboo",
+      "frames": [81, 82, 83, 6],
+      "ms": [280, 500, 400, 160],
+      "reduced": 83,
+      "pose": "front"
+    },
+    {
+      "id": "tease",
+      "frames": [84, 85, 86, 6],
+      "ms": [390, 280, 500, 140],
+      "reduced": 85,
+      "pose": "front"
+    },
+    {
+      "id": "glance",
+      "frames": [8, 7, 6],
+      "ms": [720, 120, 180],
+      "reduced": 8,
+      "pose": "front",
+      "zones": "seated",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "pat",
+      "frames": [81, 82, 83, 6],
+      "ms": [155, 280, 175, 90],
+      "reduced": 82,
+      "pose": "front"
+    },
+    {
+      "id": "bootTap",
+      "frames": [102, 103, 104, 6],
+      "ms": [270, 165, 300, 180],
+      "reduced": 102,
+      "pose": "front"
+    },
+    {
+      "id": "offer",
+      "frames": [87, 88, 89, 90, 91, 92, 91, 90, 91],
+      "ms": [105, 135, 120, 530, 740, 155, 660, 500, 415],
+      "acceptWindowMs": [360, 3360],
+      "reduced": 91,
+      "pose": "front"
+    },
+    {
+      "id": "highFive",
+      "frames": [93, 94, 95],
+      "ms": [170, 220, 300],
+      "reduced": 93
+    },
+    {
+      "id": "withdraw",
+      "frames": [88, 87],
+      "ms": [195, 275],
+      "reduced": 87
+    },
+    {
+      "id": "lift",
+      "frames": [9, 10],
+      "ms": [65, 95],
+      "reduced": 11
+    },
+    {
+      "id": "hold",
+      "frames": [11, 12, 13, 14],
+      "ms": [310, 350, 130, 360],
+      "loop": true,
+      "reduced": 11
+    },
+    {
+      "id": "rise",
+      "frames": [16, 17],
+      "ms": [90, 130],
+      "reduced": 17
+    },
+    {
+      "id": "fall",
+      "frames": [15, 16, 17],
+      "ms": [55, 55, 57],
+      "reduced": 15
+    },
+    {
+      "id": "unfurl",
+      "frames": [18, 19, 20],
+      "ms": [50, 55, 62],
+      "reduced": 21
+    },
+    {
+      "id": "glide",
+      "frames": [21, 22, 23, 22, 24, 26, 25, 26],
+      "ms": [250, 165, 220, 150, 120, 155, 200, 160],
+      "loop": true,
+      "reduced": 21
+    },
+    {
+      "id": "soft",
+      "frames": [1, 2],
+      "ms": [90, 93],
+      "reduced": 6,
+      "pose": "standing"
+    },
+    {
+      "id": "skip",
+      "frames": [27, 30],
+      "ms": [70, 113],
+      "reduced": 6,
+      "pose": "wet"
+    },
+    {
+      "id": "splash",
+      "frames": [30, 31, 32],
+      "ms": [50, 68, 65],
+      "reduced": 6,
+      "pose": "wet"
+    },
+    {
+      "id": "fold",
+      "frames": [70, 71, 72],
+      "ms": [58, 64, 61],
+      "reduced": 6,
+      "pose": "folding"
+    },
+    {
+      "id": "canopy",
+      "frames": [76, 75, 74, 73, 72, 71, 70, 71, 72, 73, 74, 75, 76, 77],
+      "ms": [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
+      "reduced": 70,
+      "pose": "front"
+    },
+    {
+      "id": "nap",
+      "frames": [45, 46, 47, 48, 49, 50, 51, 50, 52, 48, 47],
+      "ms": [300, 500, 300, 280, 380, 700, 850, 620, 320, 250, 180],
+      "reduced": 50,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "stretch",
+      "frames": [52, 48, 53, 47, 6],
+      "ms": [300, 210, 640, 260, 150],
+      "reduced": 53,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      },
+      "manualJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "raindrop",
+      "frames": [36, 37, 38, 39, 40, 41, 42, 43, 44],
+      "ms": [240, 240, 160, 150, 200, 110, 100, 240, 280],
+      "reduced": 37,
+      "pose": "front",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      },
+      "manualJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "rain",
+      "frames": [105, 106, 107, 108, 109, 110, 111, 112, 113],
+      "ms": [220, 160, 360, 250, 230, 310, 390, 245, 275],
+      "reduced": 107,
+      "pose": "front",
+      "manualJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "post",
+      "frames": [114, 115, 116, 117, 118, 119, 120, 121, 122],
+      "ms": [230, 220, 340, 360, 250, 320, 190, 205, 365],
+      "reduced": 116,
+      "pose": "front",
+      "manualJoin": {
+        "limit": 4,
+        "fps": 24
+      }
+    },
+    {
+      "id": "stomp",
+      "frames": [27, 28, 29, 30, 31, 32, 33, 34, 35],
+      "ms": [90, 120, 110, 60, 95, 100, 110, 140, 350],
+      "reduced": 35,
+      "pose": "front"
+    }
+  ],
+  "events": {
+    "pose.base": "sit",
+    "pose.rest": "rest",
+    "pose.stand": "stand",
+    "travel.walk": "walk",
+    "travel.run": "run",
+    "drag.lift": "lift",
+    "drag.hold": "hold",
+    "air.rise": "rise",
+    "air.fall": "fall",
+    "air.apex": "unfurl",
+    "air.glide": "glide",
+    "land": "soft",
+    "land.soft": "soft",
+    "land.throw": "skip",
+    "land.hard": "splash",
+    "land.glide": "fold",
+    "touch.pat": "pat",
+    "touch.part.face": "tease",
+    "touch.part.sprout": "raindrop",
+    "touch.part.umbrella": "rain",
+    "touch.part.boots": "bootTap",
+    "hover.greet": "wave",
+    "invite.offer": "offer",
+    "invite.hit": "highFive",
+    "invite.timeout": "withdraw",
+    "ledge.blocked": "brake",
+    "ledge.adjust": "balance",
+    "idle.look": "glance",
+    "idle.play": "raindrop",
+    "idle.rest": "nap",
+    "idle.stretch": "stretch",
+    "chat.greet": "wave",
+    "chat.affection": "peekaboo",
+    "chat.joke": "tease"
+  },
+  "defaults": {},
+  "zones": {
+    "seated": [
+      {
+        "part": "sprout",
+        "rect": [0.3, 0.1, 0.73, 0.39]
+      },
+      {
+        "part": "face",
+        "rect": [0.36, 0.39, 0.69, 0.6]
+      },
+      {
+        "part": "umbrella",
+        "rect": [0.21, 0.59, 0.375, 0.985]
+      },
+      {
+        "part": "boots",
+        "rect": [0.39, 0.815, 0.68, 0.985]
+      }
+    ],
+    "standing": [
+      {
+        "part": "sprout",
+        "rect": [0.3, 0.01, 0.72, 0.24]
+      },
+      {
+        "part": "face",
+        "rect": [0.36, 0.24, 0.68, 0.46]
+      },
+      {
+        "part": "umbrella",
+        "rect": [0.21, 0.55, 0.375, 0.985]
+      },
+      {
+        "part": "boots",
+        "rect": [0.39, 0.8, 0.68, 0.985]
+      }
+    ],
+    "resting": [
+      {
+        "part": "sprout",
+        "rect": [0.28, 0.11, 0.72, 0.42]
+      },
+      {
+        "part": "face",
+        "rect": [0.36, 0.42, 0.7, 0.63]
+      },
+      {
+        "part": "umbrella",
+        "rect": [0.25, 0.61, 0.4, 0.98]
+      },
+      {
+        "part": "boots",
+        "rect": [0.4, 0.79, 0.68, 0.985]
+      }
+    ]
+  },
+  "manual": [
+    {
+      "name": "撑伞",
+      "clip": "canopy"
+    },
+    {
+      "name": "伞下听雨",
+      "clip": "rain"
+    },
+    {
+      "name": "寄晴信",
+      "clip": "post"
+    },
+    {
+      "name": "嫩芽接雨",
+      "clip": "raindrop"
+    },
+    {
+      "name": "伸懒腰",
+      "clip": "stretch"
+    },
+    {
+      "name": "踩水花",
+      "clip": "stomp"
+    }
+  ],
+  "reactions": {},
+  "transitions": {
+    "path": [33, 34, 35, 7, 5, 4, 3, 0, 96, 97, 98, 76, 75, 74, 73],
+    "poses": {
+      "wet": 0,
+      "front": 4,
+      "standing": 8,
+      "side": 11,
+      "folding": 15
+    },
+    "boundary": [
+      {
+        "pose": "front",
+        "toward": "folding",
+        "at": 11
+      }
+    ],
+    "cuts": [
+      {
+        "from": "front",
+        "to": "side",
+        "limit": 2,
+        "indices": [5, 9]
+      },
+      {
+        "from": "standing",
+        "to": "side",
+        "limit": 2,
+        "indices": [9, 10]
+      },
+      {
+        "from": "front",
+        "to": "side",
+        "limit": 4,
+        "indices": [4, 5, 8, 9]
+      }
+    ],
+    "turnIndices": [10, 9, 8]
+  }
+}

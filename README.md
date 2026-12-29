@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载试玩版</strong></a>　·　
+  <a href="docs/qingya.md">认识晴芽</a>　·　
   <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
   <a href="https://github.com/lyhxiangyang/PetVerse/issues/new?title=商业授权咨询">商业授权咨询</a>
@@ -29,6 +30,18 @@
 三张画面用同一份星月原画，取自 macOS 与 Windows 核心逐帧一致的模拟回放。两种客户端共用一个事件表。**框架决定在哪里、何时触发，角色包决定怎样演。** 可以从一个待机动作开始，缺少的可选能力直接跳过，必要的物理过程照常完成。也可以为某个事件指定默认动作。
 
 [从一个动作开始做角色包](docs/character-packs.md) · [查看 73 个事件码](libs/contracts/PACK.md#公开事件) · [本次新增的 28 种场景](libs/contracts/POINTER.md#28-项场景与中断)
+
+## 晴芽的雨天邮局
+
+晴芽穿一件黄雨衣，帽顶长着两片嫩芽。点一下嫩芽，她抬眼追着一滴雨，结果雨珠砸在自己帽檐上。换个地方，点一下青伞，她会把伞撑起来，伸手试试雨还下不下。
+
+<p align="center">
+  <img src="docs/images/qingya.gif" width="880" alt="晴芽抬眼接住雨滴、撑伞听雨、双手递出一封信，再穿红雨靴跳进水里">
+</p>
+
+这是同一位伙伴的四段动作。**晴芽 1.0.0** 是供 **PetVerse 0.9.0 开发版**临时试玩的人型扩展包。星月仍是唯一内置角色，当前正式下载版不含晴芽。外部包预览退出后清空本次状态。
+
+[打开晴芽的试玩说明和滑翔演示](docs/qingya.md) · [查看三文件扩展包](assets/qingya/) · [查看逐帧原画](assets/qingya-source/prompts.md)
 
 ## 我的伙伴
 

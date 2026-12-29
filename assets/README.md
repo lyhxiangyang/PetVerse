@@ -2,6 +2,19 @@
 
 一个包只要三个文件。用 UTF-8 编写 `manifest.json`，把动作画在 `atlas.png`，头像存为 `portrait.png`。0.9 使用 schema 4。[星月](starmoon/) 是唯一内置角色，下面的纯色方块用来学习和测试。
 
+## 晴芽的人型扩展包
+
+[晴芽](qingya/) 用 16 张[原画表](qingya-source/prompts.md)编排了 33 个动作。只需把 `qingya` 目录交给 0.9 客户端的 `--character-pack` 入口。[查看试玩步骤](../docs/qingya.md)。
+
+制作时在仓库根目录用 Node.js 运行以下命令，会从本地原画重写 `assets/qingya/` 下的三个文件。第二条命令需要下文所述的 Python 和本机核心库。
+
+```sh
+node assets/tools/qingya/build.mjs
+node assets/tools/author.mjs check assets/starmoon assets/qingya
+```
+
+[定位表](tools/qingya/cels.mjs)独立记录每格的脚底位置、伞顶和腾空偏移。[动作表](tools/qingya/motion.mjs)用画纸名和格号选择帧，定义时长、触区、事件和表演。[构建器](tools/qingya/build.mjs)只收集动作、减弱关键帧和姿态过渡实际引用的格子。图集末行有九格透明留白。更换角色时要生成新的包编号，晴芽的同一作品更新保留原编号。
+
 ## 先做一个能运行的包
 
 从仓库根目录运行。用 Node 22.12 以上的 22.x 或 Node 24 即可创建示例。新目录的上一级要已存在，工具不会覆盖现有文件或目录。

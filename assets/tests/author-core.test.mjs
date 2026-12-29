@@ -9,24 +9,20 @@ import { fileURLToPath } from 'node:url'
 import { decode, encode } from '../tools/png.mjs'
 import { filenames, read, run, scratch } from './author-helpers.mjs'
 import { writeGrids } from './grid.mjs'
+import { directory as qingya, ends, physical, readQingya } from './qingya.mjs'
 
 const star = fileURLToPath(new URL('../starmoon/', import.meta.url))
 const manifest = dir => join(dir, 'manifest.json')
 const write = (dir, value) => writeFileSync(manifest(dir), JSON.stringify(value))
 const hash = data => createHash('sha256').update(data).digest('hex')
 
-test('内存预览实测单格停表、分区、心形、闪星与星月六种反应，逐拍核验图格和截止', t => {
-  const dir = scratch(t)
+function buildReplay(dir, file) {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const release = resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'release')
   const windows = process.platform === 'win32'
   const exe = join(dir, windows ? 'replay.exe' : 'replay')
-  const source = fileURLToPath(new URL('./art-replay.c', import.meta.url))
+  const source = fileURLToPath(new URL(file, import.meta.url))
   const env = { ...process.env }
-  const single = join(dir, 'single'), zones = join(dir, 'zones')
-  run(['new', single])
-  run(['new', zones, '--zones'])
-  run(['check', star, single, zones])
   if (windows) {
     execFileSync('cl.exe', ['/nologo', '/std:c11', '/W4', '/WX', '/utf-8', '/TC', source,
       '/Fe' + exe, '/Fo' + join(dir, 'replay.obj'), '/link', join(release, 'pet_core.dll.lib')], { cwd: dir })
@@ -36,9 +32,33 @@ test('内存预览实测单格停表、分区、心形、闪星与星月六种�
     execFileSync('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', source,
       join(release, 'libpet_core.a'), ...flags, '-o', exe], { cwd: dir })
   }
+  return { exe, env }
+}
+
+test('内存预览实测单格停表、分区、心形、闪星与星月六种反应，逐拍核验图格和截止', t => {
+  const dir = scratch(t)
+  const single = join(dir, 'single'), zones = join(dir, 'zones')
+  run(['new', single])
+  run(['new', zones, '--zones'])
+  run(['check', star, single, zones])
+  const { exe, env } = buildReplay(dir, './art-replay.c')
   for (const [sample, path] of Object.entries({ star, single, zones })) {
     execFileSync(exe, [sample], { input: readFileSync(manifest(path)), env, cwd: dir, timeout: 15000 })
   }
+})
+
+test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、双向滑翔与减弱落地', t => {
+  const dir = scratch(t)
+  const { m, event, files } = readQingya()
+  const [original, result] = run(['check', star, qingya])
+  assert.notEqual(original.packId, result.packId)
+  assert.deepEqual([result.actions, result.usedTiles], [33, 123])
+  assert.deepEqual(result.hints, [])
+  const { exe, env } = buildReplay(dir, './qingya-replay.c')
+  const args = [m.packId, ...event('invite.offer').acceptWindowMs,
+    ...['air.fall', 'land'].map(key => physical(m, event(key).reduced)),
+    ...['invite.hit', 'invite.timeout'].map(key => ends(event(key)).at(-1))]
+  execFileSync(exe, args.map(String), { input: files['manifest.json'], env, cwd: dir, timeout: 15000 })
 })
 
 test('按真实 Pack API 统计可见物理格，验证最小包、分区、原生回放夹具及正式清单', t => {
