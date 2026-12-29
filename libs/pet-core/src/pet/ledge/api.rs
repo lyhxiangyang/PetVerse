@@ -126,6 +126,9 @@ impl Session {
                 if pet.roaming_air() || pet.roam.surveying() {
                     return Err(REJECTED);
                 }
+                if op == OPEN {
+                    pet.reset_chain();
+                }
                 let plans = pet.observe(rows, pressed, op);
                 match op {
                     OPEN => pet.menu(plans)?,

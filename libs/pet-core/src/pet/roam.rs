@@ -115,6 +115,7 @@ impl Pet {
 
     fn clear_to_move(&self) -> bool {
         self.available()
+            && !self.chain.active()
             && !self.awaiting_ledge()
             && (self.support.is_some() || !self.ledge_busy())
             && self.rested()

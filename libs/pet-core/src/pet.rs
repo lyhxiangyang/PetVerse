@@ -1,5 +1,6 @@
 //! Per-session simulation. Movement and semantic deadlines advance only
 //! here. Inputs issue commands, rendering only samples the resulting state.
+pub(crate) mod chain;
 mod display;
 pub(crate) mod echo;
 #[cfg(test)]
@@ -106,6 +107,7 @@ pub(crate) struct Pet {
     routine: Routine,
     roam: roam::Roam,
     ledge: ledge::Ledge,
+    chain: chain::Chain,
     last_accrual: u64,
     pub last_decision: u64,
     pub silent: bool,
@@ -147,6 +149,7 @@ impl Pet {
         let routine = Routine::restore(profile.seed, life, pack.clone());
         let mut pet = Self {
             ledge: ledge::Ledge::default(),
+            chain: chain::Chain::default(),
             roam: roam::Roam::new(routine.traits.curiosity),
             routine,
             profile,
@@ -252,6 +255,9 @@ impl Pet {
     fn refresh(&mut self, report: bool) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
+                if old != support || self.x != x {
+                    self.reset_chain();
+                }
                 let dx = support.window.left - old.window.left;
                 self.support = Some(support);
                 self.x = x;
@@ -331,6 +337,7 @@ impl Pet {
     fn begin(&mut self, mode: Mode, transition: Transition) {
         self.accrue();
         self.cancel_play();
+        self.chain.mode_change();
         self.ledge_change(mode);
         self.swing = Swing::default();
         self.cue = None;
@@ -744,6 +751,7 @@ impl Pet {
         match self.mode {
             Mode::Prepare(_) => u64::MAX,
             Mode::Cross(air) => self.since + air.end(self.floor()),
+            Mode::Still(_) if self.chain.active() => u64::MAX,
             Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
             Mode::Roam(route, _) => self.since + route.duration_ms(),
             Mode::Still(_) if self.speaking || self.echo.is_some() || self.roam.surveying() => {
@@ -802,10 +810,12 @@ impl Pet {
                 .min(self.hover_deadline())
                 .min(self.play_deadline())
                 .min(self.ledge_deadline())
+                .min(self.chain.deadline())
                 .min(reaction);
             self.charge_roam(next - self.now);
             self.charge_ledge(next - self.now);
             self.now = next;
+            self.chain.expire(next);
             self.advance_play();
             self.advance_ledge();
             if self.cue.is_some_and(|c| c.end <= next) {
@@ -885,6 +895,7 @@ impl Pet {
                     }
                 }
                 Mode::Pat if next == boundary && age < PAT_MS => self.set_mode(Mode::PatReturn),
+                Mode::Show(Event::Part, _, Origin::Touch) if next == boundary => self.finish_part(),
                 Mode::Show(..)
                 | Mode::HighFive(_)
                 | Mode::Hover { .. }

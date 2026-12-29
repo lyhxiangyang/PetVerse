@@ -1,4 +1,4 @@
-//! Immutable, validated schema 6 data. All names and event indirections
+//! Immutable, validated schema 6 and 7 data. All names and event indirections
 //! except display strings disappear before the first frame.
 mod compile;
 mod json;
@@ -81,8 +81,18 @@ pub(crate) struct MenuItem {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Touch {
-    Direct(Event, Binding),
+    Pat(Binding),
+    Part(usize, Binding),
     Accept(u64),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChainRule {
+    pub from: usize,
+    pub to: usize,
+    pub mark: u32,
+    pub at: [f64; 2],
+    pub event: Event,
 }
 
 #[derive(Debug)]
@@ -92,13 +102,25 @@ struct Zone {
     part: usize,
 }
 impl Zone {
-    fn contains(&self, u: f64, v: f64) -> bool {
-        let [a, b, c, d] = self.rect;
-        let [l, t, r, s] = self.closed;
-        (u > a || (l && u == a))
-            && (v > b || (t && v == b))
-            && (u < c || (r && u == c))
-            && (v < d || (s && v == d))
+    fn spans(&self, axis: usize, x: f64, flip: bool) -> bool {
+        let (a, b) = (axis, axis + 2);
+        let (lo, hi, l, r) = if flip {
+            // Compare in display space. 1 - (1 - x) can miss an exact
+            // inclusive edge, e.g. the authored right edge at 0.3.
+            (
+                1. - self.rect[b],
+                1. - self.rect[a],
+                self.closed[b],
+                self.closed[a],
+            )
+        } else {
+            (self.rect[a], self.rect[b], self.closed[a], self.closed[b])
+        };
+        (x > lo || (l && x == lo)) && (x < hi || (r && x == hi))
+    }
+
+    fn contains(&self, u: f64, v: f64, flip: bool) -> bool {
+        self.spans(0, u, flip) && self.spans(1, v, false)
     }
 }
 
@@ -132,6 +154,7 @@ pub(crate) struct Pack {
     pub activities: Vec<Activity>,
     pub offer: Option<OfferTiming>,
     parts: Vec<Option<Binding>>,
+    pub chains: Vec<ChainRule>,
     part_capability: Capability,
     zones: Vec<Vec<Zone>>,
 }
@@ -197,19 +220,20 @@ impl Pack {
             return None;
         }
         if let Some(i) = set.checked_sub(1) {
-            let x = if left { 1. - u } else { u };
+            // Schema 6 and packs without chains retain the original rounding.
+            let flip = left && !self.chains.is_empty();
+            let x = if left && !flip { 1. - u } else { u };
             if let Some(zone) = self
                 .zones
                 .get(i as usize)?
                 .iter()
-                .find(|r| r.contains(x, v))
+                .find(|r| r.contains(x, v, flip))
             {
                 // An unbound part occludes later parts and the generic pat.
-                return self.parts[zone.part].map(|b| Touch::Direct(Event::Part, b));
+                return self.parts[zone.part].map(|b| Touch::Part(zone.part, b));
             }
         }
-        self.binding(Event::Pat)
-            .map(|b| Touch::Direct(Event::Pat, b))
+        self.binding(Event::Pat).map(Touch::Pat)
     }
 }
 

@@ -115,6 +115,7 @@ impl Pet {
             .min(self.reaction_at())
             .min(self.play_deadline())
             .min(self.ledge_deadline())
+            .min(self.chain.deadline())
             .saturating_sub(self.now);
         let mut clock = age;
         let mut still = prefs.reduced || (borrowed && key == self.pack.base());

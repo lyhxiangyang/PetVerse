@@ -77,6 +77,7 @@ impl Pet {
 
     fn can_observe(&self) -> bool {
         self.autonomous()
+            && !self.chain.active()
             && self.area.valid()
             && !self.roam.pressed
             && !self.speaking
@@ -218,6 +219,9 @@ impl Pet {
     }
 
     fn miss(&mut self) {
+        if self.support.is_some() {
+            self.reset_chain();
+        }
         if matches!(self.mode, Mode::Cross(_)) {
             self.clear_prediction();
         } else {

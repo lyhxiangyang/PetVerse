@@ -17,6 +17,8 @@ pub(super) struct Book {
 
 pub(super) struct Guide {
     pub steps: Vec<(Option<Event>, String)>,
+    pub star: String,
+    pub sprout: String,
     pub settings: String,
     pub preview: String,
 }
@@ -50,12 +52,16 @@ fn guide(value: &Value, compact: bool) -> Option<Guide> {
         }
         steps.push((event, copy(&value[name], 511)?));
     }
+    let star = copy(&value["star"], 256)?;
+    let sprout = copy(&value["sprout"], 256)?;
     let settings = copy(&value["settings"], 1023)?;
     let preview = copy(&value["preview"], 511)?;
     let size =
         steps.iter().map(|(_, s)| s.len()).sum::<usize>() + settings.len().max(preview.len());
-    (size < 2048).then_some(Guide {
+    (size + star.len().max(sprout.len()) < 2048).then_some(Guide {
         steps,
+        star,
+        sprout,
         settings,
         preview,
     })

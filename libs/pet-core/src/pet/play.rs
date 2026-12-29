@@ -226,6 +226,7 @@ impl Pet {
         if skip
             || !matches!(self.mode, Mode::Still(_))
             || !self.autonomous()
+            || self.chain.active()
             || self.hovering
             || self.pending.is_some()
             || self.reunion_at.is_some()

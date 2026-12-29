@@ -252,9 +252,7 @@ fn overlaps_boundaries_and_final_mirror_use_the_displayed_zone_set() {
     ] {
         let t = pack.touch(zone, false, x, y);
         assert_eq!(t, pack.touch(zone, true, 1. - x, y));
-        let Some(Touch::Direct(Event::Part, b)) = t else {
-            panic!()
-        };
+        let Some(Touch::Part(_, b)) = t else { panic!() };
         assert_eq!(
             (b.kind, b.clip),
             if select {
@@ -450,11 +448,11 @@ fn an_unbound_part_occludes_overlaps_and_does_not_issue_a_ticket() {
     assert_eq!(pack.touch(set, true, 0.57, 0.42), None);
     assert!(matches!(
         pack.touch(set, false, 0.26, 0.42),
-        Some(Touch::Direct(Event::Part, _))
+        Some(Touch::Part(..))
     ));
     assert!(matches!(
         pack.touch(set, false, 0.1, 0.1),
-        Some(Touch::Direct(Event::Pat, _))
+        Some(Touch::Pat(_))
     ));
     for x in [f64::NAN, f64::INFINITY, -0.1, 1.] {
         assert_eq!(pack.touch(set, false, x, 0.4), None);
@@ -480,12 +478,14 @@ fn equivalent_geometry_packs_select_their_own_part_and_explicit_default() {
     for (data, face, lower) in [(GRID_A, 1, 2), (GRID_B, 3, 3)] {
         let p = Pack::parse(data).unwrap();
         let set = p.clips[p.base()].zones;
-        let Some(Touch::Direct(Event::Part, b)) = p.touch(set, false, 0.43, 0.42) else {
+        let Some(Touch::Part(_, b)) = p.touch(set, false, 0.43, 0.42) else {
             panic!()
         };
         assert_eq!((b.kind, b.clip), (Capability::Direct, face));
-        let Some(Touch::Direct(event, b)) = p.touch(set, false, 0.32, 0.72) else {
-            panic!()
+        let (event, b) = match p.touch(set, false, 0.32, 0.72).unwrap() {
+            Touch::Part(_, b) => (Event::Part, b),
+            Touch::Pat(b) => (Event::Pat, b),
+            Touch::Accept(_) => panic!("unexpected invitation"),
         };
         let expected = if lower == 2 {
             (Event::Pat, Capability::Direct)

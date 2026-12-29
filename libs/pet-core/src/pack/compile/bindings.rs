@@ -31,6 +31,7 @@ pub(super) struct Compiled {
 enum Role {
     Base,
     Ledge,
+    Chain,
     Motion,
     Show,
     Offer,
@@ -44,6 +45,7 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         CrossReady => (Role::Ledge, 420),
         CrossAir => (Role::Ledge, 450),
         CrossLand => (Role::Ledge, 350),
+        ChainPair | ChainRepeat => (Role::Chain, 1800),
         RoamFlyReady | RoamHopReady => {
             check(
                 clip.duration == 620,
@@ -76,23 +78,29 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         | Manual | IdleLook | IdlePlay | IdleRest | IdleHop | IdleTidy | IdleStretch | IdleRoll
         | IdleWave | IdleSurprise => (Role::Show, 60000),
     };
-    if role == Role::Ledge {
+    if matches!(role, Role::Ledge | Role::Chain) {
         let min = match event {
+            ChainPair | ChainRepeat => 550,
             LedgeFish | LedgeNap | CornerNest => 800,
             CrossReady | CrossLand => limit,
             _ => 300,
         };
         let first = clip.beat(0).1;
+        let (range, second) = if event.chain() {
+            (60..=180, 80)
+        } else {
+            (40..=100, 40)
+        };
         check(
             clip.duration >= min
                 && clip.frames.len() >= 2
-                && (40..=100).contains(&first)
-                && clip.beat(first.into()).1 >= 40
+                && range.contains(&first)
+                && clip.beat(first.into()).1 >= second
                 && clip.zones == 0
                 && clip.auto_join.is_none()
                 && clip.manual_join.is_none()
                 && clip.mirror,
-            Error(-6, "invalid ledge animation"),
+            Error(-6, "invalid ledge or chain animation"),
         )?;
     }
     let loop_ok = match event {
@@ -171,7 +179,8 @@ impl<'a> Resolver<'a> {
         )?;
         let assigned = role(event, &self.clips[key])?;
         check(
-            self.roles[key].is_none_or(|r| r == assigned && r != Role::Ledge),
+            self.roles[key]
+                .is_none_or(|r| r == assigned && !matches!(r, Role::Ledge | Role::Chain)),
             Error(-6, "incompatible clip reuse"),
         )?;
         self.roles[key] = Some(assigned);
@@ -179,7 +188,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn resolve(&mut self, event: Event, value: &Value, kind: Capability) -> Result<Binding> {
-        if event.ledge() {
+        if event.ledge() || event.chain() {
             check(kind == Capability::Direct && value.is_string(), BAD)?;
             let key = self.clip(value)?;
             check(!self.reactions.values().any(|r| r.0 == key), BAD)?;

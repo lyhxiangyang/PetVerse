@@ -119,6 +119,16 @@ impl Pet {
             return;
         }
         let drawing = self.ledge.drawing.map(|(cue, _)| cue.event);
+        // A wide sample may qualify after 300 ms while a slow second
+        // beat is still visible. Require a fresh wide sample at its end.
+        let hiding = self.ledge.drawing.is_some_and(|(cue, _)| {
+            if cue.event != Hide {
+                return false;
+            }
+            let clip = &self.pack.clips[self.pack.key(Hide)];
+            let first = u64::from(clip.beat(0).1);
+            now < cue.start + first + u64::from(clip.beat(first).1)
+        });
         if !fixed || !self.still_scene() || drawing.is_some_and(|event| event != Hide) {
             self.ledge.sides.clear(now);
             return;
@@ -140,7 +150,7 @@ impl Pet {
         if let Some((index, until)) = view.hidden {
             if now > until {
                 view.clear(now);
-            } else if view.sides[index].stable(now, Width::Wide) {
+            } else if !hiding && view.sides[index].stable(now, Width::Wide) {
                 view.clear(now);
                 self.draw_scene(Reveal, index == 0);
             }
