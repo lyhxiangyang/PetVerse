@@ -733,7 +733,8 @@ void App::beginMenu() {
 
 bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
     if (!current(epoch)) return false;
-    if (choice == id(Command::Pat) || choice == id(Command::Accept)) {
+    if (choice == static_cast<unsigned>(id(Command::Pat)) ||
+        choice == static_cast<unsigned>(id(Command::Accept))) {
         if (inMenu_ || visibility_.hidden() || gesture_.held() ||
             !contact.matches(choice, frame_, core_.support())) return false;
         // The core also compares the original pose, flags and clip. Closing

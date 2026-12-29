@@ -8,7 +8,7 @@ void SelfTest::companionMenu(Command command, const char* target, bool sameNames
     HMENU list = nullptr;
     for (int pos = 0; pos < GetMenuItemCount(root.get()); ++pos) {
         const auto sub = GetSubMenu(root.get(), pos);
-        if (!sub || GetMenuItemID(sub, 0) != id(Command::Identity)) continue;
+        if (!sub || GetMenuItemID(sub, 0) != static_cast<unsigned>(id(Command::Identity))) continue;
         wchar_t label[64]{};
         GetMenuStringW(root.get(), static_cast<UINT>(pos), label, 64, MF_BYPOSITION);
         require(!list && std::wstring(label) == L"我的伙伴(&M)", "companion menu title");
@@ -16,7 +16,7 @@ void SelfTest::companionMenu(Command command, const char* target, bool sameNames
     }
     require(list && binding == current.epoch && !app.roster_.empty() &&
             GetMenuItemCount(list) == 3 + static_cast<int>(app.roster_.size()) &&
-            GetMenuItemID(list, 1) == id(Command::Another), "missing companion commands");
+            GetMenuItemID(list, 1) == static_cast<unsigned>(id(Command::Another)), "missing companion commands");
     unsigned choice = target ? 0u : static_cast<unsigned>(id(command));
     std::set<std::wstring> labels;
     unsigned checked = 0;
