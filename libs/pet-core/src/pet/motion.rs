@@ -102,6 +102,7 @@ impl Pet {
                 _ => None,
             };
             self.interrupt();
+            self.discard_lift();
             self.support = None;
             self.set_mode(Mode::Held);
             if let Some(event) = event {

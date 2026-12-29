@@ -19,6 +19,15 @@ pub(crate) struct Survey {
     pub last: u64,
 }
 
+impl Survey {
+    pub fn fits(area: Bounds, size: f64, fly: bool) -> bool {
+        let b = body(size);
+        area.valid()
+            && area.right - area.left + EDGE_EPS >= size + 2. * MARGIN * b
+            && area.floor(size) - area.top + EDGE_EPS >= b * if fly { 0.30 } else { 0.60 }
+    }
+}
+
 impl Windows {
     pub fn destination(&self, survey: Survey) -> Option<Route> {
         let Survey {
@@ -100,6 +109,20 @@ impl Windows {
         let Some(i) = self.0.iter().position(|&row| row == goal.window) else {
             return false;
         };
+        // A hop is still travelling sideways at the apex. A narrow
+        // foreground window can cover its head without covering the goal.
+        if goal.lift == Lift::Hop {
+            let left = route.apex_x() + (size - body(size)) / 2.;
+            let right = left + body(size);
+            if self.0[..i].iter().any(|w| {
+                w.top <= route.peak + self.foot(size)
+                    && w.bottom > route.peak
+                    && w.left < right
+                    && w.right > left
+            }) {
+                return false;
+            }
+        }
         let margin = MARGIN * body(size);
         let mut safe = false;
         self.spans(i, area, size, (goal.x, 0.), goal.y - route.peak, |lane| {

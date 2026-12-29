@@ -21,9 +21,7 @@ impl Pet {
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
             && self.echo.is_none()
-            && (self.has_motion(Event::Hover)
-                || self.pack.offer.is_some()
-                || (self.roam.enabled && self.can_roam()))
+            && (self.has_motion(Event::Hover) || self.pack.offer.is_some() || self.can_roam())
             && matches!(
                 self.mode,
                 Mode::Still(_)

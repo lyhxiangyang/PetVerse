@@ -21,6 +21,7 @@ use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 use motion::{Cause, Cue};
 use play::{Ride, Swing};
+use roam::LiftLoss;
 
 use std::sync::Arc;
 
@@ -140,9 +141,10 @@ impl Pet {
         entering: bool,
         pack: Arc<Pack>,
     ) -> Self {
+        let routine = Routine::restore(profile.seed, life, pack.clone());
         let mut pet = Self {
-            roam: roam::Roam::new(crate::routine::Temperament::from_seed(profile.seed).curiosity),
-            routine: Routine::restore(profile.seed, life, pack.clone()),
+            roam: roam::Roam::new(routine.traits.curiosity),
+            routine,
             profile,
             replies: [0; 3],
             area: Bounds {
@@ -472,7 +474,7 @@ impl Pet {
         self.clamp();
         match self.mode {
             Mode::Held => (),
-            Mode::Roam(..) => self.stop_lift(true),
+            Mode::Roam(..) => self.stop_lift(LiftLoss::Reset),
             Mode::Air(f, ..) => self.drop(0., f.manual, Cause::Reset),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
             _ => {
@@ -502,16 +504,18 @@ impl Pet {
             }
             self.entering = false;
         } else {
+            // Existing support is rechecked against the new work area.
+            // Never project an old screen's airborne catches onto the new one.
+            if self.support.is_none() {
+                self.windows.update(&[]);
+            }
             self.reflow();
         }
     }
 
     pub fn recover(&mut self) {
         self.interrupt();
-        if self.roaming_air() {
-            self.windows.update(&[]);
-            self.reset_attempt();
-        }
+        self.discard_lift();
         self.support = None;
         self.x = self.area.left + (self.end() - self.area.left) * 0.82;
         self.y = self.floor();
@@ -525,7 +529,7 @@ impl Pet {
 
     fn sync_autonomy(&mut self) {
         self.interrupt();
-        self.stop_lift(true);
+        self.stop_lift(LiftLoss::Reset);
         if let Mode::Air(mut f, _, cause) = self.mode {
             f.grip(self.now - self.since, self.can_grip(), self.floor());
             self.mode = Mode::Air(f, None, cause);
@@ -769,11 +773,11 @@ impl Pet {
         }
         let target = self.now + u64::from(elapsed_ms);
         if elapsed_ms > 150 {
-            self.stop_lift(true);
+            self.stop_lift(LiftLoss::Stale);
         }
         while self.now < target {
             if matches!(self.mode, Mode::Roam(_, expires) if expires <= self.now) {
-                self.stop_lift(true);
+                self.stop_lift(LiftLoss::Stale);
                 continue;
             }
             let survey = self.roam_deadline();

@@ -49,6 +49,10 @@ impl Route {
         }
     }
 
+    pub fn apex_x(self) -> f64 {
+        self.parabola(self.up).0
+    }
+
     pub fn apex_ms(self) -> u64 {
         crossing_ms(self.up)
     }

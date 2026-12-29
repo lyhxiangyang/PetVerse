@@ -23,7 +23,7 @@ const WINDOW: PvWindow = PvWindow {
     bottom: 650.,
 };
 
-fn fictional(fly: bool, hop: bool) -> Value {
+pub(super) fn fictional(fly: bool, hop: bool) -> Value {
     let mut data = json!({
         "schema":6, "packId":"816e7f32-bae4-4841-9941-26e321a2c457",
         "version":"7.1.4", "displayName":"纸舟", "defaultName":"小船",
@@ -398,5 +398,44 @@ fn both_bundled_packs_reach_a_normal_window_without_input() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn resets_land_neutrally_but_real_loss_keeps_the_impact() {
+    for operation in [5, 8, 9, 11, 0, 1] {
+        let h = Host::new(&fictional(true, false), 96);
+        h.launch(WINDOW, 1601);
+        for _ in 0..9 {
+            h.send(FRESH, &[WINDOW]);
+            h.step(80);
+        }
+        let before = h.step(0);
+        assert!(before.base.y < 300.);
+        match operation {
+            0 => h.send(FAILED, &[]),
+            1 => h.send(FRESH, &[]),
+            _ => assert_eq!(command(h.0, operation), 0),
+        }
+        let mut f = h.step(0);
+        assert_eq!(f.flags & (AIRBORNE | ROAM_AIR), AIRBORNE);
+        let delta = before.base.size - f.base.size;
+        assert_eq!(
+            (f.base.x, f.base.y),
+            (before.base.x + delta / 2., before.base.y + delta)
+        );
+        for _ in 0..300 {
+            let previous = f;
+            f = h.step(10);
+            assert_eq!(f.base.x, previous.base.x);
+            assert!(f.base.y >= previous.base.y && f.base.y + f.base.size <= 720.);
+            if f.flags & AIRBORNE == 0 {
+                break;
+            }
+        }
+        assert_eq!(h.support(), 0);
+        assert_eq!(f.base.y + f.base.size, 720.);
+        assert_eq!(f.event, if operation <= 1 { 1119 } else { 1009 });
+        assert_eq!(f.base.reduced, u32::from(operation == 9));
     }
 }

@@ -10,6 +10,12 @@ use crate::{
 const FRESH_MS: u64 = 150;
 const RETRY_MS: u64 = 30_000;
 
+pub(super) enum LiftLoss {
+    Reset,
+    Stale,
+    Changed,
+}
+
 #[derive(Clone, Copy)]
 enum Stage {
     Find,
@@ -61,6 +67,7 @@ impl Pet {
 
     pub fn roam_enabled(&mut self, enabled: bool) {
         if self.roam.enabled != enabled {
+            self.accrue();
             self.roam.enabled = enabled;
             if !enabled {
                 self.cancel_survey();
@@ -84,9 +91,7 @@ impl Pet {
             && !self.roam.pressed
             && self.can_roam()
             && self.autonomous()
-            && self.area.valid()
-            && self.area.right - self.area.left >= self.size()
-            && self.floor() - self.area.top >= 0.30 * self.body()
+            && Survey::fits(self.area, self.size(), self.has_motion(Event::RoamFlyReady))
             && !self.hovering
             && self.pending.is_none()
             && !self.speaking
@@ -180,8 +185,13 @@ impl Pet {
         }
     }
 
-    pub(super) fn reset_attempt(&mut self) {
-        self.roam.remaining = RETRY_MS;
+    // A drag or recovery takes over immediately, without starting a fall.
+    // The next ordinary release needs a new passive window measurement.
+    pub(super) fn discard_lift(&mut self) {
+        if self.roaming_air() {
+            self.windows.update(&[]);
+            self.roam.remaining = RETRY_MS;
+        }
     }
 
     pub fn cancel_survey(&mut self) {
@@ -202,7 +212,7 @@ impl Pet {
     pub fn scene(&mut self, rows: Option<&[PvWindow]>) {
         let Some(rows) = rows else {
             self.cancel_survey();
-            self.stop_lift(true);
+            self.stop_lift(LiftLoss::Stale);
             return;
         };
         // A successful measurement refreshes the lease even for equal rows.
@@ -212,7 +222,7 @@ impl Pet {
             if valid(route) {
                 self.mode = Mode::Roam(route, self.now + FRESH_MS);
             } else {
-                self.stop_lift(false);
+                self.stop_lift(LiftLoss::Changed);
             }
             return;
         }
@@ -268,14 +278,21 @@ impl Pet {
         });
     }
 
-    pub(super) fn stop_lift(&mut self, stale: bool) {
-        if self.roaming_air() {
-            if stale {
-                self.windows.update(&[]);
-            }
-            self.roam.remaining = RETRY_MS;
-            self.drop(0., false, Cause::Drop);
+    pub(super) fn stop_lift(&mut self, loss: LiftLoss) {
+        if !self.roaming_air() {
+            return;
         }
+        // Only a reliable changed scene may still catch the fall. A
+        // preference or screen reset uses the ordinary neutral landing.
+        if !matches!(loss, LiftLoss::Changed) {
+            self.windows.update(&[]);
+        }
+        self.roam.remaining = RETRY_MS;
+        let cause = match loss {
+            LiftLoss::Reset => Cause::Reset,
+            LiftLoss::Stale | LiftLoss::Changed => Cause::Drop,
+        };
+        self.drop(0., false, cause);
     }
 
     pub(super) fn arrive(&mut self, route: Route) {
@@ -283,7 +300,7 @@ impl Pet {
             self.support = Some(support);
             self.land(false, Event::LandCatchLedge);
         } else {
-            self.stop_lift(false);
+            self.stop_lift(LiftLoss::Changed);
         }
     }
 
