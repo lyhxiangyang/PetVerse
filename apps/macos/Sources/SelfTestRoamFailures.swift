@@ -160,7 +160,11 @@ extension SelfTest.RoamFixture {
         try check(engine.life?.energy == energy, "撤案扣能")
         let count = scene.probes.count
         app.trackMenu(true)
-        try run(40_000)
+        let held = frame
+        clock.advance(40_000)
+        app.advanceFrame()
+        try check(app.nextWake == nil && !frame.poseChanged(since: held) && frame.next_ms == held.next_ms &&
+                  engine.life?.energy == energy && !frame.flying, "菜单跟踪期间偷走清醒时间")
         app.trackMenu(false)
         app.showInteraction()
         clock.advance(40_000)

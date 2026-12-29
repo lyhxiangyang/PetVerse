@@ -79,12 +79,18 @@ def check_replay(output, manifest, upgraded):
         check(png.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", png[16:24]) == (96, 96), "离屏绘制")
 
 
-def fixture_png(visible):
-    # A 2 x 1 atlas. The second cell is intentionally unused and transparent.
+def fixture_png(visible, beats=None):
+    # By default the second cell is intentionally unused and transparent.
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
     header = struct.pack(">IIBBBBB", 32, 16, 8, 6, 0, 0, 0)
-    row = b"\0" + (b"\x81\xbf\xfe\xff" if visible else bytes(4)) * 16 + bytes(64)
+    blue, amber = b"\x81\xbf\xfe\xff", b"\xfe\xb0\x31\xff"
+    first, second = (blue if visible else bytes(4)) * 16, bytes(64)
+    if beats:
+        first = blue * 6 + amber * 10
+        second = {"valid": blue * 11 + amber * 5, "mirror": amber * 10 + blue * 6,
+                  "same": first, "blank": bytes(64)}[beats]
+    row = b"\0" + first + second
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
             chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
 
@@ -168,6 +174,29 @@ def check_loader(binary, packs):
         set_atlas(fixture_png(True))
         run()
         del data["actions"][0]["reduced"]
+        set_atlas(fixture_png(True))
+        # A single optional binding needs neither flight nor the cross group.
+        # Keep the second cell physically distinct even for identical pixels.
+        data["actions"].append({"id": "home", "frames": [0, 1], "ms": [90, 810], "reduced": 1})
+        data["events"]["corner.nest"] = "home"
+        for beats in ("mirror", "same", "blank"):
+            set_atlas(fixture_png(True, beats))
+            run()
+        data["cellMap"] = [0, 0]
+        set_atlas(fixture_png(True, "valid"))
+        run()
+        del data["cellMap"]
+        for partial in ("ledge.hide", "cross.ready", "cross.point"):
+            data["events"][partial] = "home"
+            set_atlas(fixture_png(True, "valid"))
+            run()
+            del data["events"][partial]
+        set_atlas(fixture_png(True, "valid"))
+        home = run(ok=True)
+        check(home["passed"] and home["face_clip"] == "rest" and home["menu"] == [],
+              "仅绑定搭窝的新包没有独立加载")
+        data["actions"].pop()
+        del data["events"]["corner.nest"]
         set_atlas(fixture_png(True))
         parent = root / "nested"
         parent.mkdir()

@@ -159,10 +159,10 @@ extension SelfTest {
         let physical = Set(fixtureCells)
         // Both ready clips reuse 211...214. Keep the independent eight
         // transition frames even where their art also belongs to a clip.
-        let actionTiles = Set(0..<207).union(211..<232)
+        let actionTiles = Set(0..<207).union(211..<259)
         try expect(referenced == actionTiles && Set(path) == Set(Self.transitionTiles) &&
-                   physical == Set(UInt32(0)..<226) && fixtureCells.count == 232 && actions.count == 70 &&
-                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 11 * 21 &&
+                   physical == Set(UInt32(0)..<253) && fixtureCells.count == 259 && actions.count == 80 &&
+                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 11 * 23 &&
                    Set((0..<art.pack.info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }) == physical &&
                    art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
         facts["atlas_frames"] = referenced.count
@@ -171,13 +171,13 @@ extension SelfTest {
         var errors: [(String, Any)] = [
             ("schema", 2), ("schema", 3), ("schema", 4), ("schema", 5), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
             ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
-            ("cellMap", [226]), ("cellMap", [-1]), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", ["path": [232]]),
+            ("cellMap", [253]), ("cellMap", [-1]), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", ["path": [259]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
             ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for (key, bad) in [("id", "" as Any), ("frames", [232]), ("frames", []), ("fps", 0),
-                           ("reduced", 232), ("legacyAction", 20), ("zones", "unknown")] {
+        for (key, bad) in [("id", "" as Any), ("frames", [259]), ("frames", []), ("fps", 0),
+                           ("reduced", 259), ("legacyAction", 20), ("zones", "unknown")] {
             var changed = actions
             changed[0][key] = bad
             errors.append(("actions", changed))
@@ -200,7 +200,7 @@ extension SelfTest {
     }
 
     func testSprites() throws {
-        try expect(art.sprite(physical: 231, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
+        try expect(art.sprite(physical: 253, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
                    art.sprite(physical: 225, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
         for tile in [46, 146, 158, 170, 182, 194] {
             let first = tile == 46 ? 0 : 95
@@ -262,9 +262,9 @@ extension SelfTest {
         }
         let info = art.pack.info
         let used = (0..<info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }
-        try expect(actions.count == 82 && info.clip_count == 82 && info.columns == 14 && info.rows == 13 &&
-                   manifest["cellMap"] == nil && used == Array(0..<175) &&
-                   tiles == Set(0..<175).subtracting([96]) && tiles.union(path) == Set(0..<175),
+        try expect(actions.count == 92 && info.clip_count == 92 && info.columns == 14 && info.rows == 15 &&
+                   manifest["cellMap"] == nil && used == Array(0..<202) &&
+                   tiles == Set(0..<202).subtracting([96]) && tiles.union(path) == Set(0..<202),
                    "晴芽动作、过渡或空格数量错误")
         fixtureCells = used
         try actionSheet("actions-qingya")

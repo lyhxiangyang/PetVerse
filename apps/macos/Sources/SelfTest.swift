@@ -78,6 +78,7 @@ final class SelfTest {
         try test.testHoverGate()
         try test.testDesktopPlay(in: temp)
         try test.testRoam(in: temp)
+        try test.testLedge(in: temp)
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)

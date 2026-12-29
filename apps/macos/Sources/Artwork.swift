@@ -26,6 +26,29 @@ final class Sprite {
         return pixels.data!.load(fromByteOffset: 4 * (row * side + column) + 3, as: UInt8.self)
     }
 
+    // Ignore hidden RGB and rounding noise. Compare the actual premultiplied
+    // channels at display size, including a reflected second beat.
+    func animates(to next: Sprite) -> Bool {
+        guard side == next.side else { return false }
+        let a = pixels.data!.assumingMemoryBound(to: UInt8.self)
+        let b = next.pixels.data!.assumingMemoryBound(to: UInt8.self)
+        var visible = false, nextVisible = false, changed = false, reflectedChanged = false
+        for y in 0..<side {
+            for x in 0..<side {
+                let i = (y * side + x) * 4
+                let j = (y * side + side - 1 - x) * 4
+                visible = visible || a[i + 3] >= 8
+                nextVisible = nextVisible || b[i + 3] >= 8
+                for c in 0..<4 {
+                    changed = changed || abs(Int(a[i+c]) - Int(b[i+c])) >= 8
+                    reflectedChanged = reflectedChanged || abs(Int(a[i+c]) - Int(b[j+c])) >= 8
+                }
+                if visible && nextVisible && changed && reflectedChanged { return true }
+            }
+        }
+        return false
+    }
+
     /// Point in unflipped view coordinates. Mirroring happens around a pixel edge.
     func contains(_ point: CGPoint, in bounds: CGRect, left: Bool) -> Bool {
         guard bounds.contains(point) else { return false }
@@ -69,6 +92,19 @@ final class Artwork {
         for p in 0..<pack.info.physical_count where pv_pack_uses_tile(pack.handle, p) != 0 {
             guard let image = crop(p), Self.visible(image) else {
                 throw PetError.pack("atlas.png 第 \(p) 格缺少可见主体。")
+            }
+        }
+        for event in CharacterPack.ledgeEvents where pack.supports(event) {
+            guard let pair = pack.ledgePair(event), let a = crop(pair[0]), let b = crop(pair[1]) else {
+                throw PetError.pack("窗沿动作 \(event) 缺少独立画格。")
+            }
+            // Also check at the native resolution, before nonintegral scaling
+            // can turn a mirrored copy into slightly different edge pixels.
+            for size in Set([a.width, 96, 104]) {
+                guard let first = Sprite(tile: a, side: size), let second = Sprite(tile: b, side: size),
+                      first.animates(to: second) else {
+                    throw PetError.pack("窗沿动作 \(event) 前两拍缺少可见变化（\(size)）。")
+                }
             }
         }
     }

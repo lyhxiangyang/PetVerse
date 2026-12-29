@@ -75,6 +75,12 @@ final class Engine {
     let uptime: () -> TimeInterval
     private let calendarClock: CalendarClock
     private(set) var stationarySince: TimeInterval?
+    private var menuHeld = false
+
+    func holdMenu(_ held: Bool) {
+        menuHeld = held
+        if stationarySince != nil { stationarySince = uptime() }
+    }
     private(set) var hostFlags: UInt32?
     private(set) var savePending = false
     private(set) var nameStatus = PV_PACK_OK
@@ -189,7 +195,7 @@ final class Engine {
     /// does not mutate the core, and a drag supersedes the old idle pose.
     @discardableResult
     func settleIdle() -> UInt32 {
-        guard let start = stationarySince else { return 0 }
+        guard !menuHeld, let start = stationarySince else { return 0 }
         let delta = Self.elapsed(from: start, to: uptime())
         if delta > 0 { step(delta) }
         return delta

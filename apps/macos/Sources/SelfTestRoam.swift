@@ -10,6 +10,7 @@ extension SelfTest {
             let desktop: Desktop
             let work: CGRect
             var windows: [PvWindow] = []
+            weak var host: DesktopController?
             var reliable = true
             var cost = 0
             var activeFrom = 5000
@@ -30,7 +31,7 @@ extension SelfTest {
             }
 
             func read(_ area: CGRect) -> WindowSnapshot.Result {
-                if area == work { passive.append(ms) }
+                if area == work || (host?.engine.support ?? 0) != 0 { passive.append(ms) }
                 else { probes.append(ms) }
                 let rows = ms >= activeFrom ? windows : []
                 clock.advance(cost)
@@ -74,13 +75,16 @@ extension SelfTest {
                 try test.sendButtonAction(form.confirm)
             }
             app = try test.require(session.desktop, "未建立 SINGLE 宿主")
+            s.host = app
             // Size is the only fixture preference. No drag, recovery, manual
             // program, motion override or other input drives the flight.
             if fresh && size == 104 { app.trigger(.size104) }
             try check(engine.identity?.packID == role.rawValue && (fresh || engine.identity == before) &&
                       frame.size == Double(size) && frame.reduced == 0 && frame.paused == 0 &&
                       engine.mode == PV_OPEN_SINGLE && engine.proactive.options == 0 &&
-                      engine.speech.help.contains("自己飞上窗沿") && app.pet.accessibilityHelp() == engine.speech.help &&
+                      engine.speech.help.contains("自己飞上窗沿") && engine.speech.help.contains("一起玩") &&
+                      engine.speech.help.contains("向左跳") && engine.speech.help.contains("向右跳") &&
+                      app.pet.accessibilityHelp() == engine.speech.help &&
                       !app.panel.isVisible && !app.ticking, "身份、偏好、启动或隔离错误")
         }
 
@@ -104,7 +108,7 @@ extension SelfTest {
             if app.dormant { return }
             try test.observe(frame)
             try check(app.pet.tile == frame.tile && app.pet.facingLeft == (frame.facing_left != 0) &&
-                      !frame.has(PV_FLAG_SCENE_DUE) && !app.panel.isVisible, "绘制、一次性请求或隐藏异常")
+                      !frame.has(PV_FLAG_SCENE_DUE | PV_FLAG_LEDGE_DUE) && !app.panel.isVisible, "绘制、一次性请求或隐藏异常")
         }
 
         func run(_ duration: Int, until done: () -> Bool = { false }) throws {

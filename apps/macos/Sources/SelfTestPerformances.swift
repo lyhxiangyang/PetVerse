@@ -268,6 +268,11 @@ extension SelfTest {
             app.menuWillOpen(held)
             time += 0.001
             app.advanceFrame()
+            try expect(app.pet.displayed.awaitingHighFive == accepting, "菜单中推进了接受窗口")
+            // A late redraw can still invalidate an old item. Exercise both
+            // edges of the offer independently of the frozen menu timer.
+            try expect(engine.step(1), "无法重放迟到的一帧")
+            app.render()
             let current = app.pet.displayed
             try expect(current.input_stamp == original.input_stamp && current.awaitingHighFive != accepting &&
                        current.has(accepting ? PV_FLAG_CAN_PAT : PV_FLAG_CAN_ACCEPT), "持有菜单时未跨过举掌边界")

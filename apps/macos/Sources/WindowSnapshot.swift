@@ -43,7 +43,8 @@ enum WindowSnapshot {
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite
             else { onFailure(); continue }
-            guard rect.size.width > 0, rect.size.height > 0, !rect.intersection(area).isEmpty else { continue }
+            guard rect.size.width > 0, rect.size.height > 0 else { onFailure(); continue }
+            guard !rect.intersection(area).isEmpty else { continue }
             guard let pid, pid > 0, layer != nil, shown == true, alpha?.isFinite == true,
                   let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, id != 0
             else { onFailure(); continue }
