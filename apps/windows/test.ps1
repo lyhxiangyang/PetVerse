@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.13.0' -or $version.ProductVersion -ne '0.13.0' -or
-    $version.FilePrivatePart -ne 15 -or $version.ProductPrivatePart -ne 15) {
+if ($version.FileVersion -ne '0.14.0' -or $version.ProductVersion -ne '0.14.0' -or
+    $version.FilePrivatePart -ne 16 -or $version.ProductPrivatePart -ne 16) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -61,7 +61,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
-    $report.actions -ne 80 -or $report.tiles -ne 255 -or $report.physical_tiles -ne 253 -or
+    $report.actions -ne 84 -or $report.tiles -ne 257 -or $report.physical_tiles -ne 255 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
     $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
     $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or
@@ -74,8 +74,8 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
-& node.exe "$PSScriptRoot/tests/play-report.mjs" $output
-if ($LASTEXITCODE) { throw 'Invalid Windows play, roam or ledge report or native previews.' }
+& node.exe "$PSScriptRoot/tests/play-report.mjs" $output "$root/dist/win"
+if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge or chain report or native previews.' }
 $adoption = $report.adoption
 $checks = 'initial_empty', 'cancel_clean', 'can_repick', 'keyboard', 'default_names', 'custom_names',
           'reopened', 'preferences', 'single_only', 'wrong_pack_rejected', 'preview_isolated', 'silent_start'
@@ -92,7 +92,7 @@ foreach ($field in $checks) {
 }
 # Legacy LOCAL regression only. The product menu is checked above by single_only.
 $partners = $report.companions
-if ($partners.schema -isnot [long] -or $partners.schema -ne 6 -or
+if ($partners.schema -isnot [long] -or $partners.schema -ne 7 -or
     $partners.store_version -isnot [long] -or $partners.store_version -ne 4) {
     throw 'Unexpected companion schema or storage version.'
 }
@@ -327,6 +327,34 @@ try {
             }
         }
         if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between ledge variants.' }
+    }
+
+    # Only geometry and direct bindings can be checked before PNG decode.
+    # Rehashed holes on a single base tile, alpha below 8 on the independent
+    # reduced tile and visually identical endings must fail in the atlas path.
+    $variants = Join-Path $scratch 'chain-packs'
+    & node.exe "$PSScriptRoot/tests/chain-packs.mjs" "$grids/a" $variants
+    if ($LASTEXITCODE) { throw 'Cannot prepare isolated chain variants.' }
+    $chainValid = @('left', 'repeat', 'none')
+    $chainInvalid = @('wrong', 'open', 'occluded', 'partial', 'old', 'fx-only')
+    $chainPixels = @('ordinary', 'reduced', 'thin', 'off', 'edge', 'duplicate', 'mirror')
+    foreach ($name in ($chainValid + $chainInvalid + $chainPixels)) {
+        $target = Join-Path $scratch "chain-$name"
+        $expected = if ($name -in $chainValid) { 0 } else { 1 }
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', "$variants/$name", $target) -Evidence $target -Expected $expected
+        if ($expected) {
+            $reason = Get-Content -LiteralPath "$target/failure.txt" -Raw
+            $pattern = if ($name -in $chainPixels) { 'atlas[.]png.*chain' } else { 'manifest[.]json' }
+            if ($reason -notmatch $pattern) { throw "Incorrect rejection boundary for chain $name." }
+        } else {
+            $result = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+            $count = if ($name -eq 'left') { 2 } elseif ($name -eq 'repeat') { 1 } else { 0 }
+            if ($result.chain_probes -ne $count -or $result.speech_queries -or $result.proactive_wake -or
+                ($name -eq 'left' -and ($result.chain_clear -le 0 -or $result.chain_soft -ne 1))) {
+                throw "Missing native transparent slot, soft anchor or capability evidence in $name."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between chain variants.' }
     }
 
     # Exercise path and label quoting only on copies of the generated grid.

@@ -43,7 +43,7 @@ struct PackReplay {
     unsigned holdTile = PV_PACK_NONE;
     unsigned welcomeBubble = 0, greetBubble = 0;
     bool proactiveAvailable = false;
-    unsigned speechQueries = 0;
+    unsigned speechQueries = 0, hints = 0, transparent = 0, soft = 0;
 
     PackReplay(Core& library, Assets& artwork, const fs::path& folder)
         : core(library), assets(artwork), output(folder) {}
@@ -51,6 +51,8 @@ struct PackReplay {
     void start(App& app) {
         app.start();
         app.check();
+        require(app.chain_.enabled() == core.chainGeometry().enabled() && !app.chain_.watching() &&
+                !app.marker_ && !app.testReads_, "invalid preview chain or sampling");
         require(!IsWindowVisible(app.pet_) && !app.tray_ && app.panel_.view() == View::Hidden &&
                 app.frame_.adopted && app.frame_.size == 96 && app.frame_.has(PV_FLAG_IDLE),
                 "preview should start seated, adopted and hidden");
@@ -79,6 +81,26 @@ struct PackReplay {
                 "stale rendered pack frame");
         const Point point = at(app, .43, .42);
         (void)body(app, point);
+    }
+
+    void markerHits(const App& app) {
+        const auto token = app.chain_.visible();
+        if (!token) return;
+        const auto hint = app.chain_.state(core);
+        const auto side = app.sprite_.width();
+        require(hint.token == token && hint.phase == PV_CHAIN_PHASE_SHOWN && app.marker_ &&
+                !IsWindowVisible(app.marker_) && app.markerArt_.width() == side, "preview layer");
+        ++hints;
+        for (int i = 0; i < side * side; ++i) {
+            if (!app.markerArt_.pixels()[i].a) continue;
+            const Point point{app.origin_.x + i % side, app.origin_.y + i / side};
+            const auto alpha = app.sprite_.pixels()[i].a;
+            require(body(app, point) == (alpha >= 8), "preview marker enlarged native input");
+            if (!alpha) ++transparent;
+        }
+        const int x = static_cast<int>(side * hint.u), y = static_cast<int>(side * hint.v);
+        require(body(app, {app.origin_.x + x, app.origin_.y + y}), "preview anchor missed native input");
+        if (app.sprite_.pixels()[y * side + x].a < 255) ++soft;
     }
 
     void inspect() {
@@ -223,6 +245,7 @@ struct PackReplay {
             }
             result.tiles.push_back(frame.physical);
         }
+        markerHits(app);
         result.last = core.text(PV_TEXT_CLIP_ID, app.frame_.clip);
         return result;
     }
@@ -292,7 +315,11 @@ struct PackReplay {
             << R"(,"end_clip":)" << std::quoted(utf8(menu.empty() ? face.last : normal.last))
             << R"(,"hold_tile":)" << holdTile
             << R"(,"alpha_hit":)" << faceHit << R"(,"corner_passthrough":)" << cornerClear
-            << R"(,"ledge_error_pt":)" << ledgeError << "}" << std::endl;
+            << R"(,"ledge_error_pt":)" << ledgeError;
+        if (info.schema == 7)
+            out << R"(,"chain_probes":)" << hints << R"(,"chain_clear":)" << transparent
+                << R"(,"chain_soft":)" << soft;
+        out << "}" << std::endl;
         require(out.good(), "pack report");
     }
 };

@@ -205,7 +205,7 @@ struct LedgeTest : RoamTest {
                 });
             };
             using C = test::LedgeChecks;
-            require(api == 1 && events == 98 && sizes == std::set<int>{96,104} &&
+            require(api == 1 && events == 100 && sizes == std::set<int>{96,104} &&
                     packs == std::vector<std::string>{"starmoon","qingya"} &&
                     all(&C::jump) && all(&C::caught) && all(&C::menu) && all(&C::stale) &&
                     all(&C::protectedVisit) && all(&C::quiet) && all(&C::privacy),

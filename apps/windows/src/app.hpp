@@ -4,6 +4,7 @@
 #include "drum.hpp"
 #include "menu_state.hpp"
 #include "ledge.hpp"
+#include "chain.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -33,6 +34,7 @@ class App {
     friend struct PlayTest;
     friend struct RoamTest;
     friend struct LedgeTest;
+    friend struct ChainTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
@@ -64,6 +66,10 @@ class App {
     HWND effect_ = nullptr;
     Surface sprite_;
     Surface sparkle_;
+    ChainBridge chain_;
+    HWND marker_ = nullptr;
+    Point markerOrigin_{};
+    Surface markerArt_;
     Monitor screen_{};
     Visibility visibility_{};
     bool awaitingDesktop_ = false;
@@ -159,6 +165,11 @@ class App {
     bool formal() const;
     bool jumpBusy() const;
     void bindLedge();
+    void bindChain();
+    void resetChain();
+    void hideChain();
+    void syncChain();
+    bool paintChain(const PvChainState& hint, bool initial);
     bool cancelJump();
     void offerJump();
     bool chooseJump(unsigned choice);

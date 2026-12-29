@@ -45,6 +45,9 @@ public:
           epoch_(epochOf(session_.get())), clock_(invitation.start()) {
         sync();
         pv_bounds(session_.get(), 0, 0, 1000, 720);
+        PvChainState state{};
+        check(!pv_chain(session_.get(), epoch_, 0, PV_CHAIN_ENABLE, nullptr, &state) && !state.token,
+              "enable before invitations");
         command(size == 96 ? Command::Small : Command::Large);
         check(!pv_roam_scene(session_.get(), epoch_, PV_ROAM_READY, nullptr, 0) &&
               !pv_proactive_set(session_.get(), epoch_, PV_PRO_ON | PV_PRO_IDLE), "enable invitations");
@@ -52,7 +55,12 @@ public:
         step(0);
     }
     const Frame& frame() const { return frame_; }
-    void painted() const { check(pv_pack_uses_tile(pack_.handle.get(), frame_.physical) == 1, "answer tile"); }
+    void painted() const {
+        PvChainState state{};
+        check(pv_pack_uses_tile(pack_.handle.get(), frame_.physical) == 1 &&
+              !pv_chain(session_.get(), epoch_, 0, PV_CHAIN_STATE, nullptr, &state) && !state.token,
+              "missing answer tile or spurious chain");
+    }
     Time delay() const { return frame_.next_ms; }
     void command(Command cmd) {
         check(!pv_command(session_.get(), epoch_, id(cmd)), "invitation pose");
@@ -85,7 +93,9 @@ public:
     }
 };
 
-inline void answerStreams(const Pack& star, const Pack& rain, const std::filesystem::path& root) {
+inline std::bitset<4> answerStreams(const Pack& star, const Pack& rain, const std::filesystem::path& root) {
+    std::bitset<4> proof;
+    unsigned index = 0;
     for (const auto* pack : {&star, &rain}) for (const int size : {96, 104}) {
         std::bitset<12> answers;
         for (const auto invitation : invitations) {
@@ -94,11 +104,13 @@ inline void answerStreams(const Pack& star, const Pack& rain, const std::filesys
             AnswerStream driver(*pack, size, fixture, invitation);
             awaitInvitation(driver, invitation);
             driver.accept();
-            answerFrames(driver, invitation);
+            answerFrames(driver, invitation, pack == &rain);
             answers.set(invitation.event - PV_EVT_ANSWER_COZY);
         }
         check(answers.all(), "missing invitation answer");
+        proof.set(index++, answers.all());
     }
-    std::cout << "PASS both packs and sizes, 16 invitations and 12 animated answers each\n";
+    std::cout << "PASS both packs and sizes, 16 invitations and 12 animated answers each, key poses and no stray chain\n";
+    return proof;
 }
 } // namespace pv::test

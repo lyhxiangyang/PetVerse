@@ -23,6 +23,8 @@ bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& n
 
 void App::resetCompanion() {
     changing_ = true;
+    hideChain();
+    chain_ = {};
     const auto next = core_.identity().epoch;
     require(next && next != epoch_, "missing companion change");
     // The previous ticket now belongs to a closed binding. Destruction must
@@ -87,6 +89,7 @@ void App::resetCompanion() {
     core_.bounds(screen_);
     core_.sync(calendar(), visibility_.mask());
     changing_ = false;
+    bindChain();
     bindLedge();
     step();
     if (!testing_) foregroundNotifications(true);

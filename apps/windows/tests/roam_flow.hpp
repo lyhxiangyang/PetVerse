@@ -9,7 +9,7 @@ struct RoamTest : PlayTest {
         std::vector<std::string> packs;
 
         void report(std::ostream& out) const {
-            require(events == 98 && sizes == std::set<int>{96,104} &&
+            require(events == 100 && sizes == std::set<int>{96,104} &&
                     packs == std::vector<std::string>{"starmoon", "qingya"} &&
                     flight.all() && hop.all() && stay.all() && depart.all() && fallback.all() &&
                     stale.all() && blocked.all() && privacy.all() && edges.all() && answers.all(),
@@ -92,7 +92,8 @@ struct RoamTest : PlayTest {
         require(app.prompt_.ticket() == reply.token, "accepted twice");
         const auto count = app.sprite_.width() * app.sprite_.height();
         const std::vector<Pixel> first(app.sprite_.pixels(), app.sprite_.pixels() + count);
-        test::answerFrames(*this, invitation);
+        test::answerFrames(*this, invitation, rain);
+        require(!app.chain_.watching() && !app.chain_.visible(), "invitation started a chain");
         require(count == app.sprite_.width() * app.sprite_.height() &&
                 std::memcmp(first.data(), app.sprite_.pixels(), first.size() * sizeof(Pixel)),
                 "answer did not change the painted sprite");

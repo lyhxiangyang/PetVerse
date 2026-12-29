@@ -28,7 +28,7 @@ inline void singleStream(const Pack& pack, const std::filesystem::path& input) {
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     };
     auto original = bytes();
-    check(original.size() >= 72 && original.substr(68, 4) == "PV13" &&
+    check(original.size() >= 72 && original.substr(68, 4) == "PV14" &&
           original.substr(60, 4) == std::string("\0\0\0\4", 4), "SINGLE header");
     void* refused = nullptr;
     check(pv_open_pack_ex(file.c_str(), model, PV_OPEN_LOCAL, &refused) == PV_STORE_VERSION &&
@@ -53,8 +53,11 @@ inline void singleStream(const Pack& pack, const std::filesystem::path& input) {
     reject("PV12", 4);
     reject("PV12", 5);
     reject("PV13", 3);
+    reject("PV13", 4);
     reject("PV13", 5);
+    reject("PV14", 3);
+    reject("PV14", 5);
     check(std::filesystem::remove(path), "SINGLE test cleanup");
-    std::cout << "PASS PV13, v4, read-only probe, PV10/PV11/PV12 and v3/v5 refusal, SINGLE and LOCAL separation\n";
+    std::cout << "PASS PV14, v4, read-only probe, PV10/PV11/PV12/PV13 and v3/v5 refusal, SINGLE and LOCAL separation\n";
 }
 } // namespace pv::test

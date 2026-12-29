@@ -20,6 +20,6 @@ rcflags=(-O coff -D PV_HAS_ICON -I "$out")
 "${CXX:-x86_64-w64-mingw32-clang++}" -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
     -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -I"$include" \
     "$root"/apps/windows/src/*.cpp "$root"/apps/windows/tests/*.cpp "$out/PetVerse.res.o" \
-    -static -municode -mwindows -lgdiplus -lcomctl32 -lshcore -lshell32 -lole32 -luuid \
+    -static -Wl,--no-insert-timestamp -municode -mwindows -lgdiplus -lcomctl32 -lshcore -lshell32 -lole32 -luuid \
     -lgdi32 -luser32 -ldwmapi -lbcrypt -lshlwapi -lwtsapi32 -o "$out/PetVerse.exe"
 echo "$out/PetVerse.exe"

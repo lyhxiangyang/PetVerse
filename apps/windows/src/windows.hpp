@@ -38,7 +38,7 @@ using std::min;
 #include <vector>
 
 #include "desktop.hpp"
-#include "sprite.hpp"
+#include "chain_geometry.hpp"
 
 namespace pv {
 namespace fs = std::filesystem;
@@ -207,8 +207,10 @@ class Core {
     decltype(&pv_roam_scene) scene_ = bind<decltype(&pv_roam_scene)>("pv_roam_scene");
     decltype(&pv_ledge) ledge_ = bind<decltype(&pv_ledge)>("pv_ledge");
     decltype(&pv_ledge_pair) pair_ = bind<decltype(&pv_ledge_pair)>("pv_ledge_pair");
+    decltype(&pv_chain) chain_ = bind<decltype(&pv_chain)>("pv_chain");
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
+    ChainGeometry chainGeometry_;
     void* session_ = nullptr;
     unsigned mode_ = 0;
     bool transient_ = true;
@@ -226,12 +228,16 @@ public:
                     PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION &&
                     bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
                     PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION &&
-                    ledgeVersion() == PV_LEDGE_API_VERSION, "pet_core.dll ABI mismatch");
+                    ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
     unsigned echoVersion() { return bind<decltype(&pv_echo_api_version)>("pv_echo_api_version")(); }
     unsigned ledgeVersion() { return bind<decltype(&pv_ledge_api_version)>("pv_ledge_api_version")(); }
+    unsigned chainVersion() { return bind<decltype(&pv_chain_api_version)>("pv_chain_api_version")(); }
+    int chain(Epoch epoch, Ticket token, unsigned op, const PvFrameEx* displayed, PvChainState& state) {
+        return chain_(session_, epoch, token, op, displayed, &state);
+    }
     int ledgePair(unsigned event, unsigned* cells) const { return pair_(pack_, event, cells); }
     int ledge(Epoch epoch, Ticket token, unsigned op, const WindowSnapshot* list, PvLedgeState& out) {
         return ledge_(session_, epoch, token, op, list ? list->data() : nullptr, list ? list->count() : 0, &out);
@@ -247,6 +253,7 @@ public:
     }
     bool multi() const { return mode_ == PV_OPEN_LOCAL; }
     unsigned mode() const { return mode_; }
+    const ChainGeometry& chainGeometry() const { return chainGeometry_; }
     const PvPackInfo& info() const { return info_; }
     bool used(unsigned index) const { return used_(pack_, index) != 0; }
     std::wstring text(unsigned field, unsigned index = 0) const {

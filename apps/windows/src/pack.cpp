@@ -1,4 +1,5 @@
 #include "graphics.hpp"
+#include "chain_manifest.hpp"
 #include "welcome.hpp"
 #include <bcrypt.h>
 #include <shlwapi.h>
@@ -152,8 +153,10 @@ void Core::configure(const fs::path& file) {
     if (create_(manifest.data(), static_cast<uint32_t>(manifest.size()), &pack_, &info_,
                 error, sizeof(error)) != PV_PACK_OK)
         throw std::runtime_error(error);
-    require(pack_ && info_.schema == PV_PACK_SCHEMA && info_.menu_count <= PV_PACK_MAX_MENU,
+    require(pack_ && (info_.schema == PV_PACK_SCHEMA || info_.schema == 6) && info_.menu_count <= PV_PACK_MAX_MENU,
             "invalid pack result");
+    if (supports(PV_EVT_CHAIN_PAIR) || supports(PV_EVT_CHAIN_REPEAT))
+        chainGeometry_ = chain_art::project({reinterpret_cast<const char*>(manifest.data()), manifest.size()});
 }
 
 void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, Atlas* tiles) {
@@ -181,6 +184,7 @@ void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, 
         decode(root / L"atlas.png", info.atlas_sha256, &info,
                [&](const g::Rect&, const Pixel* pixels, std::ptrdiff_t stride) {
                    tiles->decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
+                   core.chainGeometry().validate(*tiles);
                    for (const auto event : ledgeEvents) {
                        unsigned pair[2]{};
                        const int result = core.ledgePair(event, pair);

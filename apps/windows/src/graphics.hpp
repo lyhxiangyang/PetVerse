@@ -56,12 +56,15 @@ public:
         return g::Bitmap(width_, height_, width_ * 4, PixelFormat32bppPARGB,
                          reinterpret_cast<BYTE*>(pixels_));
     }
-    void present(HWND window, Point origin) const {
+    bool tryPresent(HWND window, Point origin) const {
         POINT target{origin.x, origin.y}, source{};
         SIZE size{width_, height_};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        require(UpdateLayeredWindow(window, nullptr, &target, &size, dc_, &source, 0,
-                                    &blend, ULW_ALPHA) != FALSE, "UpdateLayeredWindow");
+        return UpdateLayeredWindow(window, nullptr, &target, &size, dc_, &source, 0,
+                                   &blend, ULW_ALPHA) != FALSE;
+    }
+    void present(HWND window, Point origin) const {
+        require(tryPresent(window, origin), "UpdateLayeredWindow");
     }
 };
 

@@ -36,13 +36,14 @@ App::~App() {
     drum_.close();
     panel_.close();
     tray(false);
+    if (marker_) DestroyWindow(marker_);
     if (effect_) DestroyWindow(effect_);
     if (pet_) DestroyWindow(pet_);
 }
 
 void App::start() {
     epoch_ = core_.identity().epoch;
-    assets_.loadSpeech(core_);
+    bindChain();
     bindLedge();
     prompt_.owner_ = this;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
@@ -196,7 +197,8 @@ Time App::nextWake(Time current) const {
         return windows_.delay(current, 0, core_.support() != 0, false);
     const auto speech = earlier(speech_.remaining(current), safety_.remaining(current));
     const Time frameDelay = pendingHighFive() ? 0 : earlier(animation_.remaining(current), speech);
-    return windows_.delay(current, frameDelay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
+    const Time delay = chain_.visible() ? earlier(frameDelay, chain_.delay(awake())) : frameDelay;
+    return windows_.delay(current, delay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
 void App::schedule() {
@@ -254,8 +256,9 @@ void App::stepAt(Awake sample, bool advance) {
     if (!frame_.adopted || visibility_.hidden()) return;
     syncEcho();
     const auto current = static_cast<Time>(sample);
-    animation_.frame(current, before, frame_);
     render();
+    syncChain();
+    animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
         serviceSpeech(advance && speech_.due(current), advance && safety_.due(current));
     schedule();
@@ -296,6 +299,7 @@ void App::startFeedback(int effect) {
 bool App::touch(Ticket ticket) {
     const auto result = core_.commit(ticket);
     if (result < 0) return false;
+    chain_.committed();
     stopFeedback();
     step();
     if (speechBlocked_) {
@@ -399,7 +403,17 @@ void App::press(Point point) {
     // independent tap can change its zone or invitation phase.
     const auto grip = origin_;
     const auto support = core_.support();
+    const auto messageTime = eventTime();
+    if (chain_.visible()) chain_.beforeProbe(core_, awake(), messageTime);
     const auto ticket = core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
+    if (chain_.watching()) {
+        // A successful probe owns any pairing now. No reset or step before
+        // that probe, even if the local deadline was earlier than the core.
+        if (!ticket) chain_.reset(core_);
+        else chain_.clear();
+        hideChain();
+        animation_ = {};
+    } else if (marker_) hideChain();
     closeEcho(); // CLOSE retains the ticket taken from the displayed frame.
     if ((support && core_.support() != support) || visibility_.hidden()) {
         core_.cancel(ticket);
@@ -425,7 +439,7 @@ void App::press(Point point) {
         }
     }
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
-    const auto time = eventTime();
+    const auto time = messageTime;
     const auto pending = gesture_.ticket();
     const auto previous = gesture_.down(point, time, limits, ticket);
     if (gesture_.second()) {
@@ -526,6 +540,8 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    const bool marked = chain_.visible() != 0;
+    resetChain();
     const bool context = std::exchange(contextPress_, false);
     setHand(false);
     leaveHover(true);
@@ -542,11 +558,12 @@ void App::cancel() {
         }
         core_.cancelDrag();
     }
-    if (interrupted || context) step();
+    if (interrupted || context || marked) step();
 }
 
 void App::show(Epoch epoch, View view) {
     if (!current(epoch)) return;
+    resetChain();
     withdrawSpeech();
     if (panel_.view() == view) {
         if (view == View::Chat) {
@@ -600,6 +617,7 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch) || code == Command::JumpLeft || code == Command::JumpRight) return;
+    resetChain();
     if (code == Command::Echo) {
         echoInput(epoch, 0, PV_ECHO_OPEN);
         return;
@@ -1033,6 +1051,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_KEYDOWN:
+        if (wp == VK_ESCAPE && chain_.watching()) cancel();
         if (wp == VK_ESCAPE && ledge_.enabled()) {
             if (cancelJump() && !inMenu_) step();
         }
@@ -1097,6 +1116,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            resetChain();
             syncing_ = true;
             retireRoam();
             resetPlay();
