@@ -25,18 +25,26 @@ inline void sampleClock() {
         engine.f.adopted = 1;
         engine.f.flags = PV_FLAG_SCENE_DUE;
         std::vector<Sample> received;
+        bool validSamples = true;
         const auto refresh = [&](Sample request) {
-            check(request != Sample::Passive);
+            // A throwing Passive callback makes the rest of the inlined
+            // passive sampling path unreachable. Check each turn on return.
+            if (request == Sample::Passive) validSamples = false;
             if (request == Sample::Ground) {
-                check(engine.now == 350 && engine.steps == 1);
+                validSamples = validSamples && engine.now == 350 && engine.steps == 1;
                 engine.f.flags = PV_FLAG_AIRBORNE | PV_FLAG_ROAM_AIR;
             } else if (request == Sample::Late) engine.f.flags = PV_FLAG_AIRBORNE;
             received.push_back(request);
         };
-        auto f = watch.advance(engine, Frame{}, 350, 350, refresh);
+        const auto advance = [&](const Frame& before, Time now, Time delta) {
+            const auto after = watch.advance(engine, before, now, delta, refresh);
+            check(validSamples);
+            return after;
+        };
+        auto f = advance(Frame{}, 350, 350);
         check(engine.steps == 2 && engine.now == 350 && f.has(PV_FLAG_ROAM_AIR) &&
               received == std::vector<Sample>{Sample::Ground});
-        f = watch.advance(engine, f, 350 + dt, dt, refresh);
+        f = advance(f, 350 + dt, dt);
         check(engine.steps == 3 && engine.now == 350 + dt &&
               received.size() == (dt >= 80 ? 2u : 1u));
         if (dt > 150) {
@@ -45,12 +53,12 @@ inline void sampleClock() {
             if (dt >= 80) check(received.back() == Sample::Air);
             const auto age = dt;
             if (age < 80) {
-                f = watch.advance(engine, f, 429, 79 - age, refresh);
+                f = advance(f, 429, 79 - age);
                 check(received.size() == 1);
             }
             // The clock starts before delivery, not after the subsequent step.
             const auto count = received.size();
-            watch.advance(engine, f, engine.now + 1, 1, refresh);
+            advance(f, engine.now + 1, 1);
             check(received.size() == count + 1 && received.back() == Sample::Air);
         }
     }

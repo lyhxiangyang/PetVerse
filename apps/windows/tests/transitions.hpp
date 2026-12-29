@@ -198,7 +198,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         const unsigned action = run ? 18 : 3;
         const Time duration = run ? 1000 : 1250;
         const double speed = size * 5. / 6 * (run ? 2.5 : 1.);
-        const double room = left ? start.x + 1000 : -size - start.x;
+        const double distanceToEdge = left ? start.x + 1000 : -size - start.x;
         std::bitset<10> gait;
         bool approach = false, depart = false, turnIn = false, turnOut = false;
         record(scene, 0);
@@ -208,7 +208,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         for (;;) {
             record(scene, elapsed);
             const double distance = elapsed * speed / 1000;
-            const auto dx = std::min(distance, 2 * room - distance);
+            const auto dx = std::min(distance, 2 * distanceToEdge - distance);
             check(std::abs(f.x - start.x - (left ? -dx : dx)) < .001 && f.y == start.y,
                   "transition changed travel speed or turnaround point");
             if (elapsed >= duration) break;

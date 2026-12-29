@@ -178,18 +178,18 @@ void interruptedFlight(Driver& d, bool stale) {
 template<class Driver>
 void noWindows(Driver& d) {
     Time elapsed = 0, prior = 0;
-    unsigned shows = 0;
+    unsigned idleFrames = 0;
     while (elapsed < 600000) {
         const auto before = d.ground();
         elapsed += wake(d);
-        if (localShow(d.frame())) ++shows;
+        if (localShow(d.frame())) ++idleFrames;
         if (d.ground() != before) {
             check(!prior || elapsed - prior >= 30000, "ground survey burst");
             prior = elapsed;
         }
         check(!d.support() && !d.air() && !d.frame().has(PV_FLAG_ROAM_AIR), "flight without a window");
     }
-    check(shows && d.ground() > 0 && d.ground() <= 20 && d.reads() == d.ground(),
+    check(idleFrames && d.ground() > 0 && d.ground() <= 20 && d.reads() == d.ground(),
           "empty desktop sampling budget or missing idle shows");
 }
 
