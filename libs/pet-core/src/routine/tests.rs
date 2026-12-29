@@ -1,5 +1,7 @@
 use super::*;
 
+mod selection;
+
 fn profile(seed: u64) -> Profile {
     Profile {
         name: String::new(),

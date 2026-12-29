@@ -81,6 +81,12 @@ impl Routine {
             weights[play] = (weights[play] * available / total).max(1);
         }
 
+        weights
+    }
+
+    // A third-in-a-row ban affects only this draw. The intent remains
+    // eligible and waits one turn, unlike a missing or exhausting activity.
+    pub(super) fn discount_recent(&self, mut weights: [u64; 6]) -> [u64; 6] {
         if weights.iter().filter(|&&w| w > 0).count() > 1 {
             let [last, prior] = self.life.intents.recent;
             for (i, weight) in weights.iter_mut().enumerate() {
@@ -131,9 +137,9 @@ impl Routine {
     }
 
     pub(super) fn show(&mut self, profile: &Profile) -> Option<Decision> {
-        let weights = self.weights(profile.mood, profile.habit);
+        let eligible = self.weights(profile.mood, profile.habit);
         let mut rng = self.life.rng_state;
-        let intent = self.choose(weights, &mut rng)?;
+        let intent = self.choose(self.discount_recent(eligible), &mut rng)?;
         let i = intent as usize;
         let k = self.variants[i];
         // A positive score implies k > 0. Filtering preserves event-code
@@ -154,7 +160,7 @@ impl Routine {
         let history = &mut self.life.intents;
         history.recent = [(i + 1) as u8, history.recent[0]];
         for (j, wait) in history.wait.iter_mut().enumerate() {
-            *wait = if j == i || weights[j] == 0 {
+            *wait = if j == i || eligible[j] == 0 {
                 0
             } else {
                 wait.saturating_add(1)
