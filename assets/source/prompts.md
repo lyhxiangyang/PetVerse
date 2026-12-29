@@ -1,6 +1,6 @@
 # 星月幼年动作的生成记录
 
-使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿、31–33 整理的过渡原画、34–36 的透明修订稿和 37–39 的三张窗沿原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
+使用内置 `image_gen`，所有调用均开启 `transparent_background`。以下按依赖顺序标明参考图，编号指本页的生成结果。提示词用于记录制作过程。离线重建使用 [01–12 整理后的分层源图](poses.png)、[13 贴边姿势](edges.png)、[15 地面姿势](ground.png)、16–19 与 21–26 的十张透明源图，27 的轻拨分层稿、31–33 整理的过渡原画、34–36 的透明修订稿、37–39 的三张窗沿原画和 40 的接龙原画。角色素材与衍生创作的授权范围见[项目许可](../../LICENSE)。
 
 ## 01 站立与初步步态
 
@@ -512,4 +512,20 @@ All nine show the same plush Starmoon in strict, clearly readable three-quarter 
 Top row: (1) standing on hind paws, curious eyes on right, ears perk. (2) gestures with one forepaw extended, indicating a destination on our RIGHT, mouth open. (3) measures a hop, leans far right, tail lifts left, hind legs bend, ears tilting back.
 Middle row: (4) deep squat a split second before springing, forepaws tucked, big smile, folded wings. (5) dynamic spring toward upper right, nose leading and feet trailing on lower left. (6) joyful ballistic arc at the peak, body elongated across, reaching paws in front, big eyes and a big smile, little feet tucked.
 Bottom row: (7) descending still looking right, extends both feet forward and down, tail tip trails above on the left. (8) squashed low on all fours on landing, eyes squeezed closed, plump cheeks, ears folded low, tail arcs up left. (9) bounces back up, sits proudly with both forepaws high, eyes closed laughing. Grounded poses rest on invisible ground. Aim for natural anatomical spring, no duplicated features.
+```
+
+## v0.13.0 接羽毛与捂眼
+
+### 40 [合爪接羽毛和捂眼](star-feather.png)
+
+以星月的形象和动作原画为参考，用内置 `image_gen` 生成一张 1254 × 1254 的透明画纸。沿 x、y 各 627 分成四格。[取格表](../tools/pack.mjs)选左上和左下，羽毛已经落在合拢的双爪上，捂脸时两只眼睛都被遮住。两格按 3/7 等比采样，脚底对齐 y = 250，保留尾星和两侧翼尖。
+
+第 1、3 张对应逻辑格 259、260，实格 253、254。接羽毛前用 113 抬头，捂眼前后用 150、152 把爪子举到脸边再放开。减弱动效分别停在两张新画上。两段重逢从旧画中选格，慢眨眼后伸展，或先举爪再扇翅。
+
+原画 SHA-256 为 `90f8777bf9781d73221feca5b6840decca7aab4f42222aa5f28342285ca53c9d`。
+
+```text
+Production transparent sprite animation sheet for PetVerse. Image 1 is the EXACT official original plush baby Starmoon chinchilla dragon. Image 2 provides its action model. Match the endearing, glossy-eyed studio photograph-like 3D soft fur, deep blueberry violet fluffy fur, lilac muzzle, plump belly and paws, huge violet round ears, tiny brown nose, two golden crescent horns AND a gold crescent on forehead flanked by golden freckles, amber eyes and peach blush, a pair of pale lilac bat wings, ONE long fluffy purple tail with a single gold five-pointed star physically attached at its tip. Small paws without fingers. Preserve EXACT anatomy, palette, size and scale, one soft creature per cell. No other characters. Crystal-clear silhouette at 96px. No rim outlines or stickers. Create just FOUR full-body renderings of this same original PetVerse character on a square canvas in a rigid 2×2 sheet. Transparent PNG, clean ALPHA, no backdrop, no floor, no ground plane, no outlines, no border, no grid lines, no shadows, no watermark. Exactly 2 columns and 2 rows. One complete Starmoon sitting with feet pointing toward the viewer like reference 2 at the center of each equal-sized square. No part may cross a cell edge. Leave uninterrupted full transparency on all edges, pad 8% of each square on all sides. Round, plump body, soft paw pads, crisp details, consistent studio lighting.
+The first row shows two variants of CATCHING ONE LITTLE FEATHER. Top left: sitting front-on looking down very tenderly at ONE petite pale lilac feather with a bright white shaft resting across TWO joined front paws held high in front of its chest; shoulders relaxed, both amber eyes wide. Its wings are open. Top right: same seat, tilts up with an ecstatic little open mouth and both paws together slightly raised releasing a single lilac-white feather that hovers just above its paws. No flying body, no extra feathers or accessories. Emphasise the little feather so it is visible even when small.
+Second row shows two variants of bashful HIDE with NO FEATHER, only the two plump purple fluffy front paws. Bottom left: use both paws to cover its eyes, head tilted down, rosy cheeks and a tiny happy mouth peeking out, wings open behind, back feet on ground facing viewer. Bottom right: one paw still covering one eye, peeks through over the other raised paw, shy wink, very rosy cheeks. No fingers or human hands. ONE star tail per character plainly visible, each a golden five-point star at end of a purple tail. No extra stars, effects, text, numbers or particles. Preserve the luminous tiny central crescent and gold horn pair.
 ```

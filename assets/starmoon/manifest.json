@@ -1,17 +1,17 @@
 {
-  "schema": 6,
+  "schema": 7,
   "packId": "fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "cell": 256,
-  "columns": 11,
-  "rows": 23,
+  "columns": 16,
+  "rows": 16,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "d72913829f10eb2a6942ed828664784bbcdff6549c0b9558e3f61f82fe9c6be2",
+    "atlas.png": "24031a47f647591d57b9a8148df332d00e839b294d2fabe394931e7b69192a3d",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   },
   "cellMap": [
@@ -273,7 +273,9 @@
     249,
     250,
     251,
-    252
+    252,
+    253,
+    254
   ],
   "transitions": {
     "path": [210, 209, 208, 207, 211, 212, 213, 214],
@@ -985,6 +987,30 @@
       "frames": [257, 258],
       "ms": [90, 260],
       "reduced": 258
+    },
+    {
+      "id": "chain.pair",
+      "frames": [113, 259, 100, 95],
+      "ms": [160, 650, 200, 110],
+      "reduced": 259
+    },
+    {
+      "id": "chain.repeat",
+      "frames": [150, 260, 152, 136, 95],
+      "ms": [120, 520, 160, 220, 100],
+      "reduced": 260
+    },
+    {
+      "id": "reunion.calm",
+      "frames": [136, 100, 136, 160, 162, 164, 167, 169, 95],
+      "ms": [140, 340, 130, 130, 100, 230, 180, 130, 120],
+      "reduced": 100
+    },
+    {
+      "id": "reunion.play",
+      "frames": [137, 139, 138, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194],
+      "ms": [100, 165, 85, 55, 55, 60, 55, 55, 55, 55, 55, 55, 65, 85],
+      "reduced": 139
     }
   ],
   "zones": {
@@ -1075,8 +1101,8 @@
     "hover.greet": "touch.hover",
     "invite.offer": "touch.highfive",
     "invite.hit": "touch.answer",
-    "reunion.calm": "idle.yawn",
-    "reunion.play": "h.flutter",
+    "reunion.calm": "reunion.calm",
+    "reunion.play": "reunion.play",
     "drag.catch": "catch.tuck",
     "drag.wait": "held.flap",
     "throw.up": "launch",
@@ -1154,7 +1180,9 @@
     "cross.point": "cross.point",
     "cross.ready": "cross.ready",
     "cross.air": "cross.air",
-    "cross.land": "cross.land"
+    "cross.land": "cross.land",
+    "chain.pair": "chain.pair",
+    "chain.repeat": "chain.repeat"
   },
   "defaults": {},
   "manual": [
@@ -1177,6 +1205,20 @@
     {
       "name": "星星喷嚏",
       "clip": "h.sneeze"
+    }
+  ],
+  "chains": [
+    {
+      "from": "wing",
+      "to": "paw",
+      "mark": "feather",
+      "at": [0.37109375, 0.87109375]
+    },
+    {
+      "from": "paw",
+      "to": "paw",
+      "mark": "star",
+      "at": [0.37109375, 0.87109375]
     }
   ]
 }
