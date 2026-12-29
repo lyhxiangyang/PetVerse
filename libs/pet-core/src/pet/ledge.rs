@@ -221,6 +221,11 @@ impl Pet {
         if matches!(self.mode, Mode::Cross(_)) {
             self.clear_prediction();
         } else {
+            // Keep a standing pet on its last reliable support. An
+            // unsupported passive flight has only a speculative catch.
+            if matches!(self.mode, Mode::Air(..)) {
+                self.update_windows(&[]);
+            }
             self.forget_evidence();
             self.interrupt_ledge();
         }

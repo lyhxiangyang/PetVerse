@@ -9,6 +9,7 @@ type Plans = [Option<Crossing>; 2];
 pub(super) struct Banks {
     stable: [Option<(Crossing, u64)>; 2],
     last: u64,
+    single_since: Option<u64>,
 }
 
 #[derive(Default)]
@@ -118,17 +119,22 @@ impl Pet {
         if !self.has_motion(Event::CrossPoint) {
             return;
         }
+        // Both directions can be open for a long time. That evidence
+        // suffices for the menu, but never for a unilateral suggestion.
+        let banks = &mut self.ledge.banks;
         let single = match plans {
             [Some(_), None] => Some(0),
             [None, Some(_)] => Some(1),
             _ => None,
         };
+        banks.single_since = single.and_then(|i| {
+            let (_, at) = banks.stable[i]?;
+            Some(banks.single_since.unwrap_or(self.now).max(at))
+        });
+        let confirmed = banks.single_since.is_some_and(|at| self.now >= at + 1_000);
         if let Some((cue, left)) = self.ledge.drawing {
             if cue.event == Event::CrossPoint
-                && (single != Some(usize::from(!left))
-                    || !self.still_scene()
-                    || self.ledge.banks.stable[usize::from(!left)]
-                        .is_none_or(|(_, at)| self.now < at + 1_000))
+                && (single != Some(usize::from(!left)) || !self.still_scene() || !confirmed)
             {
                 self.ledge.drawing = None;
             }
@@ -136,9 +142,7 @@ impl Pet {
         let Some(i) = single else {
             return;
         };
-        if self.ledge.visit.pointed
-            || self.ledge.banks.stable[i].is_none_or(|(_, at)| self.now < at + 1_000)
-        {
+        if self.ledge.visit.pointed || !confirmed {
             return;
         }
         self.ledge.visit.pointed = true;
