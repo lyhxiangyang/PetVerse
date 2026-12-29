@@ -6,8 +6,11 @@
 
 namespace pv {
 
-static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 4 && PV_PACK_API_VERSION == 2 &&
-              PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2);
+static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 5 && PV_PACK_API_VERSION == 3 &&
+              PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2 && PV_ECHO_API_VERSION == 1);
+static_assert(sizeof(PvEchoState) == 24 && offsetof(PvEchoState, token) == 0 &&
+              offsetof(PvEchoState, phase) == 8 && offsetof(PvEchoState, input_count) == 12 &&
+              offsetof(PvEchoState, replay_count) == 16 && offsetof(PvEchoState, flags) == 20);
 static_assert(sizeof(PvFrameEx) == 88 && offsetof(PvFrameEx, event) == 72 &&
               offsetof(PvFrameEx, reserved) == 76 && offsetof(PvFrameEx, input_stamp) == 80);
 static_assert(sizeof(PvIdentity) == 88 && offsetof(PvIdentity, instance_id) == 45);

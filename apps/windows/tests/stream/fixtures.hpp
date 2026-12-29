@@ -73,7 +73,7 @@ struct Pack {
 // The portable checks exercise the actual C++ gesture and Rust timing path.
 // Only the Windows test constructs native menus and decodes the PNGs.
 inline void fixture(const Pack& pack, bool expanded) {
-    check(pack.text(PV_TEXT_ID, 0).size() == 36 && pack.info.schema == 4 &&
+    check(pack.text(PV_TEXT_ID, 0).size() == 36 && pack.info.schema == PV_PACK_SCHEMA &&
           pack.text(PV_TEXT_DEFAULT_NAME, 0) == "校验", "grid metadata");
     check(pack.info.menu_count == (expanded ? 2U : 1U) && pack.info.cell == 128 &&
           pack.info.baseline == 112 && pack.info.columns == 3 && pack.info.rows == (expanded ? 3U : 2U),
@@ -96,6 +96,11 @@ inline void fixture(const Pack& pack, bool expanded) {
         check(session && !step(0).adopted, "fixture pre-adoption");
         pv_bounds(session.get(), 0, 0, 1000, 720);
         check(!pv_adopt(session.get(), ""), "fixture adoption");
+        PvEchoState absent{};
+        check(!pv_echo(session.get(), epochOf(session.get()), 0, PV_ECHO_STATE, &absent) &&
+              !(absent.flags & (PV_ECHO_CAN_OPEN | PV_ECHO_AVAILABLE)) &&
+              pv_echo(session.get(), epochOf(session.get()), 0, PV_ECHO_OPEN, &absent) == PV_PACK_REJECTED &&
+              !absent.token && !absent.flags, "grid gained echo from physical fallback");
         PvProactiveState quiet{};
         PvProactiveExample example{};
         check(!pv_proactive_state(session.get(), &quiet) && !(quiet.flags & PV_PRO_AVAILABLE) &&

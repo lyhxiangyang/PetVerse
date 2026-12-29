@@ -386,6 +386,23 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
+        require(before.size() >= 72 && before.substr(68, 4) == "PV11" && test::fileVersion(file) == 3,
+                "unexpected SINGLE format");
+        if (!index) {
+            // Create a separate fictional PV10 header. A probe or attempted
+            // SINGLE/LOCAL cross-open must leave every byte untouched.
+            const auto old = profiles / L"profiles-0.10.sqlite3";
+            auto prior = before;
+            prior.replace(68, 4, "PV10");
+            std::ofstream(old, std::ios::binary).write(prior.data(), static_cast<std::streamsize>(prior.size()));
+            Core check(executableDir() / L"pet_core.dll");
+            check.configure(root / pack.folder / L"manifest.json");
+            PvIdentity rejected{};
+            require(check.localIdentity(old, rejected) == PV_STORE_VERSION && !rejected.epoch &&
+                    check.openStatus(old, PV_OPEN_SINGLE) == PV_STORE_VERSION && prior == bytes(old) &&
+                    check.openStatus(file, PV_OPEN_LOCAL) == PV_STORE_VERSION && before == bytes(file),
+                    "old or incompatible profile accepted or overwritten");
+        }
         {
             const auto& other = bundledPacks[1 - index];
             Companion wrong(root / other.folder, other.id);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prompt.hpp"
+#include "drum.hpp"
 #include "menu_state.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
@@ -27,12 +28,17 @@ class App {
     friend struct PackReplay;
     friend struct PromptTest;
     friend class Prompt;
+    friend class Drum;
+    friend struct PlayTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
     const bool preview_;
     Panel panel_;
     Prompt prompt_;
+    Drum drum_;
+    bool echoBusy_ = false;
+    bool echoClosing_ = false;
     Deadline speech_;
     Deadline safety_;
     bool speechEnabled_ = false;
@@ -81,6 +87,7 @@ class App {
     WindowWatch windows_;
     Deadline animation_;
     Deadline timer_;
+    bool preciseTimer_ = false;
     const MSG* dispatched_ = nullptr;
     const WindowSnapshot* testWindows_ = nullptr;
     unsigned testReads_ = 0;
@@ -90,8 +97,8 @@ class App {
     Calendar testCalendar_{1704067200000LL, 480};
     double grabX_ = 0;
     double grabY_ = 0;
-    Time testTime_ = 1000;
-    Time lastTick_ = 0;
+    Awake testTime_ = 1000;
+    Awake lastTick_ = 0;
     Time effectStart_ = 0;
     HCURSOR hand_ = LoadCursorW(nullptr, IDC_HAND);
     HCURSOR previousCursor_ = nullptr;
@@ -111,9 +118,11 @@ class App {
     UINT taskbarCreated_ = 0;
     std::exception_ptr fault_;
 
-    Time now() const { return testing_ ? testTime_ : GetTickCount(); }
+    Awake awake() const;
+    Time now() const { return static_cast<Time>(awake()); }
+    Time clickTime() const { return testing_ ? now() : GetTickCount(); }
     Calendar calendar() const { return testing_ ? testCalendar_ : systemCalendar(); }
-    Time eventTime() const { return testing_ ? testTime_ : static_cast<Time>(GetMessageTime()); }
+    Time eventTime() const { return testing_ ? now() : static_cast<Time>(GetMessageTime()); }
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
     static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
@@ -131,7 +140,14 @@ class App {
     void interruptReunion();
     void refreshWindows();
     void render();
-    void step(bool advance = false);
+    void advanceFrame(Awake sample, bool advance);
+    void stepAt(Awake sample, bool advance = false);
+    void step(bool advance = false) { stepAt(awake(), advance); }
+    bool canOpenEcho() const;
+    bool echoInput(Epoch epoch, Ticket token, unsigned op);
+    void syncEcho();
+    void closeEcho();
+    void resetPlay();
     bool pendingHighFive() const;
     Time nextWake(Time current) const;
     void schedule();
@@ -163,7 +179,7 @@ class App {
     void hover(Point point, WPARAM buttons);
     void leaveHover(bool resume = false);
     void press(Point point);
-    void move(Point point);
+    void move(Point point, bool finalSample = false);
     void release(Point point);
     void cancel();
     void show(Epoch epoch, View view);

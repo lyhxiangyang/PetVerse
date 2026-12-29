@@ -6,7 +6,7 @@ namespace pv {
 bool App::canPresent() const {
     return speechEnabled_ && !preview_ && !core_.transient() && !visibility_.hidden() &&
            !quitting_ && !exitStarted_ && !syncing_ && frame_.adopted && !frame_.paused &&
-           !inMenu_ && !prompt_.preview() && panel_.view() == View::Hidden &&
+           !inMenu_ && !drum_.window() && !echoBusy_ && !prompt_.preview() && panel_.view() == View::Hidden &&
            !gesture_.held() && !gesture_.waiting() && !hover_.inside() && !feedback_ &&
            promptLayout(screen_.work, screen_.scale, origin_, sprite_.width(), false, true).has_value();
 }

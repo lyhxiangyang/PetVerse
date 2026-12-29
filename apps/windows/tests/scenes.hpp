@@ -8,13 +8,14 @@
 
 namespace pv {
 // Expectations specific to the shipped character. No production code knows
-// these ranges. The final six actions reuse earlier cells.
+// these ranges. Some actions share cells, including two transition cells.
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
                             103, 111, 119, 127, 135, 141, 147, 159, 171, 183, 195, 207};
-constexpr unsigned actionCount = 32, actionTiles = 207, transitionTiles = 8;
-constexpr unsigned physicalTiles = 209, tileCount = actionTiles + transitionTiles;
+constexpr unsigned legacyActions = 32, actionCount = 43, firstTransition = 207, transitionTiles = 8;
+constexpr unsigned physicalTiles = 220, tileCount = 226, actionTiles = tileCount - transitionTiles + 2;
 inline unsigned actionIndex(unsigned tag) { return tag - 1; }
-inline bool transition(unsigned tile) { return tile >= actionTiles && tile < tileCount; }
+inline bool transitionCell(unsigned tile) { return tile >= firstTransition && tile < firstTransition + transitionTiles; }
+inline bool transition(const Frame& frame) { return frame.has(PV_FLAG_TRANSITION); }
 inline unsigned expectedPhysical(unsigned logical) {
     unsigned index = logical;
     if (logical == 46) return 0;
@@ -35,9 +36,11 @@ inline void check(bool ok, const char* why) {
 inline void checkFrame(const Frame& f) {
     check(f.action && f.action <= actionCount && f.action == f.clip + 1 && f.facing_left <= 1 &&
           f.stamp && !f.reserved && f.tile < tileCount &&
-          f.physical == expectedPhysical(f.tile) && f.has(PV_FLAG_TRANSITION) == transition(f.tile),
+          f.physical == expectedPhysical(f.tile) &&
+          (transition(f) ? transitionCell(f.tile) :
+           !transitionCell(f.tile) || (f.action == 33 && f.tile >= 213)),
           "action/tile mismatch");
-    if (transition(f.tile)) {
+    if (transition(f)) {
         check(!f.reduced && f.next_ms && !f.zoneSet, "transition metadata");
         return;
     }
@@ -47,9 +50,19 @@ inline void checkFrame(const Frame& f) {
         return;
     }
     constexpr unsigned events[]{PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
-                                PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST};
+                                PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST,
+                                PV_EVT_LAND_PLACE_LEDGE, PV_EVT_LAND_CATCH_LEDGE,
+                                PV_EVT_RIDE_LEFT, PV_EVT_RIDE_RIGHT, PV_EVT_RIDE_UP, PV_EVT_RIDE_DOWN,
+                                PV_EVT_RIDE_STOP, PV_EVT_DRAG_SWING, PV_EVT_ECHO_FIRST,
+                                PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD};
     constexpr unsigned frames[][4]{{32, 30, 28, 28}, {186, 187, 188, 187}, {34, 36, 39, 33},
-                                   {43, 44, 45, 46}, {44, 45, 45, 46}, {190, 192, 34, 190}};
+                                   {43, 44, 45, 46}, {44, 45, 45, 46}, {190, 192, 34, 190},
+                                   {213, 214, 0, 46}, {219, 42, 45, 46},
+                                   {215, 216, 215, 216}, {215, 216, 215, 216},
+                                   {42, 43, 42, 43}, {45, 217, 45, 217}, {218, 44, 0, 0},
+                                   {220, 25, 221, 25}, {222, 225, 222, 225},
+                                   {223, 225, 223, 225}, {224, 225, 224, 225}};
+    static_assert(std::size(events) == actionCount - 26 && std::size(frames) == std::size(events));
     const auto& cells = frames[f.action - 27];
     check(f.event == events[f.action - 27] && !f.zoneSet &&
           std::find(std::begin(cells), std::end(cells), f.tile) != std::end(cells),
@@ -60,14 +73,14 @@ inline void checkFrame(const Frame& f) {
 // 沿现有时钟走到那一格，不能把过渡当作原画或跳过整段动作。
 template<class Driver>
 void original(Driver& driver, unsigned action) {
-    for (unsigned n = 0; n < 32 && transition(driver.frame().tile); ++n) {
+    for (unsigned n = 0; n < 32 && transition(driver.frame()); ++n) {
         const auto wake = driver.delay();
         check(driver.frame().action == action && wake && wake <= driver.frame().next_ms,
               "transition lost action or deadline");
         driver.tick(wake);
     }
     checkFrame(driver.frame());
-    check(driver.frame().action == action && !transition(driver.frame().tile), "missing original pose");
+    check(driver.frame().action == action && !transition(driver.frame()), "missing original pose");
 }
 
 struct Touch {
@@ -309,7 +322,8 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
         // 与右墙相交的抛物线先穿过窗沿。支撑位置须保持到窗口消失。
         list.add(ledgeId, {-975, -426, 0, -60}, work, scale);
         launch(-365, -320, 1);
-        check(contact() && driver.frame().action == 8 && driver.frame().x < -size &&
+        check(contact() && driver.frame().event == PV_EVT_LAND_CATCH_LEDGE &&
+                  driver.frame().action == 34 && driver.frame().x < -size &&
                   driver.support() == ledgeId &&
                   std::abs(driver.frame().y + size * 250. / 256 + 284) < .01, "wall stole ledge landing");
         driver.tick(350);

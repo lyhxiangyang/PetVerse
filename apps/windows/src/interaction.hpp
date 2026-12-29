@@ -13,7 +13,7 @@ enum class Command : int {
     Hover = 14, Leave, Run,
     // Native panel and tray commands must never overlap public core events.
     Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke,
-    Speak, IdleTime, Goodnight, Mute, Examples, Identity, Another, ConfirmAnother, Accept
+    Speak, IdleTime, Goodnight, Mute, Examples, Identity, Another, ConfirmAnother, Accept, Echo
 };
 
 constexpr int id(Command command) { return static_cast<int>(command); }
@@ -70,6 +70,15 @@ inline BubblePosition placeBubble(Area work, Point pet, int size, int width, int
 
 // Millisecond deltas deliberately use unsigned subtraction, like GetMessageTime.
 using Time = std::uint32_t;
+using Awake = std::uint64_t;
+
+// Core time is absolute awake time. The legacy deadlines only need its low
+// word. Message timestamps stay on their own axis for clicks and velocity.
+inline Time consumeAwake(Awake& last, Awake sample, bool advance) {
+    if (sample <= last) return 0;
+    const auto delta = sample - std::exchange(last, sample);
+    return advance ? static_cast<Time>(std::min<Awake>(delta, UINT32_MAX)) : 0;
+}
 
 struct Vector {
     double x, y;

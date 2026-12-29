@@ -55,10 +55,10 @@ void App::updateSpeech(bool refreshGate) {
         auto delay = state.next_ms;
         const bool held = (state.flags & PV_PRO_HELD) != 0;
         if (delay && !refreshGate && scheduledTicket_ == state.token && scheduledHold_ == held)
-            delay = earlier(delay, previous.remaining(lastTick_));
+            delay = earlier(delay, previous.remaining(static_cast<Time>(lastTick_)));
         scheduledTicket_ = state.token;
         scheduledHold_ = held;
-        speech_.set(lastTick_, delay);
+        speech_.set(static_cast<Time>(lastTick_), delay);
     }
 }
 

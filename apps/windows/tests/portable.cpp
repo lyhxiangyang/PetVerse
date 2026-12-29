@@ -1,4 +1,5 @@
 #include "../src/desktop.hpp"
+#include "../src/echo_layout.hpp"
 #include "../src/menu_state.hpp"
 #include "../src/proactive.hpp"
 #include "../src/sprite.hpp"
@@ -16,6 +17,45 @@ void checkPortable() {
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
     };
+    {
+        Awake last = 0xfffffff0ULL;
+        check(!consumeAwake(last, 0x100000080ULL, false) &&
+              consumeAwake(last, 0x100000100ULL, true) == 128 &&
+              !consumeAwake(last, 0xfffffff0ULL, true) &&
+              !consumeAwake(last, 0x100000100ULL, true) &&
+              consumeAwake(last, 0x100000808ULL, true) == 1800,
+              "awake time freeze, wrap, backward, duplicate or delayed input");
+        DrumSpace space;
+        check(space.down(true, false, false) && !space.down(true, false, true) &&
+              !space.down(true, false, false), "repeated space submitted a beat");
+        space.up();
+        check(!space.down(true, true, false), "modified space submitted a beat");
+        space.up();
+        check(!space.down(false, false, false), "unfocused space submitted a beat");
+        space.up();
+        check(!space.down(true, false, true), "space held before focus submitted a beat");
+        space.up();
+        check(space.down(true, false, false), "space release did not re-arm");
+        const Area bounds{-1590, -895, -10, -30};
+        for (const unsigned dpi : {96u, 120u, 144u, 192u}) {
+            const Scale k{dpi};
+            const int w = k.pixels(drumWidth), h = k.pixels(drumHeight);
+            for (const int size : {96, 104}) {
+                const int side = k.pixels(size);
+                for (const int x : {bounds.left, -700, bounds.right - side}) {
+                    for (const int y : {bounds.top, -536, bounds.bottom - side}) {
+                        const auto point = drumPosition(bounds, k, {x, y}, side);
+                        check(point && point->x >= bounds.left && point->x + w <= bounds.right &&
+                              point->y >= bounds.top && point->y + h <= bounds.bottom &&
+                              (point->x + w <= x || point->x >= x + side ||
+                               point->y + h <= y || point->y >= y + side), "drum obscures pet or overflows");
+                    }
+                }
+            }
+        }
+        check(!drumPosition({0, 0, 350, 310}, {96}, {127, 100}, 96) &&
+              !drumPosition({0, 0, 220, 720}, {96}, {0, 0}, 96), "invalid drum placement");
+    }
     const Area desktop{-2400, -1080, -480, 0};
     {
         Frame idle;

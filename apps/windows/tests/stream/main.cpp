@@ -1,7 +1,9 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
 #include "fixtures.hpp"
+#include "play_boundaries.hpp"
 #include "speech.hpp"
 #include "companions.hpp"
+#include "single.hpp"
 #include "../life.hpp"
 #include <bitset>
 #include <fstream>
@@ -76,7 +78,7 @@ public:
         const Frame f(raw);
         check(f.valid(pack_.info), "frame bounds");
         checkFrame(f);
-        if (!transition(f.tile)) seen_.set(actionIndex(f.action));
+        if (!transition(f)) seen_.set(actionIndex(f.action));
         return f;
     }
     void tick(Time elapsed) {
@@ -170,7 +172,11 @@ public:
         command(Command::Close);
         std::cout << "PASS real welcome and 12 reply themes, failure atomicity and reply rotation\n";
     }
-    bool complete() const { return seen_.all(); }
+    bool complete() const {
+        for (unsigned i = 0; i < legacyActions; ++i) if (!seen_.test(i)) return false;
+        return true;
+    }
+    const auto& seen() const { return seen_; }
     void drop(double x = dropX, double y = dropY, bool cancelCapture = false) {
         const bool airborne = frame_.has(PV_FLAG_AIRBORNE) && !frame_.reduced;
         pv_drag(core_.get(), x, y);
@@ -212,7 +218,7 @@ public:
         speed.reset(now_, from);
         pv_drag(core_.get(), from.x, from.y);
         frame_ = step(0);
-        now_ += ms;
+        tick(ms);
         speed.add(now_, {double(x), double(y)});
         pv_drag(core_.get(), x, y);
         refresh();
@@ -344,6 +350,7 @@ int main(int argc, char** argv) {
         check(gridA.text(PV_TEXT_ID, 0) != gridB.text(PV_TEXT_ID, 0), "duplicate grid identity");
         fixture(gridA, false);
         fixture(gridB, true);
+        const Pack rain(argc >= 7 ? argv[6] : "assets/qingya/manifest.json");
         pv::WindowSnapshot list;
         {
             Driver driver(list, pack);
@@ -366,6 +373,7 @@ int main(int argc, char** argv) {
                   << " reunion, 30000/30001 ms, display power, 50/199/200 ms hover\n";
         const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
             std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
+        singleStream(pack, input);
         companionStream(pack, gridA, input);
         retrySpeech(pack, input);
         Autonomy routine;
@@ -405,7 +413,7 @@ int main(int argc, char** argv) {
                       << " transition tiles at 96/104pt" << std::endl;
             std::set<unsigned> seen;
             for (const auto& s : timeline.samples) {
-                if (pv::transition(s.shot.frame.tile)) seen.insert(s.shot.frame.tile);
+                if (pv::transition(s.shot.frame)) seen.insert(s.shot.frame.tile);
             }
             std::cout << '{';
             pv::test::writeReport(std::cout, pv::actionTiles, seen, glides, gate, delay);
@@ -428,6 +436,12 @@ int main(int argc, char** argv) {
                   << ", losses=" << result.losses << ", floor samples=" << result.floorSamples << std::endl;
         pv::test::check(pv::test::performances(driver) == 72, "short performance stream");
         pv::test::actions(driver);
+        const auto play = exercisePlay(pack, rain);
+        for (const int size : {96, 104}) {
+            playBoundaries(pack, size);
+            playBoundaries(rain, size);
+        }
+        check((driver.seen() | play).all(), "new live action coverage");
         driver.finish();
         std::cout << "PASS " << pv::actionCount << " live actions and desktop scenes\n";
     } catch (const std::exception& error) {

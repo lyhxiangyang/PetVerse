@@ -121,6 +121,12 @@ struct PackReplay {
         app.beginMenu();
         const auto root = app.menu();
         const bool sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND) != UINT(-1);
+        const bool echoMenu = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND) != UINT(-1);
+        const bool bound = core.supports(PV_EVT_ECHO_FIRST) && core.supports(PV_EVT_ECHO_SECOND) &&
+                           core.supports(PV_EVT_ECHO_THIRD);
+        PvEchoState echo{};
+        require(echoMenu == bound && core.echo(app.epoch_, 0, PV_ECHO_STATE, echo) == PV_PACK_OK &&
+                !!(echo.flags & PV_ECHO_AVAILABLE) == bound, "pack echo menu capability");
         menu = test::menuItems(root);
         require(app.frame_.event == PV_EVT_POSE_BASE && app.frame_.has(PV_FLAG_CAN_SIT) &&
                 sit == core.supports(PV_EVT_POSE_STAND), "redundant or missing sit item at rest");

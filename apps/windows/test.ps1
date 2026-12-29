@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.10.0' -or $version.ProductVersion -ne '0.10.0' -or
-    $version.FilePrivatePart -ne 12 -or $version.ProductPrivatePart -ne 12) {
+if ($version.FileVersion -ne '0.11.0' -or $version.ProductVersion -ne '0.11.0' -or
+    $version.FilePrivatePart -ne 13 -or $version.ProductPrivatePart -ne 13) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -61,7 +61,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
-    $report.actions -ne 32 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
+    $report.actions -ne 43 -or $report.tiles -ne 220 -or $report.physical_tiles -ne 220 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
     $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
     $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or
@@ -74,6 +74,8 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+& node.exe "$PSScriptRoot/tests/play-report.mjs" $output
+if ($LASTEXITCODE) { throw 'Invalid Windows play report or native drum previews.' }
 $adoption = $report.adoption
 $checks = 'initial_empty', 'cancel_clean', 'can_repick', 'keyboard', 'default_names', 'custom_names',
           'reopened', 'preferences', 'single_only', 'wrong_pack_rejected', 'preview_isolated', 'silent_start'
@@ -90,7 +92,7 @@ foreach ($field in $checks) {
 }
 # Legacy LOCAL regression only. The product menu is checked above by single_only.
 $partners = $report.companions
-if ($partners.schema -isnot [long] -or $partners.schema -ne 4 -or
+if ($partners.schema -isnot [long] -or $partners.schema -ne 5 -or
     $partners.store_version -isnot [long] -or $partners.store_version -ne 3) {
     throw 'Unexpected companion schema or storage version.'
 }
@@ -236,7 +238,7 @@ for ($i = 0; $i -lt 4; ++$i) {
 }
 $timeline = Import-Csv -LiteralPath "$output/transitions.csv"
 foreach ($size in 96, 104) {
-    $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and [int]$_.tile -ge 207 } |
+    $tiles = $timeline | Where-Object { [int]$_.size -eq $size -and ([int]$_.flags -band 0x800) -ne 0 } |
         ForEach-Object { [int]$_.tile } | Sort-Object -Unique
     if (($tiles -join ',') -ne ((207..214) -join ',')) { throw "过渡帧时序不完整（$size 点）。" }
 }
@@ -278,7 +280,7 @@ try {
         $still = if ($expanded) { 8 } else { 5 }
         $reduced = (@($still) * 14 + @(0)) -join ','
         $grid = Get-Content -LiteralPath "$dir/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
-        if ($grid.schema -ne 4 -or $grid.packId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -or
+        if ($grid.schema -ne 5 -or $grid.packId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -or
             $seenIds.ContainsKey($grid.packId)) { throw 'Invalid or duplicate grid identity.' }
         $seenIds[$grid.packId] = $true
         if (-not $result.passed -or $result.id -cne $grid.packId -or $result.default_name -cne '校验' -or
@@ -315,6 +317,23 @@ try {
     }
     $manifest = Join-Path $fixture 'manifest.json'
     $data = Get-Content -LiteralPath $manifest -Raw -Encoding utf8 | ConvertFrom-Json
+    $old = $data | ConvertTo-Json -Depth 100 | ConvertFrom-Json
+    $old.schema = 4
+    [IO.File]::WriteAllText($manifest, ($old | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'old-schema'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
+    $partial = $data | ConvertTo-Json -Depth 100 | ConvertFrom-Json
+    $partial.actions += [pscustomobject]@{ id = 'beat'; frames = @(1, 3); ms = @(85, 75) }
+    Add-Member -InputObject $partial.events -MemberType NoteProperty -Name 'echo.first' -Value 'beat'
+    [IO.File]::WriteAllText($manifest, ($partial | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'partial-echo'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
+    foreach ($beat in 'echo.second', 'echo.third') {
+        Add-Member -InputObject $partial.events -MemberType NoteProperty -Name $beat -Value 'beat'
+    }
+    [IO.File]::WriteAllText($manifest, ($partial | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'complete-echo'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
     $data.manual[0].name = '闪A2'
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch '标题 & 路径'
@@ -388,7 +407,7 @@ try {
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch 'corrupt'
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
-    [IO.File]::WriteAllText($manifest, '{"schema":4,"schema":4}')
+    [IO.File]::WriteAllText($manifest, '{"schema":5,"schema":5}')
     $target = Join-Path $scratch 'bad-json'
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture) -Evidence $scratch -Expected 2

@@ -2,6 +2,7 @@
 #include "../src/welcome.hpp"
 #include "../src/panel_art.hpp"
 #include "motion.hpp"
+#include "play.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
@@ -34,7 +35,7 @@ struct Profiles {
 
 // The GDI+ PNG encoder. Reopen every PNG to check the actual deliverable, not
 // just the in-memory DIB. The original pixels are BGRA with premultiplied alpha.
-void savePng(Surface& surface, const fs::path& path, bool sprite) {
+void savePng(Surface& surface, const fs::path& path, bool sprite, bool aqua = false) {
     constexpr CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e}};
     GdiFlush();
     auto image = surface.image();
@@ -47,7 +48,7 @@ void savePng(Surface& surface, const fs::path& path, bool sprite) {
     g::Rect rect(0, 0, w, h);
     require(saved.LockBits(&rect, g::ImageLockModeRead, PixelFormat32bppPARGB, &bits) == g::Ok,
             "PNG decode");
-    int clear = 0, soft = 0, solid = 0, dark = 0, violet = 0, mismatches = 0;
+    int clear = 0, soft = 0, solid = 0, dark = 0, violet = 0, cyan = 0, mismatches = 0;
     for (int y = 0; y < h; ++y) {
         const auto* row = reinterpret_cast<const Pixel*>(static_cast<BYTE*>(bits.Scan0) + bits.Stride * y);
         for (int x = 0; x < w; ++x) {
@@ -62,17 +63,18 @@ void savePng(Surface& surface, const fs::path& path, bool sprite) {
                 ++solid;
                 if (p.g < 140) ++dark;
                 if (p.b > p.g + 26 && p.b > p.r + 10) ++violet;
+                if (p.g > p.r + 40 && p.b > p.r + 40) ++cyan;
             }
         }
     }
     saved.UnlockBits(&bits);
     require(!mismatches, "PNG alpha/color round trip");
-    require(clear > 0 && solid > w * h / 12 && dark > 35 && violet > 50, "PNG empty or missing artwork");
+    require(clear > 0 && solid > w * h / 12 && dark > 35 && (aqua ? cyan : violet) > 50, "PNG empty or missing artwork");
     if (sprite) require(soft > 15 && clear > w * h / 10, "pet transparency missing");
 }
 
 void saveWindow(HWND window, const fs::path& path, const fs::path& dark = {},
-                const fs::path& light = {}) {
+                const fs::path& light = {}, bool aqua = false) {
     require(window && !IsWindowVisible(window), "test popup must be hidden");
     RECT size{};
     GetClientRect(window, &size);
@@ -91,7 +93,7 @@ void saveWindow(HWND window, const fs::path& path, const fs::path& dark = {},
         }
     }
     DeleteObject(mask);
-    savePng(image, path, false);
+    savePng(image, path, false, aqua);
     for (const auto& variant : {dark, light}) {
         if (variant.empty()) continue;
         // Compare the actual native-window silhouette on a synthetic dark
@@ -122,7 +124,7 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
 }
 
 unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
-    require(info.cell == 256 && info.columns == 11 && info.rows == 19 && info.baseline == 250 &&
+    require(info.cell == 256 && info.columns == 11 && info.rows == 20 && info.clip_count == actionCount && info.baseline == 250 &&
                 info.logical_count == tileCount && info.physical_count == physicalTiles,
             "unexpected bundled atlas metadata");
     std::bitset<physicalTiles> decoded;
@@ -161,7 +163,7 @@ unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
                 }
             }
         }
-        if (!transition(i)) ++checked;
+        if (!transitionCell(i) || i == 213 || i == 214) ++checked;
     }
     require(decoded.all() && assets.atlas.bytes() < physicalTiles * info.cell * info.cell * sizeof(Pixel), "atlas cache size");
     return checked;
@@ -211,7 +213,7 @@ struct SelfTest {
         const auto& f = app.frame_;
         if (!f.adopted) return;
         test::checkFrame(f);
-        if (transition(f.tile)) evidence.transitions.insert(f.tile);
+        if (transition(f)) evidence.transitions.insert(f.tile);
         else evidence.actions.set(actionIndex(f.action));
     }
     LRESULT send(UINT message, WPARAM wp = 0, LPARAM lp = 0) {
@@ -936,7 +938,7 @@ void SelfTest::falling() {
                            f.action == 11 ? L"rest.png" : f.action == 16 ? L"loaf.png" :
                            f.action == 19 ? L"pounce.png" : nullptr;
         if (file && !captured.test(f.action - 1)) {
-            if (!transition(f.tile) && f.tile >= starts[f.action - 1] + 3) {
+            if (!transition(f) && f.tile >= starts[f.action - 1] + 3) {
                 app.step();
                 observe();
                 capture(file, app.sprite_);
@@ -1757,6 +1759,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "companion_flow.hpp"
 #include "menu_flow.hpp"
 #include "adoption_flow.hpp"
+#include "play_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1765,6 +1768,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     Profiles profiles(core, output);
     AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
     adoption.run();
+    const auto play = PlayTest::run(profiles.root, output / L"play");
     const auto companions = SelfTest::companions(core, assets, profiles.root, output, evidence);
     const auto menuFile = profiles.root / L"菜单.sqlite3";
     test::fixedProfile(core, menuFile);
@@ -1852,6 +1856,9 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.ledgeHighFive();
         test.zones();
         test.settings();
+        for (unsigned i = 0; i < legacyActions; ++i)
+            require(evidence.actions.test(i), "incomplete original action coverage");
+        evidence.actions |= play.actions;
         require(evidence.actions.all(), "incomplete action coverage");
     }
     for (int i = 0; i < 3; ++i) {
@@ -1884,6 +1891,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     speech.report(report);
     companions.report(report);
     adoption.report(report);
+    play.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore
@@ -1912,7 +1920,9 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
                << R"(,"travel":)" << path.landing.x - 400 << R"(,"duration":)" << path.duration << '}';
     }
     report << "]}" << std::endl;
+    report.close();
     require(report.good(), "test report");
+    fs::copy_file(output / L"report.json", output / L"results.json", fs::copy_options::overwrite_existing);
 }
 
 } // namespace pv
