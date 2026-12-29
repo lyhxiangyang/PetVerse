@@ -25,6 +25,9 @@ pub(super) struct Chain {
 enum Stage {
     #[default]
     Idle,
+    // Until the next positive step, allow a normal press on the frame
+    // that the host just dismissed at its earlier local deadline.
+    Dismissed,
     Press {
         ticket: u64,
         rule: ChainRule,
@@ -42,7 +45,10 @@ enum Stage {
 
 impl Chain {
     pub(super) fn active(&self) -> bool {
-        !matches!(self.stage, Stage::Idle | Stage::Press { paired: false, .. })
+        matches!(
+            self.stage,
+            Stage::First(_) | Stage::Hint { .. } | Stage::Press { paired: true, .. }
+        )
     }
 
     pub(super) fn deadline(&self) -> u64 {
@@ -53,7 +59,7 @@ impl Chain {
     }
 
     pub(super) fn expire(&mut self, now: u64) {
-        if self.deadline() <= now {
+        if self.deadline() <= now || matches!(self.stage, Stage::Dismissed) {
             self.stage = Stage::Idle;
         }
     }
@@ -79,7 +85,7 @@ impl Chain {
 
     pub(super) fn mode_change(&mut self) {
         // Passive animation still preserves ordinary uncommitted presses.
-        if self.active() {
+        if !matches!(self.stage, Stage::Press { paired: false, .. }) {
             self.stage = Stage::Idle;
         }
     }
@@ -92,6 +98,16 @@ impl Pet {
 
     pub(crate) fn reset_chain(&mut self) {
         self.chain.stage = Stage::Idle;
+    }
+
+    pub(crate) fn matches_press(&self, mut current: PvFrameEx, displayed: &PvFrameEx) -> bool {
+        if matches!(self.chain.stage, Stage::Dismissed)
+            && displayed.flags & crate::flags::HOVER_ELIGIBLE == 0
+        {
+            // Only this permission can return on synchronous DISMISS.
+            current.flags &= !crate::flags::HOVER_ELIGIBLE;
+        }
+        current.matches_press(displayed)
     }
 
     pub(crate) fn cancel_chain_press(&mut self, token: u64) {

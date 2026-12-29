@@ -442,7 +442,7 @@ impl Session {
     fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
         let pet = self.pet.as_mut()?;
         let f = pet.display();
-        if !f.matches_press(displayed) {
+        if !pet.matches_press(f, displayed) {
             return None;
         }
         let direct = matches!(press, Press::Body(..));

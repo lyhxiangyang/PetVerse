@@ -1,5 +1,6 @@
 mod behavior;
 mod bubbles;
+mod chain;
 mod climb;
 mod content;
 mod gestures;
@@ -157,7 +158,7 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
         Touch::Pat(b) | Touch::Part(_, b) => b.clip + 1,
         Touch::Accept(_) => panic!("coordinate lookup cannot accept an offer"),
     };
-    assert_eq!(p.cells.len(), 259);
+    assert_eq!(p.cells.len(), 261);
     let mut next = 0;
     for (tile, &cell) in p.cells.iter().enumerate() {
         let expected = match tile {
@@ -173,7 +174,9 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
             assert_eq!(clip(0, false, 0.5, 0.44), 4);
         }
     }
-    assert_eq!(next, 253);
+    assert_eq!(next, 255);
+    assert_eq!(&p.cells[259..], &[253, 254]);
+    assert!(!p.used[255]);
     for tile in 95..=118 {
         let zones = p
             .clips

@@ -65,7 +65,7 @@ pub(crate) unsafe extern "C" fn pv_chain(
                     return REJECTED;
                 };
                 if op == DISMISS {
-                    pet.reset_chain();
+                    pet.chain.stage = Stage::Dismissed;
                 } else if state.phase != PHASE_READY || !pet.present(unsafe { &*displayed }) {
                     return REJECTED;
                 }
