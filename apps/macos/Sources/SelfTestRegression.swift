@@ -1,83 +1,127 @@
 import AppKit
 import SQLite3
 
+/// POSIX advisory locks are per process. The second SQLite implementation
+/// must own its write transaction in a separate process, even on one Mac.
+final class TestWriter {
+    private let file: URL
+    private var process: Process?
+    private var input: FileHandle?
+
+    init(_ file: URL) { self.file = file }
+    deinit { _ = unlock() }
+
+    func lock() -> Bool {
+        guard process == nil else { return false }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        task.environment = ["HOME": file.deletingLastPathComponent().path]
+        task.arguments = ["-init", "/dev/null", "-batch", "-bail", file.path]
+        let commands = Pipe(), answers = Pipe()
+        task.standardInput = commands
+        task.standardOutput = answers
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+            process = task
+            input = commands.fileHandleForWriting
+            try input?.write(contentsOf: Data("BEGIN IMMEDIATE;\n.print locked\n".utf8))
+            let result = answers.fileHandleForReading
+            var request = pollfd(fd: result.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            if poll(&request, 1, 3000) == 1, result.availableData == Data("locked\n".utf8) { return true }
+        } catch {}
+        _ = unlock()
+        return false
+    }
+
+    func unlock() -> Bool {
+        guard let task = process else { return false }
+        // Closing stdin exits sqlite3 and rolls back its open transaction.
+        try? input?.close()
+        input = nil
+        task.waitUntilExit()
+        process = nil
+        return task.terminationStatus == 0
+    }
+}
+
 extension SelfTest {
-    /// A private fixture with the original v1 columns. Exercise migration and
-    /// a busy writer with the same database path handed to the pack engine.
-    func testMigration(in temp: URL) throws {
-        let file = temp.appendingPathComponent("模拟旧档.sqlite3")
-        var database: OpaquePointer?
-        guard sqlite3_open(file.path, &database) == SQLITE_OK, let db = database else {
-            sqlite3_close(database)
-            throw PetError.test("无法创建旧版档案夹具")
-        }
-        defer { sqlite3_close(db) }
-        func execute(_ sql: String) throws {
-            try expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "旧档夹具写入失败")
-        }
-        try execute("""
-            CREATE TABLE pet(slot INTEGER PRIMARY KEY, pet_id TEXT, adopted_at INTEGER,
-                             seed INTEGER, nickname TEXT, mood INTEGER) STRICT;
-            INSERT INTO pet VALUES(1,'11111111-2222-4333-8444-555555555555',1600000000,-123,'团团',73);
-            PRAGMA user_version=1;
-            """)
+    /// Set up a disposable v3 database through the actual adoption API.
+    /// Fix the test clock and seed only after the core's handle has closed.
+    func seededFile(in temp: URL, seed: Int64, habit: Int = 0, mood: Int = 65) throws -> URL {
+        let file = temp.appendingPathComponent("合成档案-\(UUID()).sqlite3")
         do {
             let engine = try makeEngine(storage: .file(file), uptime: { 0 })
+            try expect(engine.save(name: "团团", renaming: false), "不能创建合成档")
+        }
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let sql = """
+            BEGIN IMMEDIATE;
+            UPDATE pet SET seed=\(seed), habit=\(habit), mood=\(mood);
+            UPDATE pet_life SET rng_state=\(seed), offset_min=NULL, last_seen_ms=0, away=0;
+            COMMIT;
+            """
+        try expect(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK &&
+                   sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "不能设置合成档时钟和种子")
+        return file
+    }
+
+    func testStorage(in temp: URL) throws {
+        let file = try seededFile(in: temp, seed: -123, mood: 73)
+        let writer = TestWriter(file)
+        let original: CompanionIdentity
+        do {
+            let engine = try makeEngine(storage: .file(file), uptime: { 0 })
+            original = try require(engine.identity, "新档缺少身份")
             try expect(engine.name == "团团" && engine.frame.mood == 73 && engine.frame.size == 96 &&
-                       engine.frame.paused == 0 && engine.frame.reduced == 0, "旧档升级更改了原有信息")
-            try execute("BEGIN IMMEDIATE")
-            try expect(!engine.save(name: "未提交", renaming: true) && engine.name == "团团", "占用时改名没有回滚")
-            try execute("ROLLBACK")
+                       engine.frame.paused == 0 && engine.frame.reduced == 0, "合成档初始资料不匹配")
+            try expect(writer.lock(), "未取得合成档写锁")
+            try expect(!engine.save(name: "未提交", renaming: true) && engine.name == "团团" &&
+                       engine.nameStatus == PV_STORE_BUSY, "占用时改名没有回滚或未报告写忙")
+            engine.send(.size104)
+            try expect(engine.preferenceStatus == PV_STORE_BUSY && engine.frame.size == 96,
+                       "写忙时偏好未回滚或错误码丢失")
+            try expect(writer.unlock(), "未释放合成档写锁")
             try expect(engine.save(name: "团子", renaming: true), "释放写锁后改名失败")
             engine.send(.size104)
+            try expect(engine.nameStatus == PV_PACK_OK && engine.preferenceStatus == PV_PACK_OK, "解除写锁后未清除错误")
             engine.send(.pause)
             engine.send(.reduceMotion)
         }
         for _ in 0..<3 {
             let engine = try makeEngine(storage: .file(file), uptime: { 0 })
-            try expect(engine.frame.hasPet && engine.name == "团子" && engine.frame.mood == 73 &&
+            try expect(engine.identity == original && engine.name == "团子" && engine.frame.mood == 73 &&
                        engine.frame.size == 104 && engine.frame.paused == 1 && engine.frame.reduced == 1,
-                       "已升级档案重开时丢失信息")
+                       "同代档案重开时丢失信息")
         }
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        try expect(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, "合成档无法独立打开")
         let sql = """
-            SELECT count(*) FROM pet WHERE slot=1 AND pet_id='11111111-2222-4333-8444-555555555555'
-                AND adopted_at=1600000000 AND seed=-123 AND habit=0 AND (SELECT user_version FROM pragma_user_version)=2
+            SELECT count(*) FROM pet WHERE adopted_at=1700000000 AND seed=-123 AND habit=0 AND trait_version=1
+                AND (SELECT user_version FROM pragma_user_version)=3
             """
         var statement: OpaquePointer?
-        defer { sqlite3_finalize(statement) }
         try expect(sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK &&
                    sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 1,
-                   "升级改写了原始身份、时间或种子")
-        facts["migration_reopens"] = 3
-    }
-
-    /// Real pre-0.7 columns and fixed fictional adoption facts. Seeded runs
-    /// open these through the same pack/database path as an upgraded install.
-    func legacyFile(in temp: URL, seed: Int64, habit: Int = 0) throws -> URL {
-        let file = temp.appendingPathComponent("合成档案-\(UUID()).sqlite3")
-        var database: OpaquePointer?
-        defer { sqlite3_close(database) }
-        let sql = """
-            CREATE TABLE pet(
-                slot INTEGER PRIMARY KEY CHECK(slot=1), pet_id TEXT NOT NULL UNIQUE,
-                adopted_at INTEGER NOT NULL DEFAULT (unixepoch()), seed INTEGER NOT NULL DEFAULT (random()),
-                nickname TEXT NOT NULL CHECK(length(nickname) BETWEEN 1 AND 24),
-                mood INTEGER NOT NULL DEFAULT 65 CHECK(mood BETWEEN 0 AND 100),
-                habit INTEGER NOT NULL DEFAULT 0 CHECK(habit BETWEEN 0 AND 20),
-                paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
-                reduced INTEGER NOT NULL DEFAULT 0 CHECK(reduced IN (0,1)),
-                size INTEGER NOT NULL DEFAULT 96 CHECK(size IN (96,104))
-            ) STRICT;
-            INSERT INTO pet VALUES(1,'11111111-2222-4333-8444-555555555555',1700000000,\(seed),'团团',65,\(habit),0,0,96);
-            PRAGMA user_version=2;
-            """
-        try expect(sqlite3_open(file.path, &database) == SQLITE_OK &&
-                   sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK, "无法创建 0.6 合成档案")
-        return file
+                   "改写了原始身份、时间或种子")
+        sqlite3_finalize(statement)
+        for version in [1, 2, 4] {
+            try expect(sqlite3_exec(db, "PRAGMA user_version=\(version)", nil, nil, nil) == SQLITE_OK, "版本夹具失败")
+            let before = try Data(contentsOf: file)
+            do {
+                _ = try makeEngine(storage: .file(file), uptime: { 0 })
+                throw PetError.test("不兼容版本被接受")
+            } catch PetError.unavailableData {}
+            let after = try Data(contentsOf: file)
+            try expect(before == after, "不兼容版本被静默改写")
+        }
+        facts["store_reopens"] = 3
     }
 
     func seededEngine(in temp: URL, seed: Int64 = 1, uptime: @escaping () -> TimeInterval) throws -> Engine {
-        try makeEngine(storage: .file(legacyFile(in: temp, seed: seed)), uptime: uptime)
+        try makeEngine(storage: .file(seededFile(in: temp, seed: seed)), uptime: uptime)
     }
 
     func testRoutine(in temp: URL) throws {

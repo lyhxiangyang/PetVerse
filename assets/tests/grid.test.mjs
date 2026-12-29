@@ -89,50 +89,57 @@ test('两组测试网格使用相同的前六格和头像，所有像素符合�
   }
 })
 
-test('A、B 同一标识，所有格均可达，菜单、触摸、拖动、自主与回复均在清单内绑定', () => {
+test('A、B 身份独立，所有格可达，B 的额外分区只走显式默认', () => {
   const sit = { id: 'sit', frames: [0, 2], fps: 4, loop: true, zones: 'front' }
   const blink = { id: 'blink', frames: [4, 1, 5, 0], ms: [60, 120, 140, 80], reduced: 5 }
   const tap = { id: 'tap', frames: [3, 2, 3, 0], fps: 8, reduced: 3 }
   const flash = { id: 'flash', frames: [6, 1, 8, 6], ms: [70, 130, 90, 110], reduced: 8 }
   const hold = { id: 'hold', frames: [7], fps: 4, loop: true }
-  for (const stage of ['a', 'b']) {
+  const glide = { ...blink, id: 'glide', loop: true }
+  const ids = ['6030aed3-ceea-404d-92da-93ac68652895', 'a2fdb8b8-7067-4e48-ae20-656887568b95']
+  const star = JSON.parse(readFileSync(new URL('../starmoon/manifest.json', import.meta.url)))
+  assert.equal(new Set([...ids, star.packId]).size, 3)
+  for (const [i, stage] of ['a', 'b'].entries()) {
     const expanded = stage === 'b'
     const pack = fixture(stage)
-    const { schema, id, version, displayName, defaultName, welcome, cell, columns, rows, baseline, actions, events, zones } = pack
-    assert.deepEqual([schema, id, version, displayName, defaultName, welcome, cell, columns, rows, baseline],
-      [3, 'test.grid', expanded ? '1.1.0' : '1.0.0', '校验', '校验', '测试', 128, 3, expanded ? 3 : 2, 112])
+    const { schema, packId, version, displayName, defaultName, cell, columns, rows, baseline, actions, events, zones } = pack
+    assert.deepEqual([schema, packId, version, displayName, defaultName, cell, columns, rows, baseline],
+      [4, ids[i], expanded ? '1.1.0' : '1.0.0', '校验', '校验', 128, 3, expanded ? 3 : 2, 112])
     assert.deepEqual([pack.facing, pack.hit], ['right', 'alpha'])
-    assert(!('cellMap' in pack))
-    assert(!('welcomeBubble' in pack))
-    assert(!('proactive' in pack))
-    assert.deepEqual(actions, expanded ? [sit, blink, tap, flash, hold] : [sit, blink, tap])
-    assert.deepEqual(new Set(Object.values(events)), new Set(actions.map(a => a.id)))
+    for (const field of ['id', 'cellMap', 'welcome', 'welcomeBubble', 'replies', 'autonomy', 'proactive']) {
+      assert(!(field in pack), field)
+    }
+    assert.deepEqual(actions, expanded ? [sit, blink, tap, flash, hold, glide] : [sit, blink, tap, glide])
+    const sources = [...Object.values(events), ...pack.manual.map(item => item.clip)]
+    assert.deepEqual(new Set(sources), new Set(actions.map(a => a.id)))
     assert.deepEqual(new Set(actions.flatMap(a => a.frames)), new Set(Array.from({ length: 3 * rows }, (_, i) => i)))
-    assert.deepEqual([events['pose.sit'], events['touch.pat'], events['hover.greet'], events['air.glide']],
-      ['sit', 'tap', 'tap', 'blink'])
+    assert.deepEqual([events['pose.base'], events['touch.pat'], events['hover.greet'], events['air.glide']],
+      ['sit', 'tap', 'tap', 'glide'])
     assert.equal(events['drag.hold'], expanded ? 'hold' : undefined)
-    assert.equal(events['custom.flash'], expanded ? 'flash' : undefined)
-    const manual = [{ label: '闪烁', clip: 'blink' }]
-    const autonomy = [{ clip: 'tap', base: 12, energyDelta: -3 }]
-    const front = [{ event: 'touch.face', rect: [.22, .28, .62, .54] }]
+    assert.equal(events['chat.greet'], expanded ? 'flash' : 'blink')
+    assert.equal(events['idle.look'], 'tap')
+    assert.equal(events['idle.play'], expanded ? 'flash' : undefined)
+    assert.equal(events['touch.part.extra'], undefined)
+    assert.deepEqual(pack.defaults, expanded ? { 'touch.part.extra': 'flash' } : undefined)
+    const manual = [{ name: '闪烁', clip: 'blink' }]
+    const front = [{ part: 'face', rect: [.22, .28, .62, .54] }]
     if (expanded) {
-      manual.push({ label: '变色', event: 'custom.flash' })
-      autonomy.push({ event: 'custom.flash', base: 10 })
-      front.push({ event: 'custom.flash', rect: [.24, .64, .4, .8] })
+      manual.push({ name: '变色', clip: 'flash' })
+      front.push({ part: 'extra', rect: [.24, .64, .4, .8] })
     }
     assert.deepEqual(pack.manual, manual)
-    assert.deepEqual(pack.autonomy, autonomy)
     assert.deepEqual(zones, { front })
-    assert.deepEqual(pack.replies, { greet: expanded
-      ? [{ text: '{name}扩展', event: 'custom.flash' }] : [{ text: '{name}基础', clip: 'blink' }] })
     for (const left of [false, true]) {
       const at = (x, y) => {
         const u = left ? 1 - x : x
-        return zones.front.find(({ rect: [l, t, r, d] }) => l <= u && u < r && t <= y && y < d)?.event ?? 'touch.pat'
+        const area = zones.front.find(({ rect: [l, t, r, d] }) => l <= u && u < r && t <= y && y < d)
+        return area ? 'touch.part.' + area.part : 'touch.pat'
       }
-      assert.equal(at(.43, .42), 'touch.face')
-      assert.equal(events[at(.43, .42)], expanded ? 'flash' : 'blink')
-      assert.equal(at(left ? .68 : .32, .72), expanded ? 'custom.flash' : 'touch.pat')
+      assert.equal(at(.43, .42), 'touch.part.face')
+      assert.equal(events[at(.43, .42)], manual.at(-1).clip)
+      const extra = at(left ? .68 : .32, .72)
+      assert.equal(extra, expanded ? 'touch.part.extra' : 'touch.pat')
+      assert.equal(events[extra] ?? pack.defaults[extra], expanded ? 'flash' : 'tap')
       assert.equal(at(left ? .32 : .68, .72), 'touch.pat')
     }
   }
@@ -148,9 +155,9 @@ test('网格的帧表与双端逐拍取样时刻一致，含减弱动效和表�
   for (const stage of ['a', 'b']) {
     const { actions, events, manual } = fixture(stage)
     const action = id => actions.find(a => a.id === id)
-    const sit = action(events['pose.sit']).frames[0]
+    const sit = action(events['pose.base']).frames[0]
     for (const item of manual) {
-      const { id, frames, ms, reduced } = action(item.clip ?? events[item.event])
+      const { id, frames, ms, reduced } = action(item.clip)
       const ends = ms.map((_, i) => ms.slice(0, i + 1).reduce((sum, n) => sum + n))
       assert.equal(ends.at(-1), 400)
       assert.deepEqual(times.map(t => frames[ends.findIndex(end => t < end)] ?? sit), expected[id])
@@ -162,28 +169,16 @@ test('网格的帧表与双端逐拍取样时刻一致，含减弱动效和表�
   }
 })
 
-test('重建仅更新摘要和可选映射，保留作者的版本、重排顺序与主动交流条目', t => {
+test('重建仅更新摘要和可选映射，保留身份、版号、动作顺序、默认动作和命名反应', t => {
   const root = temporaryDirectory(t)
   writeGrids(root)
-  const dir = pathToFileURL(join(root, 'a') + '/')
+  const dir = pathToFileURL(join(root, 'b') + '/')
   const path = new URL('manifest.json', dir)
-  const authored = fixture('a')
+  const authored = fixture('b')
   authored.version = '2.3.4'
   authored.actions.push({ id: 'fade', frames: [5, 0], ms: [150, 90] })
-  authored.events['custom.fade'] = 'fade'
-  authored.manual.push({ label: '渐变', event: 'custom.fade' })
-  authored.autonomy[0].category = 'idle'
-  authored.reunion = { calm: 'fade', play: 'tap' }
-  authored.welcomeBubble = 'note'
-  authored.replies.greet[0].bubble = 'night'
-  authored.replies.greet.unshift({ ...authored.replies.greet[0], bubble: 'mist' })
-  // 同一句可用于不同话题和样式。只给一款示例，编号稀疏且用到最后一槽。
-  const proactive = { version: 1, lines: [
-    { id: 'B64', topic: 'daily', bubble: 'note', when: 'settled', minDay: 1, text: '试试看？',
-      example: true, invite: { accept: '试试', later: '稍后', reply: '变了。', clip: 'fade' } },
-    { id: 'B37', topic: 'surprise', bubble: 'cloud', when: 'morning', minDay: 91, text: '试试看？',
-      invite: { accept: '看看', later: '下次吧', reply: '闪一下。', clip: 'tap' } }
-  ] }
+  authored.events['reunion.calm'] = 'fade'
+  authored.manual.push({ name: '渐变', clip: 'fade' })
   const read = name => readFileSync(new URL(name, dir))
   const images = { atlas: decode(read('atlas.png')), portrait: decode(read('portrait.png')) }
   function rebuild(cellMap) {
@@ -199,11 +194,15 @@ test('重建仅更新摘要和可选映射，保留作者的版本、重排顺�
     assert(readFileSync(path).equals(first))
   }
   rebuild()
-  authored.proactive = proactive
+  authored.reactions = { wink: { clip: 'blink', fx: 'spark' } }
+  authored.events['touch.part.face'] = { reaction: 'wink' }
+  authored.events['answer.look'] = 'fade'
   rebuild()
   authored.actions.reverse()
-  authored.proactive.lines.reverse()
-  rebuild([0, 1, 2, 3, 4, 5])
-  delete authored.proactive
-  rebuild([0, 1, 2, 3, 4, 5])
+  authored.zones.front.reverse()
+  const map = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  rebuild(map)
+  delete authored.reactions
+  authored.events['touch.part.face'] = 'flash'
+  rebuild(map)
 })

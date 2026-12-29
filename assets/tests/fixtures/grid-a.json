@@ -1,6 +1,6 @@
 {
-  "schema": 3,
-  "id": "test.grid",
+  "schema": 4,
+  "packId": "6030aed3-ceea-404d-92da-93ac68652895",
   "version": "1.0.0",
   "displayName": "校验",
   "defaultName": "校验",
@@ -17,82 +17,52 @@
   "actions": [
     {
       "id": "sit",
-      "frames": [
-        0,
-        2
-      ],
+      "frames": [0, 2],
       "fps": 4,
       "loop": true,
       "zones": "front"
     },
     {
       "id": "blink",
-      "frames": [
-        4,
-        1,
-        5,
-        0
-      ],
-      "ms": [
-        60,
-        120,
-        140,
-        80
-      ],
+      "frames": [4, 1, 5, 0],
+      "ms": [60, 120, 140, 80],
       "reduced": 5
     },
     {
       "id": "tap",
-      "frames": [
-        3,
-        2,
-        3,
-        0
-      ],
+      "frames": [3, 2, 3, 0],
       "fps": 8,
       "reduced": 3
+    },
+    {
+      "id": "glide",
+      "frames": [4, 1, 5, 0],
+      "ms": [60, 120, 140, 80],
+      "loop": true,
+      "reduced": 5
     }
   ],
   "events": {
-    "pose.sit": "sit",
+    "pose.base": "sit",
     "touch.pat": "tap",
-    "touch.face": "blink",
+    "touch.part.face": "blink",
     "hover.greet": "tap",
-    "air.glide": "blink"
+    "air.glide": "glide",
+    "idle.look": "tap",
+    "chat.greet": "blink"
   },
   "zones": {
     "front": [
       {
-        "event": "touch.face",
-        "rect": [
-          0.22,
-          0.28,
-          0.62,
-          0.54
-        ]
+        "part": "face",
+        "rect": [0.22, 0.28, 0.62, 0.54]
       }
     ]
   },
   "manual": [
     {
-      "label": "闪烁",
+      "name": "闪烁",
       "clip": "blink"
     }
-  ],
-  "autonomy": [
-    {
-      "clip": "tap",
-      "base": 12,
-      "energyDelta": -3
-    }
-  ],
-  "welcome": "测试",
-  "replies": {
-    "greet": [
-      {
-        "text": "{name}基础",
-        "clip": "blink"
-      }
-    ]
-  }
+  ]
 }

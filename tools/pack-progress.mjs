@@ -12,8 +12,11 @@ const stages = new Set(`
   passive adoption confirm wake ledge report cleanup returned
 `.trim().split(/\s+/).map(name => `PV_PACK ${name}`));
 
-export function checkPackExit(result, stage, out, started) {
-  if (!result.error && result.status === 0) return;
+const runs = new Set(['original', 'wave', 'minimal', 'welcome', 'style', 'replies', 'proactive',
+  'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash']);
+
+export function checkPackExit(result, stage, out, started, expected = 0) {
+  if (!result.error && !result.signal && result.status === expected) return;
   const marks = new Set();
   for (const line of (result.stderr ?? '').split(/\r?\n/)) {
     if (stages.has(line)) marks.add(line.slice('PV_PACK '.length));
@@ -29,7 +32,7 @@ export function checkPackExit(result, stage, out, started) {
     ? result.signal : '-';
   const status = Number.isInteger(result.status) ? result.status : '-';
   const elapsed = Math.round(performance.now() - started);
-  const run = stage === 'original' || stage === 'wave' ? stage : 'unknown';
+  const run = runs.has(stage) ? stage : 'unknown';
   assert.fail(`${run} --self-test-pack ${reason} ${elapsed}ms status=${status} signal=${signal} ` +
               `out/menu/face/report=${progress} stages=${[...marks].slice(-12).join('>') || '-'}`);
 }

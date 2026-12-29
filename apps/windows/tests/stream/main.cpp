@@ -1,6 +1,7 @@
 // Optional, off-Windows integration test. Link to the real Rust staticlib.
 #include "fixtures.hpp"
 #include "speech.hpp"
+#include "companions.hpp"
 #include "../life.hpp"
 #include <bitset>
 #include <fstream>
@@ -31,8 +32,8 @@ public:
     std::int64_t calendar_ = adoption;
     Driver(WindowSnapshot& list, const Pack& pack, const FixedProfile* fixed = nullptr)
         : pack_(pack), list_(list) {
-        core_.reset(pv_open_pack(fixed ? fixed->path.string().c_str() : ":memory:", pack_.handle.get()));
-        check(core_ && pv_version() == 1 && sizeof(PvFrame) == 56, "open pack");
+        core_.reset(openSession(fixed ? fixed->path.string().c_str() : ":memory:", pack_.handle.get()));
+        check(core_ && pv_version() == PV_ABI_VERSION && sizeof(PvFrame) == 56, "open pack");
         syncLife(core_.get());
         area(work);
         if (fixed) command(Command::Find);
@@ -71,7 +72,7 @@ public:
     }
     Frame step(Time elapsed) {
         PvFrameEx raw{};
-        check(!pv_step_ex(core_.get(), elapsed, &raw), "pv_step_ex");
+        check(!pv_step_v2(core_.get(), elapsed, &raw), "pv_step_v2");
         const Frame f(raw);
         check(f.valid(pack_.info), "frame bounds");
         checkFrame(f);
@@ -84,47 +85,126 @@ public:
         frame_ = watch_.advance(*this, frame_.has(PV_FLAG_AIRBORNE), now_, elapsed, [this] { refresh(); });
         animation_.frame(now_, before, frame_);
     }
+    void directPat() {
+        check(commit(probe({48, 24}, 96)) == PV_EFFECT_HEART, "direct pat");
+    }
+    bool selectContact(const MenuTouch& menu, Command choice) {
+        if (!menu.matches(id(choice), frame_, support())) return false;
+        const auto shown = menu.shown.displayed();
+        const auto ticket = pv_probe_intent(core_.get(), &shown, menu.intent);
+        return ticket && commit(ticket) == PV_EFFECT_NONE;
+    }
     void command(Command command) {
-        pv_event(core_.get(), id(command));
+        if (command == Command::Pat || command == Command::Accept) {
+            check(selectContact({frame_, support(), true}, command), "menu intent");
+        } else {
+            check(!pv_command(core_.get(), epochOf(core_.get()), id(command)), "command rejected");
+        }
         tick(0);
+    }
+    void menuContacts() {
+        const auto before = life();
+        const auto snapshot = [&] { return MenuTouch(frame_, support(), true); };
+        command(Command::Sit);
+        check(showSit(frame_), "starmoon sit command");
+        perform(shows[0]);
+        tick(320);
+        const auto early = snapshot();
+        tick(97);
+        const auto raised = snapshot();
+        check(early.intent == PV_INTENT_PAT && raised.intent == PV_INTENT_ACCEPT &&
+              frame_.stamp == early.shown.stamp && !selectContact(early, Command::Pat),
+              "early menu pat became acceptance");
+        tick(2883);
+        check(frame_.stamp == raised.shown.stamp && frame_.has(PV_FLAG_CAN_PAT) &&
+              !selectContact(raised, Command::Accept), "expired acceptance became pat");
+        perform(shows[0]);
+        tick(417);
+        const auto offer = snapshot();
+        area({work.left, work.top, work.right - 24, work.bottom});
+        tick(0);
+        check(frame_.stamp != offer.shown.stamp && frame_.has(PV_FLAG_CAN_PAT) &&
+              !selectContact(offer, Command::Accept), "display change downgraded acceptance");
+        const auto idle = snapshot();
+        area(work);
+        tick(0);
+        check(frame_.physical == idle.shown.physical && frame_.stamp != idle.shown.stamp &&
+              !selectContact(idle, Command::Pat) && !frame_.has(PV_FLAG_PAT), "identical visual reused");
+        command(Command::Pat);
+        check(frame_.has(PV_FLAG_PAT) && life().mood == before.mood && !life().reward_left_ms &&
+              !life().play_habit && !life().calm_habit, "menu pat rewarded");
+        perform(shows[0]);
+        tick(417);
+        command(Command::Accept);
+        check(frame_.event == PV_EVT_INVITE_HIT && life().play_habit == 1 && life().reward_left_ms == 5000,
+              "live menu acceptance lost");
+        std::cout << "PASS menu contacts, same stamp, same pose, reflow, pat and high-five rewards\n";
     }
     void replies() {
         constexpr unsigned expected[]{PV_BUBBLE_CLOUD, PV_BUBBLE_MIST, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT,
             PV_BUBBLE_EARS, PV_BUBBLE_MIST, PV_BUBBLE_NOTE, PV_BUBBLE_EARS,
             PV_BUBBLE_BURST, PV_BUBBLE_NOTE, PV_BUBBLE_BURST, PV_BUBBLE_NIGHT};
-        check(pv_pack_welcome_bubble(pack_.handle.get()) == PV_BUBBLE_CLOUD, "bundled welcome");
+        char welcome[PV_SPEECH_TEXT_CAPACITY]{};
+        unsigned style = 0;
+        check(pv_speech_text(core_.get(), PV_SPEECH_WELCOME, 0, welcome, sizeof(welcome), &style) &&
+              style == PV_BUBBLE_CLOUD, "bundled welcome");
         command(Command::Open);
         char text[512]{};
         std::array<std::string, 12> lines{};
         uint32_t theme = 0;
         for (unsigned i = 0; i < std::size(expected); ++i) {
             theme = 77;
-            check(!pv_reply_ex(core_.get(), i / 4, text, 1, &theme) && theme == 77 &&
-                  !pv_reply_ex(core_.get(), i / 4, text, sizeof(text), nullptr), "invalid reply outputs");
-            const auto bytes = pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
+            check(!pv_reply_ex(core_.get(), epochOf(core_.get()), i / 4, text, 1, &theme) && theme == 77 &&
+                  !pv_reply_ex(core_.get(), epochOf(core_.get()), i / 4, text, sizeof(text), nullptr), "invalid reply outputs");
+            const auto bytes = pv_reply_ex(core_.get(), epochOf(core_.get()), i / 4, text, sizeof(text), &theme);
             check(bytes && bytes < sizeof(text) && text[bytes] == 0 && theme == expected[i],
                   "chat reply, theme or cursor after rejected call");
             lines[i] = text;
             tick(0);
-            check(frame_.action == 15 || frame_.action == 4, "unexpected chat gesture");
+            check(frame_.action == 15 || frame_.action == (i / 4 == 2 ? 2u : 4u), "unexpected chat gesture");
         }
         for (unsigned i = 0; i < lines.size(); ++i) {
-            const auto count = i % 2 == 0 ? pv_reply(core_.get(), i / 4, text, sizeof(text)) :
-                pv_reply_ex(core_.get(), i / 4, text, sizeof(text), &theme);
-            check(count && lines[i] == text && (!(i % 2) || theme == expected[i]), "shared legacy cursor");
+            const auto count = pv_reply_ex(core_.get(), epochOf(core_.get()), i / 4, text, sizeof(text), &theme);
+            check(count && lines[i] == text && theme == expected[i], "reply rotation");
         }
         command(Command::Close);
-        std::cout << "PASS real welcome and 12 reply themes, failure atomicity and shared legacy cursor\n";
+        std::cout << "PASS real welcome and 12 reply themes, failure atomicity and reply rotation\n";
     }
     bool complete() const { return seen_.all(); }
-    void drop(double x = dropX, double y = dropY) {
+    void drop(double x = dropX, double y = dropY, bool cancelCapture = false) {
+        const bool airborne = frame_.has(PV_FLAG_AIRBORNE) && !frame_.reduced;
         pv_drag(core_.get(), x, y);
         frame_ = step(0);
-        check(frame_.action == 5, "drag");
+        check(frame_.has(PV_FLAG_HELD) && frame_.action == (airborne ? 27u : 5u) &&
+              frame_.event == (airborne ? PV_EVT_DRAG_CATCH : PV_EVT_DRAG_HOLD), "drag");
         refresh();
         watch_.sampled(now_);
-        pv_release_2d(core_.get(), 0, 0);
+        if (cancelCapture) pv_cancel_drag(core_.get());
+        else pv_release_2d(core_.get(), 0, 0);
         tick(0);
+    }
+    void reactions() {
+        command(Command::Find);
+        drop(-500, -146);
+        tick(250);
+        check(frame_.action == 30, "hard landing");
+        drop(-500, -450);
+        tick(20);
+        pv_drag(core_.get(), -500, -410);
+        tick(0);
+        check(frame_.action == 27 && frame_.has(PV_FLAG_HELD), "catch from air");
+        tick(159);
+        check(frame_.action == 27 && frame_.tile == 28, "catch duration");
+        tick(1);
+        check(frame_.action == 5 && frame_.event == PV_EVT_DRAG_HOLD, "hold at 160 ms");
+        tick(1039);
+        check(frame_.action == 5, "early wait");
+        tick(1);
+        check(frame_.action == 28, "missing wait");
+        pv_cancel_drag(core_.get());
+        tick(0);
+        check(frame_.action == 6 && frame_.has(PV_FLAG_AIRBORNE), "cancel drag");
+        command(Command::Find);
     }
     void toss(int x, int y, int dx, int dy, Time ms) {
         Velocity speed;
@@ -144,12 +224,9 @@ public:
     void image(const wchar_t*) const { std::cout << "Sprite tile " << frame_.tile << '\n'; }
     std::uint64_t support() const { return pv_support(core_.get()); }
     unsigned reads() const { return reads_; }
-    Time pointerStubs() {
+    Time localInput() {
         const auto verify = [&] {
-            return checkPointerStubs(
-                [&](double x, double y, unsigned valid) { pv_pointer(core_.get(), x, y, valid); },
-                [&] { return pv_pointer_delay(core_.get()); },
-                [&](Time dt) { tick(dt); return frame_; });
+            return localInputOnly(*this);
         };
         const auto floor = verify();
         drop(-1000, -400);
@@ -161,12 +238,12 @@ public:
         return std::max({floor, edge, corner});
     }
     void perform(const Show& show) {
-        check(!pv_perform(core_.get(), show.index), "pv_perform");
+        check(!pv_perform(core_.get(), epochOf(core_.get()), show.index), "pv_perform");
         tick(0);
     }
     Ticket probe(Point p, int side) const {
         const auto displayed = frame_.displayed();
-        return pv_probe_touch(core_.get(), &displayed, (p.x + .5) / side, (p.y + .5) / side);
+        return pv_probe_touch_v2(core_.get(), &displayed, (p.x + .5) / side, (p.y + .5) / side);
     }
     int commit(Ticket ticket) {
         const int status = pv_commit_touch(core_.get(), ticket);
@@ -211,7 +288,7 @@ void touches(Driver& driver) {
                           !gesture.down(p, 0, {500, 3, 3, 6, 6}, driver.probe(p, side)) &&
                           gesture.up() == Release::Pending && !gesture.flush(500), "premature zone press");
                 const auto event = gesture.flush(501);
-                check(event && driver.commit(event) == (zone.action == 4 ? PV_TOUCH_PAT_EFFECT : PV_PACK_OK),
+                check(event && driver.commit(event) == (zone.action == 4 ? PV_EFFECT_HEART : zone.action == 26 ? PV_EFFECT_SPARK : PV_EFFECT_NONE),
                       "zone press did not use local coordinates");
                 check(driver.frame().action == zone.action, "wrong zone action");
                 original(driver, zone.action);
@@ -262,9 +339,17 @@ int main(int argc, char** argv) {
     try {
         using namespace pv::test;
         const Pack pack(argc >= 3 ? argv[2] : "assets/starmoon/manifest.json");
-        fixture(Pack(argc >= 4 ? argv[3] : "assets/tests/fixtures/grid-a.json"), false);
-        fixture(Pack(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json"), true);
+        const Pack gridA(argc >= 4 ? argv[3] : "assets/tests/fixtures/grid-a.json");
+        const Pack gridB(argc >= 5 ? argv[4] : "assets/tests/fixtures/grid-b.json");
+        check(gridA.text(PV_TEXT_ID, 0) != gridB.text(PV_TEXT_ID, 0), "duplicate grid identity");
+        fixture(gridA, false);
+        fixture(gridB, true);
         pv::WindowSnapshot list;
+        {
+            Driver driver(list, pack);
+            driver.menuContacts();
+            driver.finish();
+        }
         LifeEvidence life;
         for (int i = 0; i < 5; ++i) {
             Driver driver(list, pack);
@@ -281,6 +366,7 @@ int main(int argc, char** argv) {
                   << " reunion, 30000/30001 ms, display power, 50/199/200 ms hover\n";
         const auto input = argc > 5 ? std::filesystem::path(argv[5]) :
             std::filesystem::path(argv[0]).parent_path() / "test-profile.sqlite3";
+        companionStream(pack, gridA, input);
         retrySpeech(pack, input);
         Autonomy routine;
         for (const auto prefix : {"first", "second"}) {
@@ -300,7 +386,7 @@ int main(int argc, char** argv) {
             for (const int size : {96, 104})
                 pv::test::transitions(transitionDriver, list, timeline, size);
             const auto glides = pv::test::glides(transitionDriver);
-            const auto delay = transitionDriver.pointerStubs();
+            const auto delay = transitionDriver.localInput();
             transitionDriver.enter();
             pv::Time gate = 0;
             while (!transitionDriver.frame().has(PV_FLAG_HOVER_GREETING) && gate < 300) {
@@ -328,6 +414,7 @@ int main(int argc, char** argv) {
         }
         FixedProfile fixed(input, "actions");
         pv::test::Driver driver(list, pack, &fixed);
+        driver.reactions();
         pv::test::touches(driver);
         const auto paths = pv::test::flights(driver, list);
         for (std::size_t i = 0; i < paths.size(); ++i) {

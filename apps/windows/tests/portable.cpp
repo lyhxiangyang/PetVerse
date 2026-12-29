@@ -1,4 +1,5 @@
 #include "../src/desktop.hpp"
+#include "../src/menu_state.hpp"
 #include "../src/proactive.hpp"
 #include "../src/sprite.hpp"
 #include "../src/status.hpp"
@@ -16,6 +17,49 @@ void checkPortable() {
         if (!ok) throw std::runtime_error(reason);
     };
     const Area desktop{-2400, -1080, -480, 0};
+    {
+        Frame idle;
+        idle.event = PV_EVT_POSE_BASE;
+        idle.flags = PV_FLAG_CAN_SIT | PV_FLAG_IDLE;
+        check(!showSit(idle), "unnecessary base pose command");
+        idle.event = PV_EVT_POSE_REST;
+        check(showSit(idle), "no return from a resting pose");
+        idle.event = PV_EVT_POSE_BASE;
+        idle.flags |= PV_FLAG_CAN_STAND;
+        check(showSit(idle), "changed standing-capable menu");
+        idle.flags = PV_FLAG_CAN_SIT;
+        check(showSit(idle), "no return from a performance");
+        idle.flags = PV_FLAG_AIRBORNE;
+        check(!showSit(idle), "airborne menu gained sit");
+        idle.adopted = 1;
+        idle.stamp = 0x100000005ULL;
+        idle.flags = PV_FLAG_TAPPABLE | PV_FLAG_CAN_PAT;
+        const MenuTouch pat(idle, 1, true);
+        check(pat.matches(id(Command::Pat), idle, 1) && !pat.matches(id(Command::Accept), idle, 1) &&
+              !pat.matches(id(Command::Pat), idle, 2) && !MenuTouch(idle, 1, false).intent,
+              "wrong or hidden contact item");
+        idle.flags = PV_FLAG_TAPPABLE | PV_FLAG_CAN_ACCEPT;
+        const MenuTouch highFive(idle, 1, true);
+        check(!pat.matches(id(Command::Pat), idle, 1) && highFive.matches(id(Command::Accept), idle, 1) &&
+              !highFive.matches(id(Command::Pat), idle, 1), "pat upgraded to a high five");
+        idle.stamp = 5;
+        check(!highFive.matches(id(Command::Accept), idle, 1), "stamp truncated to 32 bits");
+        idle.stamp = 0;
+        check(!MenuTouch(idle, 1, true).intent, "zero stamp accepted");
+    }
+    PreferenceNotices failures;
+    for (const auto code : {Command::Pause, Command::Resume, Command::Small, Command::Large,
+                            Command::Reduce, Command::Normal}) {
+        failures.record(code, PV_STORE_BUSY);
+        failures.record(Command::Walk, PV_PACK_OK);
+        check(std::wstring(failures.message()) == L"档案正忙，偏好未保存，请稍后重试", "busy preference");
+        failures.record(code, PV_STALE_EPOCH);
+        check(std::wstring(failures.message()) == L"档案已更改，偏好未保存，请重启应用", "stale preference");
+        failures.record(code, PV_PACK_OK);
+        check(!failures.message(), "preference warning survived retry");
+    }
+    check(!nameError(PV_PACK_OK) && std::wstring(nameError(PV_STORE_BUSY)) == L"档案正忙，未保存，请稍后重试" &&
+          std::wstring(nameError(PV_STALE_EPOCH)) == L"档案已更改，未保存，请重启应用", "rename warning");
     PvProactiveState pendingSave{};
     check(!speechPending(pendingSave), "false write warning");
     pendingSave.flags = PV_PRO_DIRTY;
@@ -335,6 +379,9 @@ void checkPortable() {
     auto pose = resting;
     pose.adopted = 1;
     pose.clip = 0;
+    pose.action = 1;
+    pose.stamp = 0xfedcba9876543210ULL;
+    pose.event = PV_EVT_POSE_BASE;
     pose.next_ms = 42;
     pose.flags = PV_FLAG_TRANSITION;
     PvPackInfo info{};
@@ -342,6 +389,15 @@ void checkPortable() {
     info.logical_count = 3;
     info.physical_count = 2;
     check(pose.valid(info), "valid dynamic clip");
+    const auto shown = pose.displayed();
+    check(!shown.reserved && shown.input_stamp == pose.stamp && shown.event == pose.event &&
+          Frame(shown).displayed().input_stamp == shown.input_stamp, "truncated v2 stamp");
+    pose.reserved = 1;
+    check(!pose.valid(info), "unknown frame extension");
+    pose.reserved = 0;
+    pose.stamp = 0;
+    check(!pose.valid(info), "zero stamp");
+    pose.stamp = shown.input_stamp;
     pose.physical = 2;
     check(!pose.valid(info), "physical bounds");
     pose.physical = 1;

@@ -7,8 +7,14 @@
 extern "C" {
 #endif
 
-/* ABI v1. Default alignment and C calling convention. All calls on a live
- * session must be serialized. Strings are UTF-8. The caller owns all buffers. */
+/* ABI v2. Default C alignment, serialized calls on each live handle.
+ * All strings are UTF-8 with NUL. Input and output buffers must be valid
+ * and disjoint. Hosts check every API version before using the library.
+ * Every asynchronous callback captures its originating session and epoch.
+ * Release all old surfaces, pending gestures and timers after a switch.
+ * Epoch mismatch returns PV_STALE_EPOCH on status APIs, zero on reply.
+ * Never retry a stale callback using the newly selected epoch. */
+#define PV_ABI_VERSION 2u
 typedef struct PvFrame {
     double x, y, size;
     uint32_t action, tile, facing_left, next_ms, mood, adopted, paused, reduced;
@@ -19,51 +25,8 @@ typedef struct PvWindow {
     double left, top, right, bottom;
 } PvWindow;
 
-/* Legacy helpers for this release's bundled art only. The physical layout and
- * logical IDs change with the pack. Never mix headers, libraries and artwork
- * from different versions. New renderers use pv_step_ex and pv_probe_touch. */
-static inline uint32_t pv_physical_tile(uint32_t tile) {
-    if (tile >= 215) return UINT32_MAX;
-    if (tile < 46) return tile;
-    if (tile == 46) return 0;
-    if (tile >= 146 && tile <= 194 && (tile - 146) % 12 == 0) return 94;
-    return tile - 1 - (tile > 146) - (tile > 158) - (tile > 170) -
-           (tile > 182) - (tile > 194);
-}
-
-/* 在按下且命中不透明像素时调用一次。u、v 按显示格左上角归一化到 [0,1)，
- * 由此处还原朝向。缓存返回值，仅在确认单击时交给 pv_event。举爪交由核心
- * 按原时机处理。只为正坐、趴卧、抬头三组原画分区，过渡格一律返回 1。 */
-static inline uint32_t pv_touch_event(uint32_t tile, uint32_t facing_left, double u, double v) {
-    if (tile < 95 || tile > 118 || !(u >= 0 && u < 1 && v >= 0 && v < 1)) return 1;
-    if (facing_left) u = 1 - u;
-    if (tile >= 103 && tile <= 110) {
-        /* 趴卧的下巴贴着前爪，右侧翅尖比左侧略高，往下是星尾。 */
-        if (u >= .25 && u <= .72 && v >= .86) return 31;
-        if ((u < .23 && v >= .74 && v < .87) ||
-            (u > .73 && v >= .65 && v < .77)) return 30;
-        if (u >= .29 && u <= .69 && v >= .61 && v < .86) return 28;
-        return 1;
-    }
-    if (u >= .30 && u <= .71 && v >= .32 && v < .54) return 28;
-    if ((u < .33 || u > .69) && v >= .49 && v < .69) return 30;
-    if (u >= .25 && u <= .72 && v >= .78 && (u < .46 || u > .55)) return 31;
-    if (u >= .36 && u <= .65 && v >= .54 && v < .93) return 29;
-    return 1;
-}
-
 uint32_t pv_version(void);
-/* Provide an existing parent directory or ":memory:". NULL on failure. */
-void *pv_open(const char *db_path_utf8);
 void pv_close(void *ctx);
-/* Adopt once. A blank initial name selects the pack default. Names are trimmed,
- * at most 24 Unicode scalar values, with no control characters.
- * Rename requires an adopted pet and a non-blank name.
- * Both return zero only after committing to the database. */
-int32_t pv_adopt(void *ctx, const char *nickname_utf8);
-int32_t pv_rename(void *ctx, const char *nickname_utf8);
-/* Both string getters return bytes excluding NUL, or zero on failure.
- * Use a 512-byte buffer. No partial code points are returned. */
 uint32_t pv_name(void *ctx, char *buf, uint32_t capacity);
 /* Absolute logical coordinates, +x right, +y down. Drag the top-left corner.
  * Release once per drag with recent pointer velocity in logical points/second.
@@ -78,40 +41,42 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
  * At rest on a window, y + size * baseline / cell is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
-/* Deprecated ABI stubs. No background pointer input is accepted or required.
- * pv_pointer is inert and pv_pointer_delay always returns zero. */
-void pv_pointer(void *ctx, double x, double y, uint32_t valid);
-uint32_t pv_pointer_delay(void *ctx);
 void pv_drag(void *ctx, double x, double y);
-/* Legacy horizontal release. No ceiling or side attachment. */
-void pv_release(void *ctx, double vx);
+/* Capture loss: safe placement without a throw or edge attachment. */
+void pv_cancel_drag(void *ctx);
 /* Let B = 5/6 of frame.size. Below 3B/s, a release within 10 points of
  * the top or either side can hang (4 s) or peek (2 s) and climb. Top wins
  * at corners. Gentle placement also accepts feet up to 8 points below a
  * clear window edge. For a throw, discard each raw component below 0.35B/s
- * in magnitude, then scale both together. Rising throws retain drift through glide.
- * After the apex, glide until a visible ledge, side wall or floor is hit.
+ * in magnitude, then scale both together. Glide and edge attachment
+ * require author bindings. Rising throws retain drift through glide.
  * The core owns the trajectory. Keep the window inside the supplied bounds. */
 void pv_release_2d(void *ctx, double vx, double vy);
-/* 1 pat/accept, 2 walk, 3 sit, 4 stand, 5/6 pause/resume autonomy,
- * 7/8 size 96/104, 9/10 reduced/normal motion, 11/12 open/close chat,
- * 13 recover, 14/15 body enter/leave, 16 run. 17..20 and 27 reserved.
- * Send 14 only on real local movement into visible pixels. Leave or press
- * before 200 ms cancels without cooldown. Refresh next_ms even when the
- * displayed tile does not change. A continuous visit can invite at 1200 ms.
- * 21..26 are optional legacy menu bindings. 28..31 are direct face, belly,
- * wing and paw touches. New callers use the menu and ticket APIs below. */
-void pv_event(void *ctx, uint32_t kind);
-/* 0 greeting, 1 affection, 2 joke. */
-uint32_t pv_reply(void *ctx, uint32_t category, char *buf, uint32_t capacity);
-/* ABI v1. On the default pack, action uses codes 1..19 and 21..26.
- * tile is the displayed logical tile, including transitions (207..214).
- * facing_left is the flip bit. Advance by elapsed_ms exactly once. Zero
- * reads the current state. next_ms == 0 means wait for an external event. */
-int32_t pv_step(void *ctx, uint32_t elapsed_ms, PvFrame *out);
+/* Commands are requests, never event codes. Unsupported commands
+ * return INVALID_ARG. Inapplicable commands return REJECTED.
+ * Preference writes and rename preserve PV_STALE_EPOCH (including a
+ * different handle changing the active profile) and PV_STORE_BUSY.
+ * Neither error applies the new profile values in memory.
+ * Use real local body enter/leave notifications only. */
+#define PV_CMD_WALK         2u
+#define PV_CMD_SIT          3u
+#define PV_CMD_STAND        4u
+#define PV_CMD_PAUSE        5u
+#define PV_CMD_RESUME       6u
+#define PV_CMD_SIZE_96      7u
+#define PV_CMD_SIZE_104     8u
+#define PV_CMD_REDUCE       9u
+#define PV_CMD_NORMAL      10u
+#define PV_CMD_OPEN_CHAT   11u
+#define PV_CMD_CLOSE_CHAT  12u
+#define PV_CMD_RECOVER     13u
+#define PV_CMD_ENTER       14u
+#define PV_CMD_LEAVE       15u
+#define PV_CMD_RUN         16u
+int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 
-#define PV_PACK_API_VERSION       1u
-#define PV_PACK_SCHEMA            3u
+#define PV_PACK_API_VERSION       2u
+#define PV_PACK_SCHEMA            4u
 #define PV_PACK_MAX_JSON          1048576u
 #define PV_PACK_MAX_PNG           33554432u  /* each file */
 #define PV_PACK_MAX_DIMENSION     8192u      /* each atlas side */
@@ -121,9 +86,9 @@ int32_t pv_step(void *ctx, uint32_t elapsed_ms, PvFrame *out);
 #define PV_PACK_TEXT_CAPACITY     2048u      /* includes NUL */
 #define PV_PACK_ERROR_CAPACITY    256u
 #define PV_PACK_NONE              UINT32_MAX
-#define PV_PACK_ACTION_BASE       65536u
 
-/* pv_pack_create, pv_step_ex, pv_perform and pv_commit_touch statuses. */
+/* All status returns are signed. Only a touch commit can also return
+ * a positive value: a one-shot visual effect, never evidence of a reward. */
 #define PV_PACK_OK                0
 #define PV_PACK_INVALID_ARG      (-1)
 #define PV_PACK_INVALID_JSON     (-2)
@@ -133,20 +98,107 @@ int32_t pv_step(void *ctx, uint32_t elapsed_ms, PvFrame *out);
 #define PV_PACK_INVALID_DATA     (-6)
 #define PV_PACK_REJECTED         (-7)   /* disabled, interrupted or stale */
 #define PV_PACK_INTERNAL         (-8)
-#define PV_TOUCH_PAT_EFFECT       1    /* commit only, successful ordinary pat */
+#define PV_LIFE_STORAGE           (-9)
+#define PV_BUFFER_TOO_SMALL      (-10)
+#define PV_NOT_FOUND             (-11)
+#define PV_PACK_MISMATCH         (-12)
+#define PV_PACK_CONFLICT         (-13)
+#define PV_STALE_EPOCH           (-14)
+#define PV_STORE_BUSY            (-15)
+#define PV_STORE_CORRUPT         (-16)
+#define PV_STORE_VERSION         (-17)
+#define PV_EFFECT_NONE             0
+#define PV_EFFECT_HEART            1
+#define PV_EFFECT_SPARK            2
 
 /* pv_pack_text. Global fields take index 0. All strings are UTF-8. */
 #define PV_TEXT_ID                 1u
 #define PV_TEXT_VERSION            2u
 #define PV_TEXT_DISPLAY_NAME       3u
 #define PV_TEXT_DEFAULT_NAME       4u
-#define PV_TEXT_WELCOME            5u
-#define PV_TEXT_HELP               6u
-#define PV_TEXT_MENU_LABEL         7u   /* index in [0, menu_count) */
-#define PV_TEXT_CLIP_ID            8u   /* index in [0, clip_count) */
-#define PV_TEXT_PAT_LABEL          9u
-#define PV_TEXT_ACCEPT_LABEL      10u
-#define PV_TEXT_OFFER_HINT        11u
+#define PV_TEXT_MENU_LABEL         7u  /* short name at compiled index, except Invite */
+#define PV_TEXT_CLIP_ID            8u  /* diagnostics only */
+
+#define PV_CAP_NONE       0u
+#define PV_CAP_DIRECT     1u
+#define PV_CAP_DEFAULT    2u
+#define PV_CAP_SAFE_POSE  3u
+/* Explicit semantic codes. PART and MANUAL are aggregate queries.
+ * Only DIRECT and DEFAULT grant an optional capability. */
+#define PV_EVT_NONE                            0u
+#define PV_EVT_POSE_BASE                     1000u
+#define PV_EVT_POSE_REST                     1001u
+#define PV_EVT_POSE_STAND                    1002u
+#define PV_EVT_TRAVEL_WALK                   1003u
+#define PV_EVT_TRAVEL_RUN                    1004u
+#define PV_EVT_DRAG_HOLD                     1005u
+#define PV_EVT_AIR_FALL                      1006u
+#define PV_EVT_AIR_RISE                      1007u
+#define PV_EVT_AIR_GLIDE                     1008u
+#define PV_EVT_LAND                          1009u
+#define PV_EVT_EDGE_PEEK                     1010u
+#define PV_EVT_EDGE_CLIMB                    1011u
+#define PV_EVT_EDGE_HANG                     1012u
+#define PV_EVT_TOUCH_PAT                     1013u
+#define PV_EVT_TOUCH_PART                    1014u
+#define PV_EVT_HOVER_GREET                   1015u
+#define PV_EVT_INVITE_OFFER                  1016u
+#define PV_EVT_INVITE_HIT                    1017u
+#define PV_EVT_MANUAL                        1018u
+#define PV_EVT_REUNION_CALM                  1019u
+#define PV_EVT_REUNION_PLAY                  1020u
+#define PV_EVT_DRAG_CATCH                    1101u
+#define PV_EVT_DRAG_UNHOOK                   1102u
+#define PV_EVT_DRAG_LIFT                     1103u
+#define PV_EVT_DRAG_WAIT                     1104u
+#define PV_EVT_PLACE_SIDE                    1105u
+#define PV_EVT_PLACE_TOP                     1106u
+#define PV_EVT_THROW_UP                      1107u
+#define PV_EVT_THROW_LEVEL                   1108u
+#define PV_EVT_THROW_DOWN                    1109u
+#define PV_EVT_AIR_APEX                      1110u
+#define PV_EVT_AIR_CEILING                   1111u
+#define PV_EVT_AIR_WALL_UP                   1112u
+#define PV_EVT_AIR_WALL_DOWN                 1113u
+#define PV_EVT_EDGE_HANG_DROP                1114u
+#define PV_EVT_LAND_ENTRY                    1115u
+#define PV_EVT_LAND_PLACE_LEDGE              1116u
+#define PV_EVT_LAND_CATCH_LEDGE              1117u
+#define PV_EVT_LAND_CLIMB                    1118u
+#define PV_EVT_LAND_HARD                     1119u
+#define PV_EVT_LAND_GLIDE                    1120u
+#define PV_EVT_LAND_SOFT                     1121u
+#define PV_EVT_LAND_THROW                    1122u
+#define PV_EVT_LEDGE_LOST                    1123u
+#define PV_EVT_LEDGE_BLOCKED                 1124u
+#define PV_EVT_LEDGE_ADJUST                  1125u
+#define PV_EVT_TRAVEL_TURN                   1126u
+#define PV_EVT_CHAT_OPEN                     1127u
+#define PV_EVT_INVITE_TIMEOUT                1128u
+#define PV_EVT_IDLE_LOOK                     1201u
+#define PV_EVT_IDLE_PLAY                     1202u
+#define PV_EVT_IDLE_REST                     1203u
+#define PV_EVT_IDLE_HOP                      1204u
+#define PV_EVT_IDLE_TIDY                     1205u
+#define PV_EVT_IDLE_STRETCH                  1206u
+#define PV_EVT_IDLE_ROLL                     1207u
+#define PV_EVT_IDLE_WAVE                     1208u
+#define PV_EVT_IDLE_SURPRISE                 1209u
+#define PV_EVT_CHAT_GREET                    1301u
+#define PV_EVT_CHAT_AFFECTION                1302u
+#define PV_EVT_CHAT_JOKE                     1303u
+#define PV_EVT_ANSWER_COZY                   1401u
+#define PV_EVT_ANSWER_TIDY                   1402u
+#define PV_EVT_ANSWER_BREEZE                 1403u
+#define PV_EVT_ANSWER_SPARK                  1404u
+#define PV_EVT_ANSWER_LOOK                   1405u
+#define PV_EVT_ANSWER_TAP                    1406u
+#define PV_EVT_ANSWER_GAZE                   1407u
+#define PV_EVT_ANSWER_REST                   1408u
+#define PV_EVT_ANSWER_SURPRISE               1409u
+#define PV_EVT_ANSWER_HOP                    1410u
+#define PV_EVT_ANSWER_ROLL                   1411u
+#define PV_EVT_ANSWER_STRETCH                1412u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -166,7 +218,30 @@ int32_t pv_step(void *ctx, uint32_t elapsed_ms, PvFrame *out);
 #define PV_FLAG_CAN_WALK          0x00004000u
 #define PV_FLAG_CAN_RUN           0x00008000u
 
+#define PV_FLAG_CAN_STAND         0x00010000u
+#define PV_FLAG_CAN_SIT           0x00020000u
+#define PV_FLAG_CAN_PAT           0x00040000u
+
 typedef struct PvPack PvPack;  /* immutable, opaque */
+#define PV_OPEN_LOCAL          1u
+#define PV_OPEN_PREVIEW        2u
+#define PV_ID_CAPACITY        37u
+#define PV_NAME_CAPACITY      97u
+#define PV_INSTANCE_ACTIVE     1u
+
+/* Canonical lower-case UUIDv4 text. No IDs, nicknames or paths in logs. */
+typedef struct PvIdentity {
+    uint64_t epoch;
+    char pack_id[37], instance_id[37];
+    uint8_t reserved[6];
+} PvIdentity;                  /* 88 bytes */
+
+typedef struct PvInstanceRow {
+    int64_t adopted_at;        /* UTC Unix seconds */
+    uint32_t flags;
+    char pack_id[37], instance_id[37], nickname[97];
+    uint8_t reserved;
+} PvInstanceRow;               /* 184 bytes */
 
 /* 104 bytes. Hashes are 32 raw bytes each, in the order written in hex. */
 typedef struct PvPackInfo {
@@ -184,16 +259,15 @@ typedef struct PvPackInfo {
     uint8_t portrait_sha256[32];/* 72 */
 } PvPackInfo;
 
-/* 72 bytes. base.tile is the package's current logical tile.
- * base.facing_left is the FINAL horizontal flip bit, including art facing.
- * base.action is an optional legacy tag or PV_PACK_ACTION_BASE + clip.
- * Before adoption physical and clip are PV_PACK_NONE, flags/zone_set zero. */
+/* 88 bytes. base.action = clip + 1 is diagnostic only. base.tile is
+ * logical, physical is ready to crop and base.facing_left is the final flip.
+ * Until adoption: no event, action, flags, zone or stamp, clip and physical
+ * both PV_PACK_NONE. Preserve the entire displayed frame for input. */
 typedef struct PvFrameEx {
-    PvFrame base;             /* 0, unchanged 56-byte v1 layout */
-    uint32_t physical;        /* 56, ready for row-major crop */
-    uint32_t clip;            /* 60, zero-based action index, even in a join */
-    uint32_t flags;           /* 64, bitwise OR of PV_FLAG_* */
-    uint32_t zone_set;        /* 68, zero = plain pat, otherwise 1..zone_count */
+    PvFrame base;
+    uint32_t physical, clip, flags, zone_set;
+    uint32_t event, reserved;  /* 72, 76 (zero) */
+    uint64_t input_stamp;      /* 80, opaque */
 } PvFrameEx;
 
 uint32_t pv_pack_api_version(void);
@@ -215,8 +289,35 @@ void pv_pack_close(PvPack *pack); /* NULL is harmless */
 uint32_t pv_pack_text(const PvPack *pack, uint32_t field, uint32_t index,
                       char *buf, uint32_t capacity);
 
-/* Presentation of one welcome or reply. The host renders the returned
- * style directly, independent of the text and the order of previous calls. */
+int32_t pv_pack_capability(const PvPack *pack, uint32_t event, uint32_t *kind);
+
+/* LOCAL accepts only the compiled-in manifest, with a literal database
+ * path or :memory:. PREVIEW accepts any valid pack but only :memory:, never
+ * sends proactive messages or samples. The session retains a shared pack
+ * reference. Retain a live pack handle for future adopt/select calls.
+ * On error *out is NULL. Supply life_sync before adoption, a
+ * switch or a new adoption. Never use HOST_EXIT to switch instances. */
+int32_t pv_open_pack_ex(const char *path, const PvPack *pack, uint32_t mode, void **out);
+/* Before adoption the instance_id is empty and epoch zero. */
+int32_t pv_identity(void *ctx, PvIdentity *out);
+/* Read a fresh snapshot ordered by adoption time then ID. NULL,0 queries
+ * the count. On BUFFER_TOO_SMALL only *count changes to the needed size. */
+int32_t pv_list_instances(void *ctx, PvInstanceRow *rows, uint32_t capacity, uint32_t *count);
+/* First adoption only. Blank uses the pack default. All names are trimmed,
+ * up to 24 Unicode scalars without controls. Rename requires a nonempty name. */
+int32_t pv_adopt(void *ctx, const char *nickname);
+/* LOCAL only, with a valid awake clock and an existing active companion.
+ * Each new adoption creates a distinct instance even if names match.
+ * Re-selecting the active ID is a no-op. A failed switch keeps the current
+ * binding and pending life state. A switch retries a pending life save in
+ * its transaction. Retry PV_STORE_BUSY once the write lock is released.
+ * Pending privacy changes must be saved first or switching fails with -9.
+ * On change refresh identity, life, speech, bounds and frame. */
+int32_t pv_adopt_new(void *ctx, uint64_t epoch, const PvPack *pack, const char *nickname);
+int32_t pv_select_instance(void *ctx, uint64_t epoch, const PvPack *pack, const char *instance_id);
+int32_t pv_rename(void *ctx, uint64_t epoch, const char *nickname);
+
+/* Framework speech. Native clients render the supplied text and style. */
 #define PV_BUBBLE_CLOUD            1u
 #define PV_BUBBLE_EARS             2u
 #define PV_BUBBLE_NIGHT            3u
@@ -224,42 +325,55 @@ uint32_t pv_pack_text(const PvPack *pack, uint32_t field, uint32_t index,
 #define PV_BUBBLE_BURST            5u
 #define PV_BUBBLE_MIST             6u
 
-/* Paired with PV_TEXT_WELCOME. Returns PV_BUBBLE_* or 0 for NULL. */
-uint32_t pv_pack_welcome_bubble(const PvPack *pack);
-/* Same categories, action and per-category cursor as pv_reply. Call one
- * reply function per interaction. On success writes a NUL-terminated UTF-8
- * string and PV_BUBBLE_* to a separate, required bubble_out. Returns the
- * byte count excluding NUL. Failure returns 0, leaves bubble_out unchanged
- * and neither advances the cursor nor starts an action. */
-uint32_t pv_reply_ex(void *ctx, uint32_t category, char *buf, uint32_t capacity,
-                     uint32_t *bubble_out);
+#define PV_SPEECH_WELCOME        1u
+#define PV_SPEECH_HELP           2u
+#define PV_SPEECH_PAT_LABEL      3u
+#define PV_SPEECH_ACCEPT_LABEL   4u
+#define PV_SPEECH_OFFER_HINT     5u
+#define PV_SPEECH_INVITE_LABEL   6u
+#define PV_SPEECH_CHAT_LABEL     7u
+#define PV_SPEECH_COMPACT_HELP   8u
+#define PV_SPEECH_TEXT_CAPACITY  2048u
+/* Pure read. CHAT_LABEL takes category 0..2, other fields index 0.
+ * Required bubble_out receives zero for non-bubble text. When invite.offer
+ * is supported, menu index 0 takes INVITE_LABEL here. Remaining labels
+ * use pv_pack_text(PV_TEXT_MENU_LABEL, index) with the same menu index. */
+uint32_t pv_speech_text(void *ctx, uint32_t field, uint32_t index,
+                        char *buf, uint32_t capacity, uint32_t *bubble_out);
+/* Categories 0 greeting, 1 affection, 2 joke. Returns bytes excluding NUL.
+ * Failure returns zero without changing bubble_out, cursor or animation. */
+uint32_t pv_reply_ex(void *ctx, uint64_t epoch, uint32_t category, char *buf,
+                     uint32_t capacity, uint32_t *bubble_out);
 
-/* Shares immutable compiled data. Use existing pv_close on the session.
- * The session remains valid after pv_pack_close. NULL on failure. */
-void *pv_open_pack(const char *db_path_utf8, const PvPack *pack);
+/* Advance elapsed awake ms once. Zero is a pure read. next_ms == 0 means
+ * wait for external input. Menu indices include the framework invite. */
+int32_t pv_step_v2(void *ctx, uint32_t elapsed_ms, PvFrameEx *out);
+int32_t pv_perform(void *ctx, uint64_t epoch, uint32_t menu_index);
 
-/* Advance exactly once, or use elapsed_ms=0 for a read. Same time as pv_step.
- * pv_perform is limited to the CURRENT session's declared menu indices. */
-int32_t pv_step_ex(void *ctx, uint32_t elapsed_ms, PvFrameEx *out);
-int32_t pv_perform(void *ctx, uint32_t menu_index);
-
-/* After local alpha hit, before advancing or leaving hover. u,v in [0,1),
- * top-left origin in the displayed cell. Do NOT unflip on the host.
- * Returns a nonzero single-use session ticket, or 0 for no pending tap.
- * Cancel tickets for double-click, drag, cancellation and discarded presses.
- * Tokens are opaque. Never pass them to pv_event or use them as menu indices. */
-uint64_t pv_probe_touch(void *ctx, const PvFrameEx *displayed, double u, double v);
+#define PV_INTENT_PAT     1u
+#define PV_INTENT_ACCEPT  2u
+/* After local alpha hit, probe the original frame before stepping.
+ * Top left origin, u,v in [0,1). No host flip. A zero return means no
+ * single tap, not transparency: preserve drag, secondary and double click.
+ * Only CAN_ACCEPT captures a body press as a high-five. Raising or
+ * withdrawing the paw outside the window follows normal touch rules.
+ * The ticket cannot become an acceptance if the window later opens.
+ * Intent is for a dedicated menu/accessibility action. A menu pat never
+ * grants effects or rewards. Accept requires the same open invitation.
+ * Commit once for PV_EFFECT_* or a negative error. Cancel on drag,
+ * double click or discard. An unbound first region never falls through. */
+uint64_t pv_probe_touch_v2(void *ctx, const PvFrameEx *displayed, double u, double v);
+uint64_t pv_probe_intent(void *ctx, const PvFrameEx *displayed, uint32_t intent);
 int32_t pv_commit_touch(void *ctx, uint64_t ticket);
 void pv_cancel_touch(void *ctx, uint64_t ticket);
 
-/* Life API v1. Additive to ABI v1 and Pack API v1. */
+/* Life API v1. */
 #define PV_LIFE_API_VERSION        1u
 #define PV_HOST_ASLEEP             1u
 #define PV_HOST_FULLSCREEN         2u
 #define PV_HOST_HIDDEN             4u
 #define PV_HOST_EXIT               8u
 #define PV_HOST_LOCKED            16u
-#define PV_LIFE_STORAGE          (-9)
 
 #define PV_MIND_CALM               0u
 #define PV_MIND_PLAYFUL            1u
@@ -277,7 +391,7 @@ typedef struct PvLifeSnapshot {
 
 uint32_t pv_life_api_version(void);
 /* UTC Unix milliseconds [1000,253402300799999]. Offset east of UTC in
- * minutes [-720,840], fixed at adoption or the first sync of an old save.
+ * minutes [-720,840], fixed at adoption.
  * Supply the complete current host mask, zero for awake and visible. The
  * ASLEEP, FULLSCREEN, HIDDEN and LOCKED bits combine. EXIT is standalone
  * and flushes before pv_close. LOCKED means confirmed session lock or
@@ -285,7 +399,7 @@ uint32_t pv_life_api_version(void);
  * counts as sleep. A wake into LOCKED alone can keep one reunion eligible
  * until unlock within 30000 ms, without extending any offline interval.
  * Call after opening, before adoption, on context changes and before
- * reading the status line. Never pass suspended time to either step.
+ * reading the status line. Never pass suspended time to step.
  * No animation advance. Read step(0) and reschedule after a change.
  * PV_LIFE_STORAGE means persistence failed. Still honor the supplied mask.
  * Retry at the next event, never in a tight loop. Other errors use
@@ -298,8 +412,8 @@ int32_t pv_life_sync(void *ctx, int64_t unix_ms, int32_t offset_min, uint32_t ho
  * Remaining milliseconds are descriptive, never separate timer requests. */
 int32_t pv_life_snapshot(void *ctx, PvLifeSnapshot *out);
 
-/* Proactive API v1. Independent of high-five, chat and touch tickets. */
-#define PV_PROACTIVE_API_VERSION  1u
+/* Proactive API v2. Independent of high-five, chat and touch tickets. */
+#define PV_PROACTIVE_API_VERSION  2u
 #define PV_PRO_MAX_LINES         64u
 #define PV_PRO_TEXT_CAPACITY    512u
 #define PV_PRO_LABEL_CAPACITY    64u
@@ -348,6 +462,7 @@ int32_t pv_life_snapshot(void *ctx, PvLifeSnapshot *out);
 #define PV_PRO_SAMPLE         4u
 #define PV_PRO_FOLLOWUP       8u
 #define PV_PRO_HELD          16u
+#define PV_PRO_HAS_EXAMPLES  32u  /* read-only examples, independent of delivery */
 #define PV_PRO_NONE           0u
 #define PV_PRO_PREPARED       1u
 #define PV_PRO_VERIFIED       2u
@@ -383,11 +498,11 @@ uint32_t pv_proactive_api_version(void);
 /* Pure read. next_ms is a separate one-shot deadline (0 = wait for input).
  * Combine with animation and ledge deadlines. interval_ms is policy only.
  * Re-read after inputs and host changes. Drop UI when its token is gone.
- * No AVAILABLE before adoption or with an old pack. Reserved fields are 0. */
+ * No delivery in preview or before adoption. Reserved fields are 0. */
 int32_t pv_proactive_state(void *ctx, PvProactiveState *out);
 /* On -9 re-read state. Restrictive changes take effect immediately (DIRTY),
  * new permissions require a successful save. */
-int32_t pv_proactive_set(void *ctx, uint32_t options);
+int32_t pv_proactive_set(void *ctx, uint64_t epoch, uint32_t options);
 /* Advance awake time once via step, including stopped idle. Supply current
  * pv_life_sync before decisions. ENV reports a gate/READY change. For POLL
  * and VERIFY sample idle only if SAMPLE, READY and CLEAR or UNAVAILABLE.
@@ -406,7 +521,7 @@ int32_t pv_proactive_event(void *ctx, const PvProactiveInput *input,
 uint32_t pv_proactive_text(void *ctx, uint32_t line_id, uint32_t field,
                            char *buf, uint32_t capacity);
 /* Pure metadata. Exactly one of bubble (PV_BUBBLE_* example) and line_id
- * (1..64, all authored lines) is nonzero. Missing entry returns -7.
+ * (1..64, supported framework lines) is nonzero. Missing entry returns -7.
  * Preview answers use RESPONSE locally. No events, actions or sampling. */
 int32_t pv_proactive_preview(void *ctx, uint32_t bubble, uint32_t line_id,
                              PvProactiveExample *out);

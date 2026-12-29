@@ -2,16 +2,23 @@
 //! at open. The caller owns the bytes only for the duration of create().
 use super::*;
 use crate::pack::{PvPackInfo, Touch};
+use crate::session::error_code;
+use crate::store::InstanceId;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 type PackHandle = *mut Arc<Pack>;
-const INVALID: i32 = -1;
-const REJECTED: i32 = -7;
-const INTERNAL: i32 = -8;
+pub(super) const INVALID: i32 = -1;
+pub(super) const REJECTED: i32 = -7;
+pub(super) const INTERNAL: i32 = -8;
+pub(super) const STORAGE: i32 = -9;
+pub(super) const STALE: i32 = -14;
+pub(super) const LOCAL: u32 = 1;
+pub(super) const PREVIEW: u32 = 2;
+const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_pack_api_version() -> u32 {
-    1
+    2
 }
 
 #[unsafe(no_mangle)]
@@ -97,29 +104,204 @@ unsafe extern "C" fn pv_pack_text(
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn pv_pack_welcome_bubble(pack: *const Arc<Pack>) -> u32 {
-    guard(0, || {
-        unsafe { pack.as_ref() }.map_or(0, |p| p.welcome_bubble as u32)
+pub(super) unsafe extern "C" fn pv_pack_capability(
+    pack: *const Arc<Pack>,
+    code: u32,
+    out: *mut u32,
+) -> i32 {
+    if out.is_null() {
+        return INVALID;
+    }
+    unsafe { out.write(0) };
+    guard(INTERNAL, || {
+        let (Some(pack), Some(event)) = (unsafe { pack.as_ref() }, Event::from_code(code)) else {
+            return INVALID;
+        };
+        unsafe { out.write(pack.capability(event) as u32) };
+        0
     })
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn pv_open_pack(
+pub(super) unsafe extern "C" fn pv_open_pack_ex(
     path: *const c_char,
     pack: *const Arc<Pack>,
-) -> Handle {
-    guard(ptr::null_mut(), || {
+    mode: u32,
+    out: *mut Handle,
+) -> i32 {
+    if out.is_null() {
+        return INVALID;
+    }
+    unsafe { out.write(ptr::null_mut()) };
+    guard(INTERNAL, || {
         let (Some(path), Some(pack)) = (unsafe { input(path) }, unsafe { pack.as_ref() }) else {
-            return ptr::null_mut();
+            return INVALID;
         };
-        Session::with_pack(path, pack.clone())
-            .map_or(ptr::null_mut(), |s| Box::into_raw(Box::new(s)).cast())
+        if !matches!(mode, LOCAL | PREVIEW) {
+            return INVALID;
+        }
+        match Session::with_pack(path, pack.clone(), mode == PREVIEW) {
+            Ok(session) => {
+                unsafe { out.write(Box::into_raw(Box::new(session)).cast()) };
+                0
+            }
+            Err(code) => code,
+        }
+    })
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct PvIdentity {
+    pub epoch: u64,
+    pub pack_id: [u8; 37],
+    pub instance_id: [u8; 37],
+    pub reserved: [u8; 6],
+}
+
+impl Default for PvIdentity {
+    fn default() -> Self {
+        Self {
+            epoch: 0,
+            pack_id: [0; 37],
+            instance_id: [0; 37],
+            reserved: [0; 6],
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct PvInstanceRow {
+    pub adopted_at: i64,
+    pub flags: u32,
+    pub pack_id: [u8; 37],
+    pub instance_id: [u8; 37],
+    pub nickname: [u8; 97],
+    pub reserved: u8,
+}
+
+// Validated UUIDs have 36 bytes, and 24 Unicode scalar values occupy at most
+// 96 bytes. Always overwrite the entire destination including the unused tail.
+fn field<const N: usize>(s: &str) -> [u8; N] {
+    let mut bytes = [0; N];
+    assert!(s.len() < N);
+    bytes[..s.len()].copy_from_slice(s.as_bytes());
+    bytes
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_identity(ctx: Handle, out: *mut PvIdentity) -> i32 {
+    if out.is_null() {
+        return INVALID;
+    }
+    unsafe { out.write(PvIdentity::default()) };
+    if ctx.is_null() {
+        return INVALID;
+    }
+    with_session(ctx, INTERNAL, |s| {
+        let id = s.store.identity();
+        let value = PvIdentity {
+            epoch: id.epoch,
+            pack_id: field(id.pack_id.as_str()),
+            instance_id: id.instance_id.map_or([0; 37], |i| field(i.as_str())),
+            reserved: [0; 6],
+        };
+        unsafe { out.write(value) };
+        0
     })
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
-    if out.is_null() || ctx.is_null() {
+pub(super) unsafe extern "C" fn pv_list_instances(
+    ctx: Handle,
+    rows: *mut PvInstanceRow,
+    capacity: u32,
+    count: *mut u32,
+) -> i32 {
+    if count.is_null() {
+        return INVALID;
+    }
+    unsafe { count.write(0) };
+    if ctx.is_null() || (rows.is_null() && capacity != 0) {
+        return INVALID;
+    }
+    with_session(ctx, INTERNAL, |s| {
+        let items = match s.store.roster() {
+            Ok(items) => items,
+            Err(err) => return error_code(err),
+        };
+        let Ok(len) = u32::try_from(items.len()) else {
+            return -4;
+        };
+        unsafe { count.write(len) };
+        if rows.is_null() {
+            return 0;
+        }
+        if capacity < len {
+            return BUFFER_TOO_SMALL;
+        }
+        for (index, item) in items.iter().enumerate() {
+            let row = PvInstanceRow {
+                adopted_at: item.adopted_at,
+                flags: u32::from(item.active),
+                pack_id: field(item.pack_id.as_str()),
+                instance_id: field(item.instance_id.as_str()),
+                nickname: field(&item.name),
+                reserved: 0,
+            };
+            // SAFETY: capacity counts caller-owned, non-overlapping whole rows.
+            unsafe { rows.add(index).write(row) };
+        }
+        0
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_adopt_new(
+    ctx: Handle,
+    epoch: u64,
+    pack: *const Arc<Pack>,
+    name: *const c_char,
+) -> i32 {
+    with_epoch(ctx, epoch, |s| {
+        let Some(pack) = (unsafe { pack.as_ref() }) else {
+            return INVALID;
+        };
+        let Some(name) =
+            (unsafe { input(name) }).and_then(|n| nickname(n, Some(pack.default_name())))
+        else {
+            return INVALID;
+        };
+        s.change(pack.clone(), Change::New(name))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_select_instance(
+    ctx: Handle,
+    epoch: u64,
+    pack: *const Arc<Pack>,
+    id: *const c_char,
+) -> i32 {
+    with_epoch(ctx, epoch, |s| {
+        let Some(pack) = (unsafe { pack.as_ref() }) else {
+            return INVALID;
+        };
+        let Some(id) = (unsafe { input(id) }).and_then(InstanceId::parse) else {
+            return INVALID;
+        };
+        s.change(pack.clone(), Change::Select(id))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_step_v2(ctx: Handle, elapsed: u32, out: *mut PvFrameEx) -> i32 {
+    if out.is_null() {
+        return INVALID;
+    }
+    unsafe { out.write(PvFrameEx::default()) };
+    if ctx.is_null() {
         return INVALID;
     }
     with_session(ctx, INTERNAL, |s| {
@@ -129,11 +311,8 @@ pub(super) unsafe extern "C" fn pv_step_ex(ctx: Handle, elapsed: u32, out: *mut 
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
-    if ctx.is_null() {
-        return INVALID;
-    }
-    with_session(ctx, INTERNAL, |s| {
+pub(super) unsafe extern "C" fn pv_perform(ctx: Handle, epoch: u64, index: u32) -> i32 {
+    with_epoch(ctx, epoch, |s| {
         if index >= s.pack.info.menu_count {
             return INVALID;
         }
@@ -146,15 +325,34 @@ pub(super) unsafe extern "C" fn pv_perform(ctx: Handle, index: u32) -> i32 {
     })
 }
 
+enum Press {
+    Body(f64, f64),
+    Pat,
+    Accept,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Ticket {
     token: u64,
-    revision: u64,
+    stamp: u64,
     support: u64,
     touch: Touch,
+    direct: bool,
+}
+
+impl Ticket {
+    fn valid(&self, pet: &Pet) -> bool {
+        self.stamp == pet.input_stamp
+            && self.support == pet.support()
+            && match self.touch {
+                Touch::Accept(since) => pet.accepting() == Some(since),
+                Touch::Direct(..) => true,
+            }
+    }
 }
 
 // Shared namespace prevents a speech receipt from ever being a touch.
+// Also used for nonpersistent input stamps. Do not wrap into a live token.
 pub(super) fn next_token() -> Option<u64> {
     static SERIAL: AtomicU64 = AtomicU64::new(0x1_0001_0000);
     SERIAL
@@ -164,67 +362,67 @@ pub(super) fn next_token() -> Option<u64> {
 
 impl Session {
     pub(super) fn pending_touch(&self) -> bool {
-        self.pet.as_ref().is_some_and(|p| {
-            self.tickets
-                .iter()
-                .flatten()
-                .any(|t| t.revision == p.revision && t.support == p.support())
-        })
+        self.pet
+            .as_ref()
+            .is_some_and(|p| self.tickets.iter().flatten().any(|t| t.valid(p)))
     }
 
     fn take_ticket(&mut self, token: u64) -> Option<Ticket> {
         self.tickets
             .iter_mut()
-            .find(|t| t.is_some_and(|t| t.token == token))?
+            .find(|slot| slot.is_some_and(|t| t.token == token))?
             .take()
     }
 
-    fn probe(&mut self, displayed: &PvFrameEx, u: f64, v: f64) -> Option<u64> {
+    fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
         let pet = self.pet.as_mut()?;
         let f = pet.display();
-        let relevant = flags::TAPPABLE
-            | flags::CAN_ACCEPT
-            | flags::INVITING
-            | flags::TRANSITION
-            | flags::IDLE
-            | flags::STANDING
-            | flags::HOVER_GREETING
-            | flags::PAT;
-        if f.flags & flags::TAPPABLE == 0
-            || (displayed.flags ^ f.flags) & relevant != 0
-            || displayed.clip != f.clip
-            || displayed.physical != f.physical
-            || displayed.zone_set != f.zone_set
-            || displayed.base.tile != f.base.tile
-            || displayed.base.facing_left != f.base.facing_left
-            || displayed.base.size != f.base.size
+        // Check the displayed pose, not the elapsed time or passive window
+        // translation. Input stamps reject even identical frames after ABA.
+        if f.input_stamp == 0
+            || f.input_stamp != displayed.input_stamp
+            || displayed.reserved != 0
+            || f.flags & flags::TAPPABLE == 0
+            || f.flags != displayed.flags
+            || f.event != displayed.event
+            || f.clip != displayed.clip
+            || f.physical != displayed.physical
+            || f.zone_set != displayed.zone_set
+            || f.base.tile != displayed.base.tile
+            || f.base.facing_left != displayed.base.facing_left
+            || f.base.size != displayed.base.size
             || displayed.base.adopted != 1
-            || displayed.base.paused != f.base.paused
-            || displayed.base.reduced != f.base.reduced
-            || displayed.base.action != f.base.action
+            || f.base.paused != displayed.base.paused
+            || f.base.reduced != displayed.base.reduced
         {
             return None;
         }
-        let support = pet.support();
-        let revision = pet.revision;
+        let direct = matches!(press, Press::Body(..));
+        let touch = match press {
+            Press::Accept if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
+            Press::Pat if f.flags & flags::CAN_PAT != 0 => {
+                Touch::Direct(Event::Pat, self.pack.binding(Event::Pat)?)
+            }
+            Press::Body(..) if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
+            Press::Body(u, v) => self.pack.touch(f.zone_set, f.base.facing_left != 0, u, v)?,
+            _ => return None,
+        };
+        if pet.chat && matches!(touch, Touch::Direct(Event::Part, _)) {
+            return None;
+        }
         let slot = self
             .tickets
             .iter_mut()
-            .find(|slot| slot.is_none_or(|t| t.support != support || t.revision != revision))?;
-        let touch = pet.accepting().map_or_else(
-            || self.pack.touch(f.zone_set, f.base.facing_left != 0, u, v),
-            Touch::Accept,
-        );
-        // Keep even the first ticket outside legacy command and menu ranges.
+            .find(|slot| slot.is_none_or(|t| !t.valid(pet)))?;
         let token = next_token()?;
         *slot = Some(Ticket {
             token,
             touch,
-            support,
-            revision,
+            direct,
+            stamp: f.input_stamp,
+            support: pet.support(),
         });
-        // A verified press ends this visit before the click is classified.
-        // The native leave event, if sent immediately afterward, is idempotent.
+        // A miss must never cancel a reunion or change speech timing.
         pet.hover(false);
         pet.cancel_reunion();
         self.check_speech();
@@ -233,7 +431,7 @@ impl Session {
 }
 
 #[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn pv_probe_touch(
+pub(super) unsafe extern "C" fn pv_probe_touch_v2(
     ctx: Handle,
     displayed: *const PvFrameEx,
     u: f64,
@@ -245,7 +443,24 @@ pub(super) unsafe extern "C" fn pv_probe_touch(
     if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
         return 0;
     }
-    with_session(ctx, 0, |s| s.probe(frame, u, v).unwrap_or(0))
+    with_session(ctx, 0, |s| s.probe(frame, Press::Body(u, v)).unwrap_or(0))
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_probe_intent(
+    ctx: Handle,
+    displayed: *const PvFrameEx,
+    intent: u32,
+) -> u64 {
+    let Some(frame) = (unsafe { displayed.as_ref() }) else {
+        return 0;
+    };
+    let press = match intent {
+        1 => Press::Pat,
+        2 => Press::Accept,
+        _ => return 0,
+    };
+    with_session(ctx, 0, |s| s.probe(frame, press).unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
@@ -260,20 +475,28 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
         let Some(pet) = s.pet.as_mut() else {
             return REJECTED;
         };
-        if t.revision != pet.revision || t.support != pet.support() {
+        if !t.valid(pet) {
             return REJECTED;
         }
-        let Some(pat) = pet.commit(t.touch) else {
+        let Some(commit) = pet.commit(t.touch) else {
             return REJECTED;
         };
-        s.reward(matches!(t.touch, Touch::Accept(_)));
-        s.contact(true);
-        i32::from(pat)
+        // Accessibility can accept a real offer. A menu pat has no authority
+        // to grant a direct contact reward or synthesize a hit effect.
+        if t.direct || matches!(t.touch, Touch::Accept(_)) {
+            if let Some(kind) = commit.reward {
+                s.reward(matches!(kind, action::RewardKind::Play));
+            }
+            s.contact(true);
+        } else {
+            s.check_speech();
+        }
+        if t.direct { commit.effect as i32 } else { 0 }
     })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_cancel_touch(ctx: Handle, token: u64) {
+pub(super) unsafe extern "C" fn pv_cancel_touch(ctx: Handle, token: u64) {
     with_session(ctx, (), |s| {
         s.take_ticket(token);
     });

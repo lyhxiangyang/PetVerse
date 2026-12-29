@@ -1,13 +1,13 @@
 //! Independent of pet_life. One snapshot per pet, no event log. Slots are
 //! little-endian i64 UTC milliseconds, B01..B64 and the seven topic IDs.
-use rusqlite::{Connection, Error, OptionalExtension, Result, params, types::ValueRef};
+use rusqlite::{Connection, Error, Result, params, types::ValueRef};
 
-use super::{Store, Stored};
+use super::{InstanceId, ensure};
 
-const CREATE: &str = "CREATE TABLE pet_proactive (
-    pet_id TEXT PRIMARY KEY,
+pub(super) const CREATE: &str = "CREATE TABLE pet_proactive (
+    instance_id TEXT PRIMARY KEY REFERENCES pet(instance_id),
     version INTEGER NOT NULL CHECK (version = 1),
-    revision INTEGER NOT NULL CHECK (revision > 0),
+    revision INTEGER NOT NULL CHECK (revision >= 0),
     options INTEGER NOT NULL CHECK (options IN (0,1,3,5,7,9,11,13,15)),
     last_shown_ms INTEGER NOT NULL CHECK (
         last_shown_ms = 0 OR last_shown_ms BETWEEN 1000 AND 253402300799999),
@@ -85,70 +85,41 @@ impl ProactiveRecord {
         }
     }
 
-    pub(super) fn read(db: &Connection, expected: &Stored, create: bool) -> Result<Self> {
-        // Rewards and legacy edits may advance independently. Never refresh
-        // the life baseline here, even if the identity still matches.
-        let pet = Store::read(db, false)?.ok_or(Error::InvalidQuery)?;
-        if pet.id != expected.id
-            || pet.profile.seed != expected.profile.seed
-            || pet.life.adopted_at != expected.life.adopted_at
-        {
-            return Err(Error::InvalidQuery);
-        }
-
-        // This extension has exactly one v1 definition. Even an empty future
-        // table, a view or a table with write triggers must not be adopted.
-        let schema: Option<bool> = db
-            .query_one(
-                "SELECT type='table' AND sql=?1 FROM main.sqlite_schema
-             WHERE name='pet_proactive' COLLATE NOCASE
-                OR (type='trigger' AND tbl_name='pet_proactive' COLLATE NOCASE) LIMIT 2",
-                [CREATE],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match schema {
-            None => {
-                if create {
-                    db.execute_batch(CREATE)?;
-                }
-                return Ok(Self::default());
-            }
-            Some(false) => return Err(Error::InvalidQuery),
-            Some(true) => (),
-        }
-        // Deliberately no WHERE pet_id filter. A second row or an orphan
-        // must fail closed rather than yielding a fresh consent baseline.
-        let saved = db
-            .query_one(
-                "SELECT pet_id,version,revision,options,last_shown_ms,missed,
-                    line_ms,topic_ms,last_night_day FROM main.pet_proactive LIMIT 2",
-                [],
-                |r| {
-                    if r.get::<_, String>(0)? != pet.id || r.get::<_, i64>(1)? != 1 {
-                        return Err(Error::InvalidQuery);
-                    }
-                    let record = Self {
-                        revision: r.get(2)?,
-                        options: r.get(3)?,
-                        last_shown_ms: r.get(4)?,
-                        missed: r.get(5)?,
-                        line_ms: slots(r.get_ref(6)?)?,
-                        topic_ms: slots(r.get_ref(7)?)?,
-                        last_night_day: r.get(8)?,
-                    };
-                    if record.revision <= 0 {
-                        return Err(Error::InvalidQuery);
-                    }
-                    record.validate()?;
-                    Ok(record)
-                },
-            )
-            .optional()?;
-        Ok(saved.unwrap_or_default())
+    pub(super) fn insert(db: &Connection, id: InstanceId) -> Result<()> {
+        ensure(
+            db.execute(
+                "INSERT INTO pet_proactive VALUES(?1,1,0,0,0,0,zeroblob(512),zeroblob(56),NULL)",
+                [id.as_str()],
+            )? == 1,
+        )
     }
 
-    pub(super) fn write(&self, db: &Connection, id: &str, current: &Self) -> Result<i64> {
+    pub(super) fn read(db: &Connection, id: InstanceId) -> Result<Self> {
+        db.query_one(
+            "SELECT instance_id,version,revision,options,last_shown_ms,missed,
+                    line_ms,topic_ms,last_night_day FROM pet_proactive WHERE instance_id=?1",
+            [id.as_str()],
+            |r| {
+                ensure(r.get::<_, String>(0)? == id.as_str() && r.get::<_, i64>(1)? == 1)?;
+                let record = Self {
+                    revision: r.get(2)?,
+                    options: r.get(3)?,
+                    last_shown_ms: r.get(4)?,
+                    missed: r.get(5)?,
+                    line_ms: slots(r.get_ref(6)?)?,
+                    topic_ms: slots(r.get_ref(7)?)?,
+                    last_night_day: r.get(8)?,
+                };
+                if record.revision < 0 || (record.revision == 0 && record != Self::default()) {
+                    return Err(Error::InvalidQuery);
+                }
+                record.validate()?;
+                Ok(record)
+            },
+        )
+    }
+
+    pub(super) fn write(&self, db: &Connection, id: InstanceId, current: &Self) -> Result<i64> {
         self.validate()?;
         if self.revision != current.revision
             || self.last_shown_ms < current.last_shown_ms
@@ -168,14 +139,11 @@ impl ProactiveRecord {
         }
         let revision = self.revision.checked_add(1).ok_or(Error::InvalidQuery)?;
         let changed = db.execute(
-            "INSERT INTO main.pet_proactive(pet_id,version,revision,options,
-                    last_shown_ms,missed,line_ms,topic_ms,last_night_day)
-             VALUES (?1,1,?2,?3,?4,?5,?6,?7,?8)
-             ON CONFLICT(pet_id) DO UPDATE SET revision=?2,options=?3,
+            "UPDATE pet_proactive SET revision=?2,options=?3,
                 last_shown_ms=?4,missed=?5,line_ms=?6,topic_ms=?7,last_night_day=?8
-             WHERE revision=?9",
+             WHERE instance_id=?1 AND revision=?9 AND version=1",
             params![
-                id,
+                id.as_str(),
                 revision,
                 self.options,
                 self.last_shown_ms,

@@ -42,6 +42,19 @@ class ActionPanel: NSPanel {
         if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            let scroll = (contentView as? ProfileCard)?.guide ?? (contentView as? InteractionView)?.speech,
            scroll.navigate(event.keyCode) { return true }
+        if let card = contentView as? IdentityCard, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            let buttons = card.copyButtons + [card.closeButton]
+            if event.keyCode == 48 {
+                let current = buttons.firstIndex { firstResponder === $0 } ?? 0
+                let step = event.modifierFlags.contains(.shift) ? -1 : 1
+                makeFirstResponder(buttons[(current + step + buttons.count) % buttons.count])
+                return true
+            }
+            if [36, 49, 76].contains(event.keyCode), let button = firstResponder as? NSButton {
+                button.performClick(nil)
+                return true
+            }
+        }
         if event.keyCode == 53 {
             cancelOperation(self)
             return true
@@ -110,9 +123,9 @@ final class InteractionView: NSView {
     var onReply: ((ReplyKind) -> Dialogue?)?
     override var isFlipped: Bool { true }
 
-    init(name: String, portrait: NSImage, welcome: Dialogue) {
+    init(name: String, portrait: NSImage, copy: FrameworkSpeech) {
         self.portrait = portrait
-        line = welcome
+        line = copy.welcome
         super.init(frame: CGRect(origin: .zero, size: Self.panelSize))
         nameField.stringValue = name
         nameField.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -123,7 +136,7 @@ final class InteractionView: NSView {
         statusLabel.usesSingleLineMode = true
         for view in [nameField, local, statusLabel, speech] as [NSView] { addSubview(view) }
         for kind in ReplyKind.allCases {
-            let button = PetButton(kind.title, style: .choice(kind), frame: .zero)
+            let button = PetButton(copy.choices[Int(kind.rawValue)], style: .choice(kind), frame: .zero)
             button.actionHandler = { [weak self] in self?.choose(kind) }
             choices.append(button)
             addSubview(button)

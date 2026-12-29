@@ -25,7 +25,7 @@ bool Prompt::translate(const MSG& message) {
 }
 
 void Prompt::activate(Action key, std::optional<Point> released) {
-    if (!changing_ && window_) owner_->promptAction(ticket_, key, released);
+    if (!changing_ && window_) owner_->promptAction(epoch_, ticket_, key, released);
 }
 
 void Prompt::reading(unsigned before) {

@@ -12,7 +12,7 @@ inline void retrySpeech(const Pack& pack, const std::filesystem::path& input) {
     for (const bool expiry : {false, true}) {
         FixedProfile fixed(input, expiry ? "expiry" : "shown");
         std::unique_ptr<void, decltype(&pv_close)> ctx{
-            pv_open_pack(fixed.path.string().c_str(), pack.handle.get()), pv_close};
+            openSession(fixed.path.string().c_str(), pack.handle.get()), pv_close};
         check(ctx != nullptr, "speech fixture");
         sqlite3* db = nullptr;
         const int opened = sqlite3_open(fixed.path.string().c_str(), &db);
@@ -25,8 +25,8 @@ inline void retrySpeech(const Pack& pack, const std::filesystem::path& input) {
         std::int64_t clock = adoption;
         syncLife(ctx.get());
         pv_bounds(ctx.get(), 0, 0, 1000, 720);
-        pv_event(ctx.get(), id(Command::Reduce));
-        check(!pv_proactive_set(ctx.get(), PV_PRO_ON | PV_PRO_IDLE), "speech permissions");
+        pv_command(ctx.get(), epochOf(ctx.get()), id(Command::Reduce));
+        check(!pv_proactive_set(ctx.get(), epochOf(ctx.get()), PV_PRO_ON | PV_PRO_IDLE), "speech permissions");
         PvProactiveState state{};
         unsigned reads = 0;
         const auto refresh = [&] {
@@ -34,7 +34,7 @@ inline void retrySpeech(const Pack& pack, const std::filesystem::path& input) {
         };
         const auto tick = [&](Time delta) {
             PvFrameEx frame{};
-            check(!pv_step_ex(ctx.get(), delta, &frame), "speech frame");
+            check(!pv_step_v2(ctx.get(), delta, &frame), "speech frame");
             clock += delta;
             refresh();
         };
@@ -90,7 +90,7 @@ inline void retrySpeech(const Pack& pack, const std::filesystem::path& input) {
                    : "INSERT INTO verified SELECT count(*) FROM pet_proactive WHERE missed=0;");
         if (!expiry) {
             const auto change = [&](Command command, unsigned requested, int expected) {
-                const int result = pv_proactive_set(ctx.get(), requested);
+                const int result = pv_proactive_set(ctx.get(), epochOf(ctx.get()), requested);
                 check(result == expected, "muted permission write");
                 refresh();
                 const auto notice = speechSaveFailure(command, result == PV_PACK_OK, requested, state.options);

@@ -41,12 +41,15 @@ $resource = Join-Path $obj 'PetVerse.res'
 $exe = Join-Path $out 'PetVerse.exe'
 New-Item -ItemType Directory -Force -Path $obj, $out, "$out/starmoon" | Out-Null
 $sources = (Get-ChildItem -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/tests" -Filter '*.cpp' -File).FullName
+# cl.exe emits one .obj per basename in the current directory.
+if (@($sources | Group-Object { [IO.Path]::GetFileNameWithoutExtension($_) } |
+        Where-Object { $_.Count -gt 1 }).Count) { throw 'Duplicate Windows object basename.' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
     & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
     & node.exe --experimental-sqlite "$PSScriptRoot/tests/profile.mjs" $obj
-    if ($LASTEXITCODE) { throw 'Could not create the v2 self-test database.' }
+    if ($LASTEXITCODE) { throw 'Could not create the v3 self-test database.' }
     & rc.exe /nologo /d PV_HAS_ICON /i $obj "/fo$resource" PetVerse.rc
     if ($LASTEXITCODE) { throw "rc.exe failed with code $LASTEXITCODE" }
     Set-Location -LiteralPath $obj

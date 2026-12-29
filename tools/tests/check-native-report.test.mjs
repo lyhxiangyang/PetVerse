@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
 import { checkDefault, checkGrid, checkProactiveImages, proactiveLines } from '../check-native-report.mjs';
+import { bindings } from '../native-pack.mjs';
+
+const read = file => JSON.parse(readFileSync(file, 'utf8'));
+const framework = read('libs/pet-core/src/speech/zh-CN.json');
+const star = read('assets/starmoon/manifest.json');
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 const commonLife = {
@@ -29,7 +34,13 @@ const proactive = {
   signals_revoked: true, hidden_clean: true, disabled_idle_reads: 0, idle_reads: 2,
   durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
 };
+const companions = {
+  schema: 4, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
+  state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
+  framework_speech: true,
+};
 const common = {
+  companions, native_store: true,
   bubbles, proactive, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
@@ -47,7 +58,7 @@ const macReport = {
     reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
     display_sleep_reunions: [false, false, true],
   },
-  sizes_pt: [96, 104], render_scales: [1, 2], actions: [...range(1, 20), ...range(21, 27)],
+  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 33),
   atlas_frames: 207, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
   performance_reduced_tiles: [140, 153, 165, 177, 189, 201], performance_drag_interruptions: 6,
   autonomous_performances: [22, 23, 24, 25, 26], unique_replies_per_button: [4, 4, 4],
@@ -60,7 +71,7 @@ const macReport = {
   windowserver_body_hits: 1, windowserver_clear_passes: 1,
 };
 const winReport = {
-  ...common, passed: true, abi: 1, hidden: true, upgraded: true, reopens: 3, actions: 25,
+  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 32,
   life: {
     ...commonLife, locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
   },
@@ -117,7 +128,7 @@ const linePngs = lineNames.map((_, i) => encode(lineImage(i)));
 // so the same theme can have different prompts, replies and a marked preview.
 const invitations = [7, 8, 9, 11, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 35];
 function proactiveImage(n, code = n, scale = 1) {
-  const style = Math.floor((n - 1) / 6);
+  const style = n === 1 ? 2 : n === 6 ? 4 : Math.floor((n - 1) / 6);
   const image = bubbleImage(style, scale);
   for (let bit = 0; bit < 7; bit++) {
     const top = code & (1 << bit) ? 27 : 55;
@@ -140,7 +151,15 @@ for (const [i, id] of ['B03', 'B07', 'B13', 'B19', 'B26', 'B33'].entries()) {
   proactivePngs.set(styles[i], proactivePngs.get('lines/' + id));
 }
 proactivePngs.set('accept', proactivePngs.get('lines/B21-yes'));
-proactivePngs.set('preview', encode(proactiveImage(19, 91)));
+proactivePngs.set('preview', encode(proactiveImage(3, 91)));
+
+const single = { width: 64, height: 48, close: [30, 17, 5, 8] };
+const ask = { ...single, accept: [12, 17, 13, 8], later: [37, 17, 13, 8] };
+const layouts = {};
+for (const key of proactivePngs.keys()) {
+  if (key.startsWith('lines/')) layouts[key.slice(6)] = proactivePngs.has(key + '-yes') ? ask : single;
+}
+const companionImages = ['identity', 'new', 'effects/heart', 'effects/spark'];
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -152,6 +171,9 @@ function fixture(t, mac) {
   for (const name of (mac ? macImages : winImages).trim().split(/\s+/)) {
     writeFileSync(join(dir, name + '.png'), png);
   }
+  mkdirSync(join(dir, 'companions', 'effects'), { recursive: true });
+  const companionFile = name => join(dir, 'companions', name + '.png');
+  companionImages.forEach((name, i) => writeFileSync(companionFile(name), bubblePngs[i]));
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -160,34 +182,60 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'proactive', 'lines'), { recursive: true });
   const proactiveFile = name => join(dir, 'proactive', name + '.png');
   for (const [key, png] of proactivePngs) writeFileSync(proactiveFile(key), png);
+  const geometry = join(dir, 'proactive', mac ? 'geometry.json' : 'layout.json');
+  writeFileSync(geometry, JSON.stringify({ scale: 2, lines: layouts }));
   const check = (changes = {}) => {
     writeFileSync(file, JSON.stringify({ ...(mac ? macReport : winReport), ...changes }));
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png, bubbleFile, lineFile, proactiveFile };
+  return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, geometry };
 }
 
-test('星月与根包、锁文件均为 0.8.0', () => {
-  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+test('星月与根包、锁文件均为 0.9.0', () => {
   const lock = read('package-lock.json');
-  for (const item of [read('assets/starmoon/manifest.json'), read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.8.0');
+  for (const item of [star, read('package.json'), lock, lock.packages['']]) {
+    assert.equal(item.version, '0.9.0');
   }
 });
 
-test('正式包的编号与数组顺序无关，不能借错号、改授权或撤掉选项来减少必交证据', () => {
-  const pack = JSON.parse(readFileSync('assets/starmoon/manifest.json', 'utf8'));
-  const expected = proactiveLines(pack);
-  pack.proactive.lines.reverse();
-  assert.deepEqual(proactiveLines(pack), expected);
-  for (const version of [undefined, 0, 2, '1', true]) {
-    assert.throws(() => proactiveLines({ ...pack, proactive: { ...pack.proactive, version } }), /version/);
+test('真实清单必须分开包身份、动作、框架语料与本机权限', () => {
+  const packs = [star, ...['a', 'b'].map(stage => read(`assets/tests/fixtures/grid-${stage}.json`))];
+  assert.equal(new Set(packs.map(m => m.packId)).size, 3);
+  for (const pack of packs) {
+    bindings(pack);
+    for (const packId of [undefined, 'test.grid', pack.packId.toUpperCase(), '6030aed3-ceea-304d-92da-93ac68652895',
+      '6030aed3-ceea-404d-12da-93ac68652895']) assert.throws(() => bindings({ ...pack, packId }));
+    for (const field of ['id', 'welcome', 'welcomeBubble', 'replies', 'proactive', 'help', 'autonomy',
+      'reunion', 'permissions', 'temperament', 'instance_id']) {
+      assert.throws(() => bindings({ ...pack, [field]: true }), new RegExp(field));
+    }
+    for (const [key, extra] of [['manual', { label: '测试' }], ['actions', { legacyAction: 1 }],
+      ['actions', { text: '测试' }], ['actions', { reward: 100 }]]) {
+      const items = pack[key].with(0, { ...pack[key][0], ...extra });
+      assert.throws(() => bindings({ ...pack, [key]: items }), /unexpected pack field/);
+    }
   }
+});
+
+test('框架按编号提供主动语料，固定六条独白试看与六张代表图来自不同途径', () => {
+  const { event } = bindings(star);
+  const expected = proactiveLines(framework, event);
+  const check = lines => proactiveLines({ ...framework, proactive: { lines } }, event);
+  assert.deepEqual(check(expected.toReversed()), expected);
+  assert.deepEqual(styles.map(style => expected.find(x => x.example && x.bubble === style).id),
+    ['B03', 'B10', 'B01', 'B24', 'B06', 'B33']);
   for (const lines of [undefined, {}, expected.slice(1), [...expected, expected[0]]]) {
-    assert.throws(() => proactiveLines({ ...pack, proactive: { version: 1, lines } }), /lines/);
+    assert.throws(() => check(lines), /lines/);
+  }
+  for (const version of [0, 1, 2, '1', true]) {
+    assert.throws(() => proactiveLines({ proactive: { ...framework.proactive, version } }, event), /fields/);
   }
   for (const [n, change] of [
+    [1, { topic: 'night' }], [1, { bubble: 'cloud' }], [6, { bubble: 'cloud' }], [6, { pose: 'base' }],
+    [2, { clip: 'touch.pat' }], [3, { event: 'idle.look' }],
+    [7, { example: true }], [10, { example: false }], [24, { mind: 'calm' }], [33, { text: '{name}' }],
+    [19, { invite: { ...expected[18].invite, event: 'answer.tidy' } }],
     [1, { id: 'B02' }], [2, { id: 'B2' }], [3, { example: 1 }], [7, { bubble: 'cloud' }],
     [8, { invite: null }], [9, { invite: { ...expected[8].invite, later: expected[8].invite.accept } }],
     [10, { invite: expected[8].invite }], [11, { invite: { ...expected[10].invite, reply: ' ' } }],
@@ -196,16 +244,23 @@ test('正式包的编号与数组顺序无关，不能借错号、改授权或�
     [35, { example: true }], [36, { topic: 'quiet' }],
   ]) {
     const lines = expected.with(n - 1, { ...expected[n - 1], ...change });
-    assert.throws(() => proactiveLines({ ...pack, proactive: { version: 1, lines } }));
+    assert.throws(() => check(lines));
   }
   for (const change of [{ loop: true }, { fps: 1 }]) {
-    const actions = pack.actions.map(a => a.id === 'touch.pat' ? { ...a, ...change } : a);
-    assert.throws(() => proactiveLines({ ...pack, actions }), /B07/);
+    const actions = star.actions.map(a => a.id === 'touch.pat' ? { ...a, ...change } : a);
+    assert.throws(() => proactiveLines(framework, bindings({ ...star, actions }).event), /B07/);
+  }
+  for (const clip of [undefined, 'idle.wash']) {
+    const altered = structuredClone(star);
+    if (clip) altered.events['answer.spark'] = clip;
+    else delete altered.events['answer.spark'];
+    assert.equal(bindings(altered).event('idle.play').id, 'h.starplay');
+    assert.throws(() => proactiveLines(framework, bindings(altered).event));
   }
 });
 
 for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]]) {
-  test(`${mac ? 'macOS' : 'Windows'} 旧网格 ${stage} 不依赖主动证据，欢迎语和首句问候均回退到奶油云`, t => {
+  test(`${mac ? 'macOS' : 'Windows'} 网格 ${stage} 读取框架欢迎和招呼，支持手动试看且无授权和唤醒`, t => {
     const dir = mkdtempSync(join(tmpdir(), 'petverse-grid-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const expanded = stage === 'b';
@@ -214,7 +269,10 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
       [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
     const tap = [3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 0, 0];
     const report = {
-      passed: true, id: 'test.grid', default_name: '校验', cell: 128, columns: 3, rows: expanded ? 3 : 2,
+      passed: true, id: expanded ? 'a2fdb8b8-7067-4e48-ae20-656887568b95' : '6030aed3-ceea-404d-92da-93ac68652895',
+      default_name: '校验', cell: 128, columns: 3, rows: expanded ? 3 : 2,
+      welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text,
+      proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 1,
       baseline: 112, menu: expanded ? ['闪烁', '变色'] : ['闪烁'], welcome_bubble: 1, greet_bubble: 1,
       samples_ms: [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400],
       menu_clip: clip, face_clip: clip, zone_clip: expanded ? clip : 'tap', end_clip: 'sit',
@@ -222,6 +280,7 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
       menu_tiles: tiles, face_tiles: tiles, reduced_tiles: [...Array(14).fill(expanded ? 8 : 5), 0],
       zone_tiles: expanded ? tiles : tap,
     };
+    if (!mac) report.speech_queries = 0;
     if (mac) {
       const next = expanded ? [70, 11, 10, 1, 130, 21, 20, 1, 90, 1, 110, 81, 80, 1, 250] :
         [60, 1, 120, 111, 110, 1, 140, 121, 120, 31, 30, 1, 80, 1, 250];
@@ -229,7 +288,7 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
       const clips = [...Array(14).fill(clip), 'sit'], taps = Array(15).fill('tap');
       Object.assign(report, {
         version: expanded ? '1.1.0' : '1.0.0', menu_first_clips: expanded ? ['blink', 'flash'] : ['blink'],
-        reduced_clip: clip, ledge_error_104_pt: 0, greet_reply: expanded ? '校验扩展' : '校验基础',
+        reduced_clip: clip, ledge_error_104_pt: 0,
         greet_clip: clip, can_walk: false, can_run: false, autonomous_moved: false,
         autonomous_starts: ['tap', expanded ? 'flash' : 'tap'], zone_flipped: false, turned_zone_flipped: true,
         menu_clips: clips, face_clips: clips, menu_next_ms: next, face_next_ms: next, reduced_clips: clips,
@@ -250,15 +309,72 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
       checkGrid(stage, mac, dir);
     };
     check();
-    for (const key of ['welcome_bubble', 'greet_bubble']) {
-      for (const value of [undefined, 0, 2, '1', true]) {
+    check({ examples_drawn: 6 });
+    for (const [key, invalid] of Object.entries({
+      id: ['test.grid', star.packId, report.id.toUpperCase()],
+      welcome_bubble: [0, 2, '1', true], greet_bubble: [0, 2, '1', true],
+      welcome_text: ['测试', true, report.greet_reply], greet_reply: ['校验扩展', report.welcome_text, ''],
+      proactive_available: [0, 'false', true], proactive_options: [false, '0', 1], proactive_wake: [false, '0', 1],
+      examples_drawn: [0, -1, 0.5, true, '1', 2 ** 53], hold_tile: [expanded ? 0 : 7],
+      samples_ms: [report.samples_ms.slice(1)], zone_tiles: [expanded ? tap : tiles],
+      menu_tiles: [tiles.with(4, 99)], reduced_tiles: [tiles], face_tiles: [tap],
+      ...(mac ? { turned_zone_flipped: [report.zone_flipped], opposite_tiles: [tiles], greet_clip: ['tap'],
+        turned_zone_tiles: [tap.with(1, 99)], menu_next_ms: [report.menu_next_ms.with(1, 0)] } :
+        { speech_queries: [false, 1, '0'] }),
+    })) {
+      for (const value of [undefined, null, ...invalid]) {
         assert.throws(() => check({ [key]: value }), new RegExp(key));
       }
+    }
+    if (mac) {
+      assert.throws(() => check({ autonomous_starts: ['tap'] }));
+      assert.throws(() => check({ turned_zone_clip: undefined, greet_reply: undefined }));
     }
   });
 }
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 双伙伴每一项都须实测，拒绝缺项、旧版、串档、私有内容和类型冒充', t => {
+    const { check } = fixture(t, mac);
+    for (const invalid of [undefined, null, 1, true, 'true', []]) {
+      assert.throws(() => check({ companions: invalid }), /companions object/);
+    }
+    for (const [key, value] of Object.entries(companions)) {
+      const invalid = value === true ? [false, 0, 1] : [value - 1, value + 1, true];
+      for (const wrong of [undefined, null, String(value), ...invalid]) {
+        assert.throws(() => check({ companions: { ...companions, [key]: wrong } }), new RegExp('companions\\.' + key));
+      }
+    }
+    assert.throws(() => check({ companions: { ...companions, instance_id: 'synthetic' } }), /companions data/);
+    assert.throws(() => check({ actions: mac ? range(1, 27) : 26 }), /actions/);
+    assert.throws(() => check({ actions: mac ? range(1, 33).with(19, 21) : '32' }), /actions/);
+  });
+
+  test(name + ' 身份、再领养、心形、闪星分别实绘，不可缺失、损坏、留白或重复', t => {
+    const { check, companionFile } = fixture(t, mac);
+    for (const [i, key] of companionImages.entries()) {
+      const file = companionFile(key), pattern = new RegExp(key.split('/').at(-1) + '\\.png');
+      rmSync(file);
+      assert.throws(check, pattern);
+      for (const png of [Buffer.alloc(0), encode(surface(128, 96)), bubblePngs[i ^ 1]]) {
+        writeFileSync(file, png);
+        assert.throws(check, pattern);
+      }
+      writeFileSync(file, bubblePngs[i]);
+    }
+  });
+
+  test(name + ' 系统 SQLite 证据最后校验，兼容层、旧升级标记和非布尔值均不能代替', t => {
+    const { check, proactiveFile } = fixture(t, mac);
+    for (const value of [undefined, false, null, 0, 1, 'true', [], {}]) {
+      assert.throws(() => check({ native_store: value }), /native_store/);
+    }
+    assert.throws(() => check({ upgraded: true }), /retired evidence upgraded/);
+    assert.throws(() => check({ native_store: false, wine: true }), /native_store/);
+    rmSync(proactiveFile('lines/B36'));
+    assert.throws(() => check({ native_store: false, wine: true }), /B36\.png/);
+  });
+
   test(name + ' 主动交流须实测开关、非抢焦、独立示例、撤权、停表与正负空闲取样', t => {
     const { check } = fixture(t, mac);
     check({ proactive: { ...proactive, idle_reads: 1 } });
@@ -322,7 +438,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   });
 
   test(name + ' 拒绝用旧图、缩放或局部改色替换主动图，代表图只可重用相应主句或短答', t => {
-    const { check, proactiveFile } = fixture(t, mac);
+    const { check, proactiveFile, geometry } = fixture(t, mac);
     const almost = proactiveImage(7, 43);
     almost.data.writeUInt32BE(0xff0088ff, 4 * (42 * almost.width + 46));
     const padding = proactiveImage(3);
@@ -332,33 +448,35 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     for (const [key, source] of [
       ['cloud', 'ears'], ['accept', 'preview'], ['preview', 'lines/B24'], ['accept', 'lines/B01'],
       ['ears', 'lines/B10'], ['note', 'lines/B21-yes'], ['night', 'lines/B02'],
+      ['night', 'lines/B01'], ['note', 'lines/B24'], ['burst', 'lines/B06'], ['cloud', 'lines/B02'],
       ['lines/B04', 'lines/B01'], ['lines/B07-yes', 'lines/B07'], ['lines/B35-yes', 'lines/B25-yes'],
       ['preview', bubblePngs[3]], ['lines/B24', linePngs[9]],
-      ['lines/B11', encode(proactiveImage(8, 8, 2))], ['lines/B08-yes', encode(almost, { filtered: true })],
+      ['lines/B08-yes', encode(almost, { filtered: true })],
       ['preview', encode(padding)],
     ]) {
       writeFileSync(proactiveFile(key), typeof source === 'string' ? proactivePngs.get(source) : source);
       assert.throws(check, /too similar/);
       writeFileSync(proactiveFile(key), proactivePngs.get(key));
     }
+    // Include matching control coordinates so a scaled copy reaches the pixel check.
+    const enlarged = { width: 128, height: 96, close: [60, 34, 10, 16], accept: [24, 34, 26, 16], later: [74, 34, 26, 16] };
+    writeFileSync(proactiveFile('lines/B11'), encode(proactiveImage(8, 8, 2)));
+    writeFileSync(geometry, JSON.stringify({ scale: 2, lines: { ...layouts, B11: enlarged } }));
+    assert.throws(check, /too similar/);
+    writeFileSync(proactiveFile('lines/B11'), proactivePngs.get('lines/B11'));
+    writeFileSync(geometry, JSON.stringify({ scale: 2, lines: layouts }));
     writeFileSync(proactiveFile('accept'), proactivePngs.get('lines/B35-yes'));
-    writeFileSync(proactiveFile('cloud'), proactivePngs.get('lines/B01'));
     check();
+    writeFileSync(proactiveFile('cloud'), encode(proactiveImage(3, 106)));
+    assert.throws(check, /cloud\.png must show B03/);
   });
 
-  test(name + ' 附带的控件测量必须与实图一致，邀请恰有两个可见选项，短答只保留关闭键', t => {
-    const { check, dir } = fixture(t, mac);
-    const file = join(dir, 'proactive', mac ? 'geometry.json' : 'layout.json');
-    const single = { width: 64, height: 48, close: [30, 17, 5, 8] };
-    const ask = { ...single, accept: [12, 17, 13, 8], later: [37, 17, 13, 8] };
-    const lines = {};
-    for (const key of proactivePngs.keys()) {
-      if (!key.startsWith('lines/')) continue;
-      const id = key.slice(6);
-      lines[id] = proactivePngs.has(key + '-yes') ? ask : single;
-    }
+  test(name + ' 控件测量必须完整并与实图一致，邀请恰有两个可见选项，短答只保留关闭键', t => {
+    const { check, dir, geometry: file } = fixture(t, mac);
+    rmSync(file);
+    assert.throws(check, /(?:layout|geometry)\.json/);
     const verify = (changes, scale = 2) => {
-      writeFileSync(file, JSON.stringify({ scale, lines: { ...lines, ...changes } }));
+      writeFileSync(file, JSON.stringify({ scale, lines: { ...layouts, ...changes } }));
       check();
     };
     verify();
@@ -561,15 +679,14 @@ test('Windows 必须实测一次解锁重逢、掠过不打断、停留接管及
   }
 });
 
-test('Windows 不接受缺少升级证据、降级的演出计数或不匹配的面板和图片数', t => {
+test('Windows 不接受旧 ABI、降级的演出计数或不匹配的面板和图片数', t => {
   const { check, dir, png } = fixture(t, false);
   for (const [key, invalid] of Object.entries({
-    upgraded: [undefined, false, 1, 'true'], autonomousShows: [14, 15.5, '15'], panels: [4, 6], pngs: [32, 34],
+    abi: [undefined, 1, true, '2'], autonomousShows: [14, 15.5, '15'], panels: [4, 6], pngs: [32, 34],
   })) {
     for (const value of invalid) assert.throws(() => check({ [key]: value }), new RegExp(key));
   }
-  assert.throws(() => check({ upgraded: false, wine: true }), /upgraded/);
   writeFileSync(join(dir, 'extra.png'), png);
   assert.throws(check, /root PNG count/);
-  assert.throws(() => check({ upgraded: false }), /root PNG count/);
+  assert.throws(() => check({ native_store: false }), /root PNG count/);
 });

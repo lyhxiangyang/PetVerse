@@ -3,7 +3,7 @@ import AppKit
 extension SelfTest {
     func testReading(in temp: URL, report: inout [String:Any]) throws {
         let f = TalkFixture()
-        let app = try talkHost(f, file:legacyFile(in:temp, seed:12))
+        let app = try talkHost(f, file:seededFile(in:temp, seed:12))
         defer { app.stop() }
         let e = app.engine
         try enableTalk(app)
@@ -52,7 +52,7 @@ extension SelfTest {
             let fixture = TalkFixture()
             fixture.clock.advance((night ? 13 : 11)*3_600_000-181_000)
             fixture.reader = true
-            let host = try talkHost(fixture, file:legacyFile(in:temp, seed:12))
+            let host = try talkHost(fixture, file:seededFile(in:temp, seed:12))
             defer { host.stop() }
             try enableTalk(host)
             if night { try selectTalk("允许晚安（21–23 点）", on:host) }
@@ -73,7 +73,7 @@ extension SelfTest {
 
     func testAnswerHover(in temp: URL) throws {
         let f = TalkFixture()
-        let host = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        let host = try talkHost(f,file:seededFile(in:temp,seed:12))
         defer { host.stop() }
         try enableTalk(host)
         let first = try nextTalk(host,f,within:180_000)
@@ -121,7 +121,7 @@ extension SelfTest {
         var clean = 0
         for cause in Stop.allCases {
             let f = TalkFixture()
-            let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+            let app = try talkHost(f,file:seededFile(in:temp,seed:12))
             defer { app.stop() }
             let e = app.engine
             try enableTalk(app)

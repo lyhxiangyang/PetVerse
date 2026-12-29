@@ -2,16 +2,16 @@ import AppKit
 import SQLite3
 
 extension SelfTest {
-    /// Keep an independent connection to the synthetic v2 file. A failed open,
+    /// Keep an independent connection to the synthetic v3 file. A failed open,
     /// a failed reward and an interrupted wake exercise different transactions.
     func testLifeStorage(in temp: URL, report: inout [String: Any]) throws {
-        let file = try legacyFile(in: temp, seed: 1, habit: 2)
+        let file = try seededFile(in: temp, seed: 1, habit: 2)
         let storage = Engine.Storage.file(file)
         let clock = Clock()
         clock.advance(8 * 3_600_000)
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
-        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 0.6 合成档")
+        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 v3 合成档")
         func execute(_ sql: String) throws {
             try expect(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK, "操作合成档失败")
         }
@@ -28,26 +28,27 @@ extension SelfTest {
                 throw PetError.test("占用或损坏的存档仍然打开")
             } catch PetError.unavailableData {}
         }
-        try execute("BEGIN IMMEDIATE")
+        let writer = TestWriter(file)
+        try expect(writer.lock(), "无法建立开档写锁")
         try rejectOpen()
-        try execute("ROLLBACK")
-        let extensions = try scalar("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name != 'pet'")
-        try expect(extensions == 0, "升级失败残留副表")
+        try expect(writer.unlock(), "无法释放开档写锁")
+        let tables = try scalar("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        try expect(tables == 6, "开档失败改变了原表")
         do {
             let app = try lifeHost(clock, storage: storage)
             defer { app.stop() }
             let engine = app.engine
-            let start = try require(engine.life, "0.6 升级没有快照")
+            let start = try require(engine.life, "v3 没有快照")
             try expect(start.days == 1 && start.energy == 75 && start.flags == 0 && start.calm_habit == 2 &&
-                       start.play_habit == 0 && start.mood == 65, "旧版首次打开伪造离线或更改习惯")
+                       start.play_habit == 0 && start.mood == 65, "首次打开伪造离线或更改习惯")
             app.trigger(.pause)
-            try execute("BEGIN IMMEDIATE")
-            app.trigger(.pat)
+            try expect(writer.lock(), "无法建立奖励写锁")
+            try touchBody(app)
             let failed = try require(engine.life, "写锁时没有状态")
             try expect(engine.frame.has(PV_FLAG_PAT) && failed.mood == 65 && failed.reward_left_ms == 0 &&
                        failed.calm_habit == 2, "写入失败仍然奖励或吞掉了直接反馈")
-            try execute("ROLLBACK")
-            for _ in 0..<20 { app.trigger(.pat) }
+            try expect(writer.unlock(), "无法释放奖励写锁")
+            for _ in 0..<20 { try touchBody(app) }
             let burst = try require(engine.life, "连点后没有快照")
             try expect(burst.mood == 70 && burst.calm_habit == 3 && burst.reward_left_ms == 5000,
                        "20 次连点未严格限流")
@@ -60,11 +61,11 @@ extension SelfTest {
             let app = try lifeHost(clock, storage: storage)
             defer { app.stop() }
             let engine = app.engine
-            app.trigger(.pat)
+            try touchBody(app)
             try expect(engine.frame.mood == 70 && engine.life?.reward_left_ms == 1, "重开丢失 4999 毫秒冷却边界")
             app.trigger(.sit)
             clock.advance(1)
-            app.trigger(.pat)
+            try touchBody(app)
             try expect(engine.frame.mood == 75 && engine.life?.calm_habit == 4, "第 5000 毫秒仍无法奖励")
             app.trigger(.sit)
             clock.advance(5000)
@@ -74,23 +75,22 @@ extension SelfTest {
             try expect(engine.frame.awaitingHighFive && app.pet.accessibilityPerformPress() &&
                        engine.life?.play_habit == 1 && engine.frame.mood == 80, "确认接掌没有独立养成")
         }
-        // Simulate the precise columns the previous host writes, without
-        // installing or launching either version against a real user profile.
+        // Preserve the existing round-trip check on the current schema.
         try execute("""
-            UPDATE pet SET nickname='月团', paused=0, reduced=1, size=104, mood=85, habit=habit+1 WHERE slot=1;
+            UPDATE pet SET nickname='月团', paused=0, reduced=1, size=104, mood=85, habit=habit+1 WHERE instance_id=(SELECT active_instance_id FROM app_state);
             """)
         for _ in 0..<2 {
             let app = try lifeHost(clock, storage: storage)
             defer { app.stop() }
             let engine = app.engine
-            let state = try require(engine.life, "旧版写回后无法重开")
+            let state = try require(engine.life, "合成资料写回后无法重开")
             try expect(engine.name == "月团" && engine.frame.size == 104 && engine.frame.paused == 0 &&
                        engine.frame.reduced == 1 && state.mood == 85 && state.calm_habit == 5 &&
-                       state.play_habit == 1, "覆盖了旧版改名、偏好或重复吸收习惯")
-            report["upgraded_habits"] = [state.calm_habit, state.play_habit]
+                       state.play_habit == 1, "覆盖了当前改名、偏好或重复吸收习惯")
+            report["restored_habits"] = [state.calm_habit, state.play_habit]
         }
         let version = try scalar("PRAGMA user_version")
-        try expect(version == 2, "旧版重开所需的 user_version 被修改")
+        try expect(version == 3, "重开时意外修改版本")
         report["user_version"] = version
         try execute("PRAGMA ignore_check_constraints=ON; UPDATE pet_life SET energy=101;")
         try rejectOpen()
@@ -101,7 +101,7 @@ extension SelfTest {
     }
 
     private func testOfflineReopen(in temp: URL, report: inout [String: Any]) throws {
-        let file = try legacyFile(in: temp, seed: 4)
+        let file = try seededFile(in: temp, seed: 4)
         let storage = Engine.Storage.file(file)
         let clock = Clock()
         do {
@@ -134,16 +134,14 @@ extension SelfTest {
 
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
         clock.advance(3_600_000)
-        var lock: OpaquePointer?
-        defer { sqlite3_close(lock) }
-        try expect(sqlite3_open(file.path, &lock) == SQLITE_OK &&
-                   sqlite3_exec(lock, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "无法建立唤醒写锁")
+        let writer = TestWriter(file)
+        try expect(writer.lock(), "无法建立唤醒写锁")
         app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
         let blocked = try require(app.engine.life, "写锁唤醒后缺少快照")
         try expect(app.engine.savePending && blocked.flags & PV_LIFE_SAVE_PENDING != 0 &&
                    blocked.flags & (PV_LIFE_REUNION_ACTIVE | PV_LIFE_REUNION_PENDING) == 0,
                    "写锁期间错误播放重逢或未保留重试")
-        try expect(sqlite3_exec(lock, "ROLLBACK", nil, nil, nil) == SQLITE_OK, "无法释放唤醒写锁")
+        try expect(writer.unlock(), "无法释放唤醒写锁")
         app.showInteraction()
         try expect(!app.engine.savePending && app.engine.life?.flags == 0 && app.nextWake == nil, "主动事件没有重试或补播了重逢")
         report["wake_write_retried"] = !app.engine.savePending

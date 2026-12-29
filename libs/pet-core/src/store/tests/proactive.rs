@@ -22,7 +22,7 @@ fn recorded(revision: i64) -> ProactiveRecord {
 
 #[test]
 fn verify_is_read_only_and_only_a_committed_snapshot_survives_reopen() {
-    let file = Fixture::legacy(2);
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     let before = store.load_with_life().unwrap();
     let original = std::fs::read(&file.0).unwrap();
@@ -30,7 +30,7 @@ fn verify_is_read_only_and_only_a_committed_snapshot_survives_reopen() {
     store.check_proactive(0).unwrap();
     assert!(store.db.is_autocommit());
     assert!(std::fs::read(&file.0).unwrap() == original);
-    assert!(store.db.prepare("SELECT * FROM pet_proactive").is_err());
+    assert_eq!(store.load_proactive().unwrap().revision, 0);
 
     assert_eq!(store.save_proactive(&recorded(0)).unwrap(), 1);
     let shown = std::fs::read(&file.0).unwrap();
@@ -46,7 +46,7 @@ fn verify_is_read_only_and_only_a_committed_snapshot_survives_reopen() {
 }
 
 #[test]
-fn adoption_and_legacy_migration_start_off_and_need_an_identity() {
+fn adoption_starts_off_and_always_needs_a_bound_identity() {
     let file = Fixture::new();
     let mut store = file.open().unwrap();
     let mut empty_handle = file.open().unwrap();
@@ -54,39 +54,40 @@ fn adoption_and_legacy_migration_start_off_and_need_an_identity() {
     assert!(store.load_proactive().is_err());
     assert!(store.check_proactive(0).is_err());
     assert!(store.save_proactive(&recorded(0)).is_err());
-    store.adopt_with_life("月兔", Some((T, 480))).unwrap();
+    first(&mut store, Some((T, 480)));
     assert!(empty_handle.load_proactive().is_err());
     assert!(empty_handle.check_proactive(0).is_err());
     assert!(empty_handle.save_proactive(&recorded(0)).is_err());
     assert_eq!(store.load_proactive().unwrap(), off);
-    assert!(store.db.prepare("SELECT * FROM pet_proactive").is_err());
+    assert_eq!(store.load_proactive().unwrap().revision, 0);
     let mut on = ProactiveRecord { options: 1, ..off };
     on.revision = store.save_proactive(&on).unwrap();
     assert_eq!(store.load_proactive().unwrap(), on);
-    for version in [1, 2] {
-        let old = Fixture::legacy(version);
-        let mut current = old.open().unwrap();
-        assert_eq!(current.load_proactive().unwrap(), off);
-        assert_eq!(current.save_proactive(&recorded(0)).unwrap(), 1);
-        let db = old.connect();
-        let shape: (u32, u32, u32, u32, u32) = db
-            .query_one(
-                "SELECT user_version,
-                 (SELECT ncol FROM pragma_table_list('pet')),
-                 (SELECT ncol FROM pragma_table_list('pet_life')),
-                 (SELECT ncol FROM pragma_table_list('pet_proactive') WHERE strict=1),
-                 (SELECT count(*) FROM pet_proactive WHERE pet_id=?1)
-             FROM pragma_user_version",
-                [ID],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .unwrap();
-        assert_eq!(shape, (2, 10, 14, 9, 1));
-        db.execute("DELETE FROM pet_proactive", []).unwrap();
-        assert_eq!(current.load_proactive().unwrap(), off);
-        assert!(current.save_proactive(&recorded(1)).is_err());
-        assert_eq!(current.save_proactive(&off).unwrap(), 1);
-    }
+    let db = file.connect();
+    let shape: (u32, u32, u32, u32, u32) = db
+        .query_one(
+            "SELECT user_version,(SELECT ncol FROM pragma_table_list('pet') WHERE strict=1),
+                (SELECT ncol FROM pragma_table_list('pet_life') WHERE strict=1),
+                (SELECT ncol FROM pragma_table_list('pet_proactive') WHERE strict=1),
+                (SELECT count(*) FROM pet_proactive WHERE instance_id=?1)
+         FROM pragma_user_version",
+            [store.identity().instance_id.unwrap().as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(shape, (3, 14, 14, 9, 1));
+    db.execute("DELETE FROM pet_proactive", []).unwrap();
+    assert!(store.load_proactive().is_err());
+    assert!(store.save_proactive(&recorded(1)).is_err());
+    assert!(store.save_proactive(&off).is_err());
+    assert!(
+        file.open_pack(&stamp())
+            .unwrap()
+            .1
+            .unwrap()
+            .proactive
+            .is_none()
+    );
 }
 
 fn busy<T: std::fmt::Debug>(result: Result<T>) {
@@ -99,7 +100,7 @@ fn busy<T: std::fmt::Debug>(result: Result<T>) {
 #[test]
 fn writer_at_verify_or_after_verify_never_reserves_or_counts_a_display() {
     for mode in ["DELETE", "WAL"] {
-        let file = Fixture::legacy(2);
+        let file = Fixture::adopted();
         let db = file.connect();
         db.pragma_update(None, "journal_mode", mode).unwrap();
         let mut store = file.open().unwrap();
@@ -134,8 +135,8 @@ fn writer_at_verify_or_after_verify_never_reserves_or_counts_a_display() {
 }
 
 #[test]
-fn commit_busy_rolls_back_first_ddl_and_every_field_then_allows_one_retry() {
-    let file = Fixture::legacy(2);
+fn commit_busy_rolls_back_first_revision_and_every_field_then_allows_one_retry() {
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     let db = file.connect();
     let next = recorded(0);
@@ -143,7 +144,12 @@ fn commit_busy_rolls_back_first_ddl_and_every_field_then_allows_one_retry() {
     busy(store.save_proactive(&next));
     assert!(store.db.is_autocommit());
     db.execute_batch("ROLLBACK").unwrap();
-    assert!(db.prepare("SELECT * FROM pet_proactive").is_err());
+    assert_eq!(
+        db.query_one("SELECT revision FROM pet_proactive", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     assert_eq!(store.load_proactive().unwrap(), ProactiveRecord::default());
 
     let before = ProactiveRecord {
@@ -181,7 +187,7 @@ fn commit_busy_rolls_back_first_ddl_and_every_field_then_allows_one_retry() {
 
 #[test]
 fn simultaneous_handles_cannot_steal_each_others_revision_or_reward_baseline() {
-    let file = Fixture::legacy(2);
+    let file = Fixture::adopted();
     let mut first = file.open().unwrap();
     let mut other = file.open().unwrap();
     let (_, life) = first.load_with_life().unwrap().unwrap();
@@ -202,12 +208,14 @@ fn simultaneous_handles_cannot_steal_each_others_revision_or_reward_baseline() {
     first.save_life(76, 8, &reward).unwrap();
     assert!(first.check_proactive(1).is_err());
     assert!(first.save_proactive(&recorded(1)).is_err());
-    assert!(first.rename("星兔"));
-    assert!(first.set_preferences(Preferences {
-        paused: false,
-        reduced: false,
-        size: 96
-    }));
+    first.try_rename("星兔").unwrap();
+    first
+        .try_set_preferences(Preferences {
+            paused: false,
+            reduced: false,
+            size: 96,
+        })
+        .unwrap();
 
     // An independent save must neither lose the reward nor let this stale
     // handle falsely claim it in a later life checkpoint.
@@ -225,11 +233,12 @@ fn simultaneous_handles_cannot_steal_each_others_revision_or_reward_baseline() {
 
 #[test]
 fn two_profiles_with_identical_names_and_revisions_keep_independent_limits() {
-    let one = Fixture::legacy(2);
-    let two = Fixture::legacy(2);
-    two.connect()
-        .execute("UPDATE pet SET pet_id=?1", [OTHER])
-        .unwrap();
+    let one = Fixture::adopted();
+    let two = Fixture::adopted();
+    assert_ne!(
+        one.open().unwrap().identity(),
+        two.open().unwrap().identity()
+    );
     let mut a = one.open().unwrap();
     let mut b = two.open().unwrap();
     let muted = ProactiveRecord {

@@ -1,15 +1,14 @@
-//! Feed real pack bytes and reply calls through the C boundary. Only the
-//! synthetic grids and in-memory profiles are used here.
-use super::{GRID_A, GRID_B};
+//! Real C calls on isolated in-memory sessions. All speech comes from core;
+//! changing a pack may change an optional reply action, never its copy.
+use super::{GRID_A, GRID_B, command, epoch, open_local, preview, step};
 use crate::{
-    Handle, PvFrameEx, api,
-    pack::{Pack, PvPackInfo},
-    pv_adopt, pv_close, pv_event, pv_rename, pv_reply, pv_reply_ex, with_session,
+    Event, Handle, api, life::pv_life_sync, pack::PvPackInfo, pv_adopt, pv_bounds, pv_close,
+    pv_rename, pv_reply_ex, speech::pv_speech_text,
 };
 use serde_json::{Value, json};
-use std::{ffi::CString, ptr};
+use std::ptr;
 
-fn rejects(bytes: &[u8], status: i32) {
+fn rejects(bytes: &[u8]) {
     let mut pack = ptr::null_mut();
     let mut info = PvPackInfo {
         schema: 7,
@@ -26,200 +25,286 @@ fn rejects(bytes: &[u8], status: i32) {
             error.len() as u32,
         )
     };
-    assert_eq!(code, status);
+    assert!(code < 0);
     assert!(pack.is_null());
     assert_eq!(info, PvPackInfo::default());
     assert_ne!(error[0], 0);
 }
 
 #[test]
-fn style_fields_are_closed_enums_and_reject_duplicate_or_misplaced_keys() {
+fn old_and_nested_speech_fields_are_not_a_pack_extension_point() {
     let base: Value = serde_json::from_slice(GRID_A).unwrap();
-    for value in [
-        json!(""),
-        json!("Cloud"),
-        json!("cloud "),
-        json!("cluod"),
-        json!("cloud\u{0}"),
-        json!("../cloud.svg"),
-        json!("PingFang SC"),
-        json!("run()"),
-        json!(true),
-        json!(1),
-        json!(["mist"]),
-        json!({"name":"mist"}),
-        json!(null),
+    for key in [
+        "welcome",
+        "welcomeBubble",
+        "help",
+        "compact",
+        "patLabel",
+        "acceptLabel",
+        "offerHint",
+        "inviteLabel",
+        "choices",
+        "replies",
+        "proactive",
+        "speech",
+        "bubble",
+        "script",
+        "font",
+        "topic",
+        "example",
+        "lineId",
     ] {
-        let status = if value.is_null() { -2 } else { -6 };
-        let mut welcome = base.clone();
-        welcome["welcomeBubble"] = value.clone();
-        rejects(&serde_json::to_vec(&welcome).unwrap(), status);
-        let mut line = base.clone();
-        line["replies"]["greet"][0]["bubble"] = value;
-        rejects(&serde_json::to_vec(&line).unwrap(), status);
-    }
-    let mut invalid = base.clone();
-    invalid["bubble"] = json!("night");
-    rejects(&serde_json::to_vec(&invalid).unwrap(), -6);
-    for key in ["welcomeBubble", "font", "script"] {
-        let mut invalid = base.clone();
-        invalid["replies"]["greet"][0][key] = json!("note");
-        rejects(&serde_json::to_vec(&invalid).unwrap(), -6);
-    }
-    let valid = serde_json::to_string(&base).unwrap();
-    for (key, replacement) in [
-        (
-            r#""welcome":"#,
-            r#""welcomeBubble":"note","welcomeBu\u0062ble":"mist","welcome":"#,
-        ),
-        (r#""text":"#, r#""bubble":"cloud","bubble":"cloud","text":"#),
-        (
-            r#""text":"#,
-            r#""bubble":"ears","bu\u0062ble":"night","text":"#,
-        ),
-    ] {
-        let bytes = valid.replacen(key, replacement, 1);
-        assert_ne!(bytes, valid);
-        rejects(bytes.as_bytes(), -2);
-    }
-}
-
-#[test]
-fn welcome_and_each_category_have_independent_defaults() {
-    let mut v: Value = serde_json::from_slice(GRID_A).unwrap();
-    v.as_object_mut().unwrap().remove("welcome");
-    v.as_object_mut().unwrap().remove("replies");
-    let pack = Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
-    assert_eq!(pack.welcome_bubble as u32, 1);
-    assert_eq!(pack.replies.map(|lines| lines[0].bubble as u32), [1, 2, 5]);
-    let styles = ["cloud", "ears", "night", "note", "burst", "mist"];
-    for (i, style) in styles.into_iter().enumerate() {
-        v["welcomeBubble"] = json!(style);
-        for category in ["greet", "affection", "joke"] {
-            v["replies"][category] = json!([{"text":"same","bubble":style},{"text":"same"}]);
-        }
-        let pack = Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
-        assert_eq!(pack.welcome_bubble as usize, i + 1);
-        for (lines, default) in pack.replies.iter().zip([1, 2, 5]) {
-            assert_eq!(lines[0].bubble as usize, i + 1);
-            assert_eq!(lines[1].bubble as u32, default);
+        for v in [
+            json!("cloud"),
+            json!({"text":"替换"}),
+            json!(true),
+            Value::Null,
+        ] {
+            let mut data = base.clone();
+            data[key] = v.clone();
+            rejects(&serde_json::to_vec(&data).unwrap());
+            let mut data = base.clone();
+            data["actions"][0][key] = v;
+            rejects(&serde_json::to_vec(&data).unwrap());
         }
     }
+    let mut data = base.clone();
+    data["manual"][0]["label"] = json!("替换");
+    rejects(&serde_json::to_vec(&data).unwrap());
+    data = base.clone();
+    data["events"]["chat.greet"] = json!({"reaction":"r","text":"替换"});
+    data["reactions"] = json!({"r":{"clip":"blink"}});
+    rejects(&serde_json::to_vec(&data).unwrap());
+    let duplicate = serde_json::to_string(&base).unwrap().replacen(
+        '{',
+        r#"{"welcome":"甲","welco\u006de":"乙","#,
+        1,
+    );
+    rejects(duplicate.as_bytes());
 }
 
 struct Chat(Handle);
-
-impl Chat {
-    fn open(v: &Value, nickname: &str, welcome: u32) -> Self {
-        let bytes = serde_json::to_vec(v).unwrap();
-        let mut pack = ptr::null_mut();
-        let mut info = PvPackInfo::default();
-        let name = CString::new(nickname).unwrap();
-        unsafe {
-            assert_eq!(
-                api::pv_pack_create(
-                    bytes.as_ptr(),
-                    bytes.len() as u32,
-                    &mut pack,
-                    &mut info,
-                    ptr::null_mut(),
-                    0,
-                ),
-                0
-            );
-            assert_eq!(api::pv_pack_welcome_bubble(pack), welcome);
-            let ctx = api::pv_open_pack(c":memory:".as_ptr(), pack);
-            assert_eq!(api::pv_pack_welcome_bubble(pack), welcome);
-            api::pv_pack_close(pack);
-            assert!(!ctx.is_null());
-            assert_eq!(pv_adopt(ctx, name.as_ptr()), 0);
-            crate::pv_bounds(ctx, 0., 0., 1000., 720.);
-            pv_event(ctx, 13);
-            pv_event(ctx, 11);
-            Self(ctx)
-        }
-    }
-
-    fn step(&self, ms: u32) -> PvFrameEx {
-        with_session(self.0, None, |s| Some(s.step(ms))).unwrap()
-    }
-
-    fn next(&self, category: u32) -> (String, u32, u32) {
-        let mut buf = [0xffu8; 512];
-        let mut bubble = 0;
-        let n = unsafe { pv_reply_ex(self.0, category, buf.as_mut_ptr().cast(), 512, &mut bubble) }
-            as usize;
-        assert!(n > 0 && n < 512);
-        assert_eq!(buf[n], 0);
-        let text = std::str::from_utf8(&buf[..n]).unwrap().to_owned();
-        (text, bubble, self.step(0).physical)
-    }
-}
-
 impl Drop for Chat {
     fn drop(&mut self) {
         unsafe { pv_close(self.0) };
     }
 }
+impl Chat {
+    fn open(bytes: &[u8]) -> Self {
+        let ctx = preview(bytes);
+        unsafe {
+            assert_eq!(pv_life_sync(ctx, 1_704_099_600_000, 0, 0), 0);
+            assert_eq!(pv_adopt(ctx, c"暗号甲".as_ptr()), 0);
+            pv_bounds(ctx, 0., 0., 1000., 720.);
+        }
+        assert_eq!(command(ctx, 13), 0);
+        assert_eq!(command(ctx, 11), 0);
+        Self(ctx)
+    }
+
+    fn text(&self, field: u32, index: u32) -> (String, u32) {
+        let mut buf = [0xffu8; 2048];
+        let mut bubble = 99;
+        let n = unsafe {
+            pv_speech_text(
+                self.0,
+                field,
+                index,
+                buf.as_mut_ptr().cast(),
+                2048,
+                &mut bubble,
+            )
+        } as usize;
+        assert!(n > 0 && n < buf.len());
+        assert_eq!(buf[n], 0);
+        (String::from_utf8(buf[..n].to_vec()).unwrap(), bubble)
+    }
+
+    fn next(&self, category: u32) -> (String, u32) {
+        let mut buf = [0xffu8; 512];
+        let mut bubble = 0;
+        let n = unsafe {
+            pv_reply_ex(
+                self.0,
+                epoch(self.0),
+                category,
+                buf.as_mut_ptr().cast(),
+                512,
+                &mut bubble,
+            )
+        } as usize;
+        assert!(n > 0 && n < buf.len());
+        assert_eq!(buf[n], 0);
+        (String::from_utf8(buf[..n].to_vec()).unwrap(), bubble)
+    }
+}
+
+fn base_only() -> Vec<u8> {
+    let mut grid: Value = serde_json::from_slice(GRID_A).unwrap();
+    grid["actions"] = json!([{"id":"base","frames":[0],"fps":1,"loop":true}]);
+    grid["events"] = json!({"pose.base":"base"});
+    grid.as_object_mut().unwrap().remove("zones");
+    grid.as_object_mut().unwrap().remove("manual");
+    serde_json::to_vec(&grid).unwrap()
+}
 
 #[test]
-fn identical_words_follow_reordered_clips_events_and_gestures_across_sessions() {
-    let mut v: Value = serde_json::from_slice(GRID_B).unwrap();
-    v["welcomeBubble"] = json!("note");
-    v["replies"]["greet"] = json!([
-        {"text":"同一句","bubble":"night","event":"custom.flash"},
-        {"text":"同一句","bubble":"mist","clip":"blink"},
-        {"text":"同一句","bubble":"ears","gesture":"touch.pat"},
-        {"text":"同一句"},
-    ]);
-    v["replies"]["affection"] = json!([{"text":"同一句","bubble":"burst","clip":"blink"}]);
-    let original = Chat::open(&v, "测试", 4);
-    v["welcomeBubble"] = json!("mist");
-    v["replies"]["greet"].as_array_mut().unwrap().rotate_left(1);
-    let rotated = Chat::open(&v, "测试", 6);
-    let expected = [(3, 6), (6, 4), (2, 3), (1, 0)];
-    for i in 0..8 {
-        for (chat, j) in [(&original, i % 4), (&rotated, (i + 1) % 4)] {
-            let (style, tile) = expected[j];
-            assert_eq!(chat.next(0), ("同一句".into(), style, tile));
-            assert_eq!(chat.next(1), ("同一句".into(), 5, 4));
-            assert_eq!(chat.step(400).physical, 0);
+fn guides_include_only_supported_controls_and_do_not_consume_replies() {
+    let local = Chat(open_local());
+    let help = local.text(2, 0);
+    assert_eq!(help.1, 0);
+    for s in [
+        "双击",
+        "拖动",
+        "滑翔",
+        "击掌",
+        "表演",
+        "主动交流",
+        "默认关闭",
+        "看看示例",
+        "互动后",
+        "距上次输入",
+        "不记录、不上传",
+        "系统专注",
+        "保持静音",
+    ] {
+        assert!(help.0.contains(s), "{s}");
+    }
+    let compact = local.text(8, 0);
+    assert!(compact.0.len() < help.0.len());
+    assert_eq!(compact.1, 0);
+    let minimal = Chat::open(&base_only());
+    for field in [2, 8] {
+        let guide = minimal.text(field, 0).0;
+        for s in ["双击", "拖动", "预览"] {
+            assert!(guide.contains(s), "{guide}");
+        }
+        for s in [
+            "摸一摸",
+            "位置",
+            "滑翔",
+            "侧边",
+            "顶边",
+            "击掌",
+            "表演",
+            "设置",
+        ] {
+            assert!(!guide.contains(s), "{guide}");
+        }
+    }
+    assert_eq!(local.text(1, 0), minimal.text(1, 0));
+    assert_eq!(local.text(1, 0).1, 1);
+    for field in 3..=7 {
+        let copy = local.text(field, 0);
+        assert_eq!(copy.1, 0);
+        assert_eq!(copy, minimal.text(field, 0));
+    }
+    for (i, label) in ["打招呼", "撒个娇", "讲笑话"].iter().enumerate() {
+        assert_eq!(local.text(7, i as u32), ((*label).to_owned(), 0));
+    }
+    let idle = step(minimal.0, 0);
+    assert_eq!(minimal.next(0).1, 1);
+    assert_eq!(step(minimal.0, 0), idle);
+}
+
+#[test]
+fn same_words_and_styles_survive_reordered_clips_and_new_names() {
+    let mut changed: Value = serde_json::from_slice(GRID_B).unwrap();
+    changed["displayName"] = json!("暗号乙");
+    changed["defaultName"] = json!("暗号丙");
+    changed["actions"].as_array_mut().unwrap().reverse();
+    changed["manual"][0]["name"] = json!("暗号丁");
+    let a = Chat::open(GRID_A);
+    let b = Chat::open(&serde_json::to_vec(&changed).unwrap());
+    let plain = Chat::open(&base_only());
+    let authored: Value = serde_json::from_str(include_str!("../speech/zh-CN.json")).unwrap();
+    for chat in [&a, &b, &plain] {
+        assert_eq!(
+            chat.text(1, 0),
+            (authored["welcome"].as_str().unwrap().to_owned(), 1)
+        );
+        assert_eq!(
+            unsafe { pv_rename(chat.0, epoch(chat.0), c"暗号戊".as_ptr()) },
+            0
+        );
+    }
+    for turn in 0..8 {
+        for (category, (name, styles)) in [
+            ("greet", [1, 6, 5, 3]),
+            ("affection", [2, 6, 4, 2]),
+            ("joke", [5, 4, 5, 3]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let text = authored["replies"][name][turn % 4]["text"]
+                .as_str()
+                .unwrap();
+            for chat in [&a, &b, &plain] {
+                assert_eq!(
+                    chat.next(category as u32),
+                    (text.to_owned(), styles[turn % 4])
+                );
+            }
+            if category == 0 {
+                assert_eq!(step(a.0, 0).event, Event::ChatGreet.code());
+                assert_eq!(step(b.0, 0).event, Event::ChatGreet.code());
+                assert_eq!((step(a.0, 0).physical, step(b.0, 0).physical), (4, 6));
+            }
+            assert_eq!(step(plain.0, 0).event, Event::Front.code());
+            assert_eq!(step(a.0, 400).event, Event::Front.code());
+            assert_eq!(step(b.0, 400).event, Event::Front.code());
         }
     }
 }
 
 #[test]
-fn maximum_expanded_utf8_line_requires_space_for_nul_and_retries_the_same_action() {
-    let mut v: Value = serde_json::from_slice(GRID_B).unwrap();
-    let prefix = "字".repeat(138) + "!";
-    let name = "🐾".repeat(24);
-    v["replies"]["greet"] = json!([
-        {"text":format!("{prefix}{{name}}"),"bubble":"mist","gesture":"touch.pat"},
-        {"text":"下句","bubble":"ears","clip":"blink"},
-    ]);
-    let chat = Chat::open(&v, &name, 1);
+fn utf8_capacity_epoch_and_field_failures_cannot_advance_a_cursor_or_start_a_motion() {
+    let chat = Chat::open(GRID_B);
+    let control = Chat::open(GRID_B);
+    let expected = control.next(0);
     let mut bytes = [0xa5u8; 513];
     let mut style = 99;
     let buf = bytes.as_mut_ptr().cast();
-    let idle = chat.step(0);
+    let idle = step(chat.0, 0);
+    let e = epoch(chat.0);
+    let length = expected.0.len() as u32;
     unsafe {
-        assert_eq!(pv_reply_ex(chat.0, 0, buf, 511, &mut style), 0);
-        assert_eq!((style, bytes[0], bytes[511]), (99, 0, 0xa5));
-        assert_eq!(chat.step(0), idle);
-        assert_eq!(pv_reply_ex(chat.0, 0, buf, 512, &mut style), 511);
-        assert_eq!(&bytes[..511], format!("{prefix}{name}").as_bytes());
-        assert_eq!((style, bytes[511], bytes[512]), (6, 0, 0xa5));
-        let pat = chat.step(137);
-        assert_ne!(pat.flags & crate::flags::PAT, 0);
-        assert_eq!(pv_reply_ex(chat.0, 0, buf, 512, ptr::null_mut()), 0);
-        assert_eq!(pv_reply_ex(chat.0, 0, buf, 6, &mut style), 0);
-        assert_eq!(pv_reply(chat.0, 0, buf, 6), 0);
-        assert_eq!(style, 6);
-        assert_eq!(chat.step(0), pat);
-        assert_eq!(pv_reply(chat.0, 0, buf, 7), 6);
-        assert_eq!(&bytes[..6], "下句".as_bytes());
-        assert_eq!(chat.step(0).physical, 4);
-        assert_eq!(pv_rename(chat.0, c"新".as_ptr()), 0);
+        assert_eq!(pv_reply_ex(chat.0, e, 0, buf, length, &mut style), 0);
+        assert_eq!((style, bytes[0], bytes[length as usize]), (99, 0, 0xa5));
+        assert_eq!(pv_reply_ex(chat.0, e + 1, 0, buf, 512, &mut style), 0);
+        assert_eq!(pv_reply_ex(chat.0, e, 0, buf, 512, ptr::null_mut()), 0);
+        assert_eq!(pv_reply_ex(chat.0, e, 3, buf, 512, &mut style), 0);
+        for (field, index, cap) in [
+            (1, 0, 1),
+            (1, 1, 512),
+            (7, 3, 512),
+            (0, 0, 512),
+            (9, 0, 512),
+        ] {
+            assert_eq!(
+                pv_speech_text(chat.0, field, index, buf, cap, &mut style),
+                0
+            );
+            assert_eq!(bytes[0], 0);
+        }
+        assert_eq!(pv_speech_text(chat.0, 1, 0, buf, 512, ptr::null_mut()), 0);
+        assert_eq!(
+            pv_speech_text(ptr::null_mut(), 1, 0, buf, 512, &mut style),
+            0
+        );
+        assert_eq!(style, 99);
+        assert_eq!(step(chat.0, 0), idle);
+        assert_eq!(
+            pv_reply_ex(chat.0, e, 0, buf, length + 1, &mut style),
+            length
+        );
+        assert_eq!(&bytes[..length as usize], expected.0.as_bytes());
+        assert_eq!(
+            (style, bytes[length as usize], bytes[length as usize + 1]),
+            (1, 0, 0xa5)
+        );
+        assert_eq!(step(chat.0, 0).event, Event::ChatGreet.code());
     }
-    assert_eq!(chat.next(0), (prefix + "新", 6, 3));
+    assert_eq!(chat.next(0), control.next(0));
 }

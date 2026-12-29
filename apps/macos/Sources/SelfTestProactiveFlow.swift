@@ -47,7 +47,7 @@ extension SelfTest {
 
     func testCadence(in temp: URL, report: inout [String:Any]) throws {
         let f = TalkFixture()
-        let file = try legacyFile(in:temp, seed:12)
+        let file = try seededFile(in:temp, seed:12)
         let app = try talkHost(f, file:file)
         defer { app.stop() }
         try enableTalk(app)
@@ -89,7 +89,7 @@ extension SelfTest {
         f.advance(reopened, Int(before + 3_600_000 - f.clock.unixMS))
         try expect(reopened.proactive.view == nil && reopened.engine.proactive.missed == 2, "重开后绕过三小时")
         report["cooldown_reopened"] = saved.missed == 2 && saved.interval_ms == 10_800_000
-        reopened.trigger(.pat)
+        try touchBody(reopened)
         let contacted = reopened.engine.proactive
         unanswered.append(contacted.missed)
         intervals.append(contacted.interval_ms)

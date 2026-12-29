@@ -38,7 +38,6 @@ final class Sprite {
 @MainActor
 final class Artwork {
     let pack: CharacterPack
-    let menuLabels: [String]
     let portrait: NSImage
     private let atlas: CGImage
     private var sprites: [UInt32: Sprite] = [:]
@@ -49,7 +48,6 @@ final class Artwork {
         let directory = try PackDirectory(directory)
         let pack = try CharacterPack(directory)
         self.pack = pack
-        menuLabels = (0..<pack.info.menu_count).map { pack.text(PV_TEXT_MENU_LABEL, $0) }
         atlas = try pack.image(in: directory, atlas: true)
         let photo = try pack.image(in: directory, atlas: false)
         guard Self.visible(photo) else { throw PetError.pack("portrait.png 缺少可见头像。") }

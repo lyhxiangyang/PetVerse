@@ -9,6 +9,7 @@ struct ForegroundReceiver {
     HWND target = nullptr;
     HWINEVENTHOOK hook = nullptr;
     bool posted = false;
+    Epoch epoch = 0;
 };
 thread_local ForegroundReceiver receiver;
 } // namespace
@@ -16,7 +17,7 @@ thread_local ForegroundReceiver receiver;
 void CALLBACK App::onForeground(HWINEVENTHOOK hook, DWORD event, HWND, LONG, LONG, DWORD, DWORD) {
     if (event != EVENT_SYSTEM_FOREGROUND || !receiver.target || hook != receiver.hook || receiver.posted)
         return;
-    receiver.posted = PostMessageW(receiver.target, foregroundMessage, 0, 0) != FALSE;
+    receiver.posted = PostMessageW(receiver.target, foregroundMessage, receiver.epoch, 0) != FALSE;
 }
 
 void App::foregroundNotifications(bool enable) {
@@ -27,7 +28,7 @@ void App::foregroundNotifications(bool enable) {
         const auto hook = testing_ ? reinterpret_cast<HWINEVENTHOOK>(pet_) :
             SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
                             onForeground, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-        if (hook) receiver = {pet_, hook, false};
+        if (hook) receiver = {pet_, hook, false, epoch_};
     } else if (receiver.target == pet_) {
         const auto hook = receiver.hook;
         receiver = {}; // invalidate queued callbacks before detaching
@@ -43,13 +44,20 @@ void App::displayHint(bool foreground) {
     // An event may precede the final DWM frame. Coalesce one trailing
     // check without requiring animation to be running.
     refreshVisibility();
-    if (!testing_ && !visibility_.sleeping()) SetTimer(pet_, displayTimer, 300, nullptr);
+    if (!testing_ && !visibility_.sleeping()) SetTimer(pet_, timerId(displayTimer), 300, nullptr);
 }
 
 void App::adoptPreview() {
     core_.sync(calendar(), 0);
-    require(core_.namePet(false, L""), "preview adoption");
-    core_.event(Command::Find);
+    require(core_.namePet(epoch_, false, L"") == PV_PACK_OK, "preview adoption");
+    epoch_ = core_.identity().epoch;
+    // Starting while hidden postpones adoption until after the foreground
+    // subscription was created. Retire that binding, including its posted bit.
+    if (pet_ && receiver.target == pet_) {
+        foregroundNotifications(false);
+        foregroundNotifications(true);
+    }
+    core_.event(epoch_, Command::Find);
 }
 
 // Opening the context menu is an explicit interruption even when dismissed
@@ -57,7 +65,7 @@ void App::adoptPreview() {
 void App::interruptReunion() {
     if (!frame_.adopted || visibility_.hidden() ||
         !(core_.life().flags & (PV_LIFE_REUNION_PENDING | PV_LIFE_REUNION_ACTIVE))) return;
-    core_.event(frame_.has(PV_FLAG_STANDING) ? Command::Stand : Command::Sit);
+    core_.event(epoch_, frame_.has(PV_FLAG_STANDING) ? Command::Stand : Command::Sit);
     step();
 }
 
@@ -151,8 +159,8 @@ void App::sync(bool find, Visibility target) {
         timer_ = {};
         windows_ = {};
         if (!testing_) {
-            KillTimer(pet_, tickTimer);
-            KillTimer(pet_, displayTimer);
+            KillTimer(pet_, timerId(tickTimer));
+            KillTimer(pet_, timerId(displayTimer));
         }
     }
     core_.sync(calendar(), target.mask());
@@ -164,12 +172,12 @@ void App::sync(bool find, Visibility target) {
     core_.bounds(screen_);
     const bool enteringPreview = preview_ && !frame_.adopted;
     if (enteringPreview) adoptPreview();
-    else if (frame_.adopted && find) core_.event(Command::Find);
+    else if (frame_.adopted && find) core_.event(epoch_, Command::Find);
     step();
     if (enteringPreview) tray(true);
     if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     panel_.position(screen_, origin_, sprite_.width());
-    if (!frame_.adopted && !panel_.window()) show(View::Adoption);
+    if (!frame_.adopted && !panel_.window()) show(epoch_, View::Adoption);
     else if (before.hidden() && !testing_ && panel_.window())
         ShowWindow(panel_.window(), SW_SHOWNOACTIVATE);
     if (speechEnabled_) {
@@ -184,7 +192,7 @@ void App::saveExit() {
         if (!exitStarted_) {
             withdrawSpeech();
             timer_ = {};
-            if (pet_ && !testing_) KillTimer(pet_, tickTimer);
+            if (pet_ && !testing_) KillTimer(pet_, timerId(tickTimer));
             settleBoundary();
             core_.cancel(gesture_.cancel());
             exitStarted_ = true;

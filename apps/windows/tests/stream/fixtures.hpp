@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../motion.hpp"
+#include "../../src/menu_state.hpp"
 #include <fstream>
 #include <filesystem>
 #include <iostream>
@@ -21,6 +22,18 @@ inline PvLifeSnapshot snapshotOf(void* session) {
     check(!pv_life_snapshot(session, &life) && life.days && life.play_habit + life.calm_habit <= 20 &&
           life.mood <= 100 && life.energy <= 100 && life.mind <= PV_MIND_RESTING, "life snapshot");
     return life;
+}
+
+inline void* openSession(const std::string& path, PvPack* pack, unsigned mode = PV_OPEN_LOCAL) {
+    void* handle = nullptr;
+    check(!pv_open_pack_ex(path.c_str(), pack, mode, &handle) && handle, "open v3 session");
+    return handle;
+}
+
+inline Epoch epochOf(void* session) {
+    PvIdentity identity{};
+    check(!pv_identity(session, &identity) && identity.epoch, "active epoch");
+    return identity.epoch;
 }
 
 // Every run starts from a new private copy. The input remains unchanged.
@@ -60,7 +73,7 @@ struct Pack {
 // The portable checks exercise the actual C++ gesture and Rust timing path.
 // Only the Windows test constructs native menus and decodes the PNGs.
 inline void fixture(const Pack& pack, bool expanded) {
-    check(pack.text(PV_TEXT_ID, 0) == "test.grid" && pack.text(PV_TEXT_WELCOME, 0) == "测试" &&
+    check(pack.text(PV_TEXT_ID, 0).size() == 36 && pack.info.schema == 4 &&
           pack.text(PV_TEXT_DEFAULT_NAME, 0) == "校验", "grid metadata");
     check(pack.info.menu_count == (expanded ? 2U : 1U) && pack.info.cell == 128 &&
           pack.info.baseline == 112 && pack.info.columns == 3 && pack.info.rows == (expanded ? 3U : 2U),
@@ -71,14 +84,14 @@ inline void fixture(const Pack& pack, bool expanded) {
     std::unique_ptr<void, decltype(&pv_close)> session{nullptr, pv_close};
     const auto step = [&](Time delta) {
         PvFrameEx raw{};
-        check(!pv_step_ex(session.get(), delta, &raw), "fixture step");
+        check(!pv_step_v2(session.get(), delta, &raw), "fixture step");
         const Frame f(raw);
         check(f.valid(pack.info), "fixture frame bounds");
         return f;
     };
     const auto sit = [&] {
         if (session) syncLife(session.get(), PV_HOST_EXIT);
-        session.reset(pv_open_pack(":memory:", pack.handle.get()));
+        session.reset(openSession(":memory:", pack.handle.get(), PV_OPEN_PREVIEW));
         syncLife(session.get());
         check(session && !step(0).adopted, "fixture pre-adoption");
         pv_bounds(session.get(), 0, 0, 1000, 720);
@@ -87,12 +100,17 @@ inline void fixture(const Pack& pack, bool expanded) {
         PvProactiveExample example{};
         check(!pv_proactive_state(session.get(), &quiet) && !(quiet.flags & PV_PRO_AVAILABLE) &&
               !quiet.options && !quiet.next_ms &&
-              pv_proactive_preview(session.get(), PV_BUBBLE_NOTE, 0, &example) == PV_PACK_REJECTED &&
-              pv_proactive_set(session.get(), PV_PRO_ON) != PV_PACK_OK, "silent legacy grid");
-        pv_event(session.get(), id(Command::Find));
+              (quiet.flags & PV_PRO_HAS_EXAMPLES) &&
+              !pv_proactive_preview(session.get(), PV_BUBBLE_NOTE, 0, &example) &&
+              example.line_id == 24 && example.kind == PV_PRO_SAY &&
+              pv_proactive_preview(session.get(), 0, 19, &example) == PV_PACK_REJECTED &&
+              pv_proactive_set(session.get(), epochOf(session.get()), PV_PRO_ON) != PV_PACK_OK,
+              "preview capability filter");
+        pv_command(session.get(), epochOf(session.get()), id(Command::Find));
         const auto f = step(0);
         check(snapshotOf(session.get()).mood == f.mood, "grid status");
-        check(f.physical == 0 && f.has(PV_FLAG_IDLE) && !f.has(PV_FLAG_CAN_WALK | PV_FLAG_CAN_RUN) &&
+        check(f.physical == 0 && f.has(PV_FLAG_IDLE) && f.has(PV_FLAG_CAN_SIT) && !showSit(f) &&
+              !f.has(PV_FLAG_CAN_WALK | PV_FLAG_CAN_RUN) &&
               f.has(PV_FLAG_TAPPABLE) && f.has(PV_FLAG_CAN_PERFORM), "idle fallback flags");
         return f;
     };
@@ -112,8 +130,9 @@ inline void fixture(const Pack& pack, bool expanded) {
         check(pack.text(PV_TEXT_MENU_LABEL, i) == (i ? "变色" : "闪烁"), "fixture label");
         for (bool reduced : {false, true}) {
             const auto f = sit();
-            if (reduced) pv_event(session.get(), id(Command::Reduce));
-            check(!pv_perform(session.get(), i) && step(0).mood == f.mood, "menu permission or reward");
+            if (reduced) pv_command(session.get(), epochOf(session.get()), id(Command::Reduce));
+            check(!pv_perform(session.get(), epochOf(session.get()), i) && step(0).mood == f.mood &&
+                  showSit(step(0)), "menu permission, sit or reward");
             verify(i ? "flash" : "blink", i ? flash : blink, reduced ? (i ? 8 : 5) : 0);
         }
     }
@@ -123,8 +142,10 @@ inline void fixture(const Pack& pack, bool expanded) {
             pv_drag(session.get(), left ? 904 : 0, 300);
             const auto held = step(0);
             check(held.has(PV_FLAG_HELD) && held.physical == (expanded ? 7U : 0U) &&
-                  pv_perform(session.get(), 0) == PV_PACK_REJECTED, "fixture hold");
-            pv_release_2d(session.get(), 0, 0);
+                  pv_perform(session.get(), epochOf(session.get()), 0) == PV_PACK_REJECTED, "fixture hold");
+            // Neither grid grants edge.peek. Turn by throwing toward the centre.
+            pv_release_2d(session.get(), left ? -400 : 400, 0);
+            check(step(0).has(PV_FLAG_AIRBORNE), "grid edge acquired an unsupported skill");
             pv_drag(session.get(), 400, 624);
             pv_release_2d(session.get(), 0, 0);
             const auto shown = step(350).displayed();
@@ -132,7 +153,7 @@ inline void fixture(const Pack& pack, bool expanded) {
             const int x = static_cast<int>(u * 96);
             const Point local{left ? 95 - x : x, u == .43 ? 40 : 69};
             const auto probe = [&] {
-                return pv_probe_touch(session.get(), &shown, (local.x + .5) / 96, (local.y + .5) / 96);
+                return pv_probe_touch_v2(session.get(), &shown, (local.x + .5) / 96, (local.y + .5) / 96);
             };
             const auto cancelled = probe();
             pv_cancel_touch(session.get(), cancelled);
@@ -144,22 +165,22 @@ inline void fixture(const Pack& pack, bool expanded) {
             step(501);
             const auto ticket = gesture.flush(501);
             const bool pat = u == .68 || (!expanded && u == .32);
-            check(pv_commit_touch(session.get(), ticket) == (pat ? PV_TOUCH_PAT_EFFECT : PV_PACK_OK) &&
+            check(pv_commit_touch(session.get(), ticket) == PV_EFFECT_NONE &&
                   pv_commit_touch(session.get(), ticket) == PV_PACK_REJECTED, "fixture one-shot touch");
             verify(pat ? "tap" : expanded ? "flash" : "blink", pat ? tap : expanded ? flash : blink);
         }
     }
     const auto mood = sit().mood;
-    pv_event(session.get(), id(Command::Open));
+    pv_command(session.get(), epochOf(session.get()), id(Command::Open));
     char reply[512]{};
-    check(pv_reply(session.get(), 0, reply, sizeof(reply)) > 0 && step(0).mood == mood &&
-          std::string(reply) == (expanded ? "校验扩展" : "校验基础"), "grid reply or reward");
-    verify(expanded ? "flash" : "blink", expanded ? flash : blink);
-    const std::string legacy(reply);
     uint32_t theme = 0;
-    check(pv_pack_welcome_bubble(pack.handle.get()) == PV_BUBBLE_CLOUD &&
-          pv_reply_ex(session.get(), 0, reply, sizeof(reply), &theme) > 0 &&
-          theme == PV_BUBBLE_CLOUD && legacy == reply, "implicit grid bubble or changed reply");
+    check(pv_speech_text(session.get(), PV_SPEECH_WELCOME, 0, reply, sizeof(reply), &theme) &&
+          theme == PV_BUBBLE_CLOUD, "grid welcome");
+    const std::string welcome(reply);
+    check(pv_reply_ex(session.get(), epochOf(session.get()), 0, reply, sizeof(reply), &theme) &&
+          theme == PV_BUBBLE_CLOUD && step(0).mood == mood && welcome != reply,
+          "grid greeting or reward");
+    verify(expanded ? "flash" : "blink", expanded ? flash : blink);
     sit();
     const PvWindow ledge{7, 40, 360, 920, 600};
     pv_windows(session.get(), &ledge, 1);
@@ -167,7 +188,7 @@ inline void fixture(const Pack& pack, bool expanded) {
     pv_release_2d(session.get(), 0, 0);
     const auto perched = step(1500);
     check(perched.y == 276 && pv_support(session.get()) == 7, "fixture baseline");
-    pv_event(session.get(), id(Command::Large));
+    pv_command(session.get(), epochOf(session.get()), id(Command::Large));
     check(step(0).y == 269 && pv_support(session.get()) == 7, "fixture resize");
     const auto home = sit();
     std::set<unsigned> activities;

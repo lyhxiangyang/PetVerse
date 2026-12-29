@@ -1,18 +1,26 @@
 use super::*;
 
 #[test]
+fn same_topic_first_uses_matching_mood_then_generic_copy_regardless_of_order() {
+    for ids in [[24, 23], [23, 24]] {
+        let db = FileDb::new();
+        seeded(&db);
+        let mut h = Host::ready(&db, &selection(&ids), T, 3);
+        assert_eq!(h.show().line_id, 23);
+        h.event(LATER);
+        h.advance(HOUR);
+        assert_eq!(h.show().line_id, 24);
+    }
+}
+
+#[test]
 fn active_must_be_continuous_and_pause_cannot_finish_the_chain() {
-    let fallback = fixture(vec![line(35, "break", "break", true)]);
-    let normal = if pack::bundled().unwrap().proactive.is_empty() {
-        &fallback[..]
-    } else {
-        pack::BUNDLED
-    };
+    let fallback = selection(&[35]);
     for (count, gap, expect) in [(45, 60_000, false), (46, 60_000, true), (46, 75_001, false)] {
         let db = FileDb::new();
         seeded(&db);
-        let bytes = if expect { normal } else { &fallback };
-        let mut h = Host::ready(&db, bytes, T, 3);
+        let rows: &[Line] = if expect { &[] } else { &fallback };
+        let mut h = Host::ready(&db, rows, T, 3);
         for n in 0..count {
             assert_ne!(h.state().flags & SAMPLE, 0);
             let a = h.send(h.input(POLL, 1), 0);
@@ -46,12 +54,12 @@ fn active_must_be_continuous_and_pause_cannot_finish_the_chain() {
 
 #[test]
 fn known_prohibition_or_failure_cannot_be_downgraded_to_a_followup() {
-    let bytes = invitations();
+    let rows = invitations();
     for gate in [0, 1, 2, 3] {
         for idle in 0..=5 {
             let db = FileDb::new();
-            let mut h = Host::ready(&db, &bytes, T, 3);
-            h.action(1);
+            let mut h = Host::ready(&db, &rows, T, 3);
+            h.pat();
             h.advance(30_000);
             let v = h.send(
                 Input {
@@ -78,9 +86,9 @@ fn known_prohibition_or_failure_cannot_be_downgraded_to_a_followup() {
     }
     for ms in [29_999, 30_000, 600_000, 600_001] {
         let db = FileDb::new();
-        let mut h = Host::ready(&db, &bytes, T, 1);
+        let mut h = Host::ready(&db, &rows, T, 1);
         assert_eq!(h.state().next_ms, 0);
-        h.action(1);
+        h.pat();
         h.advance(ms);
         assert_eq!(h.state().flags & SAMPLE, 0);
         let v = h.event(POLL);
@@ -95,7 +103,7 @@ fn unavailable_idle_source_sleeps_until_contact_and_verify_rechecks_source() {
     assert_eq!(h.send(h.input(POLL, 4), 0).next_ms, 0);
     h.advance(600_000);
     assert_eq!(h.state().flags & SAMPLE, 0);
-    h.action(1);
+    h.pat();
     h.advance(30_000);
     assert_ne!(h.send(h.input(POLL, 4), 0).flags & FOLLOWUP, 0);
     assert_eq!(h.send(h.input(VERIFY, 2), 0).token, 0);
@@ -106,10 +114,7 @@ fn unavailable_idle_source_sleeps_until_contact_and_verify_rechecks_source() {
 
 #[test]
 fn local_hours_and_first_authorization_are_inclusive_only_at_the_correct_end() {
-    let bytes = fixture(vec![
-        line(3, "daily", "settled", false),
-        line(13, "night", "night", false),
-    ]);
+    let rows = selection(&[3, 13]);
     for (hour, delta, options, id) in [
         (8, -1, 7, 0),
         (8, 0, 3, 3),
@@ -121,8 +126,8 @@ fn local_hours_and_first_authorization_are_inclusive_only_at_the_correct_end() {
     ] {
         let db = FileDb::new();
         let start = T + i64::from(hour - 9) * i64::from(HOUR) + delta - i64::from(GRACE);
-        let mut h = Host::open(&db, &bytes, start);
-        assert_eq!(pv_proactive_set(h.ctx, options), 0);
+        let mut h = Host::open(&db, &rows, start);
+        assert_eq!(h.set(options), 0);
         h.advance(GRACE - 1);
         assert_eq!(h.event(POLL).token, 0);
         h.advance(1);
@@ -169,35 +174,29 @@ fn clock_rollback_and_failed_clock_updates_drop_all_prepared_state() {
 #[test]
 fn twenty_four_hour_id_limit_topic_order_and_strict_stage_boundaries() {
     let db = FileDb::new();
-    let bytes = fixture(vec![line(64, "daily", "settled", false)]);
-    let mut h = Host::ready(&db, &bytes, T, 3);
+    let mut rows = selection(&[3]);
+    rows[0].id = 64;
+    let mut h = Host::ready(&db, &rows, T, 3);
     assert_eq!(h.show().line_id, 64);
     h.event(CANCEL);
     h.advance(24 * HOUR - 1);
     assert_eq!(h.event(POLL).token, 0);
     h.advance(60_000);
     assert_eq!(h.show().line_id, 64);
-    for min_day in [91, 366] {
+    for (min_day, id) in [(91, 25), (366, 27)] {
         let db = FileDb::new();
         seeded(&db);
-        let mut row = line(25, "surprise", "settled", true);
-        row["minDay"] = json!(min_day);
-        let bytes = fixture(vec![row]);
-        let mut h = Host::ready(&db, &bytes, T + i64::from(min_day - 2) * 86_400_000, 3);
+        let rows = selection(&[id]);
+        let mut h = Host::ready(&db, &rows, T + i64::from(min_day - 2) * 86_400_000, 3);
         assert_eq!(h.life().days, min_day - 1);
         assert_eq!(h.event(POLL).token, 0);
         h.advance(24 * HOUR);
         assert_eq!(h.life().days, min_day);
-        assert_eq!(h.show().line_id, 25);
+        assert_eq!(h.show().line_id, id);
     }
     let db = FileDb::new();
-    let bytes = fixture(vec![
-        line(1, "daily", "settled", false),
-        line(2, "daily", "settled", false),
-        line(7, "affection", "settled", true),
-        line(8, "affection", "settled", true),
-    ]);
-    let mut h = Host::ready(&db, &bytes, T, 3);
+    let rows = selection(&[3, 4, 7, 8]);
+    let mut h = Host::ready(&db, &rows, T, 3);
     let first = h.show();
     h.event(CANCEL);
     h.advance(HOUR);
@@ -212,13 +211,9 @@ fn twenty_four_hour_id_limit_topic_order_and_strict_stage_boundaries() {
 
 #[test]
 fn a_real_second_timeout_requires_three_hours_even_after_restart() {
-    let bytes = fixture(vec![
-        line(7, "affection", "settled", true),
-        line(8, "affection", "settled", true),
-        line(9, "affection", "settled", true),
-    ]);
+    let rows = selection(&[7, 8, 11]);
     let db = FileDb::new();
-    let mut h = Host::ready(&db, &bytes, T, 3);
+    let mut h = Host::ready(&db, &rows, T, 3);
     h.show();
     h.advance(15000);
     assert_eq!(h.event(EXPIRE).missed, 1);
@@ -228,7 +223,7 @@ fn a_real_second_timeout_requires_three_hours_even_after_restart() {
     assert_eq!(h.event(EXPIRE).missed, 2);
     let at = h.at;
     drop(h);
-    let mut h = Host::open(&db, &bytes, at);
+    let mut h = Host::open(&db, &rows, at);
     h.advance(3 * HOUR - 15001);
     assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (1, 0));
     assert_eq!(h.event(POLL).token, 0);
@@ -258,15 +253,12 @@ fn a_forward_wall_jump_and_brief_hide_do_not_shorten_the_awake_limit() {
 fn late_evening_quota_survives_close_and_offset_changes() {
     let db = FileDb::new();
     seeded(&db);
-    let bytes = fixture(vec![
-        line(13, "night", "night", false),
-        line(14, "night", "night", false),
-    ]);
+    let rows = selection(&[13, 14]);
     let at = T + 12 * i64::from(HOUR);
-    let h = Host::ready(&db, &bytes, at, 7);
+    let h = Host::ready(&db, &rows, at, 7);
     let shown = h.show();
     drop(h);
-    let mut h = Host::ready(&db, &bytes, at + i64::from(HOUR), 7);
+    let mut h = Host::ready(&db, &rows, at + i64::from(HOUR), 7);
     assert_eq!(h.event(POLL).phase, 0);
     assert_eq!(unsafe { life::pv_life_sync(h.ctx, h.at, -60, 0) }, 0);
     assert_eq!(h.event(POLL).phase, 0);
@@ -279,21 +271,21 @@ fn late_evening_quota_survives_close_and_offset_changes() {
 #[test]
 fn muting_and_revoking_discard_an_active_run_and_never_regrant_idle() {
     let db = FileDb::new();
-    let bytes = fixture(vec![line(35, "break", "break", true)]);
-    let mut h = Host::ready(&db, &bytes, T, 3);
+    let rows = selection(&[35]);
+    let mut h = Host::ready(&db, &rows, T, 3);
     for _ in 0..46 {
         h.send(h.input(POLL, 1), 0);
         h.advance(60_000);
     }
-    assert_eq!(pv_proactive_set(h.ctx, 11), 0);
+    assert_eq!(h.set(11), 0);
     assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (0, 0));
-    assert_eq!(pv_proactive_set(h.ctx, 3), 0);
+    assert_eq!(h.set(3), 0);
     h.advance(GRACE - 1);
     assert_eq!(h.state().flags & SAMPLE, 0);
     h.advance(1);
     assert_eq!(h.event(POLL).token, 0);
-    assert_eq!(pv_proactive_set(h.ctx, 0), 0);
-    assert_eq!(pv_proactive_set(h.ctx, 1), 0);
+    assert_eq!(h.set(0), 0);
+    assert_eq!(h.set(1), 0);
     h.advance(GRACE);
     assert_eq!(
         (

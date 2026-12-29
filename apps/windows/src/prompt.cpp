@@ -83,11 +83,13 @@ void Prompt::configure() {
     }
     shape(window_, layout_, theme);
     background_.resize(width, height);
-    art::vectors(background_, scale, false, [&](g::Graphics& canvas) {
-        canvas.TranslateTransform(0, static_cast<float>(layout_.top()));
-        art::bubble(canvas, theme, scale, place.below, place.tailX,
-                    {static_cast<float>(layout_.width) / bubbleWidth,
-                     static_cast<float>(layout_.height() - layout_.tail) / bubbleCard});
+    owner_->assets_.balloons.draw(background_, {theme, scale.dpi, width, height, place.below, place.tailX, false}, [&] {
+        art::vectors(background_, scale, false, [&](g::Graphics& canvas) {
+            canvas.TranslateTransform(0, static_cast<float>(layout_.top()));
+            art::bubble(canvas, theme, scale, place.below, place.tailX,
+                        {static_cast<float>(layout_.width) / bubbleWidth,
+                         static_cast<float>(layout_.height() - layout_.tail) / bubbleCard});
+        });
     });
     const int shift = !layout_.preview ? 0 : layout_.asking ? 18 : 38;
     const auto body = layout_.body;
@@ -116,6 +118,7 @@ bool Prompt::prepare(PvProactiveExample entry, Ticket token, PromptLayout layout
     failed_ = presented_ = false;
     inside_ = false;
     clearChildren();
+    epoch_ = owner_->epoch_;
     ticket_ = token;
     entry_ = entry;
     layout_ = layout;
@@ -135,12 +138,21 @@ bool Prompt::paint(HWND window, HDC dc) {
         return true;
     }
     const auto action = static_cast<Action>(GetDlgCtrlID(window));
-    const auto& item = control(action);
+    auto& item = control(action);
     const auto rect = item.rect;
     if (action == Action::Body) {
         if (!copyPixels(dc, 0, 0, background_, rect)) return false;
     } else {
-        Surface button(rect.width(), rect.height());
+        // This child lives only for one prepared message. Reuse its validated
+        // neutral bitmap for the first paint and subsequent exposures.
+        const bool neutral = pressed_ != window && hovered_ != window && focused_ != window;
+        if (neutral && item.resting) {
+            if (!copyPixels(dc, 0, 0, *item.resting, {0, 0, rect.width(), rect.height()})) return false;
+            painted_ |= 1u << static_cast<unsigned>(action);
+            return true;
+        }
+        auto surface = std::make_unique<Surface>(rect.width(), rect.height());
+        auto& button = *surface;
         if (!copyPixels(button.dc(), 0, 0, background_, rect)) return false;
         const auto scale = layout_.scale;
         const float w = static_cast<float>(scale.points(rect.width()));
@@ -168,6 +180,7 @@ bool Prompt::paint(HWND window, HDC dc) {
                            art::rgb(color), FW_BOLD, DT_CENTER, 13)) return false;
         }
         if (!copyPixels(dc, 0, 0, button, {0, 0, button.width(), button.height()})) return false;
+        if (neutral) item.resting = std::move(surface);
     }
     painted_ |= 1u << static_cast<unsigned>(action);
     return true;

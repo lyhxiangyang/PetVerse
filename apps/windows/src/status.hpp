@@ -5,6 +5,16 @@
 
 namespace pv {
 
+inline const wchar_t* nameError(int status) {
+    switch (status) {
+    case PV_PACK_OK: return nullptr;
+    case PV_PACK_INVALID_ARG: return L"请输入 1 到 24 个有效字符，再试一次";
+    case PV_STORE_BUSY: return L"档案正忙，未保存，请稍后重试";
+    case PV_STALE_EPOCH: return L"档案已更改，未保存，请重启应用";
+    default: return L"暂时无法保存，请稍后再试";
+    }
+}
+
 inline std::wstring statusLine(const PvLifeSnapshot& life) {
     if (!life.days) return {};
     const auto trait = life.activity >= 65 ? L"爱热闹" : life.curiosity >= 60 ? L"爱观察" :

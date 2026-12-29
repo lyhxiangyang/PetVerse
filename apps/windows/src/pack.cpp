@@ -144,6 +144,17 @@ void loadFile(const char* name, Load load) {
 
 } // namespace
 
+void Core::configure(const fs::path& file) {
+    const auto manifest = readBytes(file, PV_PACK_MAX_JSON);
+    char error[PV_PACK_ERROR_CAPACITY]{};
+    require(!pack_, "pack already loaded");
+    if (create_(manifest.data(), static_cast<uint32_t>(manifest.size()), &pack_, &info_,
+                error, sizeof(error)) != PV_PACK_OK)
+        throw std::runtime_error(error);
+    require(pack_ && info_.schema == PV_PACK_SCHEMA && info_.menu_count <= PV_PACK_MAX_MENU,
+            "invalid pack result");
+}
+
 Assets::Assets(Core& core, const fs::path& folder) {
     std::error_code ec;
     auto root = fs::absolute(folder, ec).lexically_normal();
@@ -154,7 +165,7 @@ Assets::Assets(Core& core, const fs::path& folder) {
             GetDriveTypeW(root.root_path().c_str()) != DRIVE_REMOTE, "local pack directory required");
     const auto directory = openLocal(root, true);
     loadFile("manifest.json", [&] {
-        core.configure(readBytes(root / L"manifest.json", PV_PACK_MAX_JSON));
+        core.configure(root / L"manifest.json");
     });
     const auto& info = core.info();
     loadFile("atlas.png", [&] {
@@ -184,9 +195,6 @@ Assets::Assets(Core& core, const fs::path& folder) {
 
     displayName = core.text(PV_TEXT_DISPLAY_NAME);
     defaultName = core.text(PV_TEXT_DEFAULT_NAME);
-    welcome = core.text(PV_TEXT_WELCOME);
-    welcomeBubble = core.welcomeBubble();
-    help = core.text(PV_TEXT_HELP);
     g::Bitmap badge(48, 48, PixelFormat32bppPARGB);
     {
         g::Graphics graphics(&badge);
@@ -197,4 +205,14 @@ Assets::Assets(Core& core, const fs::path& folder) {
     badge.GetHICON(&icon);
 }
 
+void Assets::loadSpeech(const Core& core) {
+    const auto greeting = core.speech(PV_SPEECH_WELCOME);
+    welcome = greeting.text;
+    welcomeBubble = greeting.bubble;
+    help = core.speech(PV_SPEECH_HELP).text;
+    canPat = core.supports(PV_EVT_TOUCH_PAT);
+    compact = core.speech(PV_SPEECH_COMPACT_HELP).text;
+    for (unsigned i = 0; i < choices.size(); ++i)
+        choices[i] = core.speech(PV_SPEECH_CHAT_LABEL, i).text;
+}
 } // namespace pv

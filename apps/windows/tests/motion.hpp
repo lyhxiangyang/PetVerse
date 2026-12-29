@@ -139,20 +139,21 @@ inline void writeReport(std::ostream& out, unsigned checked, const std::set<unsi
     values(glides.quarter);
 }
 
-template<class Input, class Delay, class Step>
-Time checkPointerStubs(Input input, Delay delay, Step step) {
-    Time maximum = delay();
-    const auto start = step(0);
+// ABI 2 has no global pointer channel. With no body entry, no additional
+// deadline may be introduced beyond the real animation/support schedule.
+template<class Driver>
+Time localInputOnly(Driver& driver) {
+    const auto start = driver.frame();
+    Time maximum = 0;
     for (int i = 0; i < 24; ++i) {
-        const auto dx = i % 2 ? 150 : -75;
-        input(start.x + dx, start.y + (i % 3) * 15, 1);
-        maximum = std::max(maximum, delay());
-        const auto f = step(16);
+        driver.tick(16);
+        const auto f = driver.frame();
         check(f.x == start.x && f.y == start.y && f.clip == start.clip &&
-              !f.has(PV_FLAG_HOVER_PENDING | PV_FLAG_HOVER_GREETING), "legacy pointer changed pose");
+              !f.has(PV_FLAG_HOVER_PENDING | PV_FLAG_HOVER_GREETING), "unsolicited hover");
+        if (!driver.support() && driver.delay() != f.next_ms)
+            maximum = std::max(maximum, driver.delay());
     }
-    input(0, 0, 0);
-    check(!maximum, "legacy pointer deadline");
+    check(!maximum, "unexpected pointer deadline");
     return maximum;
 }
 } // namespace pv::test

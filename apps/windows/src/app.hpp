@@ -1,6 +1,7 @@
 #pragma once
 
 #include "prompt.hpp"
+#include "menu_state.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -57,6 +58,16 @@ class App {
     HPOWERNOTIFY displayNotification_ = nullptr;
     bool sessionNotification_ = false;
     bool shellNotification_ = false;
+    Epoch epoch_ = 0, menuEpoch_ = 0;
+    MenuTouch menuTouch_;
+    PreferenceNotices preferenceNotices_;
+    std::vector<PvInstanceRow> roster_;
+    bool changing_ = false;
+    UINT_PTR timerBase_ = 0;
+    UINT_PTR timerId(UINT_PTR kind) const { return timerBase_ + kind; }
+    bool current(Epoch epoch) const { return !changing_ && epoch == epoch_; }
+    bool changeCompanion(Epoch epoch, const char* target, const std::wstring& name = {});
+    void resetCompanion();
     Frame frame_{};
     Point origin_{};
     Point lastHit_{};
@@ -84,8 +95,11 @@ class App {
     bool handActive_ = false;
     bool tracking_ = false;
     bool releasing_ = false;
-    bool feedback_ = false;
+    int feedback_ = PV_EFFECT_NONE;
     bool tray_ = false;
+    // NOTIFYICON_VERSION_4 returns the 16-bit icon ID in HIWORD(lParam).
+    // Re-register on binding changes and drain old callbacks before reuse.
+    UINT trayId() const { return static_cast<UINT>((epoch_ % 65535) + 1); }
     bool syncing_ = false;
     bool exitSaved_ = false;
     bool exitStarted_ = false;
@@ -120,7 +134,7 @@ class App {
     void schedule();
     void serviceTimer();
     void speechMenu(HMENU settings) const;
-    void changeSpeech(Command command);
+    void changeSpeech(Epoch epoch, Command command);
     void showExample(bool next);
     bool canPresent() const;
     unsigned notificationGate();
@@ -129,13 +143,13 @@ class App {
     void updateSpeech(bool refreshGate = false);
     void withdrawSpeech();
     void serviceSpeech(bool due, bool recheck);
-    void promptAction(Ticket token, PromptAction action, std::optional<Point> released = {});
+    void promptAction(Epoch epoch, Ticket token, PromptAction action, std::optional<Point> released = {});
     bool decision(PvProactiveState& state, unsigned op);
     void deliver(PvProactiveState state);
     Time settleIdle();
     void feedback();
     void stopFeedback();
-    void startFeedback();
+    void startFeedback(int effect);
     bool touch(Ticket ticket);
     bool resolveClick();
     bool trackLeave();
@@ -149,13 +163,13 @@ class App {
     void move(Point point);
     void release(Point point);
     void cancel();
-    void show(View view);
+    void show(Epoch epoch, View view);
     void dismiss();
-    void command(Command code);
-    bool dispatch(unsigned choice);
+    void command(Epoch epoch, Command code);
+    bool dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact = {});
     HMENU menu() const;
     void beginMenu();
-    bool endMenu(unsigned choice);
+    bool endMenu(Epoch epoch, unsigned choice);
     void popup(Point point, bool fromTray);
     void tray(bool enable);
     void quit();

@@ -75,7 +75,8 @@ final class Feedback: NSObject {
         self.timer = timer
     }
 
-    @objc private func advance() {
+    @objc private func advance(_ source: Timer) {
+        guard timer === source else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         let fraction = elapsed / (view.reduced ? 0.22 : 0.58)
         if fraction >= 1 { stop() } else { view.progress = fraction }

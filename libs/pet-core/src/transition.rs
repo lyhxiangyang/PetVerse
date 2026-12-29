@@ -106,7 +106,7 @@ impl Pack {
         Steps {
             tick: if event == Event::Run { 16 } else { 21 },
             path: &self.path,
-            clip: &self.clips[self.key(event)],
+            clip: &self.clips[self.binding(event).expect("authorized trip").clip],
         }
     }
 }
@@ -117,7 +117,7 @@ impl Gait {
     }
 }
 impl Steps<'_> {
-    fn turn_ms(self) -> u64 {
+    pub fn turn_ms(self) -> u64 {
         self.tick * self.path.turn.len() as u64
     }
 

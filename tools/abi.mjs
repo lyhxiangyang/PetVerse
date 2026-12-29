@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const source = 'libs/contracts/abi_test.c';
@@ -14,6 +14,19 @@ function run(cmd, args, env = process.env) {
   execFileSync(cmd, args, { env, stdio: 'inherit' });
 }
 
+// Allocate a fresh synthetic profile per language. A failed assertion must
+// never leave a test database for the next executable to pick up.
+function exercise(env) {
+  // Keep argv ASCII even under a non-ASCII Windows user or checkout path.
+  mkdirSync('target', { recursive: true });
+  const scratch = mkdtempSync(join('target', 'abi-profiles-'));
+  try {
+    run(exe, [join(scratch, 'synthetic.sqlite3')], env);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 if (windows) {
   // Run from the Visual Studio x64 developer environment. Use the import
   // library of the DLL (pet_core.lib is the separate static library).
@@ -21,18 +34,18 @@ if (windows) {
   if (!existsSync(lib)) throw new Error(`缺少 MSVC 导入库 ${lib}`);
   run('cl.exe', ['/nologo', '/W4', '/WX', '/std:c11', '/utf-8', '/TC', source,
     `/Fe${exe}`, `/Fo${dir}\\abi-test.obj`, '/link', lib]);
-  run(exe, [], { ...process.env, PATH: `${release};${process.env.PATH}` });
+  exercise({ ...process.env, PATH: `${release};${process.env.PATH}` });
   run('cl.exe', ['/nologo', '/W4', '/WX', '/std:c++17', '/utf-8', '/TP', source,
     `/Fe${exe}`, `/Fo${dir}\\abi-test.obj`, '/link', lib]);
-  run(exe, [], { ...process.env, PATH: `${release};${process.env.PATH}` });
+  exercise({ ...process.env, PATH: `${release};${process.env.PATH}` });
 } else {
   const flags = process.platform === 'darwin'
     ? ['-mmacosx-version-min=14.0', '-Wl,-fatal_warnings', '-liconv']
     : ['-lpthread', '-ldl', '-lm'];
   run('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', source,
     join(release, 'libpet_core.a'), ...flags, '-o', exe]);
-  run(exe, []);
+  exercise();
   run('c++', ['-std=c++17', '-x', 'c++', '-Wall', '-Wextra', '-Werror', source,
     '-x', 'none', join(release, 'libpet_core.a'), ...flags, '-o', exe]);
-  run(exe, []);
+  exercise();
 }

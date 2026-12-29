@@ -6,6 +6,34 @@
 #include <set>
 
 namespace pv::test {
+
+// Export the complete native region once. Per-pixel calls into GDI can
+// dominate a compatibility-layer replay with hundreds of full-size DIBs.
+inline std::vector<BYTE> coverage(HRGN region, int width, int height) {
+    const DWORD bytes = GetRegionData(region, 0, nullptr);
+    require(bytes >= sizeof(RGNDATAHEADER), "window region data");
+    std::vector<BYTE> storage(bytes);
+    auto data = reinterpret_cast<RGNDATA*>(storage.data());
+    require(GetRegionData(region, bytes, data) == bytes && data->rdh.iType == RDH_RECTANGLES &&
+            data->rdh.dwSize == sizeof(RGNDATAHEADER) && data->rdh.nCount &&
+            data->rdh.nCount <= (bytes - data->rdh.dwSize) / sizeof(RECT), "window region rectangles");
+    std::vector<BYTE> mask(static_cast<size_t>(width) * height);
+    const auto spans = reinterpret_cast<const RECT*>(data->Buffer);
+    for (DWORD i = 0; i < data->rdh.nCount; ++i) {
+        const auto& r = spans[i];
+        const int left = std::clamp<int>(r.left, 0, width), right = std::clamp<int>(r.right, 0, width);
+        for (int y = std::max(0L, r.top); y < std::min<int>(height, r.bottom); ++y) {
+            auto line = mask.data() + y * width;
+            std::fill(line + left, line + right, BYTE{255});
+        }
+    }
+    // Check the exported shape independently against GDI.
+    for (int y = 0; y < height; y += 29)
+        for (int x = 0; x < width; x += 29)
+            require(!!mask[y * width + x] == !!PtInRegion(region, x, y), "region mismatch");
+    return mask;
+}
+
 struct Dialogue {
     static constexpr std::array<const wchar_t*, 6> names{
         L"cloud", L"ears", L"night", L"note", L"burst", L"mist"};

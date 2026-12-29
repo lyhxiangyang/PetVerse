@@ -2,13 +2,7 @@ import AppKit
 
 /// The only editable control in this version is the local nickname field.
 final class ProfileCard: NSView, NSTextFieldDelegate {
-    enum Mode { case adopt, rename, help }
-    static let gestures = [
-        ("hand.point.up.left", "单击触摸", "看到小手时，轻点一下试试。"),
-        ("bubble.left.and.bubble.right", "双击互动", "看看相伴天数、性格和近况，聊两句。"),
-        ("arrow.up.and.down.and.arrow.left.and.right", "按住拖动", "斜上甩出会滑翔，碰到墙会抓稳爬下。"),
-        ("ellipsis.circle", "右键菜单", "暂停、调整大小或切换动效。")
-    ]
+    enum Mode { case adopt, adoptAgain, rename, help }
     let mode: Mode
     let nameField = NSTextField()
     var guide: NSScrollView?
@@ -16,6 +10,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     let dismissButton: PetButton
     var onSave: ((String) -> Bool)?
     var onClose: (() -> Void)?
+    var saveProblem: String?
     let portrait: NSImage
     let fieldFrame: CGRect
     let heroBottom: CGFloat
@@ -25,11 +20,12 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     private var introduction = ""
     private var saving = false
     private var editing = false { didSet { needsDisplay = true } }
-    private var captionColor: NSColor { mode == .adopt ? NSColor(hex: 0x695067) : NSColor(hex: 0x72503C) }
+    private var captionColor: NSColor { mode != .rename ? NSColor(hex: 0x695067) : NSColor(hex: 0x72503C) }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    init(mode: Mode, name: String, art: Artwork, compact: Bool = false, availableWidth: CGFloat = 636) {
+    init(mode: Mode, name: String, art: Artwork, speech: FrameworkSpeech, preview: Bool = false, simulated: Bool = false,
+         compact: Bool = false, availableWidth: CGFloat = 636) {
         self.mode = mode
         self.compact = compact
         portrait = art.portrait
@@ -43,9 +39,9 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         let closeRect: CGRect
         let skin: BubbleStyle
         switch mode {
-        case .adopt:
-            height = hero + 294
-            action = "领养" + art.pack.text(PV_TEXT_DISPLAY_NAME)
+        case .adopt, .adoptAgain:
+            height = hero + (mode == .adoptAgain ? 256 : 294)
+            action = mode == .adopt ? "领养伙伴" : "确认再领养"
             actionRect = CGRect(x: 36, y: hero + 145, width: width - 72, height: 49)
             closeRect = CGRect(x: width - 54, y: 69, width: 28, height: 28)
             fieldFrame = CGRect(x: 36, y: hero + 86, width: width - 72, height: 44)
@@ -72,32 +68,41 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         dismissButton.skin = skin
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: height))
         switch mode {
-        case .adopt, .rename:
-            let adopting = mode == .adopt
+        case .adopt, .adoptAgain, .rename:
+            let adopting = mode != .rename
             let title: NSTextField
             if adopting {
-                let brand = text("PetVerse", frame: CGRect(x: 0, y: 24, width: width, height: 21),
+                let brand = text(simulated ? "模拟领养" : "PetVerse", frame: CGRect(x: 0, y: 24, width: width, height: 21),
                                  size: 14, weight: .bold, color: NSColor(hex: 0xFFE8AE))
                 brand.font = Ink.roundedFont(15, .bold)
-                let greeting = "你好呀，我是" + nickname
+                let greeting = mode == .adoptAgain ? "再领养一位伙伴" : art.pack.text(PV_TEXT_DISPLAY_NAME)
                 title = text(greeting, frame: CGRect(x: 24, y: hero + 9, width: width - 48, height: 36),
                              size: 24, weight: .bold, color: NSColor(hex: 0x422D5D))
                 title.font = BubbleStyle.cloud.font(for: greeting, size: 25)
-                introduction = "借我一小块桌面，陪你一起看月亮吧。"
-                for (i, info) in Self.gestures.enumerated() {
-                    text(info.1, frame: CGRect(x: gestureCenter(i)-34, y: hero + 243, width: 68, height: 21),
-                         size: 13, weight: .medium, color: captionColor)
+                if mode == .adoptAgain {
+                    introduction = "原伙伴保留，可从「我的伙伴」切回。"
+                    text("新伙伴的主动交流默认关闭", frame: CGRect(x: 18, y: hero+208, width: width-36, height: 24),
+                         size: 15, color: captionColor)
+                } else {
+                    introduction = speech.welcome.text
+                    let notes = NSTextField(wrappingLabelWithString: speech.compact)
+                    notes.frame = CGRect(x: 32, y: hero + 204, width: width - 64, height: 68)
+                    notes.alignment = .center
+                    notes.font = .systemFont(ofSize: 13)
+                    notes.textColor = captionColor
+                    notes.preferredMaxLayoutWidth = notes.frame.width
+                    addSubview(notes)
                 }
             } else {
                 let left: CGFloat = width < 360 ? 110 : 144
-                title = text("给我取个新名字", frame: CGRect(x: left, y: 60, width: width-left-30, height: 36),
+                title = text("修改昵称", frame: CGRect(x: left, y: 60, width: width-left-30, height: 36),
                              size: 22, weight: .semibold, color: NSColor(hex: 0x225D58), alignment: .left)
                 title.font = BubbleStyle.note.font(for: title.stringValue, size: width < 360 ? 20 : 25)
-                introduction = "换个叫法，我还是你熟悉的伙伴。"
+                introduction = preview ? "预览昵称仅本次有效。" : "昵称最多 24 个字符，仅保存在本机。"
             }
             title.toolTip = title.stringValue
             let subtitleRect = CGRect(x: 14, y: adopting ? hero + 49 : 165, width: width - 28, height: 23)
-            subtitle = text(introduction, frame: subtitleRect, size: 14, color: captionColor)
+            subtitle = text(introduction, frame: subtitleRect, size: mode == .adoptAgain ? 15 : 14, color: captionColor)
             text("昵称", frame: CGRect(x: fieldFrame.minX+13, y: fieldFrame.minY+12, width: 38, height: 21),
                  size: 14, weight: .medium, color: captionColor, alignment: .left)
             nameField.frame = CGRect(x: fieldFrame.minX+74, y: fieldFrame.minY+11, width: fieldFrame.width-88, height: 24)
@@ -118,7 +123,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
             nameField.action = #selector(submit)
             addSubview(nameField)
         case .help:
-            makeGuide(art.pack.text(PV_TEXT_HELP))
+            makeGuide(speech)
         }
         confirm.actionHandler = { [weak self] in self?.submit() }
         confirm.keyEquivalent = "\r"
@@ -134,13 +139,13 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         switch mode {
-        case .adopt: drawTheatre()
+        case .adopt, .adoptAgain: drawTheatre()
         case .rename: drawTag()
         case .help: drawGuide(); return
         }
-        let accent = NSColor(hex: mode == .adopt ? 0x694082 : 0x33756B)
-        let border = NSColor(hex: mode == .adopt ? 0xD7B280 : 0xBA9367)
-        let field = NSBezierPath.rounded(fieldFrame, mode == .adopt ? 14 : 4)
+        let accent = NSColor(hex: mode != .rename ? 0x694082 : 0x33756B)
+        let border = NSColor(hex: mode != .rename ? 0xD7B280 : 0xBA9367)
+        let field = NSBezierPath.rounded(fieldFrame, mode != .rename ? 14 : 4)
         field.paint(NSColor(hex: 0xFFFEFA))
         field.pen(editing || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? accent : border,
                   editing ? 2.2 : 1.2)
@@ -160,13 +165,15 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         }
         guard name.unicodeScalars.count <= 24,
               name.rangeOfCharacter(from: .controlCharacters) == nil else {
-            showProblem("昵称最多 24 个字符，请去掉换行或特殊控制符。")
+            showProblem("限 24 个字符，请移除换行和控制符。")
             return
         }
         saving = true
+        saveProblem = nil
         if onSave?(name) != true {
             saving = false
-            showProblem("没能保存昵称，请检查磁盘空间后重试。")
+            let fallback = mode == .adoptAgain ? "领养失败，原伙伴不变。请稍后再试。" : "未能保存昵称，请稍后重试。"
+            showProblem(saveProblem ?? fallback)
         }
     }
 

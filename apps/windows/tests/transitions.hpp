@@ -113,14 +113,28 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     driver.command(Command::Find);
     driver.drop(left ? -size : -1000, -400);
     check(f.action == 12 && f.facing_left == unsigned(left), "transition orientation");
-    driver.drop(-540, -size);
+    // Capture loss on the floor uses the four-frame ordinary landing.
+    // A deliberate gentle release gets its own two-frame animation below.
+    driver.drop(-580, -size, true);
     Time now = 0;
-    std::bitset<4> landing;
+    std::bitset<4> reset;
+    do {
+        record("cancel-land", now);
+        check(f.action == 8 && f.event == PV_EVT_LAND && f.y == -size && f.x == -580 &&
+              f.facing_left == unsigned(left), "capture loss altered the landing");
+        if (f.tile < 46) reset.set(f.tile - 42);
+        now += advance();
+    } while (now < 350);
+    record("cancel-land", now);
+    check(now == 350 && reset.all() && f.action == 15 && f.tile == 95, "ordinary landing duration");
+    driver.drop(-540, -size);
+    now = 0;
+    std::bitset<2> landing;
     do {
         record("land", now);
-        check(f.action == 8 && f.y == -size && f.x == -540 && f.facing_left == unsigned(left),
+        check(f.action == 31 && f.event == PV_EVT_LAND_SOFT && f.y == -size && f.x == -540 && f.facing_left == unsigned(left),
               "landing pose or motion");
-        if (f.tile < 46) landing.set(f.tile - 42);
+        if (f.tile < 46) landing.set(f.tile - 44);
         now += advance();
     } while (now < 350);
     record("land", now);
@@ -233,7 +247,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     bool invited = false, raised = false;
     do {
         record("hover", now);
-        check(f.action == (now < 200 ? 16U : now < 1200 ? 17U : 21U),
+        check(f.action == (now < 200 ? 16U : now < 1200 ? 17U : 20U),
               "hover timing before offering paw");
         if (now == 200) check(transition(f.tile) && f.has(PV_FLAG_HOVER_GREETING), "hover skipped rise");
         if (f.action == 17 && !transition(f.tile)) {
@@ -316,9 +330,13 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         check(f.tile == 95 && !driver.delay(), "quiet sit transition");
         if (mode == Command::Reduce) {
             driver.drop(-540, -size);
-            check(f.tile == 46 && f.action == 8, "reduced landing pose");
+            check(f.tile == 46 && f.action == 31, "reduced landing pose");
             driver.tick(350);
             check(f.tile == 95 && !driver.delay(), "reduced landing timer");
+            driver.drop(-580, -size, true);
+            check(f.tile == 46 && f.action == 8, "reduced reset pose");
+            driver.tick(350);
+            check(f.tile == 95 && !driver.delay(), "reduced reset timer");
         }
         driver.tick(46000);
         check(!driver.delay() && f.tile == 95, "idle wake in quiet mode");

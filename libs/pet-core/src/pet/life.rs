@@ -1,5 +1,5 @@
 //! Business state at input and semantic boundaries. Rendering is read-only.
-use super::{LifeRecord, Mode, Origin, Pet};
+use super::{Cause, Event, LifeRecord, Mode, Origin, Pet};
 use crate::life::PvLifeSnapshot;
 
 impl Pet {
@@ -74,7 +74,7 @@ impl Pet {
             play_habit: life.play_habit,
             mind: life.mind,
             flags: u32::from(self.reunion_at.is_some())
-                | (u32::from(matches!(self.mode, Mode::Show(_, Origin::Reunion))) << 1)
+                | (u32::from(matches!(self.mode, Mode::Show(_, _, Origin::Reunion))) << 1)
                 | (u32::from(self.silent) << 2)
                 | (u32::from(save_pending) << 3),
             quiet_left_ms: life.quiet_left_ms,
@@ -92,8 +92,10 @@ impl Pet {
         self.silent = silent;
         if silent {
             match self.mode {
-                Mode::Held | Mode::Hang(_) | Mode::Peek(_) | Mode::Climb(_) => self.drop(0., true),
-                Mode::Air(..) | Mode::Land | Mode::Still(_) => (),
+                Mode::Held | Mode::Hang(_) | Mode::Peek(_) | Mode::Climb(_) => {
+                    self.drop(0., true, Cause::Reset)
+                }
+                Mode::Air(..) | Mode::Land(_) | Mode::Still(_) => (),
                 _ => self.rest(),
             }
             // Do not expose or resume a discarded overlay while all
@@ -106,7 +108,7 @@ impl Pet {
 
     pub fn can_reunite(&self) -> bool {
         self.autonomous()
-            && self.pack.reunion.is_some()
+            && (self.has_motion(Event::ReunionCalm) || self.has_motion(Event::ReunionPlay))
             && self.now >= self.routine.quiet_until
             && (!self.hovering || (self.pending.is_some() && self.hover_deadline() > self.now))
             && matches!(self.mode, Mode::Still(_))
@@ -120,7 +122,7 @@ impl Pet {
 
     pub fn cancel_reunion(&mut self) {
         self.reunion_at = None;
-        if matches!(self.mode, Mode::Show(_, Origin::Reunion)) {
+        if matches!(self.mode, Mode::Show(_, _, Origin::Reunion)) {
             self.rest();
         }
     }
@@ -130,8 +132,8 @@ impl Pet {
             return false;
         }
         if self.area.valid() && self.can_reunite() {
-            if let Some(key) = self.routine.reunion(self.profile.habit) {
-                self.set_mode(Mode::Show(key, Origin::Reunion));
+            if let Some(event) = self.routine.reunion(self.profile.habit) {
+                self.show(event, Origin::Reunion);
             }
         }
         true

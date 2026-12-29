@@ -2,24 +2,36 @@
 
 #include "pet_core.h"
 #include <cmath>
+#include <cstddef>
 
 namespace pv {
+
+static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 4 && PV_PACK_API_VERSION == 2 &&
+              PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2);
+static_assert(sizeof(PvFrameEx) == 88 && offsetof(PvFrameEx, event) == 72 &&
+              offsetof(PvFrameEx, reserved) == 76 && offsetof(PvFrameEx, input_stamp) == 80);
+static_assert(sizeof(PvIdentity) == 88 && offsetof(PvIdentity, instance_id) == 45);
+static_assert(sizeof(PvInstanceRow) == 184 && offsetof(PvInstanceRow, nickname) == 86);
 
 // Keep the entire frame that was displayed, including when multiple clips
 // share the same pixels. Only the original PvFrameEx crosses the C boundary.
 struct Frame : PvFrame {
     uint32_t physical = PV_PACK_NONE, clip = PV_PACK_NONE, flags = 0, zoneSet = 0;
+    uint32_t event = 0, reserved = 0;
+    uint64_t stamp = 0;
 
     Frame() : PvFrame{} {}
     explicit Frame(const PvFrameEx& f)
-        : PvFrame(f.base), physical(f.physical), clip(f.clip), flags(f.flags), zoneSet(f.zone_set) {}
-    PvFrameEx displayed() const { return {*this, physical, clip, flags, zoneSet}; }
+        : PvFrame(f.base), physical(f.physical), clip(f.clip), flags(f.flags), zoneSet(f.zone_set),
+          event(f.event), reserved(f.reserved), stamp(f.input_stamp) {}
+    PvFrameEx displayed() const { return {*this, physical, clip, flags, zoneSet, event, reserved, stamp}; }
     bool has(uint32_t mask) const { return (flags & mask) != 0; }
     bool valid(const PvPackInfo& info) const {
         if (!std::isfinite(x) || !std::isfinite(y) || (size != 96 && size != 104) || facing_left > 1)
             return false;
-        if (!adopted) return physical == PV_PACK_NONE && clip == PV_PACK_NONE && !flags && !zoneSet;
-        return physical < info.physical_count && tile < info.logical_count &&
+        if (reserved) return false;
+        if (!adopted) return !event && !stamp && !action && physical == PV_PACK_NONE && clip == PV_PACK_NONE && !flags && !zoneSet;
+        return stamp && action == clip + 1 && physical < info.physical_count && tile < info.logical_count &&
                clip < info.clip_count && zoneSet <= info.zone_count &&
                (!has(PV_FLAG_TRANSITION) || (!reduced && next_ms && !zoneSet));
     }

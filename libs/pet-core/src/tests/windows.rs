@@ -1,4 +1,4 @@
-use super::motion::{AREA, pet, step};
+use super::motion::{AREA, event, pet, step};
 use crate::{
     action::Event,
     pet::Pet,
@@ -43,6 +43,7 @@ fn eight_point_tolerance_is_only_for_a_direct_gentle_placement() {
         for offset in [0., 3.75, 8.] {
             drop_at(&mut p, 300., y + offset);
             assert_on(&p, 10, 300., w.top);
+            assert_eq!(event(&p), Event::LandPlaceLedge);
         }
         drop_at(&mut p, 300., y + 8.01);
         assert_eq!(p.support(), 0);
@@ -96,6 +97,7 @@ fn only_the_descending_crossing_uses_the_actual_horizontal_position() {
             assert_eq!(p.support(), 0);
         }
         assert_eq!(step(&mut p, 1).action, 8);
+        assert_eq!(event(&p), Event::LandCatchLedge);
         assert_on(&p, 8, 100. + 80. * TOSS_DX_AT_600_MS, top);
     }
     let mut p = pet(8);
@@ -162,9 +164,11 @@ fn a_visible_ledge_must_beat_the_wall_even_inside_one_millisecond() {
             assert_eq!(step(&mut p, 100).action, 7);
             let f = step(&mut p, 1);
             if caught {
+                assert_eq!(event(&p), Event::LandCatchLedge);
                 assert_eq!(f.action, 8);
                 assert_on(&p, 20, x + sign * range(0.7002), before.top);
             } else {
+                assert_eq!(event(&p), Event::Climb);
                 assert_eq!(
                     (f.action, f.x, f.facing_left, p.support()),
                     (13, edge, right.into(), 0)
@@ -190,7 +194,8 @@ fn a_changed_snapshot_replans_only_the_remaining_descent() {
     assert_on(&p, 2, 400., lower.top);
     p.windows(&[upper]);
     assert_eq!(p.support(), 0);
-    assert_eq!(p.frame().action, 6);
+    assert_eq!(event(&p), Event::LedgeLost);
+    assert_eq!(p.frame().action, 32);
     p.advance(2_000);
     assert_eq!((p.frame().x, p.frame().y), (400., 624.));
 }
@@ -327,7 +332,11 @@ fn quiet_time_survives_manual_trips_and_continuous_window_updates() {
         if i == 500 || i == 1_000 {
             let action = if i == 500 { Event::Walk } else { Event::Run };
             assert!(p.gesture(action));
-            assert_eq!(p.frame().action, p.pack.clips[p.pack.key(action)].code);
+            assert_eq!(event(&p), action);
+            assert_eq!(
+                p.frame().action,
+                p.pack.binding(action).unwrap().clip as u32 + 1
+            );
         }
         let dx = f64::from(i % 20) * 0.5;
         let top = w.top + dx;
@@ -336,7 +345,7 @@ fn quiet_time_survives_manual_trips_and_continuous_window_updates() {
         if (500..513).contains(&i) || (1_000..1_010).contains(&i) {
             x = f.x - dx;
         } else {
-            assert!(!matches!(f.action, 3 | 18));
+            assert!(!matches!(event(&p), Event::Walk | Event::Run));
         }
         assert_on(&p, 8, x + dx, top);
     }
@@ -346,8 +355,8 @@ fn quiet_time_survives_manual_trips_and_continuous_window_updates() {
         let f = step(&mut p, 100);
         assert_eq!(p.support(), 8);
         assert!(f.x >= w.left + 9.5 - 8. && f.x <= w.right + 9.5 - 88.);
-        saw[0] |= f.action == 3;
-        saw[1] |= f.action == 18;
+        saw[0] |= event(&p) == Event::Walk;
+        saw[1] |= event(&p) == Event::Run;
     }
     assert_eq!(saw, [true, true]);
 }
@@ -488,8 +497,10 @@ fn a_body_sized_exposed_segment_is_usable_but_not_walkable() {
     p.advance(4_000);
     assert_on(&p, 1, 292., base.top);
     for action in [Event::Walk, Event::Run] {
-        p.gesture(action);
-        assert!(matches!(p.frame().action, 15 | 16));
+        let life = p.record();
+        assert!(!p.gesture(action));
+        assert_eq!(p.record(), life);
+        assert!(matches!(event(&p), Event::Front | Event::Rest));
         assert_on(&p, 1, 292., base.top);
     }
     p.windows(&[

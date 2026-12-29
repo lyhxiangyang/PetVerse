@@ -35,7 +35,7 @@ void heart(g::Graphics& graphics, float x, float y, float r, g::Color color) {
     graphics.FillPath(&brush, &path);
 }
 
-void drawFeedback(Surface& surface, double phase) {
+void drawFeedback(Surface& surface, double phase, int effect) {
     auto image = surface.image();
     g::Graphics graphics(&image);
     quality(graphics);
@@ -48,6 +48,15 @@ void drawFeedback(Surface& surface, double phase) {
     const float r = 4.5f + 2.2f * std::sin(3.14159f * t);
     const float x = 52 + 4 * t;
     const float y = 31 - 20 * lift;
+    if (effect == PV_EFFECT_SPARK) {
+        spark(graphics, x, y, r * 1.6f, g::Color(alpha, 255, 251, 225));
+        spark(graphics, x, y, r * 1.3f, g::Color(alpha, 255, 185, 45));
+        spark(graphics, 37 - 8 * t, y + 7, r, g::Color(alpha, 155, 217, 255));
+        spark(graphics, 64 + 9 * t, y - 4, r * .8f, g::Color(alpha, 255, 223, 125));
+        spark(graphics, 61 + 5 * t, y + 10, r * .53f, g::Color(alpha, 255, 242, 191));
+        return;
+    }
+    if (effect != PV_EFFECT_HEART) return;
     heart(graphics, x, y, r + 1.25f, g::Color(alpha, 255, 246, 243));
     heart(graphics, x, y, r, g::Color(alpha, 245, 100, 143));
     spark(graphics, 34 - 6 * t, y + 5, r + .6f, g::Color(alpha, 255, 249, 226));

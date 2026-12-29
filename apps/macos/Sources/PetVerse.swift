@@ -34,11 +34,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             let art = try preview ?? Artwork.bundled()
             let storage: Engine.Storage
             if smoke != nil || preview != nil {
-                storage = .memory
+                storage = preview != nil ? .preview : .memory
             } else {
                 let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                             appropriateFor: nil, create: true)
-                storage = .file(directory.appendingPathComponent("PetVerse/pet.sqlite3"))
+                storage = .file(directory.appendingPathComponent("PetVerse/profiles-v3.sqlite3"))
             }
             let engine = try Engine(art: art, storage: storage)
             if smoke != nil || preview != nil {

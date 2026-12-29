@@ -17,6 +17,7 @@ class Prompt {
         HWND window = nullptr;
         Area rect{};
         std::wstring label;
+        std::unique_ptr<Surface> resting;
     };
     App* owner_ = nullptr;
     HWND window_ = nullptr;
@@ -25,6 +26,7 @@ class Prompt {
     HWND focused_ = nullptr;
     PromptLayout layout_{};
     PvProactiveExample entry_{};
+    Epoch epoch_ = 0;
     Ticket ticket_ = 0;
     Surface background_;
     std::array<Child, 5> controls_{};

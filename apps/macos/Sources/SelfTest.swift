@@ -1,7 +1,7 @@
 import AppKit
 
 extension PvFrameEx {
-    // Only the bundled regression suite checks v1 behavior tags.
+    // Clip codes are only diagnostics for the bundled regression fixture.
     var action: UInt32 { base.action }
 }
 
@@ -36,6 +36,12 @@ final class SelfTest {
     }
 
     static func run(output: URL, windowsOnly: Bool) throws {
+        // The command-line verifier has no foreground windows. Keep its
+        // user-requested work out of App Nap without inhibiting system sleep.
+        let process = ProcessInfo.processInfo
+        let activity = process.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                             reason: "PetVerse 本地离屏验收")
+        defer { process.endActivity(activity) }
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent("星月 自测-\(UUID())", isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -48,6 +54,7 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
+        try test.testCompanions(in: temp)
         try test.testProactive(in: temp)
         try test.testManifest(in: temp)
         try test.testWindowFilter()
@@ -57,10 +64,11 @@ final class SelfTest {
         try test.testQuietTime()
         try test.testLife(in: temp)
         try test.testBubbles(in: temp)
-        try test.testMigration(in: temp)
+        try test.testStorage(in: temp)
         try test.testRoutine(in: temp)
         try test.testSprites()
         try test.testProfile(storage)
+        try test.testShortCues()
         try test.testGroundAndDrag(in: temp)
         try test.testTouches(in: temp)
         try test.testGlide()
@@ -71,7 +79,7 @@ final class SelfTest {
             try test.testReopen(storage)
             reopens += 1
         }
-        let expected = Set(UInt32(1)...26).subtracting([20])
+        let expected = Set(UInt32(1)...test.art.pack.info.clip_count)
         try test.expect(test.observedActions == expected, "实际动作与星月行为不符 \(test.observedActions.sorted())")
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
@@ -90,7 +98,7 @@ final class SelfTest {
         facts["visible_windows_at_exit"] = NSApp.windows.filter(\.isVisible).count
         let json = try JSONSerialization.data(withJSONObject: facts, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent(filename), options: .atomic)
-        print("PetVerse 自测通过，共 \(assertions) 项断言。预览与结果位于 \(output.path)")
+        print("PetVerse 自测通过，共 \(assertions) 项断言。结果已写入自测目录。")
     }
 
     func expect(_ ok: @autoclosure () -> Bool, _ error: String, line: Int = #line) throws {
@@ -103,9 +111,20 @@ final class SelfTest {
         return value
     }
 
+    // Repeated text/visual checks use the installed NSControl target and
+    // action without waiting for the momentary highlight animation each time.
+    // Also exercise performClick for every choice in the interaction tests.
+    func sendButtonAction(_ button: NSButton) throws {
+        let action = try require(button.action, "按钮未接入原生响应")
+        let target = try require(button.target, "按钮没有响应对象")
+        try expect(button.window != nil && button.isEnabled && !button.isHiddenOrHasHiddenAncestor &&
+                   button.sendAction(action, to: target), "按钮未发送原生操作")
+    }
+
     func observe(_ frame: PvFrameEx) throws {
         guard frame.hasPet else { return }
-        try expect(frame.clip < art.pack.info.clip_count && frame.physical < art.pack.info.physical_count &&
+        try expect(frame.action == frame.clip+1 && frame.input_stamp != 0 && frame.event != 0 &&
+                   frame.clip < art.pack.info.clip_count && frame.physical < art.pack.info.physical_count &&
                    (fixtureCells.isEmpty || (frame.tile < fixtureCells.count &&
                        fixtureCells[Int(frame.tile)] == frame.physical)),
                    "动作 \(frame.action) 和图块 \(frame.tile) 不匹配")
@@ -140,8 +159,8 @@ final class SelfTest {
         }
         var gesture = PetGesture()
         let normal = PetGesture.Limits.synthetic
-        let face = TouchTicket(token: 30, accepting: false)
-        let paw = TouchTicket(token: 70, accepting: false)
+        let face = TouchTicket(epoch: 1, token: 30, accepting: false)
+        let paw = TouchTicket(epoch: 1, token: 70, accepting: false)
         for margin: TimeInterval in [0, 0.001] {
             _ = gesture.down(at: .zero, origin: .zero, time: 0, clickCount: 1, limits: normal, touch: face)
             _ = gesture.up(at: .zero, time: 0.01)
@@ -224,7 +243,7 @@ final class SelfTest {
         throw PetError.test("动作未回到待机")
     }
 
-    private func menu(_ title: String, on app: DesktopController, setting: Bool = false) throws {
+    func menu(_ title: String, on app: DesktopController, setting: Bool = false) throws {
         var menu = NSMenu()
         app.populate(menu, inMenuBar: false)
         if setting { menu = try require(menu.item(withTitle: "设置")?.submenu, "缺少设置子菜单") }
@@ -300,7 +319,7 @@ final class SelfTest {
         try menu("手势帮助", on: app)
         let help = try require(app.profile?.view, "手势帮助缺失")
         try export(help, "help")
-        let compact = ProfileCard(mode: .help, name: "", art: art, compact: true)
+        let compact = ProfileCard(mode: .help, name: "", art: art, speech: engine.speech, compact: true)
         let host = ActionPanel(view: compact, title: "手势帮助", movable: false)
         defer { host.close() }
         try export(compact, "help-compact", dark: true)
@@ -456,16 +475,18 @@ extension SelfTest {
                    !bubble.view.subviews.contains(where: { ($0 as? NSTextField)?.isEditable == true }),
                    "互动按钮或输入方式错误")
         try export(bubble.view, "interaction")
+        let beforeChat = engine.frame.rect
         var replyCounts: [Int] = [], seatedReplies = 0
         for (index, button) in bubble.view.choices.enumerated() {
             var replies = Set<String>()
             for n in 0..<4 {
                 button.performClick(nil)
                 try observe(engine.frame)
-                try expect([4, 15].contains(engine.frame.action), "对话切换到意外动作")
-                if engine.frame.action == 15 { seatedReplies += 1 }
+                try expect(engine.frame.action == (index == 2 ? 2 : 4) &&
+                           engine.frame.event == [PV_EVT_CHAT_GREET, PV_EVT_CHAT_AFFECTION, PV_EVT_CHAT_JOKE][index], "对话切换到意外动作")
+                if engine.frame.rect == beforeChat { seatedReplies += 1 }
                 let text = bubble.view.message
-                try expect(!text.isEmpty && text != art.pack.text(PV_TEXT_WELCOME), "互动无回应")
+                try expect(!text.isEmpty && text != engine.speech.welcome.text, "互动无回应")
                 replies.insert(text)
                 if index == 2 && n == 0 {
                     try export(bubble.view, "interaction-reply")
@@ -499,7 +520,7 @@ extension SelfTest {
         try mouse(.rightMouseDown, app, at: center())
         try expect(engine.frame.idle && app.gesture.deadline == nil, "右键误触抚摸")
         facts["unique_replies_per_button"] = replyCounts
-        try expect(seatedReplies == 7, "对话没有统一使用正坐")
+        try expect(seatedReplies == 12, "对话动作没有保持原地")
         facts["seated_replies"] = seatedReplies
         facts["interaction_cycles"] = cycles
     }
@@ -554,7 +575,8 @@ extension SelfTest {
         app.render()
         try mouse(.leftMouseDown, app, at: CGPoint(x: engine.frame.rect.midX, y: engine.frame.rect.midY))
         try mouse(.leftMouseDragged, app, at: CGPoint(x: 530, y: 260))
-        try expect(engine.frame.action == 5, "滑翔未被手动抓起打断")
+        try expect(engine.frame.action == 27 && engine.frame.has(PV_FLAG_HELD) &&
+                   engine.frame.event == PV_EVT_DRAG_CATCH, "滑翔未被手动抓起打断")
         let beforeCancel = engine.frame.x
         app.cancelGesture()
         try settle(engine)
@@ -595,7 +617,7 @@ extension SelfTest {
                     try mouse(.leftMouseDown, app, at: CGPoint(x: box.minX + offset.x, y: box.minY + offset.y))
                     let point = CGPoint(x: x + offset.x, y: y + offset.y)
                     try mouse(.leftMouseDragged, app, at: point, after: 0.2)
-                    try expect(engine.frame.action == 5, "无法接管当前动作")
+                    try expect(engine.frame.has(PV_FLAG_HELD) && [5,27].contains(engine.frame.action), "无法接管当前动作")
                     return point
                 }
             }
@@ -616,7 +638,8 @@ extension SelfTest {
         // moves up and right, while the release velocity must be (+640,-640).
         let start = try grab(352, floor + 48)
         try mouse(.leftMouseUp, app, at: CGPoint(x: start.x + 48, y: start.y - 48), after: 0.075)
-        try expect(engine.frame.action == 6 && engine.frame.x == 400 && engine.frame.y == floor,
+        try expect(engine.frame.action == 29 && engine.frame.event == PV_EVT_THROW_UP && engine.frame.flying &&
+                   engine.frame.x == 400 && engine.frame.y == floor,
                    "释放位置没有包含最后一次位移")
         // 按落地事件停止采样。保留上抛高度、横向滑移，同时量出顶点后的滑翔速度。
         let body = engine.frame.size * 5 / 6

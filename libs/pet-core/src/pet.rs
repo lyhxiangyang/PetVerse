@@ -1,8 +1,11 @@
 //! Per-session simulation. Movement and semantic deadlines advance only
 //! here. Inputs issue commands, rendering only samples the resulting state.
 mod display;
+#[cfg(test)]
+mod events;
 mod input;
 mod life;
+mod motion;
 mod proactive;
 
 use crate::action::{Event, Invitation, Join, Key};
@@ -12,6 +15,7 @@ use crate::routine::{Decision, Routine};
 use crate::store::{LifeRecord, Preferences, Profile};
 use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
+use motion::{Cause, Cue};
 
 use std::sync::Arc;
 
@@ -37,6 +41,7 @@ enum Origin {
     Touch,
     Reply,
     Proactive,
+    Feedback,
 }
 
 #[derive(Clone, Copy)]
@@ -57,9 +62,9 @@ enum Mode {
     Pat,
     PatReturn,
     Held,
-    Air(Flight, Option<Contact>),
-    Land,
-    Show(Key, Origin),
+    Air(Flight, Option<Contact>, Cause),
+    Land(Event),
+    Show(Event, Key, Origin),
     Hover {
         invite: bool,
     },
@@ -75,6 +80,8 @@ pub(crate) struct Pet {
     area: Bounds,
     windows: Windows,
     support: Option<Support>,
+    adjusted: bool,
+    cue: Option<Cue>,
     entering: bool,
     left: bool,
     x: f64,
@@ -93,7 +100,7 @@ pub(crate) struct Pet {
     invite_after: u64,
     hovering: bool,
     pending: Option<PendingHover>,
-    pub revision: u64,
+    pub input_stamp: u64,
     pub pack: Arc<Pack>,
     pub(super) chat: bool,
     speaking: bool,
@@ -135,6 +142,8 @@ impl Pet {
             entering,
             windows: Windows::new(pack.info),
             support: None,
+            adjusted: false,
+            cue: None,
             left: true,
             x: 0.,
             y: 0.,
@@ -152,7 +161,7 @@ impl Pet {
             hovering: false,
             pack,
             pending: None,
-            revision: 0,
+            input_stamp: crate::api::next_token().unwrap_or(0),
             chat: false,
             speaking: false,
         };
@@ -185,18 +194,43 @@ impl Pet {
 
     pub fn set_windows(&mut self, windows: Windows) {
         self.windows = windows;
-        self.refresh();
+        self.refresh(false);
     }
 
     pub fn windows(&mut self, snapshot: &[PvWindow]) {
-        if self.windows.update(snapshot) {
-            self.refresh();
+        let prior = self.support.map(|s| self.x - s.window.left);
+        let idle = matches!(self.mode, Mode::Still(_));
+        self.windows_during_press(snapshot);
+        if let (Some(previous), Some(current)) = (prior, self.support) {
+            let correction = (self.x - current.window.left) - previous;
+            if idle
+                && !self.adjusted
+                && correction.abs() >= 0.25 * self.body()
+                && self.autonomous()
+                && !self.hovering
+                && self.pending.is_none()
+                && self.reunion_at.is_none()
+                && !self.speaking
+                && self.current_transition().is_none()
+            {
+                self.adjusted = true;
+                self.cue(Event::LedgeAdjust);
+            }
         }
     }
 
-    fn refresh(&mut self) {
+    // A live ticket must still follow or lose support, but a forced
+    // adjustment must not start an idle reaction under the pointer.
+    pub fn windows_during_press(&mut self, snapshot: &[PvWindow]) {
+        if self.windows.update(snapshot) {
+            self.refresh(true);
+        }
+    }
+
+    fn refresh(&mut self, report: bool) {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
+                let dx = support.window.left - old.window.left;
                 self.support = Some(support);
                 self.x = x;
                 self.y = support.y;
@@ -207,7 +241,6 @@ impl Pet {
                     ..
                 } = &mut self.mode
                 {
-                    let dx = support.window.left - old.window.left;
                     // A translation must not restart a trip or turn around
                     // early just because another snapshot arrived mid-stride.
                     if (support.left - old.left - dx).abs() < 1e-6
@@ -220,20 +253,41 @@ impl Pet {
                     }
                 }
             } else {
-                self.lose_support();
+                let event = if self.windows.contains(old.window.id) {
+                    Event::LedgeBlocked
+                } else {
+                    Event::LedgeLost
+                };
+                self.lose_support(report.then_some(event));
             }
-        } else if let Mode::Air(flight, _) = self.mode {
+        } else if let Mode::Air(flight, _, cause) = self.mode {
             let age = self.now - self.since;
             let hit = self.windows.catch(flight, age, self.area, self.size());
-            self.mode = Mode::Air(flight, hit);
+            self.mode = Mode::Air(flight, hit, cause);
         }
     }
 
-    fn lose_support(&mut self) {
+    fn lose_support(&mut self, event: Option<Event>) {
         self.interrupt();
         self.support = None;
         self.clamp();
-        self.drop(0., false);
+        self.drop(
+            0.,
+            false,
+            if event.is_some() {
+                Cause::Drop
+            } else {
+                Cause::Reset
+            },
+        );
+        if let Some(event) = event {
+            self.cue(event);
+        }
+    }
+
+    fn has_room(&self) -> bool {
+        let (lo, hi) = self.limits();
+        (self.x - lo).max(hi - self.x) >= 1.
     }
 
     fn limits(&self) -> (f64, f64) {
@@ -247,20 +301,21 @@ impl Pet {
 
     fn begin(&mut self, mode: Mode, transition: Transition) {
         self.accrue();
+        self.cue = None;
         self.transition = transition;
         self.mode = mode;
         self.since = self.now;
     }
 
-    fn key(&self, mode: Mode, age: u64) -> Key {
+    fn event(mode: Mode, age: u64) -> Event {
         use Event::*;
-        let event = match mode {
-            Mode::Show(key, _) => return key,
+        match mode {
+            Mode::Show(event, ..) => event,
             Mode::Still(event) | Mode::Travel { action: event, .. } => event,
-            Mode::Land => Land,
+            Mode::Land(event) => event,
             Mode::Held => Hold,
-            Mode::Air(f, _) if age >= f.glide_at() => Glide,
-            Mode::Air(f, _) if f.rising() => Rise,
+            Mode::Air(f, ..) if age >= f.glide_at() => Glide,
+            Mode::Air(f, ..) if f.vertical() < 0. && age < f.apex_ms() => Rise,
             Mode::Air(..) => Fall,
             Mode::Pat | Mode::PatReturn => Pat,
             Mode::Hover { .. } => Hover,
@@ -269,8 +324,14 @@ impl Pet {
             Mode::Peek(_) => Peek,
             Mode::Climb(_) => Climb,
             Mode::Hang(_) => Hang,
-        };
-        self.pack.key(event)
+        }
+    }
+
+    fn key(&self, mode: Mode, age: u64) -> Key {
+        match mode {
+            Mode::Show(_, key, _) => key,
+            _ => self.pack.key(Self::event(mode, age)),
+        }
     }
 
     fn pose(&self, mode: Mode) -> usize {
@@ -306,7 +367,10 @@ impl Pet {
             return Transition::default();
         }
         let path = &self.pack.path;
-        if matches!(mode, Mode::Land) {
+        if let Mode::Land(event) = mode {
+            if self.pack.binding(event).is_none() && self.pack.binding(Event::Land).is_none() {
+                return Transition::default();
+            }
             return path.join(
                 self.pose(mode),
                 self.pose(Mode::Still(Event::Front)),
@@ -317,8 +381,8 @@ impl Pet {
         }
         let join = match mode {
             Mode::Still(_) if self.autonomous() => Some(Join { limit: 4, fps: 24 }),
-            Mode::Show(k, Origin::Auto { .. } | Origin::Reunion) => self.pack.clips[k].auto_join,
-            Mode::Show(k, Origin::Manual) if self.autonomous() => self.pack.clips[k].manual_join,
+            Mode::Show(_, k, Origin::Auto { .. } | Origin::Reunion) => self.pack.clips[k].auto_join,
+            Mode::Show(_, k, Origin::Manual) if self.autonomous() => self.pack.clips[k].manual_join,
             Mode::Hover { .. } | Mode::PatReturn => Some(Join { limit: 4, fps: 48 }),
             Mode::Pat => Some(Join { limit: 2, fps: 48 }),
             _ => None,
@@ -344,7 +408,7 @@ impl Pet {
         // 正坐收势保留原有截止时间，下一次换姿从实际姿势开始。
         if !matches!(
             self.mode,
-            Mode::Show(_, Origin::Auto { previous: true }) | Mode::Travel { manual: false, .. }
+            Mode::Show(_, _, Origin::Auto { previous: true }) | Mode::Travel { manual: false, .. }
         ) {
             self.routine.face_front();
         }
@@ -360,15 +424,25 @@ impl Pet {
     // Keep the current visible position and discard any stale destination.
     fn reflow(&mut self) {
         self.interrupt();
+        // A visit belongs to the surface on which it began. Geometry
+        // changes cannot complete a pending dwell or a withdrawn offer.
+        self.hovering = false;
+        if matches!(
+            self.mode,
+            Mode::Hover { .. } | Mode::HighFive(Invitation::Offer)
+        ) {
+            self.rest();
+            self.transition = Transition::default();
+        }
         if self.support.is_some() {
-            self.refresh();
+            self.refresh(false);
             return;
         }
         self.clamp();
         match self.mode {
             Mode::Held => (),
-            Mode::Air(f, _) => self.drop(0., f.manual),
-            Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
+            Mode::Air(f, ..) => self.drop(0., f.manual, Cause::Reset),
+            Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
             _ => {
                 self.y = self.floor();
                 if matches!(self.mode, Mode::Travel { .. }) {
@@ -392,7 +466,7 @@ impl Pet {
             }
             if self.entering && !self.profile.prefs.reduced {
                 self.y = (self.y - self.body() * 0.6).max(self.area.top);
-                self.drop(0., false);
+                self.drop(0., false, Cause::Entry);
             }
             self.entering = false;
         } else {
@@ -409,141 +483,17 @@ impl Pet {
         self.settle();
     }
 
-    pub fn drag(&mut self, x: f64, y: f64) {
-        if self.silent || !x.is_finite() || !y.is_finite() || !self.area.valid() {
-            return;
-        }
-        if !matches!(self.mode, Mode::Held) {
-            self.interrupt();
-            self.support = None;
-            self.set_mode(Mode::Held);
-        }
-        self.x = x;
-        self.y = y;
-        self.clamp();
-    }
-
-    pub fn release(&mut self, vx: f64) {
-        if matches!(self.mode, Mode::Held) {
-            if vx.abs() < 3. * self.body() {
-                self.place();
-            } else {
-                self.drop(vx, true);
-            }
-        }
-    }
-
-    pub fn release_2d(&mut self, vx: f64, vy: f64) {
-        if !matches!(self.mode, Mode::Held) {
-            return;
-        }
-        if !vx.is_finite() || !vy.is_finite() {
-            self.drop(0., true);
-            return;
-        }
-        let body = self.body();
-        if vx.hypot(vy) >= 3. * body {
-            if self.profile.prefs.reduced {
-                self.drop(0., true);
-                return;
-            }
-            let axis = |v: f64| if v.abs() < 0.35 * body { 0. } else { v };
-            // 已贴边时向外甩没有横向飞行空间，保留竖直动量，不把松手当成撞墙。
-            let outward = (vx < 0. && self.x - self.area.left <= EDGE)
-                || (vx > 0. && self.end() - self.x <= EDGE);
-            let vx = if outward { 0. } else { axis(vx) };
-            let f = Flight::toss((self.x, self.y), self.size(), self.area, vx, axis(vy));
-            self.launch(f);
-            return;
-        }
-        let height = self.floor() - self.y;
-        let left = self.x - self.area.left;
-        let right = self.end() - self.x;
-        if self.autonomous() && height > EDGE && self.y - self.area.top <= EDGE {
-            self.left = right < left;
-            self.set_mode(Mode::Hang(self.y));
-        } else if self.autonomous() && left.min(right) <= EDGE && height > EDGE {
-            self.left = right < left;
-            self.set_mode(Mode::Peek(self.x));
-        } else if height <= EDGE && left.min(right) <= EDGE {
-            self.land(true);
-        } else {
-            self.place();
-        }
-    }
-
-    fn place(&mut self) {
-        if let Some(s) = self
-            .windows
-            .placement(self.x, self.y, self.area, self.size())
-        {
-            self.support = Some(s);
-            self.land(true);
-        } else {
-            self.drop(0., true);
-        }
-    }
-
-    fn drop(&mut self, vx: f64, manual: bool) {
-        let flight = Flight::drop(
-            (self.x, self.y),
-            self.body(),
-            self.floor() - self.y,
-            vx,
-            manual,
-        );
-        self.launch(flight);
-    }
-
-    fn launch(&mut self, flight: Flight) {
-        if flight.horizontal() != 0. {
-            self.left = flight.horizontal() < 0.;
-        }
-        if flight.duration_ms == 0 {
-            self.touch_down(flight, None);
-            return;
-        }
-        self.set_mode(Mode::Air(flight, None));
-        self.refresh();
-    }
-
-    fn touch_down(&mut self, flight: Flight, hit: Option<Contact>) {
-        if let Some(hit) = hit {
-            self.x = hit.x;
-            self.support = Some(hit.support);
-        } else if let Some(edge) = flight.wall {
-            self.x = edge;
-            self.left = flight.horizontal() > 0.;
-            self.climb_or_drop();
-            return;
-        }
-        self.land(flight.manual);
-    }
-
-    fn climb_or_drop(&mut self) {
-        if self.autonomous() && self.floor() - self.y >= 0.5 * self.body() {
-            self.set_mode(Mode::Climb(Climb::new(self.y, self.floor(), self.body())));
-        } else {
-            // 余高不足一步，保留接触点，垂直落稳。
-            self.drop(0., true);
-        }
-    }
-
-    fn land(&mut self, manual: bool) {
-        self.y = self.support.map_or(self.floor(), |s| s.y);
-        if manual {
-            // Independent of the landing clip. A pat can interrupt the clip.
-            self.routine.quiet_until(self.now + LAND_MS + QUIET_MS);
-        }
-        self.set_mode(Mode::Land);
-    }
-
     fn autonomous(&self) -> bool {
         !self.silent && !self.chat && !self.profile.prefs.paused && !self.profile.prefs.reduced
     }
 
     fn sync_autonomy(&mut self) {
         self.interrupt();
+        if let Mode::Air(mut f, _, cause) = self.mode {
+            f.grip(self.now - self.since, self.can_grip(), self.floor());
+            self.mode = Mode::Air(f, None, cause);
+            self.refresh(false);
+        }
         if self.autonomous() {
             self.routine.settle(self.now, self.profile.habit);
             if matches!(self.mode, Mode::Still(_)) {
@@ -556,7 +506,7 @@ impl Pet {
                 | Mode::Show(..)
                 | Mode::Hover { .. }
                 | Mode::HighFive(_) => self.rest(),
-                Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true),
+                Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
                 _ => (),
             }
         }
@@ -572,7 +522,12 @@ impl Pet {
                 self.mode,
                 Mode::Show(
                     _,
-                    Origin::Manual | Origin::Touch | Origin::Reply | Origin::Proactive
+                    _,
+                    Origin::Manual
+                        | Origin::Touch
+                        | Origin::Reply
+                        | Origin::Proactive
+                        | Origin::Feedback
                 ) | Mode::HighFive(_)
             )
         {
@@ -599,9 +554,9 @@ impl Pet {
                 };
             }
             self.reflow();
-        } else if prefs.reduced {
-            if let Mode::Air(f, _) = self.mode {
-                self.drop(0., f.manual);
+        } else if prefs.reduced && !before.reduced {
+            if let Mode::Air(f, ..) = self.mode {
+                self.drop(0., f.manual, Cause::Reset);
             }
         }
         if active != self.autonomous() {
@@ -613,12 +568,20 @@ impl Pet {
         if self.chat == open {
             return;
         }
-        if !open && matches!(self.mode, Mode::Show(_, Origin::Reply)) {
+        if !open
+            && matches!(
+                self.mode,
+                Mode::Show(_, _, Origin::Reply | Origin::Feedback)
+            )
+        {
             self.rest();
         }
         self.accrue();
         self.chat = open;
         self.sync_autonomy();
+        if open && matches!(self.mode, Mode::Still(_)) && !self.silent {
+            self.show(Event::ChatOpen, Origin::Feedback);
+        }
     }
 
     fn start_trip(&mut self, action: Event, manual: bool) {
@@ -710,8 +673,8 @@ impl Pet {
             Decision::Wait => (),
             Decision::Pose(action) => self.set_mode(Mode::Still(action)),
             Decision::Trip(action) => self.start_trip(action, false),
-            Decision::Show(key, previous) => {
-                self.set_mode(Mode::Show(key, Origin::Auto { previous }))
+            Decision::Show(event, key, previous) => {
+                self.set_mode(Mode::Show(event, key, Origin::Auto { previous }))
             }
         }
     }
@@ -737,15 +700,23 @@ impl Pet {
             Mode::Still(_) | Mode::Held => u64::MAX,
             Mode::Pat => self.pat_deadline(),
             Mode::PatReturn => self.since + PAT_RETURN_MS,
-            Mode::Land => self.since + LAND_MS,
+            Mode::Land(_) => self.since + LAND_MS,
             Mode::Travel { trip, .. } => trip.until,
-            Mode::Air(f, hit) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
+            Mode::Air(f, hit, _) => self.since + hit.map_or(f.duration_ms, |c| c.ms),
             Mode::Hang(_) => self.since + HANG_MS,
             Mode::Peek(_) => self.since + PEEK_MS,
             Mode::Climb(c) => self.since + c.duration_ms,
-            Mode::Show(key, _) => self.since + self.pack.clips[key].duration,
+            Mode::Show(event, key, _) => {
+                self.since
+                    + self.pack.clips[key].duration.min(match event {
+                        Event::InviteTimeout => 600,
+                        Event::ChatOpen => 1_000,
+                        _ => u64::MAX,
+                    })
+            }
             Mode::Hover { .. } => self.since + GREET_MS,
-            Mode::HighFive(phase) => self.since + phase.duration(self.profile.prefs.reduced),
+            Mode::HighFive(Invitation::Offer) => self.since + self.offer_timing().end,
+            Mode::HighFive(Invitation::Hit) => self.since + self.offer_timing().hit_end,
         }
     }
 
@@ -758,8 +729,15 @@ impl Pet {
         let target = self.now + u64::from(elapsed_ms);
         while self.now < target {
             let boundary = self.deadline();
-            let next = target.min(boundary).min(self.hover_deadline());
+            let reaction = self.reaction_at();
+            let next = target
+                .min(boundary)
+                .min(self.hover_deadline())
+                .min(reaction);
             self.now = next;
+            if self.cue.is_some_and(|c| c.end <= next) {
+                self.cue = None;
+            }
             if next == boundary || next == self.hover_deadline() {
                 self.accrue();
             }
@@ -769,17 +747,18 @@ impl Pet {
                 to + (from - to) * (1. - u).powi(2)
             };
             match self.mode {
-                Mode::Air(f, hit) => {
+                Mode::Air(f, hit, cause) => {
                     (self.x, self.y) = f.position(age);
                     self.clamp();
                     if next == boundary {
-                        self.touch_down(f, hit);
+                        self.touch_down(f, hit, cause);
                     }
                 }
                 Mode::Hang(start) => {
                     self.y = attach(start, self.area.top);
                     if next == boundary {
-                        self.drop(0., true);
+                        self.drop(0., true, Cause::Drop);
+                        self.cue(Event::HangDrop);
                     }
                 }
                 Mode::Peek(start) => {
@@ -798,7 +777,7 @@ impl Pet {
                 Mode::Climb(c) => {
                     self.y = c.position(age).min(self.floor());
                     if next == boundary {
-                        self.land(true);
+                        self.land(true, Event::LandClimb);
                     }
                 }
                 Mode::Travel { trip, .. } => {
@@ -813,6 +792,11 @@ impl Pet {
                     self.routine.rest(self.now);
                     self.invite();
                 }
+                Mode::HighFive(Invitation::Offer) if next == boundary => {
+                    if !self.show(Event::InviteTimeout, Origin::Feedback) {
+                        self.rest();
+                    }
+                }
                 Mode::Pat if next == boundary && age < PAT_MS => self.set_mode(Mode::PatReturn),
                 Mode::Show(..)
                 | Mode::HighFive(_)
@@ -823,9 +807,14 @@ impl Pet {
                 {
                     self.rest()
                 }
-                Mode::Land if next == boundary => self.settle(),
-                Mode::Still(_) if next == boundary => self.decide(),
+                Mode::Land(_) if next == boundary => self.settle(),
+                Mode::Still(_) if next == boundary && next != self.hover_deadline() => {
+                    self.decide()
+                }
                 _ => (),
+            }
+            if next == reaction && next < boundary {
+                self.react();
             }
             if next == self.hover_deadline() {
                 self.greet();

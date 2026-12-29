@@ -28,13 +28,21 @@ final class ProactiveSession {
         if active { environmentChanged() }
     }
 
-    func toggle(_ flag: UInt32) {
-        guard engine.persistent, engine.proactive.available else { return }
+    func resetForSwitch() {
+        dismiss()
+        active = false
+        deadline = nil
+        rejectedOption = nil
+        uncertain = false
+    }
+
+    func toggle(_ flag: UInt32, origin: UInt64) {
+        guard engine.matches(origin), engine.persistent, engine.proactive.available else { return }
         dismiss()
         app.settleProactive(sync: false)
         let old = engine.proactive.options
         let options = flag == PV_PRO_ON && old & flag != 0 ? 0 : old ^ flag
-        let saved = engine.configure(options)
+        let saved = engine.configure(options, origin: origin)
         rejectedOption = !saved && engine.proactive.options == old ? flag : nil
         active = engine.proactive.enabled
         if active && saved { environmentChanged() }
@@ -89,7 +97,7 @@ final class ProactiveSession {
 
     private static let order: [BubbleStyle] = [.note, .ears, .cloud, .burst, .night, .mist]
 
-    var hasExamples: Bool { Self.order.contains { engine.example($0) != nil } }
+    var hasExamples: Bool { engine.proactive.hasExamples && Self.order.contains { engine.example($0) != nil } }
 
     func preview(after style: BubbleStyle? = nil) {
         guard !app.busy, panel == nil || panel?.manual == true else { return }
@@ -111,6 +119,7 @@ final class ProactiveSession {
     }
 
     private func display(_ next: ProactiveView, ticket: UInt64) {
+        let origin = engine.epoch
         changing = true
         defer { changing = false }
         let window = panel ?? ProactivePanel(manual: next.manual, view: next)
@@ -123,15 +132,15 @@ final class ProactiveSession {
         window.setFrame(next.placement.rect, display: false)
         window.invalidateShadow()
         window.onDismiss = { [weak self, weak next] in
-            guard let self, let next, self.view === next else { return }
+            guard let self, self.engine.matches(origin), let next, self.view === next else { return }
             self.close()
         }
         window.onHidden = { [weak self, weak next] in
-            guard let self, let next, self.view === next, !self.changing else { return }
+            guard let self, self.engine.matches(origin), let next, self.view === next, !self.changing else { return }
             self.close()
         }
         next.onAction = { [weak self, weak next] action in
-            guard let self, let next, self.view === next, self.token == ticket else { return }
+            guard let self, self.engine.matches(origin), let next, self.view === next, self.token == ticket else { return }
             switch action {
             case .close: self.close()
             case .next: self.preview(after: next.line.style)
@@ -145,11 +154,14 @@ final class ProactiveSession {
             }
         }
         if next.manual {
-            window.onQuit = { [weak self] in self?.app.quit() }
+            window.onQuit = { [weak self, weak next] in
+                guard let self, self.engine.matches(origin), let next, self.view === next else { return }
+                self.app.quit()
+            }
             window.initialFirstResponder = next.buttons.first
         } else {
             next.onRead = { [weak self, weak next] _ in
-                guard let self, let next, self.view === next, !self.changing else { return }
+                guard let self, self.engine.matches(origin), let next, self.view === next, !self.changing else { return }
                 self.consume(PV_PRO_READ, ticket)
             }
         }
@@ -236,8 +248,9 @@ final class ProactiveSession {
         // WindowServer may post initial occlusion on the next turn. Never
         // acknowledge an order request alone or hold a transaction while waiting.
         if let panel, panel.isVisible, !signals.visible(panel) {
+            let origin = engine.epoch
             DispatchQueue.main.async { [weak self, weak bubble] in
-                guard let self, let bubble, self.view === bubble else { return }
+                guard let self, self.engine.matches(origin), let bubble, self.view === bubble, self.token == ticket else { return }
                 self.confirm(ticket)
                 self.engine.step(0)
                 self.app.render()
@@ -251,7 +264,11 @@ final class ProactiveSession {
               let shown = engine.report(PV_PRO_SHOWN, token: ticket, gate: result,
                                         flags: PV_PRO_READY | PV_PRO_VISIBLE, hold: holds),
               shown.phase == PV_PRO_SHOWING else { dismiss(); return }
-        readerObservation = signals.observeReader { [weak self] in self?.updateReading() }
+        let origin = engine.epoch
+        readerObservation = signals.observeReader { [weak self] in
+            guard let self, self.engine.matches(origin), self.panel != nil else { return }
+            self.updateReading()
+        }
     }
 
     func updateReading() {

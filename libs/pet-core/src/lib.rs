@@ -9,6 +9,8 @@ mod pet;
 mod physics;
 mod proactive;
 mod routine;
+mod session;
+mod speech;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -20,12 +22,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
 use action::Event;
-use api::Ticket;
+use api::{INTERNAL, INVALID, REJECTED, STALE, STORAGE, Ticket};
 use pack::Pack;
 use pet::Pet;
 use physics::Bounds;
 use std::sync::Arc;
-use store::{Store, nickname};
+use store::{Change, Store, nickname};
 use windows::{MAX_WINDOWS, PvWindow, Windows};
 
 #[repr(C)]
@@ -52,9 +54,14 @@ struct PvFrameEx {
     clip: u32,
     flags: u32,
     zone_set: u32,
+    pub event: u32,
+    pub reserved: u32,
+    pub input_stamp: u64,
 }
 
 struct Session {
+    epoch: u64,
+    preview: bool,
     pack: Arc<Pack>,
     tickets: [Option<Ticket>; 2],
     store: Store,
@@ -66,32 +73,6 @@ struct Session {
 }
 
 impl Session {
-    fn open(path: &str) -> Option<Self> {
-        Self::with_pack(path, pack::bundled()?)
-    }
-
-    fn with_pack(path: &str, pack: Arc<Pack>) -> Option<Self> {
-        if path.trim().is_empty() {
-            return None;
-        }
-        let store = Store::open(path).ok()?;
-        let pet = store
-            .load_with_life()
-            .ok()?
-            .map(|(p, life)| Pet::restore(p, life, None, false, pack.clone()));
-        let proactive = proactive::Proactive::load(&store, pet.as_ref());
-        Some(Self {
-            proactive,
-            store,
-            pet,
-            area: None,
-            pending_windows: Windows::new(pack.info),
-            pack,
-            tickets: [None; 2],
-            host: life::Host::default(),
-        })
-    }
-
     fn step(&mut self, ms: u32) -> PvFrameEx {
         if ms != 0 {
             if let Some(pet) = &mut self.pet {
@@ -107,7 +88,6 @@ impl Session {
         } else {
             PvFrameEx {
                 base: PvFrame {
-                    action: self.pack.clips[self.pack.key(Event::Stand)].code,
                     size: 96.,
                     ..PvFrame::default()
                 },
@@ -132,30 +112,30 @@ impl Session {
         }
     }
 
-    fn event(&mut self, kind: u32) {
-        let Some(pet) = self.pet.as_mut() else { return };
-        if pet.silent && !matches!(kind, 5..=10 | 12 | 15) {
-            return;
+    // This is deliberately a closed list of host requests. In particular,
+    // a semantic event, menu item or body part is never an input command.
+    fn command(&mut self, kind: u32) -> i32 {
+        if !(2..=16).contains(&kind) {
+            return INVALID;
+        }
+        let Some(pet) = self.pet.as_mut() else {
+            return REJECTED;
+        };
+        if self.host.exited() || (pet.silent && !matches!(kind, 5..=10 | 12 | 15)) {
+            return REJECTED;
         }
         match kind {
-            1 | 28..=31 => {
-                let hit = kind == 1 && pet.accepting().is_some();
-                let accepted = if kind == 1 {
-                    pet.pat()
-                } else {
-                    let gestures = [Event::Face, Event::Belly, Event::Wing, Event::Paw];
-                    pet.touch(gestures[kind as usize - 28])
+            2..=4 | 16 => {
+                let event = match kind {
+                    2 => Event::Walk,
+                    3 => Event::Front,
+                    4 => Event::Stand,
+                    _ => Event::Run,
                 };
-                if accepted {
-                    pet.interrupt();
-                    self.reward(hit);
-                    self.contact(true);
+                if !pet.gesture(event) {
+                    return REJECTED;
                 }
-            }
-            2..=4 => {
-                if pet.gesture([Event::Walk, Event::Front, Event::Stand][kind as usize - 2])
-                    && kind == 2
-                {
+                if matches!(event, Event::Walk | Event::Run) {
                     self.contact(false);
                 }
             }
@@ -166,32 +146,28 @@ impl Session {
                     7 | 8 => prefs.size = if kind == 7 { 96 } else { 104 },
                     _ => prefs.reduced = kind == 9,
                 }
-                if prefs != pet.profile.prefs && self.store.set_preferences(prefs) {
+                if prefs != pet.profile.prefs {
+                    if let Err(error) = self.store.try_set_preferences(prefs) {
+                        return session::error_code(error);
+                    }
                     pet.preferences(prefs);
                     if matches!(kind, 5 | 6) {
                         self.proactive.reset(pet);
                     }
                 }
             }
-            11 | 12 if pet.chat != (kind == 11) => {
-                pet.chat(kind == 11);
-                self.contact(kind == 11);
+            11 | 12 => {
+                if pet.chat != (kind == 11) {
+                    pet.chat(kind == 11);
+                    self.contact(kind == 11);
+                }
             }
             13 => pet.recover(),
             14 | 15 => pet.hover(kind == 14),
-            16 => {
-                if pet.gesture(Event::Run) {
-                    self.contact(false);
-                }
-            }
-            21..=26 => {
-                if pet.legacy(kind) {
-                    self.contact(false);
-                }
-            }
-            _ => (),
+            _ => return INVALID,
         }
         self.check_speech();
+        0
     }
 }
 
@@ -210,6 +186,19 @@ fn with_session<T>(ctx: Handle, fallback: T, run: impl FnOnce(&mut Session) -> T
         return fallback;
     };
     guard(fallback, || run(session))
+}
+
+fn with_epoch(ctx: Handle, epoch: u64, run: impl FnOnce(&mut Session) -> i32) -> i32 {
+    if ctx.is_null() {
+        return INVALID;
+    }
+    with_session(
+        ctx,
+        INTERNAL,
+        |s| {
+            if epoch != s.epoch { STALE } else { run(s) }
+        },
+    )
 }
 
 unsafe fn input<'a>(s: *const c_char) -> Option<&'a str> {
@@ -236,15 +225,7 @@ unsafe fn output(s: &str, buf: *mut c_char, capacity: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_version() -> u32 {
-    1
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn pv_open(path: *const c_char) -> Handle {
-    guard(ptr::null_mut(), || {
-        let session = unsafe { input(path) }.and_then(Session::open);
-        session.map_or(ptr::null_mut(), |s| Box::into_raw(Box::new(s)).cast())
-    })
+    2
 }
 
 #[unsafe(no_mangle)]
@@ -256,39 +237,31 @@ unsafe extern "C" fn pv_close(ctx: Handle) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_adopt(ctx: Handle, name: *const c_char) -> i32 {
-    with_session(ctx, -1, |s| {
+    with_epoch(ctx, 0, |s| {
+        let pack = s.pack.clone();
         let Some(name) =
-            unsafe { input(name) }.and_then(|n| nickname(n, Some(s.pack.default_name())))
+            (unsafe { input(name) }).and_then(|n| nickname(n, Some(pack.default_name())))
         else {
-            return -1;
+            return INVALID;
         };
-        if s.pet.is_some() || s.host.silent() {
-            return -1;
-        }
-        let Ok((profile, life)) = s.store.adopt_with_life(name, s.host.clock) else {
-            return -1;
-        };
-        let mut pet = Pet::restore(profile, life, s.area, true, s.pack.clone());
-        pet.set_windows(std::mem::replace(
-            &mut s.pending_windows,
-            Windows::new(s.pack.info),
-        ));
-        s.pet = Some(pet);
-        s.proactive = proactive::Proactive::load(&s.store, s.pet.as_ref());
-        s.speech_sync(false, false);
-        0
+        s.change(s.pack.clone(), Change::First(name))
     })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_rename(ctx: Handle, name: *const c_char) -> i32 {
-    with_session(ctx, -1, |s| {
-        let Some(name) = unsafe { input(name) }.and_then(|n| nickname(n, None)) else {
-            return -1;
+unsafe extern "C" fn pv_rename(ctx: Handle, epoch: u64, name: *const c_char) -> i32 {
+    with_epoch(ctx, epoch, |s| {
+        let Some(name) = (unsafe { input(name) }).and_then(|n| nickname(n, None)) else {
+            return INVALID;
         };
-        let Some(pet) = s.pet.as_mut() else { return -1 };
-        if !s.store.rename(name) {
-            return -1;
+        let Some(pet) = s.pet.as_mut() else {
+            return REJECTED;
+        };
+        if s.host.exited() {
+            return REJECTED;
+        }
+        if let Err(error) = s.store.try_rename(name) {
+            return session::error_code(error);
         }
         pet.profile.name = name.to_owned();
         0
@@ -297,6 +270,9 @@ unsafe extern "C" fn pv_rename(ctx: Handle, name: *const c_char) -> i32 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_name(ctx: Handle, buf: *mut c_char, capacity: u32) -> u32 {
+    if !buf.is_null() && capacity != 0 {
+        unsafe { buf.write(0) };
+    }
     with_session(ctx, 0, |s| {
         let name = s.pet.as_ref().map_or("", |p| &p.profile.name);
         unsafe { output(name, buf, capacity) }
@@ -332,8 +308,13 @@ unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u3
             // the duration of the call. The session keeps only owned copies.
             unsafe { std::slice::from_raw_parts(windows, (count as usize).min(MAX_WINDOWS)) }
         };
+        let pressed = s.pending_touch();
         if let Some(p) = &mut s.pet {
-            p.windows(snapshot);
+            if pressed {
+                p.windows_during_press(snapshot);
+            } else {
+                p.windows(snapshot);
+            }
             s.check_speech();
         } else {
             s.pending_windows.update(snapshot);
@@ -347,14 +328,6 @@ unsafe extern "C" fn pv_support(ctx: Handle) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn pv_pointer(_ctx: Handle, _x: f64, _y: f64, _valid: u32) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn pv_pointer_delay(_ctx: Handle) -> u32 {
-    0
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn pv_drag(ctx: Handle, x: f64, y: f64) {
     with_session(ctx, (), |s| {
         if let Some(p) = &mut s.pet {
@@ -365,10 +338,11 @@ unsafe extern "C" fn pv_drag(ctx: Handle, x: f64, y: f64) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_release(ctx: Handle, vx: f64) {
+unsafe extern "C" fn pv_cancel_drag(ctx: Handle) {
     with_session(ctx, (), |s| {
         if let Some(p) = &mut s.pet {
-            p.release(vx)
+            p.cancel_drag();
+            s.check_speech();
         }
     })
 }
@@ -377,48 +351,48 @@ unsafe extern "C" fn pv_release(ctx: Handle, vx: f64) {
 unsafe extern "C" fn pv_release_2d(ctx: Handle, vx: f64, vy: f64) {
     with_session(ctx, (), |s| {
         if let Some(p) = &mut s.pet {
-            p.release_2d(vx, vy)
+            p.release_2d(vx, vy);
+            s.check_speech();
         }
     })
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_event(ctx: Handle, kind: u32) {
-    with_session(ctx, (), |s| s.event(kind))
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn pv_reply(ctx: Handle, category: u32, buf: *mut c_char, capacity: u32) -> u32 {
-    let mut ignored = 0;
-    unsafe { pv_reply_ex(ctx, category, buf, capacity, &mut ignored) }
+unsafe extern "C" fn pv_command(ctx: Handle, epoch: u64, kind: u32) -> i32 {
+    with_epoch(ctx, epoch, |s| s.command(kind))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn pv_reply_ex(
     ctx: Handle,
+    epoch: u64,
     category: u32,
     buf: *mut c_char,
     capacity: u32,
     bubble_out: *mut u32,
 ) -> u32 {
+    if buf.is_null() || capacity == 0 {
+        return 0;
+    }
+    unsafe { buf.write(0) };
     if bubble_out.is_null() {
         return 0;
     }
     with_session(ctx, 0, |s| {
         let Some(pet) = s.pet.as_mut() else { return 0 };
-        if pet.silent {
+        if pet.silent || s.epoch != epoch {
             return 0;
         }
-        let index = category as usize;
-        let Some(variants) = s.pack.replies.get(index) else {
+        let Some(cursor) = pet.replies.get_mut(category as usize) else {
             return 0;
         };
-        let line = &variants[pet.replies[index]];
-        let text = line.text.replace("{name}", &pet.profile.name);
-        let bytes = unsafe { output(&text, buf, capacity) };
+        let Some(line) = speech::reply(category, *cursor) else {
+            return 0;
+        };
+        let bytes = unsafe { output(&line.text, buf, capacity) };
         if bytes > 0 {
-            pet.replies[index] = (pet.replies[index] + 1) % variants.len();
-            pet.reply(line.motion);
+            *cursor = (*cursor + 1) % speech::REPLIES_PER_CATEGORY;
+            pet.reply(line.event);
             unsafe { bubble_out.write(line.bubble as u32) };
             if pet.chat {
                 s.contact(true);
@@ -427,17 +401,5 @@ unsafe extern "C" fn pv_reply_ex(
             }
         }
         bytes
-    })
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn pv_step(ctx: Handle, elapsed_ms: u32, out: *mut PvFrame) -> i32 {
-    if out.is_null() {
-        return -1;
-    }
-    with_session(ctx, -1, |s| {
-        let frame = s.step(elapsed_ms).base;
-        unsafe { out.write(frame) };
-        0
     })
 }

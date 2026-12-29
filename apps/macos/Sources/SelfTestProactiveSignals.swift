@@ -4,7 +4,7 @@ import SQLite3
 extension SelfTest {
     func testTalkSignals(in temp: URL, report: inout [String:Any]) throws {
         let f = TalkFixture()
-        let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        let app = try talkHost(f,file:seededFile(in:temp,seed:12))
         defer { app.stop() }
         let engine = app.engine
         let keys = ["允许主动说话","参考本机空闲时长","允许晚安（21–23 点）","保持静音"]
@@ -21,7 +21,7 @@ extension SelfTest {
         try enableTalk(app,idle:false)
         try expect(app.nextWake == nil, "无空闲授权且无互动仍然调度")
         f.gate = PV_PRO_UNAVAILABLE
-        app.trigger(.pat)
+        try touchBody(app)
         let first = try nextTalk(app,f,within:180_000)
         try expect(engine.proactive.flags & PV_PRO_FOLLOWUP != 0 && f.idleReads == 0, "未授权时没有保守接话")
         first.closeButton.performClick(nil)
@@ -65,10 +65,10 @@ extension SelfTest {
             try expect(f.signals.sample() == bin, "空闲量化边界错误")
         }
         let quiet = TalkFixture()
-        let host = try talkHost(quiet,file:legacyFile(in:temp,seed:12))
+        let host = try talkHost(quiet,file:seededFile(in:temp,seed:12))
         defer { host.stop() }
         try enableTalk(host)
-        host.trigger(.pat)
+        try touchBody(host)
         for seconds in [Double.nan, -1, 91, 1] {
             quiet.idle = seconds
             quiet.advance(host,quiet.idleReads == 0 ? 180_000 : 60_000)
@@ -77,7 +77,7 @@ extension SelfTest {
         quiet.idle = nil
         quiet.advance(host,60_000)
         try expect(host.proactive.panel == nil, "长离开后仍保留旧互动")
-        host.trigger(.pat)
+        try touchBody(host)
         let followup = try nextTalk(host,quiet,within:60_000)
         try expect(host.engine.proactive.flags & PV_PRO_FOLLOWUP != 0, "明确无源没有回到互动延续")
         followup.closeButton.performClick(nil)
@@ -94,7 +94,7 @@ extension SelfTest {
         let normal = PvWindow(id:10,rect:region.insetBy(dx:100,dy:100))
         let full = PvWindow(id:11,rect:region)
         let f = TalkFixture()
-        let host = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        let host = try talkHost(f,file:seededFile(in:temp,seed:12))
         defer { host.stop() }
         f.cover = [full]
         host.updateDisplays(desktop)
@@ -121,7 +121,7 @@ extension SelfTest {
     private func testRescheduling(in temp: URL) throws {
         for reduced in [false,true] {
             let f = TalkFixture()
-            let host = try talkHost(f,file:legacyFile(in:temp,seed:12),reduced:reduced)
+            let host = try talkHost(f,file:seededFile(in:temp,seed:12),reduced:reduced)
             defer { host.stop() }
             try enableTalk(host)
             let pet = host.engine.frame
@@ -156,10 +156,10 @@ extension SelfTest {
     private func testEnvironmentGuards(in temp: URL) throws {
         for gate in [PV_PRO_BLOCKED,PV_PRO_UNKNOWN] {
             let f = TalkFixture()
-            let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+            let app = try talkHost(f,file:seededFile(in:temp,seed:12))
             defer { app.stop() }
             try enableTalk(app)
-            app.trigger(.pat)
+            try touchBody(app)
             f.gate = gate
             f.advance(app,180_000)
             try expect(f.idleReads == 0 && app.proactive.view == nil && app.nextWake == nil,
@@ -176,7 +176,7 @@ extension SelfTest {
         }
 
         let f = TalkFixture()
-        let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        let app = try talkHost(f,file:seededFile(in:temp,seed:12))
         defer { app.stop() }
         try enableTalk(app)
         let area = base.displays[0].frame

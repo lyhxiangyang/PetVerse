@@ -1,10 +1,10 @@
-//! Immutable, validated schema 3 data. All names and event indirections
+//! Immutable, validated schema 4 data. All names and event indirections
 //! except display strings disappear before the first frame.
 mod compile;
 mod json;
 mod motion;
-use crate::action::{Clip, Event, Key};
-pub(crate) use compile::proactive::{Line, Topic, When};
+use crate::action::{Binding, Capability, Clip, Event, Key, OfferTiming};
+use crate::store::PackStamp;
 use std::sync::{Arc, OnceLock};
 
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../../../assets/starmoon/manifest.json");
@@ -51,6 +51,7 @@ pub(crate) enum Category {
 
 #[derive(Debug)]
 pub(crate) struct Activity {
+    pub event: Event,
     pub clip: Key,
     pub category: Category,
     pub base: u32,
@@ -66,41 +67,13 @@ pub(crate) enum MenuTarget {
 }
 #[derive(Debug)]
 pub(crate) struct MenuItem {
-    label: String,
+    label: Option<String>,
     pub target: MenuTarget,
-    pub legacy: Option<u32>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ReplyMotion {
-    Sit,
-    Pat,
-    Clip(Key),
-}
-
-/// Stable PV_BUBBLE_* values. The host owns fonts, colors and layout.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Bubble {
-    Cloud = 1,
-    Ears = 2,
-    Night = 3,
-    Note = 4,
-    Burst = 5,
-    Mist = 6,
-}
-
-#[derive(Debug)]
-pub(crate) struct Reply {
-    pub text: String,
-    pub motion: ReplyMotion,
-    pub bubble: Bubble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Touch {
-    Pat,
-    Region(Option<Key>),
+    Direct(Event, Binding),
     Accept(u64),
 }
 
@@ -108,7 +81,7 @@ pub(crate) enum Touch {
 struct Zone {
     rect: [f64; 4],
     closed: [bool; 4],
-    touch: Touch,
+    part: usize,
 }
 impl Zone {
     fn contains(&self, u: f64, v: f64) -> bool {
@@ -139,19 +112,19 @@ pub(crate) struct Cut {
 #[derive(Debug)]
 pub(crate) struct Pack {
     pub info: PvPackInfo,
-    strings: [String; 9],
+    strings: [String; 4],
+    stamp: PackStamp,
     pub left: bool,
     pub cells: Vec<u32>,
     pub used: Vec<bool>,
     pub clips: Vec<Clip>,
-    events: [Option<Key>; Event::COUNT],
+    events: [Option<Binding>; Event::COUNT],
     pub path: Path,
     pub menu: Vec<MenuItem>,
     pub activities: Vec<Activity>,
-    pub reunion: Option<[Key; 2]>,
-    pub welcome_bubble: Bubble,
-    pub replies: [Vec<Reply>; 3],
-    pub proactive: Vec<Line>,
+    pub offer: Option<OfferTiming>,
+    parts: Vec<Option<Binding>>,
+    part_capability: Capability,
     zones: Vec<Vec<Zone>>,
 }
 
@@ -159,10 +132,9 @@ impl Pack {
     pub fn text(&self, field: u32, index: u32) -> Option<&str> {
         let i = index as usize;
         Some(match field {
-            1..=6 if i == 0 => &self.strings[field as usize - 1],
-            7 => &self.menu.get(i)?.label,
+            1..=4 if i == 0 => &self.strings[field as usize - 1],
+            7 => self.menu.get(i)?.label.as_deref()?,
             8 => &self.clips.get(i)?.id,
-            9..=11 if i == 0 => &self.strings[field as usize - 3],
             _ => return None,
         })
     }
@@ -171,26 +143,79 @@ impl Pack {
         &self.strings[3]
     }
 
-    pub fn binding(&self, event: Event) -> Option<Key> {
+    pub fn stamp(&self) -> &PackStamp {
+        &self.stamp
+    }
+
+    /// Only a real binding authorizes an optional action. Part and Manual
+    /// need their own parameter (hit test or menu index).
+    pub fn binding(&self, event: Event) -> Option<Binding> {
         self.events[event as usize]
     }
 
-    pub fn key(&self, event: Event) -> Key {
+    pub fn capability(&self, event: Event) -> Capability {
         use Event::*;
-        self.binding(event)
-            .or_else(|| match event {
-                Run => self.binding(Walk),
-                Rise | Glide => self.binding(Fall),
-                _ => None,
-            })
-            .unwrap_or_else(|| self.binding(Front).expect("validated pose.sit"))
+        if let Some(binding) = self.binding(event) {
+            return binding.kind;
+        }
+        match event {
+            Manual if !self.menu.is_empty() => Capability::Direct,
+            Part => self.part_capability,
+            Hold | Fall | Rise | Land => Capability::SafePose,
+            _ if landing_variant(event) => Capability::SafePose,
+            _ => Capability::None,
+        }
     }
 
-    pub fn touch(&self, set: u32, left: bool, u: f64, v: f64) -> Touch {
-        let x = if left { 1. - u } else { u };
-        set.checked_sub(1)
-            .and_then(|i| self.zones.get(i as usize))
-            .and_then(|zones| zones.iter().find(|r| r.contains(x, v)))
-            .map_or(Touch::Pat, |r| r.touch)
+    pub fn base(&self) -> Key {
+        self.binding(Event::Front)
+            .expect("validated pose.base")
+            .clip
     }
+
+    /// Artwork only. The fallback grants no effect, region or permission.
+    pub fn key(&self, event: Event) -> Key {
+        self.binding(event)
+            .or_else(|| match event {
+                Event::Rise => self.binding(Event::Fall),
+                _ if landing_variant(event) => self.binding(Event::Land),
+                _ => None,
+            })
+            .map_or_else(|| self.base(), |b| b.clip)
+    }
+
+    pub fn touch(&self, set: u32, left: bool, u: f64, v: f64) -> Option<Touch> {
+        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+            return None;
+        }
+        if let Some(i) = set.checked_sub(1) {
+            let x = if left { 1. - u } else { u };
+            if let Some(zone) = self
+                .zones
+                .get(i as usize)?
+                .iter()
+                .find(|r| r.contains(x, v))
+            {
+                // An unbound part occludes later parts and the generic pat.
+                return self.parts[zone.part].map(|b| Touch::Direct(Event::Part, b));
+            }
+        }
+        self.binding(Event::Pat)
+            .map(|b| Touch::Direct(Event::Pat, b))
+    }
+}
+
+fn landing_variant(event: Event) -> bool {
+    use Event::*;
+    matches!(
+        event,
+        LandEntry
+            | LandPlaceLedge
+            | LandCatchLedge
+            | LandClimb
+            | LandHard
+            | LandGlide
+            | LandSoft
+            | LandThrow
+    )
 }

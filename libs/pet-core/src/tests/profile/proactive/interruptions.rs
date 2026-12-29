@@ -2,6 +2,34 @@ use super::*;
 use crate::{pv_drag, pv_release_2d, pv_support, pv_windows, windows::PvWindow};
 
 #[test]
+fn revoking_idle_discards_each_phase_and_only_keeps_real_displays() {
+    for (phase, late_op) in [(1, VERIFY), (2, SHOWN), (3, YES), (4, EXPIRE)] {
+        let db = FileDb::new();
+        let h = Host::ready(&db, &invitations(), T, 3);
+        for step in [POLL, VERIFY, SHOWN, YES].into_iter().take(phase) {
+            h.event(step);
+        }
+        assert_eq!(h.state().phase, phase as u32);
+        let stale = h.input(late_op, if late_op == VERIFY { PAUSE } else { 0 });
+        assert_eq!(h.set(1), 0);
+        let state = h.state();
+        assert_eq!((state.token, state.flags & SAMPLE, state.missed), (0, 0, 0));
+        assert_eq!((state.options, state.saved_options), (1, 1));
+        let before = (h.frame(0), h.life());
+        h.send(stale, -7);
+        assert_eq!(state, h.state());
+        assert_eq!(before, (h.frame(0), h.life()));
+        let last: i64 = db
+            .connect()
+            .query_row("SELECT last_shown_ms FROM pet_proactive", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(last, if phase >= 3 { h.at } else { 0 });
+    }
+}
+
+#[test]
 fn reading_union_beats_expiry_and_never_runs_its_own_clock() {
     let db = FileDb::new();
     let mut h = Host::ready(&db, &invitations(), T, 3);
@@ -32,10 +60,10 @@ fn reading_union_beats_expiry_and_never_runs_its_own_clock() {
 
 #[test]
 fn interruptions_win_at_the_exact_expiry_and_cannot_touch_new_sessions() {
-    let bytes = invitations();
+    let rows = invitations();
     for case in 0..11 {
         let db = FileDb::new();
-        let mut h = Host::ready(&db, &bytes, T, 3);
+        let mut h = Host::ready(&db, &rows, T, 3);
         h.show();
         h.advance(15_000);
         let old = h.input(EXPIRE, 0);
@@ -46,7 +74,7 @@ fn interruptions_win_at_the_exact_expiry_and_cannot_touch_new_sessions() {
             3 => h.action(5),
             4 => h.action(11),
             5 => unsafe { pv_drag(h.ctx, 20., 100.) },
-            6 => assert_eq!(pv_proactive_set(h.ctx, 0), 0),
+            6 => assert_eq!(h.set(0), 0),
             7 => {
                 h.event(CANCEL);
             }
@@ -69,7 +97,7 @@ fn interruptions_win_at_the_exact_expiry_and_cannot_touch_new_sessions() {
         assert_eq!((h.state().phase, h.state().missed), (0, 0), "case {case}");
         h.send(old, -7);
         drop(h);
-        let mut h = Host::ready(&db, &bytes, T + i64::from(HOUR) + 200_000, 3);
+        let mut h = Host::ready(&db, &rows, T + i64::from(HOUR) + 200_000, 3);
         h.action(6);
         if case == 3 {
             assert_eq!(h.state().next_ms, GRACE);
@@ -91,7 +119,7 @@ fn press_is_preserved_while_speech_withdraws_and_does_not_break_double_click() {
             h.event(YES);
         }
         let f = h.frame(0);
-        let press = unsafe { api::pv_probe_touch(h.ctx, &f, 0.5, 0.2) };
+        let press = unsafe { api::pv_probe_touch_v2(h.ctx, &f, 0.5, 0.2) };
         assert_ne!(press, 0);
         assert_ne!(press, s.token);
         assert_eq!(h.state().token, 0);

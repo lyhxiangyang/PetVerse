@@ -1,6 +1,12 @@
 //! The host owns the wall clock. Only a paired absence supplies elapsed
 //! offline time. Active frame time continues to use Pet::advance exclusively.
-use crate::{Handle, Session, pet::Pet, store::Store, with_session};
+use crate::{
+    Handle, Session,
+    pet::Pet,
+    routine::Temperament,
+    store::{LifeRecord, Store},
+    with_session,
+};
 
 const ASLEEP: u32 = 1;
 const FULLSCREEN: u32 = 2;
@@ -52,6 +58,13 @@ pub(super) struct Host {
 }
 
 impl Host {
+    pub(super) fn active(clock: Option<(i64, i32)>) -> Self {
+        Self {
+            clock,
+            ..Self::default()
+        }
+    }
+
     pub fn asleep(&self) -> bool {
         self.mask & ASLEEP != 0
     }
@@ -96,10 +109,49 @@ fn days_at(ms: i64, adopted_at: i64, offset: i32) -> u32 {
     (day(ms.into()) - day(i128::from(adopted_at) * 1000) + 1).max(1) as u32
 }
 
+pub(super) fn valid_clock(ms: i64, offset: i32) -> bool {
+    (1000..=253_402_300_799_999).contains(&ms) && (-720..=840).contains(&offset)
+}
+
+// One calendar calculation for cold starts, sleep and companion switches.
+// A caller requesting a switch deliberately ignores reunion eligibility.
+fn advance_clock(life: &mut LifeRecord, (ms, offset): (i64, i32), departing: bool) -> Option<u32> {
+    let fixed = *life.offset_min.get_or_insert(offset);
+    life.days = life.days.max(days_at(ms, life.adopted_at, fixed));
+    let returning = life.away && !departing;
+    let last = life.last_seen_ms;
+    if !life.away || returning {
+        life.last_seen_ms = last.max(ms);
+    }
+    life.away = departing;
+    if !returning {
+        return None;
+    }
+    let gap = (ms - last).clamp(0, i64::from(MAX_GAP_MS)) as u32;
+    life.energy = (life.energy + gap / 180_000).min(100);
+    if life.energy == 100 {
+        life.rest_ms = 0;
+    }
+    life.quiet_left_ms = life.quiet_left_ms.saturating_sub(gap);
+    life.reward_left_ms = life.reward_left_ms.saturating_sub(gap);
+    Some(gap)
+}
+
+pub(super) fn sync_record(
+    life: &mut LifeRecord,
+    clock: (i64, i32),
+    departing: bool,
+    seed: u64,
+    mood: u32,
+) {
+    if advance_clock(life, clock, departing).is_some() {
+        life.mind = Temperament::from_seed(seed).mind(life.mind, mood, life.energy);
+    }
+}
+
 impl Session {
     pub(super) fn sync(&mut self, ms: i64, offset: i32, mask: u32) -> i32 {
-        if !(1000..=253_402_300_799_999).contains(&ms)
-            || !(-720..=840).contains(&offset)
+        if !valid_clock(ms, offset)
             || (mask != EXIT && mask & !(ASLEEP | FULLSCREEN | HIDDEN | LOCKED) != 0)
         {
             return INVALID;
@@ -131,32 +183,16 @@ impl Session {
         pet.set_silent(self.host.silent());
         let mut life = pet.record();
         let prior = life;
-        let fixed = *life.offset_min.get_or_insert(offset);
-        life.days = life.days.max(days_at(ms, life.adopted_at, fixed));
         let departing = mask & (ASLEEP | EXIT) != 0;
-        let returning = prior.away && !departing;
-        // Duplicate sleep or a shutdown during sleep must not move the
-        // start forward. A clock rollback must never move it backward.
-        if !prior.away || returning {
-            life.last_seen_ms = life.last_seen_ms.max(ms);
-        }
-        life.away = departing;
         let mut reunite = false;
-        if returning {
-            let gap = (ms - prior.last_seen_ms).clamp(0, i64::from(MAX_GAP_MS)) as u32;
-            // Materialize the absence once, against the pre-wake values.
-            // A later save retries the current snapshot, never the time
-            // interval. New placements, energy costs and rewards belong
-            // exclusively to the new awake period.
-            life.energy = (life.energy + gap / 180_000).min(100);
-            if life.energy == 100 {
-                life.rest_ms = 0;
-            }
-            life.quiet_left_ms = life.quiet_left_ms.saturating_sub(gap);
-            life.reward_left_ms = life.reward_left_ms.saturating_sub(gap);
+        if let Some(gap) = advance_clock(&mut life, (ms, offset), departing) {
+            // Materialize the interval once. A later save retries the current
+            // snapshot, never the gap against a new reward or placement.
             life.mind = pet.updated_mind(life.mind, pet.profile.mood, life.energy);
             reunite = gap >= REUNION_MS;
         }
+        // Host::flush reads pet.record(). Apply the calendar first even if
+        // SQLite is busy, so a retry cannot consume the same absence twice.
         pet.apply_record(life);
         let persist = self.host.save_pending
             || prior.offset_min.is_none()

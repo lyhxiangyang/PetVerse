@@ -10,7 +10,8 @@ bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int 
 bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
                    const std::wstring& text, int x, int y, int w, int h, int pt, bool compact, int lift = 0);
 
-enum class View { Hidden, Adoption, Rename, Chat, Help };
+constexpr UINT panelMessage = WM_APP + 8;
+enum class View { Hidden, Adoption, Rename, Chat, Help, Identity, Another };
 
 // One accessible, keyboard-navigable native popup. It only takes focus after
 // explicit interaction (or first launch). The pet itself is always nonactivating.
@@ -18,6 +19,9 @@ class Panel {
     friend struct SelfTest;
     Assets& assets_;
     bool testing_;
+    Epoch epoch_ = 0;
+    HWND packId_ = nullptr;
+    HWND instanceId_ = nullptr;
     HWND owner_ = nullptr;
     HWND window_ = nullptr;
     HWND edit_ = nullptr;
@@ -38,7 +42,7 @@ class Panel {
     int choice_ = -1;
     int tailX_ = 0;
     bool below_ = false;
-    bool error_ = false;
+    const wchar_t* error_ = nullptr;
     bool layout_ = false;
     bool composing_ = false;
     bool failed_ = false;
@@ -49,14 +53,27 @@ class Panel {
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
     int px(int points) const { return scale_.pixels(points); }
     int cardTop() const { return below_ ? bubbleTail : 0; }
-    int fieldTop() const { return view_ == View::Adoption ? 296 : 137; }
-    int fieldLeft() const { return view_ == View::Adoption ? 32 : 65; }
+    bool adopting() const { return view_ == View::Adoption || view_ == View::Another; }
+    Command submit() const {
+        return view_ == View::Adoption ? Command::Adopt :
+               view_ == View::Another ? Command::ConfirmAnother :
+               view_ == View::Rename ? Command::Save : Command::Close;
+    }
+    void send(Command command) const {
+        SendMessageW(owner_, panelMessage, id(command), static_cast<LPARAM>(epoch_));
+    }
+    int fieldTop() const { return adopting() ? 296 : 137; }
+    int fieldLeft() const { return adopting() ? 32 : 65; }
     bool label(HDC dc, const std::wstring& text, int x, int y, int width, int height,
                int points, COLORREF color, int weight = FW_NORMAL, UINT align = DT_CENTER,
                int minimumPoints = 0) const {
         return drawLabel(dc, scale_, text, x, y, width, height, points, color, weight, align, minimumPoints);
     }
     void paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int h, int pt);
+    void createNumbers(const PvIdentity& identity);
+    void positionNumbers();
+    void identityArt(g::Graphics& graphics);
+    void identityLabels(HDC dc);
     void formArt(g::Graphics& graphics);
     void formLabels(HDC dc);
     void background();
@@ -69,14 +86,14 @@ public:
     explicit Panel(Assets& assets, bool testing) : assets_(assets), testing_(testing) {}
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-              std::wstring status);
+              std::wstring status, const PvIdentity& identity);
     void position(Monitor screen, Point pet, int size);
     void follow(Monitor screen, Point pet, int size);
     void close();
     void activate();
     bool translate(const MSG& message);
     std::wstring nickname() const;
-    void invalid();
+    void invalid(int status);
     void reply(int category, Speech speech, std::wstring status);
     void updateStatus(std::wstring status);
     const std::wstring& text() const { return text_; }
@@ -84,7 +101,7 @@ public:
     HWND window() const { return window_; }
     HWND edit() const { return edit_; }
     bool failed() const { return failed_; }
-    bool hasError() const { return error_; }
+    bool hasError() const { return error_ != nullptr; }
     unsigned bubble() const { return bubble_; }
 };
 

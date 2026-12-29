@@ -19,7 +19,7 @@ extension SelfTest {
         var greetings: [String: Bool] = [:]
         for scenario in Scenario.allCases {
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: 4)
+            let file = try seededFile(in: temp, seed: 4)
             var windows: [PvWindow] = []
             let app = try lifeHost(clock, storage: .file(file), coverage: { _ in windows })
             defer { app.stop() }
@@ -70,15 +70,13 @@ extension SelfTest {
                 try signal(unlock, asleep)
                 try signal(wake, 0)
             } else {
-                var writer: OpaquePointer?
-                defer { sqlite3_close(writer) }
+                let writer = TestWriter(file)
                 if scenario == .writeFailure {
-                    try expect(sqlite3_open(file.path, &writer) == SQLITE_OK &&
-                               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK, "锁屏测试写锁失败")
+                    try expect(writer.lock(), "锁屏测试写锁失败")
                 }
                 if scenario != .lockOnly { try signal(wake, locked | extra) }
                 if scenario == .writeFailure {
-                    try expect(engine.savePending && sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK,
+                    try expect(engine.savePending && writer.unlock(),
                                "锁屏唤醒写入失败后没有保留待存状态")
                 }
                 if scenario == .longLock {

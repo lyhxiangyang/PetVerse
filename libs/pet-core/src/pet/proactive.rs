@@ -1,4 +1,4 @@
-use super::{Event, Key, Mode, Origin, Pet};
+use super::{Event, Mode, Origin, Pet};
 use crate::routine::RESTING;
 
 impl Pet {
@@ -20,6 +20,7 @@ impl Pet {
             Mode::Still(pose)
                 if self.speech_ready()
                     && self.pending.is_none()
+                    && self.cue.is_none()
                     && self.current_transition().is_none()
                     && self.routine.life.mind != RESTING =>
             {
@@ -35,15 +36,38 @@ impl Pet {
 
     pub fn reading_answer(&self) -> bool {
         self.speech_ready()
-            && matches!(self.mode, Mode::Show(_, Origin::Proactive) | Mode::Still(_))
+            && matches!(
+                self.mode,
+                Mode::Show(_, _, Origin::Proactive) | Mode::Still(_)
+            )
     }
 
     pub fn begin_speech(&mut self) {
         self.speaking = true;
     }
 
-    pub fn answer(&mut self, clip: Key) {
-        self.set_mode(Mode::Show(clip, Origin::Proactive));
+    pub fn answer(&mut self, event: Event) {
+        use Event::*;
+        if self.speaking
+            && self.speech_pose().is_some()
+            && matches!(
+                event,
+                AnswerCozy
+                    | AnswerTidy
+                    | AnswerBreeze
+                    | AnswerSpark
+                    | AnswerLook
+                    | AnswerTap
+                    | AnswerGaze
+                    | AnswerRest
+                    | AnswerSurprise
+                    | AnswerHop
+                    | AnswerRoll
+                    | AnswerStretch
+            )
+        {
+            self.show(event, Origin::Proactive);
+        }
     }
 
     // Do not interrupt a new press or disturb other modes and their clocks.
@@ -52,7 +76,7 @@ impl Pet {
             return;
         }
         match self.mode {
-            Mode::Show(_, Origin::Proactive) => self.rest(),
+            Mode::Show(_, _, Origin::Proactive) => self.rest(),
             Mode::Still(_) => self.routine.rest(self.now),
             _ => (),
         }

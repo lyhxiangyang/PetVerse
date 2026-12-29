@@ -36,13 +36,17 @@ struct PackReplay {
     Assets& assets;
     const fs::path& output;
     std::vector<test::MenuItem> menu;
-    std::wstring name;
+    std::wstring name, welcomeText, greetReply;
+    unsigned options = 0, wake = 0, examples = 0;
     bool faceHit = false, cornerClear = false;
     double ledgeError = 0;
     unsigned holdTile = PV_PACK_NONE;
     unsigned welcomeBubble = 0, greetBubble = 0;
     bool proactiveAvailable = false;
     unsigned speechQueries = 0;
+
+    PackReplay(Core& library, Assets& artwork, const fs::path& folder)
+        : core(library), assets(artwork), output(folder) {}
 
     void start(App& app) {
         app.start();
@@ -78,42 +82,50 @@ struct PackReplay {
     }
 
     void inspect() {
-        core.open(L":memory:");
+        core.open(L":memory:", PV_OPEN_PREVIEW);
         App app(core, assets, true, true);
         start(app);
         painted(app);
         name = core.name();
         const auto state = core.proactive();
         proactiveAvailable = (state.flags & PV_PRO_AVAILABLE) != 0;
-        require(!state.options && !state.next_ms && !app.speech_.active(), "external pack armed speech");
-        app.command(Command::Speak);
-        app.command(Command::IdleTime);
-        app.command(Command::Goodnight);
+        options = state.options;
+        wake = state.next_ms;
+        require(!proactiveAvailable && (state.flags & PV_PRO_HAS_EXAMPLES) &&
+                !options && !wake && !app.speech_.active(), "external pack armed speech");
+        app.command(app.epoch_, Command::Speak);
+        app.command(app.epoch_, Command::IdleTime);
+        app.command(app.epoch_, Command::Goodnight);
         SendMessageW(app.pet_, WM_SETFOCUS, 0, 0);
-        if (!proactiveAvailable) {
-            app.command(Command::Examples);
-            require(!app.prompt_.window() && !core.example(PV_BUBBLE_NOTE).line_id,
-                    "unconfigured pack exposed a speech example");
-        } else {
-            for (const auto theme : exampleOrder) {
-                const auto entry = core.example(theme);
-                if (!entry.line_id) continue;
-                app.command(Command::Examples);
-                require(app.prompt_.preview() && app.prompt_.entry().line_id == entry.line_id,
-                        "external pack preview selected another line");
-                SendMessageW(app.prompt_.window(), WM_CLOSE, 0, 0);
-                break;
-            }
+        app.command(app.epoch_, Command::Examples);
+        constexpr unsigned expected[]{3, 10, 1, 24, 6, 33};
+        for (const auto theme : exampleOrder) {
+            const auto entry = core.example(theme);
+            require(app.prompt_.preview() && app.prompt_.visible() && entry.kind == PV_PRO_SAY &&
+                    entry.bubble == theme && entry.line_id == expected[theme - 1] &&
+                    app.prompt_.entry().line_id == entry.line_id, "external pack framework example");
+            ++examples;
+            const auto button = GetDlgItem(app.prompt_.window(), static_cast<int>(PromptAction::Another));
+            require(button != nullptr, "next example button");
+            SendMessageW(button, BM_CLICK, 0, 0);
         }
+        SendMessageW(app.prompt_.window(), WM_CLOSE, 0, 0);
+        const auto spark = core.example(0, 19);
+        require((spark.kind == PV_PRO_ASK) == core.supports(PV_EVT_ANSWER_SPARK) &&
+                (!spark.line_id == core.line(19, PV_PRO_TEXT).empty()), "preview ignored ability");
         speechQueries = app.testSignals_.gates + app.testSignals_.reads + app.testSignals_.readers;
         require(!speechQueries && !core.proactive().options && !app.speech_.active() && !app.safety_.active(),
                 "external pack obtained consent or inspected activity");
         faceHit = body(app, at(app, .43, .42));
         cornerClear = !body(app, app.origin_);
         app.beginMenu();
-        menu = test::menuItems(app.menu());
+        const auto root = app.menu();
+        const bool sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND) != UINT(-1);
+        menu = test::menuItems(root);
+        require(app.frame_.event == PV_EVT_POSE_BASE && app.frame_.has(PV_FLAG_CAN_SIT) &&
+                sit == core.supports(PV_EVT_POSE_STAND), "redundant or missing sit item at rest");
         require(menu.size() == core.info().menu_count, "menu item count");
-        app.endMenu(0);
+        app.endMenu(app.menuEpoch_, 0);
 
         WindowSnapshot list;
         list.add(7, {40, 360, 920, 600}, app.screen_.work, app.screen_.scale);
@@ -139,7 +151,7 @@ struct PackReplay {
         ledgeError = std::abs(f.y + f.size * info.baseline / info.cell - 360);
         require(ledgeError <= 1e-6, "window baseline");
         painted(app);
-        app.command(Command::Large);
+        app.command(app.epoch_, Command::Large);
         require(f.size == 104 && core.support() == 7 &&
                 std::abs(f.y + f.size * info.baseline / info.cell - 360) <= 1e-6,
                 "resizing shifted the contact line");
@@ -148,22 +160,41 @@ struct PackReplay {
     }
 
     Sequence replay(unsigned choice, bool reduced, const wchar_t* file = nullptr, double u = 0, double v = 0) {
-        core.open(L":memory:");
+        core.open(L":memory:", PV_OPEN_PREVIEW);
         App app(core, assets, true, true);
         start(app);
-        if (reduced) app.command(Command::Reduce);
+        if (reduced) app.command(app.epoch_, Command::Reduce);
         if (choice) {
             app.beginMenu();
             const auto items = test::menuItems(app.menu());
             const auto& item = items.at(choice - performanceBase);
-            require(item.choice == choice && app.endMenu(item.choice), "menu dispatch failed");
+            require(item.choice == choice && app.endMenu(app.menuEpoch_, item.choice), "menu dispatch failed");
+            const auto root = app.menu();
+            const auto sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND);
+            DestroyMenu(root);
+            require(!(sit & (MF_GRAYED | MF_DISABLED)), "performance lost return to sit");
         } else {
             const Point point = at(app, u, v);
             if (!body(app, point)) return {};
             const auto local = MAKELPARAM(point.x - app.origin_.x, point.y - app.origin_.y);
             SendMessageW(app.pet_, WM_LBUTTONDOWN, MK_LBUTTON, local);
-            require(app.gesture_.ticket() && app.gesture_.held(), "no ticket on opaque press");
+            require(app.gesture_.held(), "opaque press discarded");
+            const auto token = app.gesture_.ticket();
             SendMessageW(app.pet_, WM_LBUTTONUP, 0, local);
+            if (!token) {
+                // No tap binding must leave the whole body available to chat and drag.
+                require(app.gesture_.waiting(), "no-click press did not reserve double click");
+                SendMessageW(app.pet_, WM_LBUTTONDOWN, MK_LBUTTON, local);
+                SendMessageW(app.pet_, WM_LBUTTONUP, 0, local);
+                require(app.panel_.view() == View::Chat && !app.feedback_, "no-click double click");
+                app.command(app.epoch_, Command::Dismiss);
+                SendMessageW(app.pet_, WM_LBUTTONDOWN, MK_LBUTTON, local);
+                SendMessageW(app.pet_, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(5, 5));
+                require(app.gesture_.dragging() && app.frame_.has(PV_FLAG_HELD), "no-click drag");
+                SendMessageW(app.pet_, WM_CAPTURECHANGED, 0, 0);
+                require(!app.gesture_.held() && !app.feedback_, "no-click cancellation");
+                return {};
+            }
             // Resolve at the real deadline, then start the evidence clock.
             app.testTime_ += app.gesture_.delay(app.now());
             require(app.resolveClick() && !app.gesture_.waiting() && !app.gesture_.ticket(),
@@ -173,7 +204,7 @@ struct PackReplay {
         const auto origin = app.now();
         for (const auto ms : samples) {
             app.testTime_ = origin + ms;
-            SendMessageW(app.pet_, WM_TIMER, tickTimer, 0);
+            SendMessageW(app.pet_, WM_TIMER, app.timerId(tickTimer), 0);
             painted(app);
             const auto& frame = app.frame_;
             if (!ms) {
@@ -188,18 +219,22 @@ struct PackReplay {
 
     void bubbles() {
         // Separate preview so the first greeting has a fresh reply cursor.
-        core.open(L":memory:");
+        core.open(L":memory:", PV_OPEN_PREVIEW);
         App app(core, assets, true, true);
         start(app);
-        app.command(Command::Open);
+        app.command(app.epoch_, Command::Open);
         const auto card = app.panel_.window();
         const auto button = GetDlgItem(card, id(Command::Greet));
         require(card && button && !IsWindowVisible(card), "hidden greeting");
         welcomeBubble = app.panel_.bubble();
+        welcomeText = app.panel_.text();
         SendMessageW(card, WM_COMMAND, MAKEWPARAM(id(Command::Greet), BN_CLICKED),
                      reinterpret_cast<LPARAM>(button));
         app.check();
         greetBubble = app.panel_.bubble();
+        greetReply = app.panel_.text();
+        require(!greetReply.empty() && greetReply != welcomeText && welcomeBubble == PV_BUBBLE_CLOUD &&
+                greetBubble == PV_BUBBLE_CLOUD, "framework greeting");
     }
 
     void run() {
@@ -218,6 +253,10 @@ struct PackReplay {
             << R"(,"default_name":)" << std::quoted(utf8(name))
             << R"(,"welcome_bubble":)" << welcomeBubble
             << R"(,"greet_bubble":)" << greetBubble
+            << R"(,"welcome_text":)" << std::quoted(utf8(welcomeText))
+            << R"(,"greet_reply":)" << std::quoted(utf8(greetReply))
+            << R"(,"examples_drawn":)" << examples
+            << R"(,"proactive_options":)" << options << R"(,"proactive_wake":)" << wake
             << R"(,"proactive_available":)" << proactiveAvailable
             << R"(,"speech_queries":)" << speechQueries
             << R"(,"cell":)" << info.cell << R"(,"columns":)" << info.columns
@@ -249,7 +288,7 @@ struct PackReplay {
 };
 
 void selfTestPack(Core& core, Assets& assets, const fs::path& output) {
-    PackReplay replay{core, assets, output, {}, {}};
+    PackReplay replay{core, assets, output};
     replay.run();
 }
 } // namespace pv

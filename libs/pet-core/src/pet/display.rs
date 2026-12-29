@@ -1,17 +1,22 @@
-//! Read-only visual sample and next wake-up for both C interfaces.
+//! Read-only frame sampling. Eligibility follows the mode even during a cue.
 use super::{ATTACH_MS, Event, Invitation, LAND_TURN_MS, Mode, Pet};
-use crate::{PvFrame, PvFrameEx, action::Clip, flags::*, physics::ClimbPhase};
+use crate::{
+    PvFrame, PvFrameEx,
+    action::{Capability, Clip},
+    flags::*,
+    physics::ClimbPhase,
+};
 
 /// A grip can sleep until release. Ordinary clips retain their own beat
-/// boundaries even on the wall. Grouping applies only to an explicit binding.
-fn climb_frame(clip: &Clip, age: u64, phase: ClimbPhase, explicit: bool) -> (u32, u32) {
+/// boundaries even on the wall. Entering Climb already requires a binding.
+fn climb_frame(clip: &Clip, age: u64, phase: ClimbPhase) -> (u32, u32) {
     let moving = phase.hold_left == 0;
     let wake = if moving {
         (phase.slide_ms - phase.sliding).min(16)
     } else {
         phase.hold_left
     };
-    let Some(n) = clip.step_frames.filter(|_| explicit) else {
+    let Some(n) = clip.step_frames else {
         let (tile, delay) = clip.sample(age);
         return (tile, delay.min(wake as u32));
     };
@@ -29,7 +34,7 @@ fn climb_frame(clip: &Clip, age: u64, phase: ClimbPhase, explicit: bool) -> (u32
 }
 
 impl Pet {
-    fn flags(&self) -> u32 {
+    fn flags(&self, zones: u32) -> u32 {
         let mut flags = match self.mode {
             Mode::Still(Event::Stand) => IDLE | STANDING,
             Mode::Still(_) => IDLE,
@@ -47,20 +52,33 @@ impl Pet {
         if self.pending.is_some() {
             flags |= HOVER_PENDING;
         }
-        if self.accepting().is_some() {
-            flags |= CAN_ACCEPT;
-        }
-        if self.tappable() {
-            flags |= TAPPABLE;
+        if self.tappable() && self.input_stamp != 0 {
+            if self.accepting().is_some() {
+                flags |= CAN_ACCEPT | TAPPABLE;
+            } else if self.has_motion(Event::Pat) {
+                flags |= CAN_PAT | TAPPABLE;
+            } else if zones != 0
+                && !self.chat
+                && matches!(
+                    self.pack.capability(Event::Part),
+                    Capability::Direct | Capability::Default
+                )
+            {
+                flags |= TAPPABLE;
+            }
         }
         if self.grounded() {
             if !self.chat && !self.pack.menu.is_empty() {
                 flags |= CAN_PERFORM;
             }
-            if self.has_motion(Event::Walk) {
+            flags |= CAN_SIT;
+            if self.has_motion(Event::Stand) {
+                flags |= CAN_STAND;
+            }
+            if self.has_room() && self.has_motion(Event::Walk) {
                 flags |= CAN_WALK;
             }
-            if self.has_motion(Event::Run) {
+            if self.has_room() && self.has_motion(Event::Run) {
                 flags |= CAN_RUN;
             }
         }
@@ -70,37 +88,39 @@ impl Pet {
     pub fn display(&self) -> PvFrameEx {
         let prefs = self.profile.prefs;
         let age = self.now - self.since;
-        let key = self.key(self.mode, age);
+        let (event, key) = match self.cue {
+            Some(cue) => (cue.event, self.pack.key(cue.event)),
+            None => (Self::event(self.mode, age), self.key(self.mode, age)),
+        };
         let clip = &self.pack.clips[key];
-        let mut flags = self.flags();
+        let borrowed = matches!(self.mode, Mode::Held | Mode::Air(..) | Mode::Land(_))
+            && !self.has_motion(event);
         let mut next = self
             .deadline()
             .min(self.hover_deadline())
+            .min(self.reaction_at())
             .saturating_sub(self.now);
         let mut clock = age;
-        let mut still = prefs.reduced;
+        let mut still = prefs.reduced || (borrowed && key == self.pack.base());
         match self.mode {
-            Mode::Still(_) => {
-                if self.autonomous() {
-                    next = next.min(250);
-                } else {
-                    still = true;
-                }
-            }
+            Mode::Still(_) if !self.autonomous() => still = true,
             Mode::PatReturn => {
                 still = true;
                 next = next.min(42);
             }
-            Mode::Air(f, _) => {
+            Mode::Air(f, ..) => {
                 next = next.min(16);
                 let at = f.glide_at();
                 if age >= at {
                     clock -= at;
                 } else {
+                    if age >= f.apex_ms() {
+                        clock -= f.apex_ms();
+                    }
                     next = next.min(at - age);
                 }
             }
-            Mode::Land if prefs.reduced => next = next.min(42),
+            Mode::Land(_) if prefs.reduced => next = next.min(42),
             Mode::Travel { .. } => next = next.min(16),
             Mode::Hang(_) if self.y > self.area.top && age < ATTACH_MS => {
                 next = next.min(16).min(ATTACH_MS - age)
@@ -110,11 +130,12 @@ impl Pet {
             }
             Mode::HighFive(phase) => {
                 next = next.min(250);
-                if phase == Invitation::Offer && !prefs.reduced {
-                    if age < 417 {
-                        next = next.min(417 - age);
-                    } else if age < 3300 {
-                        next = next.min(3300 - age);
+                if phase == Invitation::Offer {
+                    let timing = self.offer_timing();
+                    if age < timing.open {
+                        next = next.min(timing.open - age);
+                    } else if age < timing.close {
+                        next = next.min(timing.close - age);
                     }
                 }
             }
@@ -123,7 +144,11 @@ impl Pet {
         }
         let mut join = false;
         let mut tile = clip.reduced;
-        if !still {
+        if let Some(cue) = self.cue {
+            let (frame, delay) = clip.sample(self.now - cue.start);
+            tile = frame;
+            next = next.min(cue.end - self.now).min(u64::from(delay));
+        } else if !still {
             let (frame, delay) = if let Mode::Travel {
                 action, gait, trip, ..
             } = self.mode
@@ -136,12 +161,9 @@ impl Pet {
                     (tile, u32::MAX)
                 }
             } else if let Mode::Climb(c) = self.mode {
-                climb_frame(
-                    clip,
-                    age,
-                    c.phase(age),
-                    self.pack.binding(Event::Climb).is_some(),
-                )
+                climb_frame(clip, age, c.phase(age))
+            } else if clip.frames.iter().all(|t| *t == clip.frames[0]) {
+                (clip.frames[0], u32::MAX)
             } else {
                 clip.sample(clock)
             };
@@ -150,20 +172,17 @@ impl Pet {
                 next = next.min(u64::from(delay));
             }
         }
-        if !prefs.reduced {
+        if !prefs.reduced && self.cue.is_none() {
             if let Some((index, delay)) = self.transition.sample(self.now) {
                 tile = self.pack.path.tiles[index];
                 join = true;
                 next = next.min(u64::from(delay));
-            } else if matches!(self.mode, Mode::Land)
+            } else if matches!(self.mode, Mode::Land(_))
                 && age < LAND_TURN_MS
                 && self.transition.end() > 0
             {
                 next = next.min(LAND_TURN_MS - age);
             }
-        }
-        if join {
-            flags |= TRANSITION;
         }
         let left = (join || clip.mirror) && self.left != self.pack.left;
         let next_ms = if next == u64::MAX - self.now {
@@ -171,11 +190,16 @@ impl Pet {
         } else {
             next.clamp(1, u32::MAX as u64) as u32
         };
-        let zone_set = if join || matches!(self.mode, Mode::HighFive(_)) {
-            0
-        } else {
-            clip.zones
-        };
+        let zone_set =
+            if join || borrowed || self.cue.is_some() || matches!(self.mode, Mode::HighFive(_)) {
+                0
+            } else {
+                clip.zones
+            };
+        let mut flags = self.flags(zone_set);
+        if join {
+            flags |= TRANSITION;
+        }
         let mut frame = PvFrameEx {
             base: PvFrame {
                 x: self.x,
@@ -194,6 +218,9 @@ impl Pet {
             clip: key as u32,
             flags,
             zone_set,
+            event: event.code(),
+            reserved: 0,
+            input_stamp: self.input_stamp,
         };
         if self.silent {
             frame.base.next_ms = 0;

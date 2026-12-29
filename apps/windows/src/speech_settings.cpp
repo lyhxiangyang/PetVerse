@@ -15,7 +15,7 @@ unsigned option(Command command) {
 
 void App::speechMenu(HMENU settings) const {
     const auto state = core_.proactive();
-    if (!(state.flags & PV_PRO_AVAILABLE)) return;
+    if (!(state.flags & (PV_PRO_AVAILABLE | PV_PRO_HAS_EXAMPLES))) return;
     const auto list = CreatePopupMenu();
     if (!list || !AppendMenuW(settings, MF_POPUP, reinterpret_cast<UINT_PTR>(list), L"主动交流(&D)")) {
         if (list) DestroyMenu(list);
@@ -29,7 +29,7 @@ void App::speechMenu(HMENU settings) const {
                            (state.options & option(cmd) ? MF_CHECKED : MF_UNCHECKED);
         require(AppendMenuW(list, flags, id(cmd), text) != FALSE, "speech setting");
     };
-    const bool available = !preview_ && !core_.transient();
+    const bool available = (state.flags & PV_PRO_AVAILABLE) && !preview_ && !core_.transient();
     const bool enabled = available && (state.options & PV_PRO_ON);
     if (speechSaveFailure_) info(speechSaveFailure_);
     if (const auto pending = speechPending(state)) info(pending);
@@ -53,7 +53,8 @@ void App::speechMenu(HMENU settings) const {
     item(Command::Examples, L"看看示例(&E)", example && !visibility_.hidden() && panel_.view() == View::Hidden);
 }
 
-void App::changeSpeech(Command command) {
+void App::changeSpeech(Epoch epoch, Command command) {
+    if (!current(epoch)) return;
     if (command == Command::Examples) {
         showExample(false);
         return;
@@ -64,7 +65,7 @@ void App::changeSpeech(Command command) {
         (flag != PV_PRO_ON && !(state.options & PV_PRO_ON))) return;
     withdrawSpeech();
     const auto next = flag == PV_PRO_ON && (state.options & flag) ? 0u : (state.options ^ flag);
-    const bool saved = core_.configureSpeech(next) == PV_PACK_OK;
+    const bool saved = core_.configureSpeech(epoch, next) == PV_PACK_OK;
     const auto after = core_.proactive();
     speechSaveFailure_ = speechSaveFailure(command, saved, next, after.options);
     speechEnabled_ = canSpeak(after);

@@ -6,12 +6,13 @@ mod policy;
 
 use crate::{
     Session,
-    pack::{Line, Topic, When},
     pet::Pet,
+    speech::{self, Line, Topic, When},
     store::{ProactiveRecord, Store},
 };
 use api::{PvProactiveInput as Input, PvProactiveState as State};
 use policy::Calendar;
+use std::borrow::Cow;
 
 const INVALID: i32 = -1;
 const REJECTED: i32 = -7;
@@ -46,6 +47,7 @@ const DIRTY: u32 = 2;
 const SAMPLE: u32 = 4;
 const FOLLOWUP: u32 = 8;
 const HELD: u32 = 16;
+const HAS_EXAMPLES: u32 = 32;
 const PREPARED: u32 = 1;
 const VERIFIED: u32 = 2;
 const SHOWING: u32 = 3;
@@ -71,7 +73,8 @@ struct Round {
     phase: u32,
     index: usize,
     support: u64,
-    revision: u64,
+    epoch: u64,
+    input_stamp: u64,
     pose_since: u64,
     followup: bool,
     rest: bool,
@@ -88,9 +91,11 @@ impl Round {
         }
     }
 
-    fn valid(self, p: &Pet) -> bool {
-        self.support == p.support()
-            && self.revision == p.revision
+    fn valid(self, p: &Pet, epoch: u64) -> bool {
+        self.epoch == epoch
+            && self.support == p.support()
+            && self.input_stamp != 0
+            && self.input_stamp == p.input_stamp
             && if self.phase == ANSWERED {
                 p.reading_answer()
             } else {
@@ -112,8 +117,9 @@ pub(super) struct Proactive {
     record: ProactiveRecord,
     saved_options: u32,
     available: bool,
-    legacy: bool,
+    lines: Cow<'static, [Line]>,
     deferred: Option<Retry>,
+    pending_revocation: bool,
     blocked: bool,
     no_source: bool,
     has_break: bool,
@@ -128,23 +134,40 @@ pub(super) struct Proactive {
 }
 
 impl Proactive {
-    pub fn load(store: &Store, pet: Option<&Pet>) -> Self {
-        let Some(p) = pet else {
-            return Self::default();
-        };
-        let Ok(record) = store.load_proactive() else {
+    pub fn from_snapshot(
+        record: Option<ProactiveRecord>,
+        pet: Option<&Pet>,
+        preview: bool,
+    ) -> Self {
+        let (Some(p), Some(record), false) = (pet, record, preview) else {
             return Self::default();
         };
         Self {
-            available: !p.pack.proactive.is_empty(),
-            legacy: p.pack.proactive.is_empty(),
-            has_break: p.pack.proactive.iter().any(|l| l.when == When::Break),
+            available: true,
+            lines: Cow::Borrowed(speech::lines()),
+            has_break: speech::lines()
+                .iter()
+                .any(|l| l.when == When::Break && l.supported(&p.pack)),
             saved_options: record.options,
             high_water: record.last_shown_ms.max(p.record().last_seen_ms),
             grace_until: p.now + GRACE,
             record,
             ..Self::default()
         }
+    }
+
+    // Synthetic replays can isolate one line without injecting any pack
+    // metadata or weakening the policy, timer, or persistence checks.
+    #[cfg(test)]
+    pub fn test_lines(&mut self, lines: &[Line]) {
+        assert!(self.round.is_none());
+        assert!((1..=64).contains(&lines.len()));
+        self.has_break = lines.iter().any(|l| l.when == When::Break);
+        self.lines = Cow::Owned(lines.to_vec());
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.deferred.is_some() || self.pending_revocation
     }
 
     fn enabled(&self) -> bool {
@@ -172,7 +195,6 @@ impl Proactive {
             // A conflicting identity/revision or damaged extension must
             // never be retried against a newer snapshot.
             self.available = false;
-            self.legacy = false;
             self.record.options = 0;
             self.deferred = None;
         }
@@ -185,11 +207,12 @@ impl Proactive {
                 self.record.revision = revision;
                 self.saved_options = self.record.options;
                 self.deferred = None;
+                self.pending_revocation = false;
                 Ok(())
             }
             Err(e) => {
                 let code = self.failure(e);
-                if self.available || self.legacy {
+                if self.available {
                     let delay = self
                         .deferred
                         .map_or(MINUTE, |r| (2 * r.delay).min(5 * MINUTE));
@@ -233,6 +256,20 @@ impl Proactive {
 }
 
 impl Session {
+    /// A switch may not leave an unsaved revocation or visible paint behind.
+    pub(super) fn flush_speech(&mut self) -> Result<(), i32> {
+        if self.proactive.dirty() {
+            // A stale revision stops retries. It cannot turn a failed
+            // revocation into permission to switch on a second attempt.
+            if !self.proactive.available {
+                return Err(STORAGE);
+            }
+            let p = self.pet.as_ref().ok_or(REJECTED)?;
+            self.proactive.save(&mut self.store, p.now)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn invalidate_speech_clock(&mut self) {
         self.proactive.clock = None;
         if let Some(p) = &mut self.pet {
@@ -243,7 +280,7 @@ impl Session {
     pub(super) fn check_speech(&mut self) {
         let pressed = self.proactive.round.is_some() && self.pending_touch();
         if let (Some(round), Some(p)) = (self.proactive.round, self.pet.as_mut()) {
-            if !round.valid(p) || pressed || self.host.save_pending {
+            if !round.valid(p, self.epoch) || pressed || self.host.save_pending {
                 self.proactive.cancel(p);
             }
         }
@@ -293,7 +330,7 @@ impl Session {
         // The nightly quota controls *new* deliveries. It cannot revoke
         // the very message that just consumed it.
         if talk.round.is_some_and(|r| {
-            !calendar.matches(p.pack.proactive[r.index].when)
+            !calendar.matches(talk.lines[r.index].when)
                 || previous.is_some_and(|c| c.day() != calendar.day())
         }) {
             talk.cancel(p);
@@ -308,8 +345,7 @@ impl Session {
     fn proactive_set(&mut self, options: u32) -> Result<(), i32> {
         let p = self.pet.as_mut().ok_or(REJECTED)?;
         let talk = &mut self.proactive;
-        // A host with a legacy pack can explicitly revoke previous grants.
-        if !(talk.available || (talk.legacy && options == 0)) || self.host.exited() {
+        if !talk.available || self.preview || self.host.exited() {
             return Err(REJECTED);
         }
         let old = talk.record.options;
@@ -326,15 +362,18 @@ impl Session {
                 talk.no_source = false;
             }
         }
+        // Before a write succeeds, keep only pre-existing grants and
+        // apply every revocation. A conflict must not erase this intent.
+        let restricted = if old == 0 || options == 0 {
+            0
+        } else {
+            (options & old) | ((old | options) & MUTED)
+        };
+        talk.pending_revocation |= restricted != old;
         talk.record.options = options;
         if let Err(code) = talk.save(&mut self.store, p.now) {
-            if talk.available || talk.legacy {
-                // Keep only pre-existing grants, apply every revocation now.
-                talk.record.options = if old == 0 || options == 0 {
-                    0
-                } else {
-                    (options & old) | ((old | options) & MUTED)
-                };
+            if talk.available {
+                talk.record.options = restricted;
                 if !pending && talk.record.options == talk.saved_options {
                     // A failed grant is never queued for retry.
                     talk.deferred = None;
@@ -351,6 +390,7 @@ impl Session {
         };
         let talk = &self.proactive;
         let mut out = State {
+            flags: HAS_EXAMPLES,
             options: if talk.available {
                 talk.record.options
             } else {
@@ -364,7 +404,7 @@ impl Session {
         if talk.available {
             out.flags |= AVAILABLE
         }
-        if talk.deferred.is_some() {
+        if talk.dirty() {
             out.flags |= DIRTY
         }
         let Some(round) = talk.round else {
@@ -378,7 +418,7 @@ impl Session {
             }
             return out;
         };
-        let line = &self.pack.proactive[round.index];
+        let line = &talk.lines[round.index];
         out.token = round.token;
         out.phase = round.phase;
         out.line_id = line.id;

@@ -150,7 +150,7 @@ pub(super) fn clips(
                 "manualJoin",
                 "gait",
                 "stepFrames",
-                "legacyAction",
+                "acceptWindowMs",
             ],
         )?;
         let id = identifier(string(required(m, "id")?)?)?.to_owned();
@@ -229,13 +229,21 @@ pub(super) fn clips(
         } else {
             None
         };
-        let code = m
-            .get("legacyAction")
-            .map_or(Ok(65536 + i as u32), |v| number(v, 1, 26))?;
-        check(code != 20, BAD)?;
+        let accept_window_ms = if let Some(v) = m.get("acceptWindowMs") {
+            let window = list(v, 2, 2)?;
+            let open = u64::from(number(&window[0], 0, 6000)?);
+            let close = u64::from(number(&window[1], 0, 6000)?);
+            check(
+                !looping && open + 800 <= close && close <= duration && duration <= 6000,
+                Error(-6, "invalid invitation window"),
+            )?;
+            Some([open, close])
+        } else {
+            None
+        };
         result.push(Clip {
             id,
-            code,
+            code: i as u32 + 1,
             frames,
             timing,
             duration,
@@ -248,6 +256,7 @@ pub(super) fn clips(
             manual_join,
             gait,
             step_frames,
+            accept_window_ms,
         });
     }
     Ok(result)

@@ -193,7 +193,7 @@ extension SelfTest {
         app.settleClick(at: still)
         try expect(engine.frame.action == 2 && engine.frame.tile == 6, "减弱动效下轻拨关键帧不正确")
         engine.step(200)
-        try expect(engine.frame.tile == 6 && pv_pointer_delay(engine.handle) == 0, "减弱动效仍在播放轻拨或观察指针")
+        try expect(engine.frame.tile == 6 && !engine.frame.has(PV_FLAG_HOVER_PENDING), "减弱动效仍在播放轻拨或观察指针")
         engine.step(200)
         app.render()
         try expect(engine.frame.idle && app.nextWake == nil, "减弱动效下轻拨后没有停表")
