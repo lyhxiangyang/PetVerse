@@ -1,17 +1,17 @@
 {
-  "schema": 4,
+  "schema": 5,
   "packId": "fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "displayName": "星月龙猫",
   "defaultName": "星月",
   "cell": 256,
   "columns": 11,
-  "rows": 19,
+  "rows": 20,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "437c3ffa2494faf051d5ef5a04ed7d15f74242b7d997c557d5c9af567cb68e62",
+    "atlas.png": "ab4890e60061321f0ce02c076b4e571c22832072eda1eb30a7d4e2b7d37733d7",
     "portrait.png": "0dd1c4467a08ffde6037965d16514fc25a912521c616a78f0294d4aa2f7d1a72"
   },
   "cellMap": [
@@ -229,7 +229,18 @@
     205,
     206,
     207,
-    208
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217,
+    218,
+    219
   ],
   "transitions": {
     "path": [210, 209, 208, 207, 211, 212, 213, 214],
@@ -577,6 +588,94 @@
       "loop": false,
       "reduced": 190,
       "pose": "front"
+    },
+    {
+      "id": "land.place_ledge",
+      "frames": [213, 214, 0],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "land.catch_ledge",
+      "frames": [219, 42, 45],
+      "ms": [70, 55, 58],
+      "loop": false,
+      "reduced": 46,
+      "pose": "side"
+    },
+    {
+      "id": "ride.left",
+      "frames": [215, 216],
+      "ms": [75, 105],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "ride.right",
+      "frames": [215, 216],
+      "ms": [75, 105],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "ride.up",
+      "frames": [42, 43],
+      "ms": [75, 105],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "ride.down",
+      "frames": [217, 45, 217],
+      "ms": [115, 70, 105],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "ride.stop",
+      "frames": [218, 44, 0],
+      "ms": [90, 70, 80],
+      "loop": false,
+      "reduced": 0,
+      "pose": "side"
+    },
+    {
+      "id": "drag.swing",
+      "frames": [220, 25, 221, 25],
+      "ms": [145, 75, 155, 85],
+      "loop": false,
+      "reduced": 25,
+      "pose": "front"
+    },
+    {
+      "id": "echo.first",
+      "frames": [222, 225],
+      "ms": [85, 75],
+      "loop": false,
+      "reduced": 95,
+      "pose": "front"
+    },
+    {
+      "id": "echo.second",
+      "frames": [223, 225],
+      "ms": [85, 75],
+      "loop": false,
+      "reduced": 95,
+      "pose": "front"
+    },
+    {
+      "id": "echo.third",
+      "frames": [224, 225],
+      "ms": [85, 75],
+      "loop": false,
+      "reduced": 95,
+      "pose": "front"
     }
   ],
   "zones": {
@@ -698,7 +797,18 @@
     "answer.surprise": "h.sneeze",
     "answer.hop": "h.pounce",
     "answer.roll": "play.roll",
-    "answer.stretch": "idle.yawn"
+    "answer.stretch": "idle.yawn",
+    "land.place_ledge": "land.place_ledge",
+    "land.catch_ledge": "land.catch_ledge",
+    "ride.left": "ride.left",
+    "ride.right": "ride.right",
+    "ride.up": "ride.up",
+    "ride.down": "ride.down",
+    "ride.stop": "ride.stop",
+    "drag.swing": "drag.swing",
+    "echo.first": "echo.first",
+    "echo.second": "echo.second",
+    "echo.third": "echo.third"
   },
   "defaults": {
     "air.rise": "fall"

@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { copy, encode, surface } from '../png.mjs'
 import { formatManifest } from '../write-images.mjs'
-import { baseline, cell, readSheet, sheets } from './cels.mjs'
+import { baseline, cell, readSheet } from '../cels.mjs'
+import { sheets } from './cels.mjs'
 import { motion as defaultMotion } from './motion.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -91,7 +92,7 @@ function build({ source = new URL('../../qingya-source/', import.meta.url),
   assert(portrait, 'Missing portrait source')
   const png = encode(atlas, { filtered: true }), icon = encode(portrait)
   const manifest = {
-    schema: 4, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.0.0',
+    schema: 5, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.1.0',
     displayName: '晴芽', defaultName: '晴芽', cell, columns, rows, baseline,
     facing: 'right', hit: 'alpha',
     sha256: { 'atlas.png': hash(png), 'portrait.png': hash(icon) }

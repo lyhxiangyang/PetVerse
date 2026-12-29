@@ -1,17 +1,17 @@
 {
-  "schema": 4,
+  "schema": 5,
   "packId": "75e07656-3743-44e9-9d76-f0a1153be1d3",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "晴芽",
   "defaultName": "晴芽",
   "cell": 256,
   "columns": 12,
-  "rows": 11,
+  "rows": 12,
   "baseline": 250,
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "79c394dbd8a8c1fdb218cf8aec99e906d445d4fb11106af0bdfbe6a1d67694c8",
+    "atlas.png": "1691ad8964d9a3e53376a59c96d57b94ffff2a3a5cb849d9818a1a993b440029",
     "portrait.png": "b5dded6d9a2e07e32ad90450f1e743e17e01ac5e03a9bb0206335119984cf51c"
   },
   "actions": [
@@ -282,6 +282,94 @@
       "ms": [90, 120, 110, 60, 95, 100, 110, 140, 350],
       "reduced": 35,
       "pose": "front"
+    },
+    {
+      "id": "drag.catch",
+      "frames": [13, 10, 11],
+      "ms": [60, 60, 60],
+      "reduced": 11
+    },
+    {
+      "id": "drag.wait",
+      "frames": [14, 13, 11],
+      "ms": [60, 60, 60],
+      "reduced": 11
+    },
+    {
+      "id": "land.place_ledge",
+      "frames": [100, 3, 1],
+      "ms": [70, 55, 58],
+      "reduced": 6,
+      "pose": "standing"
+    },
+    {
+      "id": "land.catch_ledge",
+      "frames": [127, 72],
+      "ms": [88, 95],
+      "reduced": 6,
+      "pose": "folding"
+    },
+    {
+      "id": "ride.left",
+      "frames": [123, 124],
+      "ms": [75, 105],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "ride.right",
+      "frames": [123, 124],
+      "ms": [75, 105],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "ride.up",
+      "frames": [3, 4],
+      "ms": [75, 105],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "ride.down",
+      "frames": [125, 101, 125],
+      "ms": [115, 70, 105],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "ride.stop",
+      "frames": [126, 101, 1],
+      "ms": [90, 70, 80],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "drag.swing",
+      "frames": [128, 129, 130, 129],
+      "ms": [145, 75, 155, 85],
+      "reduced": 11
+    },
+    {
+      "id": "echo.first",
+      "frames": [131, 134],
+      "ms": [85, 75],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "echo.second",
+      "frames": [132, 134],
+      "ms": [85, 75],
+      "reduced": 1,
+      "pose": "standing"
+    },
+    {
+      "id": "echo.third",
+      "frames": [133, 134],
+      "ms": [85, 75],
+      "reduced": 1,
+      "pose": "standing"
     }
   ],
   "events": {
@@ -318,7 +406,20 @@
     "idle.stretch": "stretch",
     "chat.greet": "wave",
     "chat.affection": "peekaboo",
-    "chat.joke": "tease"
+    "chat.joke": "tease",
+    "drag.catch": "drag.catch",
+    "drag.wait": "drag.wait",
+    "land.place_ledge": "land.place_ledge",
+    "land.catch_ledge": "land.catch_ledge",
+    "ride.left": "ride.left",
+    "ride.right": "ride.right",
+    "ride.up": "ride.up",
+    "ride.down": "ride.down",
+    "ride.stop": "ride.stop",
+    "drag.swing": "drag.swing",
+    "echo.first": "echo.first",
+    "echo.second": "echo.second",
+    "echo.third": "echo.third"
   },
   "defaults": {},
   "zones": {
