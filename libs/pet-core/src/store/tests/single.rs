@@ -1,7 +1,7 @@
 use super::*;
 use crate::pack;
 
-const SINGLE_ID: i32 = 0x50563131; // "PV11" in the SQLite header
+const SINGLE_ID: i32 = 0x50563132; // "PV12" in the SQLite header
 
 fn star() -> PackStamp {
     *pack::bundled().unwrap().stamp()
@@ -44,7 +44,7 @@ fn a_probe_is_read_only_and_does_not_publish_or_reserve_a_pack() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        3
+        4
     );
     assert_eq!(
         db.pragma_query_value(None, "application_id", |r| r.get::<_, i32>(0))
@@ -60,18 +60,47 @@ fn a_probe_is_read_only_and_does_not_publish_or_reserve_a_pack() {
 
 #[test]
 fn prior_single_marker_is_never_opened_as_either_current_format() {
-    let file = Fixture::new();
-    drop(single(&file));
-    file.connect()
-        .pragma_update(None, "application_id", i32::from_be_bytes(*b"PV10"))
-        .unwrap();
-    let original = std::fs::read(&file.0).unwrap();
-    rejected(&file, StoreError::Version);
-    assert_eq!(
-        Store::open(file.path(), &star(), Mode::Local).err(),
-        Some(StoreError::Version)
-    );
-    assert!(original == std::fs::read(&file.0).unwrap());
+    use crate::api::{self, PvIdentity};
+    for (version, marker) in [
+        (4, b"PV10"),
+        (3, b"PV11"),
+        (4, b"PV11"),
+        (3, b"PV12"),
+        (5, b"PV12"),
+    ] {
+        let file = Fixture::new();
+        first(&mut single(&file), Some((START, 0)));
+        let db = file.connect();
+        db.pragma_update(None, "application_id", i32::from_be_bytes(*marker))
+            .unwrap();
+        db.pragma_update(None, "user_version", version).unwrap();
+        drop(db);
+        let original = std::fs::read(&file.0).unwrap();
+        rejected(&file, StoreError::Version);
+        assert_eq!(
+            Store::open(file.path(), &star(), Mode::Local).err(),
+            Some(StoreError::Version)
+        );
+        let path = std::ffi::CString::new(file.path()).unwrap();
+        let mut id = PvIdentity {
+            epoch: 1,
+            ..Default::default()
+        };
+        let pack = pack::bundled().unwrap();
+        unsafe {
+            assert_eq!(api::pv_local_identity(path.as_ptr(), &mut id), -17);
+            assert_eq!(id, PvIdentity::default());
+            for mode in [api::SINGLE, api::LOCAL] {
+                let mut handle = std::ptr::null_mut();
+                assert_eq!(
+                    api::pv_open_pack_ex(path.as_ptr(), &pack, mode, &mut handle),
+                    -17
+                );
+                assert!(handle.is_null());
+            }
+        }
+        assert!(original == std::fs::read(&file.0).unwrap());
+    }
 }
 
 #[test]
@@ -161,12 +190,13 @@ fn single_disallows_switch_even_in_store_and_never_upgrades_registration() {
     assert!(bytes == std::fs::read(&file.0).unwrap());
     drop(store);
     let db = file.connect();
+    let minor = star().version[1];
     for statement in [
-        "UPDATE pack SET minor=9",
-        "UPDATE pack SET minor=11",
-        "UPDATE pack SET minor=10,manifest_sha256=zeroblob(32)",
+        format!("UPDATE pack SET minor={}", minor - 1),
+        format!("UPDATE pack SET minor={}", minor + 1),
+        format!("UPDATE pack SET minor={minor},manifest_sha256=zeroblob(32)"),
     ] {
-        db.execute_batch(statement).unwrap();
+        db.execute_batch(&statement).unwrap();
         rejected(&file, StoreError::Conflict);
     }
 }

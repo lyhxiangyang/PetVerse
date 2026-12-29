@@ -2,12 +2,21 @@
 //! across pairs but is exactly the same within each pair.
 use super::motion::{AREA, event, pet};
 use crate::{
-    action::Event, pack::Category, pet::Pet, physics::Bounds, routine::RESTING, store::LifeRecord,
+    action::Event,
+    pet::Pet,
+    physics::Bounds,
+    routine::{Intent, RESTING},
+    store::LifeRecord,
 };
 
 fn desktop(seed: u64, stream: u64) -> Pet {
+    with_energy(seed, stream, 75)
+}
+
+fn with_energy(seed: u64, stream: u64, energy: u32) -> Pet {
     let p = pet(seed);
     let life = LifeRecord {
+        energy,
         rng_state: stream,
         ..LifeRecord::new(seed, 1)
     };
@@ -17,6 +26,17 @@ fn desktop(seed: u64, stream: u64) -> Pet {
         ..AREA
     };
     Pet::restore(p.profile, life, Some(bounds), false, p.pack)
+}
+
+// A turn may temporarily replace the visible clip. It is still part of the
+// same trip and must not count as a second launch when the gait returns.
+pub(super) fn underlying(observed: Event, previous: Event) -> Event {
+    if observed == Event::TravelTurn {
+        assert!(matches!(previous, Event::Walk | Event::Run));
+        previous
+    } else {
+        observed
+    }
 }
 
 #[derive(Debug, Default)]
@@ -32,27 +52,22 @@ struct Totals {
 
 impl Totals {
     fn observe(&mut self, mut p: Pet) {
-        let mut prev = None;
+        let mut prev = Event::Front;
         let mut left = 1_200_000;
         let mut rested = false;
         let mut recovered = false;
         while left > 0 {
             let f = p.display();
-            let a = Event::from_code(f.event).unwrap();
+            let a = underlying(Event::from_code(f.event).unwrap(), prev);
             let dt = f.base.next_ms.min(left);
             assert!(dt > 0);
-            let category = p
-                .pack
-                .activities
-                .iter()
-                .find(|it| it.event == a)
-                .map(|it| it.category);
-            if prev != Some(a) {
+            let intent = Intent::from_event(a);
+            if prev != a {
                 self.moves += u32::from(matches!(a, Event::Walk | Event::Run));
-                self.shows += u32::from(category.is_some());
-                self.play += u32::from(category == Some(Category::Play));
+                self.shows += u32::from(intent.is_some());
+                self.play += u32::from(intent == Some(Intent::Play));
             }
-            if a == Event::Rest || category == Some(Category::Rest) {
+            if a == Event::Rest || matches!(intent, Some(Intent::Rest | Intent::Stretch)) {
                 self.rest_ms += dt;
             }
             if matches!(a, Event::Rest | Event::IdleRest) {
@@ -63,7 +78,7 @@ impl Totals {
             } else if rested {
                 recovered = true;
             }
-            prev = Some(a);
+            prev = a;
             p.advance(dt);
             left -= dt;
         }
@@ -78,29 +93,34 @@ impl Totals {
 
 #[test]
 fn paired_twenty_minute_desktops_separate_natural_temperaments() {
-    let sample = |seed| {
+    let sample = |seed, energy| {
         let mut t = Totals::default();
         for stream in 1..=50 {
-            t.observe(desktop(seed, stream));
+            t.observe(with_energy(seed, stream, energy));
         }
         println!(
-            "{seed}: {t:?}, {:.2}% play, {:.2}% rest",
+            "{seed} energy {energy}: {t:?}, {:.2}% play, {:.2}% rest",
             t.play_ratio() * 100.,
             f64::from(t.rest_ms) / 600_000.
         );
         t
     };
-    let active = sample(20);
-    let quiet = sample(11);
+    let active = sample(20, 75);
+    let quiet = sample(11, 75);
     let ordinary_seed = (0..)
         .find(|&s| (47..=53).contains(&pet(s).snapshot(false).activity))
         .unwrap();
-    let mid = sample(ordinary_seed);
+    let mid = sample(ordinary_seed, 75);
     assert!(active.moves * 2 >= quiet.moves * 3);
     assert!(active.play_ratio() >= quiet.play_ratio() + 0.2);
     assert!(quiet.rest_ms >= active.rest_ms + 12_000_000);
     assert!(quiet.sleep_ms >= active.sleep_ms + 12_000_000);
-    assert!(mid.recovered > 0);
+    assert!(quiet.moves < mid.moves && mid.moves < active.moves);
+    assert!(active.recovered > 0);
+    // With play costing eight, middle temperaments can stay above 24 for
+    // the whole run. Exercise recovery on every paired stream at the gate.
+    let tired = sample(ordinary_seed, 24);
+    assert_eq!((tired.rested, tired.recovered), (50, 50));
 }
 
 #[test]
@@ -111,12 +131,13 @@ fn fifty_actual_shows_per_adoption_repeat_on_identical_inputs() {
         let mut play = 0;
         let mut moves = 0;
         let mut now = 0;
-        let mut previous = 0;
+        let mut previous = Event::Front;
         while started.len() < 50 {
             let f = p.display();
             let dt = f.base.next_ms;
             assert!(dt > 0 && now < 1_500_000);
-            if previous != f.event {
+            let current = underlying(event(&p), previous);
+            if previous != current {
                 if let Some(it) = p
                     .pack
                     .activities
@@ -124,11 +145,11 @@ fn fifty_actual_shows_per_adoption_repeat_on_identical_inputs() {
                     .find(|it| it.event.code() == f.event)
                 {
                     started.push((now, f.event, p.record().energy));
-                    play += u32::from(it.category == Category::Play);
+                    play += u32::from(Intent::from_event(it.event) == Some(Intent::Play));
                 }
-                moves += u32::from(matches!(event(&p), Event::Walk | Event::Run));
+                moves += u32::from(matches!(current, Event::Walk | Event::Run));
             }
-            previous = f.event;
+            previous = current;
             now += dt;
             p.advance(dt);
         }

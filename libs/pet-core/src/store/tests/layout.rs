@@ -15,7 +15,7 @@ fn assert_local_open(file: &Fixture, expected: i32) {
     }
 }
 
-// Recreate real v3 tables with a controlled DDL change. Let SQLite parse the
+// Recreate real v4 tables with a controlled DDL change. Let SQLite parse the
 // result normally, including implicit indexes, instead of editing its catalog.
 fn rebuilt(mut transform: impl FnMut(&str, &str) -> String) -> Fixture {
     let (source, _) = Store::open_fixture(":memory:", &stamp()).unwrap();
@@ -34,7 +34,7 @@ fn rebuilt(mut transform: impl FnMut(&str, &str) -> String) -> Fixture {
         count += 1;
     }
     assert_eq!(count, 6);
-    db.execute_batch("INSERT INTO app_state VALUES(1,NULL,0); PRAGMA user_version=3")
+    db.execute_batch("INSERT INTO app_state VALUES(1,NULL,0); PRAGMA user_version=4")
         .unwrap();
     file
 }
@@ -100,6 +100,26 @@ fn equivalent_column_counts_do_not_hide_changed_keys_types_or_checks() {
         ("pet", "nickname TEXT", "nickname ANY"),
         ("pet", " STRICT", ""),
         ("pet_life", "TEXT PRIMARY KEY", "TEXT NOT NULL UNIQUE"),
+        (
+            "pet_life",
+            "recent_1 BETWEEN 0 AND 6",
+            "recent_1 BETWEEN 0 AND 7",
+        ),
+        (
+            "pet_life",
+            "wait_6 BETWEEN 0 AND 255",
+            "wait_6 BETWEEN 0 AND 256",
+        ),
+        (
+            "pet_life",
+            "turn_3 BETWEEN 0 AND 839",
+            "turn_3 BETWEEN 0 AND 840",
+        ),
+        (
+            "pet_life",
+            "turn_1 INTEGER NOT NULL DEFAULT 0",
+            "turn_1 INTEGER NOT NULL DEFAULT 1",
+        ),
         (
             "pet_life",
             "energy BETWEEN 0 AND 100",

@@ -1,8 +1,13 @@
 //! Reproducible behaviour evidence. Run with --nocapture for the measured
 //! ranges. Sample at fixed wall times so faster animations get no extra votes.
-use super::motion::{AREA, event, pet, step};
+use super::{
+    behavior::underlying,
+    motion::{AREA, event, pet, step},
+};
 use crate::{
     action::Event,
+    flags::AIRBORNE,
+    pet::Pet,
     physics::{Bounds, body},
     store::Preferences,
 };
@@ -67,7 +72,7 @@ fn five_minute_activity_distribution_across_adoptions() {
             let mut num_plays = 0;
             for t in (DT..=300_000).step_by(DT as usize) {
                 let f = step(&mut p, DT);
-                let action = event(&p);
+                let action = underlying(event(&p), previous);
                 if previous == Event::Run && action != Event::Run {
                     assert!(
                         !matches!(prev.tile, 121 | 125 | 126),
@@ -170,6 +175,19 @@ fn five_minute_activity_distribution_across_adoptions() {
     }
 }
 
+// The old control uses base land (8). The full pack has a dedicated
+// land.glide (58). Contact and velocity must agree with the same curve.
+fn glide_landed(p: &Pet) -> bool {
+    let frame = p.display();
+    if frame.flags & AIRBORNE != 0 {
+        return false;
+    }
+    assert_eq!(event(p), Event::LandGlide);
+    let direct = p.pack.binding(Event::LandGlide).is_some();
+    assert_eq!(frame.base.action, if direct { 58 } else { 8 });
+    true
+}
+
 #[test]
 fn diagonal_range_tracks_both_velocity_and_airtime() {
     for size in [96, 104] {
@@ -196,7 +214,7 @@ fn diagonal_range_tracks_both_velocity_and_airtime() {
                     let sample = step(&mut p, 1);
                     elapsed += 1;
                     assert!(elapsed <= 1_500);
-                    if sample.action == 8 {
+                    if glide_landed(&p) {
                         break sample;
                     }
                 };
@@ -249,13 +267,14 @@ fn diagonal_speed_ladder_strictly_increases_rise_range_and_airtime() {
                         let range = sign * (f.x - 450.);
                         let current = (range - path.last().unwrap()) * 1_000.;
                         assert!(current > 0. && current <= last_speed + 1e-8);
-                        if t > 1 && f.action != 8 {
+                        let landed = glide_landed(&p);
+                        if t > 1 && !landed {
                             assert!(last_speed - current < 1., "{speed} pt/s at {t} ms");
                             assert!(current >= 0.2 * path[1] * 1_000.);
                         }
                         last_speed = current;
                         path.push(range);
-                        if f.action == 8 {
+                        if landed {
                             break;
                         }
                         min_y = min_y.min(f.y);

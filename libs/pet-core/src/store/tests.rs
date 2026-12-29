@@ -1,4 +1,5 @@
 mod companions;
+mod intents;
 mod layout;
 mod proactive;
 mod single;
@@ -121,6 +122,7 @@ fn adoption_and_reward_round_trip_with_the_full_clock_and_rng_bits() {
     life.mood_ms = 899_999;
     life.rest_ms = 1999;
     life.rng_state = u64::MAX;
+    life.intents = intents::example();
     life.days = 366;
     life.energy = 0;
     life.mind = 2;
@@ -169,7 +171,7 @@ fn a_busy_writer_neither_waits_nor_partially_rewards() {
 
 #[test]
 fn never_initializes_or_repairs_an_existing_old_unknown_or_truncated_file() {
-    for version in [0, 1, 2, 4, 20, -1] {
+    for version in [0, 1, 2, 3, 5, 20, -1] {
         let file = Fixture::new();
         let db = file.connect();
         db.execute_batch(
@@ -368,7 +370,7 @@ fn an_open_session_cannot_overwrite_a_different_file_version() {
     let mut store = file.open().unwrap();
     let (_, life) = store.load_with_life().unwrap().unwrap();
     file.connect()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", 5)
         .unwrap();
     let original = std::fs::read(&file.0).unwrap();
     assert!(store.save_life(76, 8, &life).is_err());
@@ -391,6 +393,8 @@ fn a_blocked_commit_rolls_back_both_tables_and_keeps_the_retry_baseline() {
     let mut store = file.open().unwrap();
     let (profile, life) = store.load_with_life().unwrap().unwrap();
     let reward = LifeRecord {
+        rng_state: !life.rng_state,
+        intents: intents::example(),
         play_habit: 1,
         reward_left_ms: 5000,
         ..life
@@ -402,7 +406,10 @@ fn a_blocked_commit_rolls_back_both_tables_and_keeps_the_retry_baseline() {
     assert!(store.db.is_autocommit());
     reader.execute_batch("ROLLBACK").unwrap();
     assert_eq!(store.load_with_life().unwrap(), Some((profile, life)));
+    assert_eq!(file.open().unwrap().expected.unwrap().life_rev, 0);
     store.save_life(70, 1, &reward).unwrap();
+    store.save_life(70, 1, &reward).unwrap();
+    assert_eq!(file.open().unwrap().expected.unwrap().life_rev, 1);
     let (p, saved) = file.open().unwrap().load_with_life().unwrap().unwrap();
     assert_eq!((p.mood, p.habit, saved), (70, 1, reward));
 }

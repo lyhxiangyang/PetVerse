@@ -75,7 +75,7 @@ fn adoption_starts_off_and_always_needs_a_bound_identity() {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .unwrap();
-    assert_eq!(shape, (3, 14, 14, 9, 1));
+    assert_eq!(shape, (4, 14, 28, 9, 1));
     db.execute("DELETE FROM pet_proactive", []).unwrap();
     assert!(store.load_proactive().is_err());
     assert!(store.save_proactive(&recorded(1)).is_err());
