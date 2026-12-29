@@ -14,7 +14,7 @@ pub(crate) const RESTING: u32 = 2;
 pub(crate) enum Decision {
     Pose(Event),
     Trip(Event),
-    Show(Key, bool),
+    Show(Event, Key, bool),
     Wait,
 }
 
@@ -184,7 +184,7 @@ impl Routine {
     }
 
     fn schedule_pose(&mut self, pose: Event, now: u64, habit: u32) {
-        if self.pack.binding(Event::Loaf).is_none() {
+        if self.pack.binding(Event::Rest).is_none() {
             return;
         }
         let duration = if pose == Event::Front {
@@ -201,7 +201,7 @@ impl Routine {
     }
 
     pub fn rest(&mut self, now: u64) {
-        if !matches!(self.pose, Event::Front | Event::Loaf) {
+        if !matches!(self.pose, Event::Front | Event::Rest) {
             self.face_front();
         }
         self.pose_at = self.pose_at.max(now + 3_000);
@@ -246,13 +246,13 @@ impl Routine {
                 return Decision::Wait;
             };
             let item = &self.pack.activities[i];
-            return Decision::Show(item.clip, item.previous);
+            return Decision::Show(item.event, item.clip, item.previous);
         }
         // A clip can end facing front partway through a loaf. Preserve
         // the outstanding deadline but time the next pose from what is
         // actually visible, without a second drifting pose cycle.
         let next = if self.pose == Event::Front {
-            Event::Loaf
+            Event::Rest
         } else {
             Event::Front
         };
@@ -262,10 +262,14 @@ impl Routine {
 
     // A reunion is never an invitation. Its only draw is at the actual
     // visible start, after the one-shot deadline and all input gates.
-    pub fn reunion(&mut self, habit: u32) -> Option<Key> {
-        let [calm, play] = self.pack.reunion?;
-        if calm == play {
-            return Some(calm);
+    pub fn reunion(&mut self, habit: u32) -> Option<Event> {
+        let (calm, play) = (Event::ReunionCalm, Event::ReunionPlay);
+        match (self.pack.binding(calm), self.pack.binding(play)) {
+            (None, None) => return None,
+            (Some(_), None) => return Some(calm),
+            (None, Some(_)) => return Some(play),
+            (Some(a), Some(b)) if a.clip == b.clip => return Some(calm),
+            _ => (),
         }
         let drive = u64::from(self.traits.activity + self.traits.curiosity);
         let quiet = prefer(225 - drive, habit.saturating_sub(self.life.play_habit));
@@ -380,7 +384,9 @@ mod tests {
     fn weighted_draws_exclude_the_last_two_and_bound_each_absence() {
         for seed in 0..64 {
             let mut r = Routine::new(seed, crate::pack::bundled().unwrap());
-            let mut last = [None; 9];
+            let count = r.pack.activities.len();
+            assert_eq!(count, 9);
+            let mut last = vec![None; count];
             for turn in 0..500 {
                 r.life.energy = 75;
                 r.life.mind = CALM;
@@ -389,9 +395,9 @@ mod tests {
                     assert!(turn - previous >= 3);
                 }
                 if turn >= 36 {
-                    assert_eq!(last.iter().flatten().count(), 9);
+                    assert_eq!(last.iter().flatten().count(), count);
                     for seen in last.iter().flatten() {
-                        assert!(turn - seen <= 27);
+                        assert!(turn - seen <= 24.max(3 * count as u32));
                     }
                 }
             }
@@ -429,12 +435,11 @@ mod tests {
         use crate::pack::BUNDLED;
         use serde_json::{Value, json};
         let mut v: Value = serde_json::from_slice(BUNDLED).unwrap();
-        // The old bundled pack has a single fallback, so supply both choices
-        // in this fixture. Changing the role binding alone must swap the clip.
-        v["reunion"] = json!({"calm":"idle.yawn","play":"h.flutter"});
+        v["events"]["reunion.calm"] = json!("idle.yawn");
+        v["events"]["reunion.play"] = json!("h.flutter");
         let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
-        let [quiet, lively] = pack.reunion.unwrap();
-        assert_ne!(quiet, lively);
+        let (quiet, lively) = (Event::ReunionCalm, Event::ReunionPlay);
+        assert_ne!(pack.key(quiet), pack.key(lively));
         let draws = |seed, play| {
             let mut active = 0;
             let mut greeting = 0;
@@ -456,12 +461,15 @@ mod tests {
         println!("paired first draws, pats {pats:?}, hits {hits:?} across 4096 streams");
         assert!(hits.0 > pats.0 && hits.1 > pats.1);
         assert!(draws(20, 0).1 > draws(11, 20).1);
-        v["reunion"] = json!({"calm":"h.flutter","play":"idle.yawn"});
+        v["events"]["reunion.calm"] = json!("h.flutter");
+        v["events"]["reunion.play"] = json!("idle.yawn");
         let swapped = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
         let mut a = Routine::new(3, pack);
         let mut b = Routine::new(3, swapped);
         for _ in 0..100 {
-            assert_ne!(a.reunion(0), b.reunion(0));
+            let event = a.reunion(0).unwrap();
+            assert_eq!(Some(event), b.reunion(0));
+            assert_ne!(a.pack.key(event), b.pack.key(event));
         }
     }
 
@@ -469,11 +477,15 @@ mod tests {
     fn a_resting_pet_skips_ineligible_draws_until_recovery_even_if_overdue() {
         use crate::pack::BUNDLED;
         let mut v: serde_json::Value = serde_json::from_slice(BUNDLED).unwrap();
-        for item in v["autonomy"].as_array_mut().unwrap() {
-            item["energyDelta"] = (-10).into();
-        }
+        // Keep only energy-consuming framework activities. A pack cannot
+        // override their costs or force an activity during recovery.
+        v["events"].as_object_mut().unwrap().retain(|key, _| {
+            !key.starts_with("idle.") || matches!(key.as_str(), "idle.play" | "idle.hop")
+        });
         let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
         let mut r = Routine::new(3, pack);
+        assert_eq!(r.gaps.len(), 2);
+        assert!(r.pack.activities.iter().all(|a| a.delta < 0));
         r.gaps.fill(40);
         r.life.energy = 20;
         r.refresh_mind(65);

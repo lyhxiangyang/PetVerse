@@ -155,8 +155,8 @@ void App::serviceSpeech(bool due, bool recheck) {
     updateSpeech();
 }
 
-void App::promptAction(Ticket token, Action action, std::optional<Point> released) {
-    if (!prompt_.window() || prompt_.ticket() != token || speechBusy_) return;
+void App::promptAction(Epoch epoch, Ticket token, Action action, std::optional<Point> released) {
+    if (!current(epoch) || epoch != prompt_.epoch_ || !prompt_.window() || prompt_.ticket() != token || speechBusy_) return;
     if (prompt_.preview()) {
         if (action == Action::Another) {
             showExample(true);

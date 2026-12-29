@@ -15,8 +15,10 @@ extension SelfTest {
     func capture(_ view: NSView, dark: Bool = false, scale: Int = 2) throws -> NSBitmapImageRep {
         let window = try require(view.window, "自有视图没有窗口")
         let saved = window.appearance
-        defer { window.appearance = saved }
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let requested: NSAppearance.Name = dark ? .darkAqua : .aqua
+        let changed = saved?.name != requested
+        if changed { window.appearance = NSAppearance(named: requested) }
+        defer { if changed { window.appearance = saved } }
         let rep = try bitmap(view.bounds.size, scale: scale)
         view.layoutSubtreeIfNeeded()
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -64,7 +66,7 @@ extension SelfTest {
         try observe(frame)
         let tile = Int(frame.tile)
         guard !Self.transitionTiles.contains(tile), performanceTiles[tile] == nil else { return }
-        try expect((21...26).contains(frame.action) && frame.size == 96, "表演中断或尺寸不对")
+        try expect((20...26).contains(frame.action) && frame.size == 96, "表演中断或尺寸不对")
         let image = try capturePose(app)
         performanceTiles[tile] = try require(image.cgImage, "无法导出表演姿势")
         if [140, 153, 165, 177, 189, 201].contains(tile) {
@@ -163,7 +165,8 @@ extension SelfTest {
         facts["transition_tiles"] = path.count
         facts["physical_tiles"] = physical.count
         var errors: [(String, Any)] = [
-            ("schema", 2), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
+            ("schema", 2), ("schema", 3), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
+            ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
             ("cellMap", [209]), ("cellMap", [-1]), ("cellMap", NSNull()),
             ("transitions", NSNull()), ("transitions", ["path": [215]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
@@ -344,11 +347,15 @@ extension SelfTest {
         facts["windowserver_body_hits"] = opaque
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
+        // Every pose below uses the same appearance. Avoid invalidating
+        // the whole window twice for each individual rasterization.
+        upper.appearance = NSAppearance(named: .aqua)
         var compared = 0
         for size in [96, 104] {
             upper.setContentSize(CGSize(width: size, height: size))
             for scale in [1, 2] {
                 let side = size * scale
+                let centers = (0..<side).map { (CGFloat($0) + 0.5) / CGFloat(scale) }
                 for tile in fixtureCells.indices {
                     let sprite = try require(fixtureSprite(tile, pixels: side), "图块缺失")
                     for left in [false, true] {
@@ -356,12 +363,14 @@ extension SelfTest {
                             displayFixture(sprite, tile, left)
                             let image = try capture(pet, scale: scale)
                             let bytes = try require(image.bitmapData, "逐像素绘制数据缺失")
+                            let stride = image.bytesPerRow
                             var mismatch = 0
                             for row in 0..<side {
+                                let alpha = bytes.advanced(by: row * stride + 3)
+                                let y = CGFloat(size) - centers[row]
                                 for x in 0..<side {
-                                    let point = CGPoint(x: (CGFloat(x) + 0.5) / CGFloat(scale),
-                                                        y: CGFloat(size) - (CGFloat(row) + 0.5) / CGFloat(scale))
-                                    let drawn = bytes[row * image.bytesPerRow + x * 4 + 3] != 0
+                                    let point = CGPoint(x: centers[x], y: y)
+                                    let drawn = alpha[x * 4] != 0
                                     if drawn != (pet.hitTest(point) === pet) { mismatch += 1 }
                                     compared += 1
                                 }

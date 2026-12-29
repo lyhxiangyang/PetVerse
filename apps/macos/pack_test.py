@@ -18,9 +18,9 @@ def check(condition, message):
         raise AssertionError(message)
 
 
-def check_replay(output, upgraded):
+def check_replay(output, manifest, upgraded):
     result = json.loads((output / "report.json").read_bytes())
-    check(result["passed"] and result["id"] == "test.grid" and result["default_name"] == "校验", "领养")
+    check(result["passed"] is True and result["id"] == manifest["packId"] and result["default_name"] == "校验", "领养")
     check([result[k] for k in ("cell", "columns", "rows", "baseline")] ==
           [128, 3, 3 if upgraded else 2, 112], "布局")
     check(result["alpha_hit"] and result["corner_passthrough"], "实体与透明像素")
@@ -28,17 +28,19 @@ def check_replay(output, upgraded):
     check(result["ledge_error_pt"] <= 1e-6 and result["ledge_error_104_pt"] <= 1e-6, "窗沿脚底")
     check(result["menu"] == (["闪烁", "变色"] if upgraded else ["闪烁"]), "菜单")
     check(result["proactive_available"] is False and result["proactive_wake"] == 0
-          and result["proactive_options"] == 0, "无主动字段的旧包必须静默")
+          and result["proactive_options"] == 0 and type(result["examples_drawn"]) is int
+          and result["examples_drawn"] > 0, "预览仅提供手动示例")
     check(result["menu_first_clips"] == (["blink", "flash"] if upgraded else ["blink"]), "菜单分派")
     check(result["samples_ms"] == [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400], "时钟")
     expected = ([6] * 4 + [1] * 4 + [8] * 2 + [6] * 4 + [0] if upgraded
                 else [4, 4] + [1] * 4 + [5] * 6 + [0] * 3)
     clip = "flash" if upgraded else "blink"
     check(not result["can_walk"] and not result["can_run"] and not result["autonomous_moved"], "缺少走跑时产生位移")
-    check(result["greet_reply"] == ("校验扩展" if upgraded else "校验基础") and result["greet_clip"] == clip, "回复")
-    check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1), "旧网格的默认气泡")
-    check(set(result["autonomous_starts"][:2]) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
-    check(result["reunion_clip"] == "tap" and result["reunion_day"] == 1, "旧网格缺省重逢")
+    check(result["welcome_text"] == speech["welcome"] and result["greet_reply"] == speech["replies"]["greet"][0]["text"]
+          and result["greet_clip"] == clip, "框架欢迎和首句回复")
+    check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1), "框架首句气泡")
+    check(len(result["autonomous_starts"]) == 2 and set(result["autonomous_starts"]) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
+    check(result["reunion_clip"] == "" and result["reunion_day"] == 1, "未绑定重逢仍然表演")
     check(result["zone_flipped"] and not result["turned_zone_flipped"], "反向释放")
     check(result["menu_next_ms"][-2] == 1 and result["menu_next_ms"][1 if not upgraded else 3] == 1,
           "菜单非等速时钟")
@@ -106,11 +108,11 @@ def check_loader(binary, packs):
                 stream.truncate(32 * 1024 * 1024 + 1)
             run()
             shutil.copyfile(source / file.name, file)
-        manifest.write_bytes(b'{"schema":3,' + manifest.read_bytes()[1:])
+        manifest.write_bytes(b'{"schema":4,' + manifest.read_bytes()[1:])
         run()
         shutil.copyfile(source / manifest.name, manifest)
         raw = json.loads(manifest.read_bytes())
-        for bad in ("Cloud", "path/to/a/font", 1, None):
+        for bad in ("cloud", "Cloud", "path/to/a/font", 1, None):
             manifest.write_text(json.dumps({**raw, "welcomeBubble": bad}))
             run()
         manifest.write_text(json.dumps(raw))
@@ -125,9 +127,10 @@ def check_loader(binary, packs):
             manifest.write_text(json.dumps(raw))
         # An arbitrary minimal pack must load without any manual events.
         data = {key: raw[key] for key in ("schema", "version", "sha256")}
-        data.update(id="test.empty", displayName="测试", defaultName="测试",
+        data.update(packId="abcdefba-0000-4000-a000-222222222222", displayName="测试", defaultName="测试",
                     cell=16, rows=1, columns=2, baseline=12,
-                    actions=[{"id": "rest", "frames": [0], "fps": 4}], events={"pose.sit": "rest"})
+                    actions=[{"id": "rest", "frames": [0], "fps": 4, "loop": True}],
+                    events={"pose.base": "rest"})
 
         def set_atlas(content):
             atlas.write_bytes(content)
@@ -165,7 +168,7 @@ def check_reunion(binary):
         images = [pack / file for file in ("atlas.png", "portrait.png")]
         before = [hashlib.sha256(path.read_bytes()).digest() for path in images]
         for number, clip in enumerate(("idle.wash", "h.sneeze")):
-            data["reunion"] = {"calm": clip, "play": clip}
+            data["events"].update({"reunion.calm": clip, "reunion.play": clip})
             manifest.write_text(json.dumps(data), encoding="utf-8")
             out = root / str(number)
             subprocess.run([binary, "--self-test-pack", pack, out], check=True, timeout=15)
@@ -175,32 +178,39 @@ def check_reunion(binary):
 
 
 def check_bubbles(binary, packs):
-    # The same text and gesture appear in both entries. Only the order of
-    # presentation metadata changes between runs of the same executable.
     with tempfile.TemporaryDirectory(prefix="petverse-bubbles-") as temp:
         root = Path(temp)
         pack = root / "copy"
         shutil.copytree(packs / "a", pack)
         manifest = pack / "manifest.json"
         data = json.loads(manifest.read_bytes())
-        entry = data["replies"]["greet"][0]
-        replies = [{**entry, "bubble": style} for style in ("mist", "night")]
-        for welcome, expected in (("note", (4, 6)), ("ears", (2, 3))):
-            data["welcomeBubble"] = welcome
-            data["replies"]["greet"] = replies
-            manifest.write_text(json.dumps(data))
-            out = root / welcome
-            subprocess.run([binary, "--self-test-pack", pack, out], check=True, timeout=15)
-            result = json.loads((out / "report.json").read_bytes())
-            check((result["welcome_bubble"], result["greet_bubble"]) == expected, "只改样式并重排回复未生效")
-            check(result["greet_reply"] == "校验基础" and result["greet_clip"] == "blink", "气泡改变语义")
-            replies.reverse()
+        for key, value in (("replies", speech["replies"]), ("welcome", "注入"), ("welcomeBubble", "mist"),
+                           ("help", "注入"), ("proactive", {}), ("id", "test.grid"), ("patLabel", "注入")):
+            manifest.write_text(json.dumps({**data, key: value}))
+            out = root / key
+            process = subprocess.run([binary, "--self-test-pack", pack, out], timeout=15, capture_output=True)
+            check(process.returncode == 1 and b"PetVerse" in process.stderr and not out.exists(),
+                  "未拒绝已经废弃的语料或身份字段")
+        del data["events"]["chat.greet"]
+        manifest.write_text(json.dumps(data))
+        out = root / "no-chat-motion"
+        subprocess.run([binary, "--self-test-pack", pack, out], timeout=15, check=True)
+        result = json.loads((out / "report.json").read_bytes())
+        check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1)
+              and result["welcome_text"] == speech["welcome"]
+              and result["greet_reply"] == speech["replies"]["greet"][0]["text"]
+              and result["greet_clip"] == "sit", "缺少聊天动作影响了语料或播放了无关动作")
 
 
 if __name__ == "__main__":
     binary, packs, evidence = map(Path, sys.argv[1:])
-    check_replay(evidence / "a", False)
-    check_replay(evidence / "b", True)
+    speech_path = (Path(os.environ["PV_EXCHANGE"]) / "zh-CN.json" if os.environ.get("PV_EXCHANGE") else
+                   Path(__file__).resolve().parents[2] / "libs/pet-core/src/speech/zh-CN.json")
+    speech = json.loads(speech_path.read_bytes())
+    fixtures = [json.loads((packs / key / "manifest.json").read_bytes()) for key in ("a", "b")]
+    check(fixtures[0]["packId"] != fixtures[1]["packId"], "两套校验包使用相同包编号")
+    check_replay(evidence / "a", fixtures[0], False)
+    check_replay(evidence / "b", fixtures[1], True)
     check_loader(binary, packs)
     check_reunion(binary)
     check_bubbles(binary, packs)

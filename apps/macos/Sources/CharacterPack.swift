@@ -46,10 +46,9 @@ struct PackDirectory {
 final class CharacterPack {
     let handle: OpaquePointer
     let info: PvPackInfo
-    let welcomeStyle: BubbleStyle
 
     init(_ directory: PackDirectory) throws {
-        guard pv_version() == 1, pv_pack_api_version() == PV_PACK_API_VERSION,
+        guard pv_version() == PV_ABI_VERSION, pv_pack_api_version() == PV_PACK_API_VERSION,
               pv_proactive_api_version() == PV_PROACTIVE_API_VERSION,
               MemoryLayout<PvProactiveInput>.size == 32, MemoryLayout<PvProactiveState>.size == 56,
               MemoryLayout<PvProactiveInput>.offset(of: \.idle) == 24,
@@ -60,7 +59,12 @@ final class CharacterPack {
               MemoryLayout<PvLifeSnapshot>.offset(of: \.flags) == 36,
               MemoryLayout<PvLifeSnapshot>.offset(of: \.reward_left_ms) == 44,
               MemoryLayout<PvFrame>.size == 56, MemoryLayout<PvWindow>.size == 40,
-              MemoryLayout<PvPackInfo>.size == 104, MemoryLayout<PvFrameEx>.size == 72 else {
+              MemoryLayout<PvPackInfo>.size == 104, MemoryLayout<PvFrameEx>.stride == 88,
+              MemoryLayout<PvFrameEx>.offset(of: \.event) == 72,
+              MemoryLayout<PvFrameEx>.offset(of: \.reserved) == 76,
+              MemoryLayout<PvFrameEx>.offset(of: \.input_stamp) == 80,
+              MemoryLayout<PvIdentity>.stride == 88, MemoryLayout<PvInstanceRow>.stride == 184,
+              MemoryLayout<PvInstanceRow>.offset(of: \.nickname) == 86 else {
             throw PetError.incompatibleCore
         }
         let json = try directory.read("manifest.json", limit: PV_PACK_MAX_JSON)
@@ -72,13 +76,12 @@ final class CharacterPack {
                            &compiled, &layout, &message, PV_PACK_ERROR_CAPACITY)
         }
         guard status == PV_PACK_OK, let compiled else {
-            throw PetError.pack("manifest.json 无效（\(status)）\(String(cString: message))")
+            throw PetError.pack("manifest.json 无效（\(status)）。")
         }
-        guard let welcome = BubbleStyle(code: pv_pack_welcome_bubble(compiled)) else {
+        guard layout.schema == PV_PACK_SCHEMA else {
             pv_pack_close(compiled)
             throw PetError.incompatibleCore
         }
-        welcomeStyle = welcome
         handle = compiled
         info = layout
     }
@@ -90,6 +93,16 @@ final class CharacterPack {
         let n = pv_pack_text(handle, field, index, &bytes, PV_PACK_TEXT_CAPACITY)
         guard n > 0, n < bytes.count else { return "" }
         return bytes.withUnsafeBytes { String(decoding: $0.prefix(Int(n)), as: UTF8.self) }
+    }
+
+    func capability(_ event: UInt32) -> UInt32 {
+        var kind: UInt32 = PV_CAP_NONE
+        return pv_pack_capability(handle, event, &kind) == PV_PACK_OK ? kind : PV_CAP_NONE
+    }
+
+    func supports(_ event: UInt32) -> Bool {
+        let kind = capability(event)
+        return kind == PV_CAP_DIRECT || kind == PV_CAP_DEFAULT
     }
 
     func foot(_ size: CGFloat) -> CGFloat { size * CGFloat(info.baseline) / CGFloat(info.cell) }

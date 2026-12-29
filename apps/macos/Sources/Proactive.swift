@@ -13,6 +13,7 @@ struct ProactiveLine {
 
 extension PvProactiveState {
     var available: Bool { flags & PV_PRO_AVAILABLE != 0 }
+    var hasExamples: Bool { flags & PV_PRO_HAS_EXAMPLES != 0 }
     var enabled: Bool { available && options & (PV_PRO_ON | PV_PRO_MUTED) == PV_PRO_ON }
     var maySample: Bool {
         enabled && options & PV_PRO_IDLE != 0 && flags & (PV_PRO_SAMPLE | PV_PRO_DIRTY) == PV_PRO_SAMPLE
@@ -26,8 +27,9 @@ extension Engine {
         return state
     }
 
-    func configure(_ options: UInt32) -> Bool {
-        let result = pv_proactive_set(handle, options)
+    func configure(_ options: UInt32, origin: UInt64) -> Bool {
+        guard matches(origin) else { return false }
+        let result = pv_proactive_set(handle, origin, options)
         step(0)
         return result == PV_PACK_OK
     }

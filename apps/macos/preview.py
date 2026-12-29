@@ -17,12 +17,12 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.8.0", "10")
+CURRENT = ("0.9.0", "11")
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
-                   ("0.7.0", "8"), ("0.7.0", "9"), CURRENT}
+                   ("0.7.0", "8"), ("0.7.0", "9"), ("0.8.0", "10"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -166,9 +166,13 @@ def validate_source(source: Path, verifiers: Verifiers, assets_dir: Optional[Pat
         manifest = json.loads((starmoon / "manifest.json").read_bytes())
     except (UnicodeError, ValueError) as exc:
         raise PreviewError("正式素材 manifest.json 无效。") from exc
-    if (not isinstance(manifest, dict) or manifest.get("schema") != 3 or
-            manifest.get("id") != "H.starmoon" or manifest.get("version") != CURRENT[0] or
-            [manifest.get(k) for k in ("cell", "columns", "rows", "baseline")] != [256, 11, 19, 250]):
+    layout = {"schema": 4, "cell": 256, "columns": 11, "rows": 19, "baseline": 250}
+    removed = {"id", "welcome", "welcomeBubble", "choices", "replies", "proactive", "help", "compact",
+               "patLabel", "acceptLabel", "offerHint", "inviteLabel"}
+    if (not isinstance(manifest, dict) or not removed.isdisjoint(manifest) or
+            any(type(manifest.get(k)) is not int or manifest[k] != v for k, v in layout.items()) or
+            manifest.get("packId") != "fb6c7cf4-b606-4283-8bf0-b0661dcdba05" or
+            manifest.get("version") != CURRENT[0]):
         raise PreviewError(f"需要 {CURRENT[0]} 正式星月素材。")
     hashes = manifest.get("sha256")
     for fname in ("atlas.png", "portrait.png"):
@@ -190,23 +194,40 @@ def default_run_self_test(app_path: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="petverse-preview-selftest-") as work:
         out_dir = Path(work) / "out"
         try:
-            res = subprocess.run([str(binary), "--self-test", str(out_dir)], capture_output=True, text=True, timeout=90, env={**os.environ, "TMPDIR": work})
+            sandbox = {**os.environ, "TMPDIR": work, "HOME": work, "CFFIXED_USER_HOME": work}
+            res = subprocess.run([str(binary), "--self-test", str(out_dir)],
+                                 capture_output=True, text=True, timeout=90, env=sandbox)
         except subprocess.TimeoutExpired as exc:
             raise PreviewError("隔离自测超时（90s）。") from exc
         if res.returncode != 0:
-            raise PreviewError(f"隔离自测失败：{(res.stderr or res.stdout).strip() or res.returncode}")
+            raise PreviewError(f"隔离自测失败，退出码 {res.returncode}。")
         results = out_dir / "results.json"
-        report = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else None
+        try:
+            report = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else None
+        except (OSError, ValueError) as exc:
+            raise PreviewError("隔离自测报告无法读取。") from exc
         if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
-        if (report.get("actions") != [*range(1, 20), *range(21, 27)] or
+        if (report.get("actions") != list(range(1, 33)) or any(type(v) is not int for v in report["actions"]) or
+                any(type(report.get(k)) is not int for k in ("atlas_frames", "physical_tiles", "transition_tiles")) or
                 report.get("atlas_frames") != 207 or report.get("physical_tiles") != 209 or
-                report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(207, 215))):
+                report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(207, 215)) or
+                any(type(v) is not int for v in report["transition_seen"])):
             raise PreviewError("隔离自测未确认 207 个动作格、8 个实际播放的过渡格和 209 个物理格。")
         for key, expected in (("pointer_delay_ms", 0), ("hover_gate_ms", 200), ("hover_invite_ms", 1200),
                               ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
             if type(report.get(key)) is not int or report[key] != expected:
                 raise PreviewError(f"隔离自测的 {key} 不符合预期。")
+        companions = report.get("companions")
+        if not isinstance(companions, dict):
+            raise PreviewError("隔离自测缺少 companions 报告。")
+        for key, expected in (("schema", 4), ("store_version", 3)):
+            if type(companions.get(key)) is not int or companions[key] != expected:
+                raise PreviewError(f"隔离自测的 companions.{key} 不符合预期。")
+        for key in ("distinct_instances", "same_pack", "reopened_active", "state_isolated",
+                    "stale_input_rejected", "preview_isolated", "menu_switch", "framework_speech"):
+            if companions.get(key) is not True:
+                raise PreviewError(f"隔离自测的 companions.{key} 不符合预期。")
         pro = report.get("proactive")
         if not isinstance(pro, dict):
             raise PreviewError("隔离自测缺少 proactive 报告。")
@@ -254,6 +275,8 @@ def default_run_self_test(app_path: Path) -> None:
                     any(type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi
                         for v, (lo, hi) in zip(values, bounds))):
                 raise PreviewError(f"隔离自测的 {key} 不符合两档双向滑翔预期。")
+        if report.get("native_store") is not True:
+            raise PreviewError("隔离自测的 native_store 未确认系统 SQLite 存档隔离。")
 
 
 def default_is_app_running(target_app: Path) -> bool:

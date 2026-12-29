@@ -4,6 +4,7 @@
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
+#include "companion_checks.hpp"
 #include "upgrade.hpp"
 #include "prompt.hpp"
 #include <bitset>
@@ -69,7 +70,8 @@ void savePng(Surface& surface, const fs::path& path, bool sprite) {
     if (sprite) require(soft > 15 && clear > w * h / 10, "pet transparency missing");
 }
 
-void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = {}) {
+void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = {},
+               const fs::path& light = {}) {
     const auto window = panel.window();
     require(window && !IsWindowVisible(window), "test popup must be hidden");
     RECT size{};
@@ -80,16 +82,18 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
     auto mask = CreateRectRgn(0, 0, 0, 0);
     require(mask && GetWindowRgn(window, mask) != ERROR, "panel shape");
     GdiFlush();
+    const auto pixels = test::coverage(mask, image.width(), image.height());
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x) {
             auto& p = image.pixels()[y * image.width() + x];
-            if (PtInRegion(mask, x, y)) p.a = 255;
+            if (pixels[y * image.width() + x]) p.a = 255;
             else p = {};
         }
     }
     DeleteObject(mask);
     savePng(image, path, false);
-    if (!dark.empty()) {
+    for (const auto& variant : {dark, light}) {
+        if (variant.empty()) continue;
         // Compare the actual native-window silhouette on a synthetic dark
         // backdrop. This is not a second skin or an OS appearance switch.
         Surface board(image.width() + 64, image.height() + 64);
@@ -99,7 +103,8 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
             canvas.Clear(g::Color(0, 0, 0, 0));
             art::Path backdrop(0, 0);
             backdrop.rounded(0, 0, static_cast<float>(board.width()), static_cast<float>(board.height()), 24);
-            art::wash(canvas, backdrop, 0x14182b, 0x333351, 0, static_cast<float>(board.height()));
+            art::wash(canvas, backdrop, variant == light ? 0xfcfaf8 : 0x14182b,
+                      variant == light ? 0xeaeaf2 : 0x333351, 0, static_cast<float>(board.height()));
         }
         for (int y = 0; y < image.height(); ++y) {
             for (int x = 0; x < image.width(); ++x) {
@@ -107,7 +112,7 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
                 if (p.a) board.pixels()[(y + 32) * board.width() + x + 32] = p;
             }
         }
-        savePng(board, dark, false);
+        savePng(board, variant, false);
     }
 }
 
@@ -209,7 +214,10 @@ struct SelfTest {
         observe();
         return result;
     }
-    void command(Command code) { send(WM_COMMAND, id(code)); }
+    void command(Command code) {
+        if (!app.inMenu_) app.dispatch(app.epoch_, id(code));
+        observe();
+    }
     void click(Command code) {
         const HWND card = app.panel_.window();
         auto child = GetDlgItem(card, id(code));
@@ -251,12 +259,29 @@ struct SelfTest {
     }
     void tick(Time dt = 16) {
         app.testTime_ += dt;
-        send(WM_TIMER, tickTimer);
+        send(WM_TIMER, app.timerId(tickTimer));
     }
     void waitFor(unsigned action) {
         for (int n = 0; app.frame_.action != action && n < 400; ++n) tick();
         test::original(*this, action);
     }
+    void directPat() {
+        const auto side = app.sprite_.width();
+        const Point point{side / 2, side / 4};
+        require(app.hit({app.origin_.x + point.x, app.origin_.y + point.y}), "head alpha");
+        const auto ticket = app.core_.probe(frame(), point, side);
+        require(ticket && app.touch(ticket) && frame().has(PV_FLAG_PAT), "direct contact");
+        observe();
+    }
+    void companionMenu(Command command, const char* target = nullptr, bool sameNames = false);
+    Epoch openContact(Command expected, bool rightPress);
+    void menuTouches();
+    void saveNotices(const fs::path& file);
+    void identityCard(const PvIdentity& identity, bool captureCard);
+    void newForm();
+    void effects();
+    static test::CompanionEvidence companions(Core& core, Assets& assets, const fs::path& root,
+                                               const fs::path& output, Evidence& proof);
     void adoption();
     void form(const wchar_t* name);
     void hover();
@@ -273,14 +298,14 @@ struct SelfTest {
     void play();
     void windows();
     void ledgeHighFive();
-    void pointerStubs();
+    void localInput();
     void performances();
     void perform(const test::Show& show);
     void highFive();
     void showImage(const test::Show& show) { capture(show.image, app.sprite_); }
     void image(const wchar_t* file) { capture(file, app.sprite_); }
     void toss(int x, int y, int dx, int dy, Time ms);
-    void drop(int x = test::dropX, int y = test::dropY);
+    void drop(int x = test::dropX, int y = test::dropY, bool cancelCapture = false);
     void scene(const wchar_t* name, const WindowSnapshot& list);
     const Frame& frame() const { return app.frame_; }
     PvLifeSnapshot life() const {
@@ -303,8 +328,8 @@ struct SelfTest {
         const auto samples = reads();
         app.testTime_ += ms;
         app.testCalendar_.unixMs += ms;
-        send(WM_TIMER, tickTimer);
-        send(WM_TIMER, clickTimer);
+        send(WM_TIMER, app.timerId(tickTimer));
+        send(WM_TIMER, app.timerId(clickTimer));
         app.serviceTimer();
         require(app.visibility_.hidden() && !delay() && !app.timer_.active() && reads() == samples &&
                 !app.feedback_ && !app.gesture_.ticket() && !app.gesture_.held() && !app.gesture_.waiting(),
@@ -341,7 +366,7 @@ struct SelfTest {
             require(life().flags & test::reunion, "menu interruption setup");
             app.beginMenu();
             require(!(life().flags & test::reunion) && !delay(), "menu retained reunion");
-            app.endMenu(0);
+            app.endMenu(app.menuEpoch_, 0);
             tick(800);
             require(!(life().flags & test::reunion), "menu dismissal replayed reunion");
         }
@@ -377,6 +402,7 @@ void SelfTest::form(const wchar_t* name) {
                 bounds.bottom - bounds.top == panel.px(spec.height) && bounds.left >= -1440 &&
                 bounds.top >= -1200 && bounds.right <= 0 && bounds.bottom <= 0, "form DPI or work area");
         checks.controls(window);
+        if (panel.view() == View::Adoption) require(panel.textFits_, "compact guide clipped");
         if (edit) {
             require(edit == panel.edit() && panel.nickname() == previous && !panel.hasError(),
                     "lost input after rescaling");
@@ -439,7 +465,7 @@ void SelfTest::adoption() {
     click(Command::Adopt);
     require(app.frame_.adopted && app.panel_.view() == View::Hidden && app.core_.name() == L"小星团",
             "adopt nickname");
-    require(!app.core_.namePet(false, L"重复") && app.core_.name() == L"小星团", "duplicate adoption");
+    require(app.core_.namePet(0, false, L"重复") != PV_PACK_OK && app.core_.name() == L"小星团", "duplicate adoption");
     waitFor(15);
     require(app.sprite_.width() == 96 && std::abs(app.frame_.y - 624) < .1, "first landing");
     capture(L"pet.png", app.sprite_);
@@ -512,13 +538,13 @@ void SelfTest::gestures() {
     mouse({start.x + 2, start.y});
     require(!app.hover_.inside() && app.gesture_.waiting(), "pending click conflict");
     app.testTime_ += 450;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(!app.feedback_ && app.frame_.mood == mood, "pat fired before double-click deadline");
     app.testTime_ += 21;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(app.feedback_ && app.frame_.action == 4, "single pat");
     app.testTime_ += 120;
-    send(WM_TIMER, effectTimer);
+    send(WM_TIMER, app.timerId(effectTimer));
     Surface combined(96, 128);
     {
         auto result = combined.image();
@@ -533,14 +559,14 @@ void SelfTest::gestures() {
                         [](Pixel p) { return p.a > 120; }), "missing heart and stars");
     capture(L"pat.png", combined);
     app.testTime_ += effectDuration;
-    send(WM_TIMER, effectTimer);
+    send(WM_TIMER, app.timerId(effectTimer));
     require(!app.feedback_, "feedback did not expire");
     waitFor(15);
     pointer(WM_LBUTTONDOWN, start, 10);
     pointer(WM_LBUTTONUP, start, 30);
     send(WM_RBUTTONDOWN);
     app.testTime_ += 600;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(!app.feedback_ && !app.gesture_.waiting(), "context menu fired pat");
 }
 
@@ -642,18 +668,18 @@ void SelfTest::transitionTouches() {
         require(frame().tile == shown.tile && app.gesture_.held() && !delay(), "press advanced display");
         pointer(WM_LBUTTONUP, *zone, 10);
         tick(490);
-        send(WM_TIMER, clickTimer);
+        send(WM_TIMER, app.timerId(clickTimer));
         require(app.gesture_.waiting() && frame().action == 15 && app.hit(*zone) &&
                     frame().zoneSet && !shown.zoneSet && app.gesture_.ticket(),
                 "transition fired early or did not become a face touch");
         ++app.testTime_;
-        send(WM_TIMER, clickTimer);
+        send(WM_TIMER, app.timerId(clickTimer));
         require(frame().action == 4 && app.feedback_ && !app.gesture_.waiting(),
                 "used the new face zone instead of the pressed transition");
         ++evidence.transitionTouches;
         leave();
         app.testTime_ += effectDuration;
-        send(WM_TIMER, effectTimer);
+        send(WM_TIMER, app.timerId(effectTimer));
         command(Command::Sit);
         test::original(*this, 15);
     }
@@ -691,13 +717,13 @@ void SelfTest::zones() {
                 tick(250);
                 mouse(center());
                 app.testTime_ += 240;
-                send(WM_TIMER, clickTimer);
+                send(WM_TIMER, app.timerId(clickTimer));
                 require(app.gesture_.waiting() && frame().action == 15 && frame().mood == mood,
                         "zone fired before click deadline");
                 ++app.testTime_;
-                send(WM_TIMER, clickTimer);
+                send(WM_TIMER, app.timerId(clickTimer));
                 require(!app.gesture_.waiting() && frame().action == zone.action &&
-                            app.feedback_ == (zone.action == 4), "wrong press zone or heart");
+                            app.feedback_ == (zone.action == 4 ? PV_EFFECT_HEART : zone.action == 26 ? PV_EFFECT_SPARK : PV_EFFECT_NONE), "wrong press zone or heart");
                 ++evidence.touches;
                 if (zone.action == 2 && !evidence.swats.all()) {
                     for (unsigned i = 0; i < 4; ++i) {
@@ -712,7 +738,7 @@ void SelfTest::zones() {
                 require(!app.handActive_ && !app.tracking_, "hand retained on leave");
                 if (app.feedback_) {
                     app.testTime_ += effectDuration;
-                    send(WM_TIMER, effectTimer);
+                    send(WM_TIMER, app.timerId(effectTimer));
                 }
             }
         }
@@ -730,14 +756,14 @@ void SelfTest::zones() {
     app.beginMenu();
     require(!app.handActive_, "hand in menu");
     cursor(face, HTCLIENT, false);
-    app.endMenu(0);
+    app.endMenu(app.menuEpoch_, 0);
     for (const UINT message : {WM_KILLFOCUS, WM_ACTIVATEAPP, WM_CANCELMODE, WM_CAPTURECHANGED}) {
         cursor(face, HTCLIENT, true);
         pointer(WM_LBUTTONDOWN, face, 1);
         if (message != WM_CAPTURECHANGED) pointer(WM_LBUTTONUP, face, 10);
         send(message);
         app.testTime_ += 510;
-        send(WM_TIMER, clickTimer);
+        send(WM_TIMER, app.timerId(clickTimer));
         require(!app.handActive_ && !app.gesture_.held() && !app.gesture_.waiting() &&
                     frame().action == 15, "interrupted zone click");
     }
@@ -754,11 +780,16 @@ void SelfTest::zones() {
     require(frame().action == 24 && app.gesture_.held(), "late second press replaced belly click");
     pointer(WM_LBUTTONUP, face, 10);
     app.testTime_ += 491;
-    send(WM_TIMER, clickTimer);
-    require(frame().action == 26 && !app.feedback_, "second face click was lost");
+    send(WM_TIMER, app.timerId(clickTimer));
+    require(frame().action == 26 && app.feedback_ == PV_EFFECT_SPARK, "second face click was lost");
 
+    // A face hit now has its own effect timer. Deliver its actual expiry
+    // before the next visit, keeping the original 6100 ms total interval.
+    app.testTime_ += effectDuration;
+    send(WM_TIMER, app.timerId(effectTimer));
+    require(!app.feedback_, "face effect did not expire");
     // 按下时为抬头的下巴，松开时越过肚皮分界。计时结束时已重新坐好。
-    tick(6100);
+    tick(6100 - effectDuration);
     command(Command::Sit);
     test::original(*this, 15);
     const Point chin{center().x, app.origin_.y + static_cast<int>(app.sprite_.width() * .54) - 1};
@@ -770,8 +801,8 @@ void SelfTest::zones() {
     tick(490);
     require(frame().action == 15 && app.gesture_.waiting(), "pose did not change during pending touch");
     ++app.testTime_;
-    send(WM_TIMER, clickTimer);
-    require(frame().action == 26 && !app.feedback_, "touch used release point or later pose");
+    send(WM_TIMER, app.timerId(clickTimer));
+    require(frame().action == 26 && app.feedback_ == PV_EFFECT_SPARK, "touch used release point or later pose");
 
     command(Command::Pause);
     command(Command::Reduce);
@@ -782,7 +813,7 @@ void SelfTest::zones() {
     pointer(WM_LBUTTONDOWN, p, 1);
     pointer(WM_LBUTTONUP, p, 10);
     app.testTime_ += 491;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(frame().tile == 6 && !app.feedback_, "reduced paw click");
     tick(400);
     require(frame().paused && frame().reduced && frame().action == 15 && !delay(), "quiet after swat");
@@ -808,7 +839,7 @@ void SelfTest::interaction() {
         for (int i = 0; i < 4; ++i) {
             click(static_cast<Command>(id(Command::Greet) + group));
             lines.insert(app.panel_.text());
-            require(frame().action == 15 || frame().action == 4, "unexpected chat gesture");
+            require(frame().action == 15 || frame().action == (group == 2 ? 2u : 4u), "unexpected chat gesture");
             if (!i && !group) {
                 capture(L"chat.png");
                 // A greeting may also start the brief touch.pat animation.
@@ -865,7 +896,8 @@ void SelfTest::falling() {
         pointer(WM_LBUTTONDOWN, center(), 1);
         pointer(WM_MOUSEMOVE, {448, 108}, 150);
         pointer(WM_MOUSEMOVE, {448 + sign * 30, 108}, 50);
-        require(app.gesture_.dragging() && app.frame_.action == 5, "drag hold");
+        require(app.gesture_.dragging() && frame().has(PV_FLAG_HELD) &&
+                frame().event == PV_EVT_DRAG_HOLD && frame().action == 5, "drag hold");
         const double x = app.frame_.x;
         pointer(WM_LBUTTONUP, {448 + sign * 30, 108}, 10);
         require(app.frame_.action == 6 && !app.gesture_.waiting(), "drop without click");
@@ -929,7 +961,23 @@ void SelfTest::falling() {
     waitFor(7);
     pointer(WM_LBUTTONDOWN, center(), 10);
     pointer(WM_MOUSEMOVE, {388, 648}, 150);
-    require(app.frame_.action == 5, "re-grab during glide");
+    require(frame().action == 27 && frame().event == PV_EVT_DRAG_CATCH &&
+            frame().tile == 32 && frame().has(PV_FLAG_HELD), "re-grab during glide");
+    tick(50);
+    require(frame().action == 27 && frame().tile == 30, "catch middle");
+    tick(109);
+    require(frame().action == 27 && frame().tile == 28, "catch ended early");
+    tick(1);
+    require(frame().action == 5 && frame().has(PV_FLAG_HELD) &&
+            frame().event == PV_EVT_DRAG_HOLD, "held animation not restored at 160 ms");
+    tick(1039);
+    require(frame().action == 5, "early wait cue");
+    tick(1);
+    require(frame().action == 28 && frame().has(PV_FLAG_HELD), "held reaction at 1200 ms");
+    tick(179);
+    require(frame().action == 28 && frame().has(PV_FLAG_HELD), "held reaction ended early");
+    tick(1);
+    require(frame().action == 5 && frame().has(PV_FLAG_HELD), "held reaction did not end");
     const auto x = app.frame_.x;
     send(WM_CAPTURECHANGED);
     for (int i = 0; i < 120 && app.frame_.action != 8; ++i) {
@@ -948,12 +996,15 @@ void SelfTest::play() {
     command(Command::Find);
     const auto scale = app.screen_.scale;
     const auto grab = [&](int x, int y) {
+        const bool airborne = frame().has(PV_FLAG_AIRBORNE);
         const Point ink = grip();
         const Point target{scale.pixels(x) + ink.x - app.origin_.x,
                            scale.pixels(y) + ink.y - app.origin_.y};
         pointer(WM_LBUTTONDOWN, ink, 1);
         pointer(WM_MOUSEMOVE, target, 200);
-        require(app.gesture_.dragging() && app.frame_.action == 5, "drag takeover");
+        require(app.gesture_.dragging() && frame().has(PV_FLAG_HELD) &&
+                frame().action == (airborne ? 27u : 5u) &&
+                frame().event == (airborne ? PV_EVT_DRAG_CATCH : PV_EVT_DRAG_HOLD), "drag takeover");
         return target;
     };
     const auto dropAt = [&](int x, int y) {
@@ -961,6 +1012,10 @@ void SelfTest::play() {
         pointer(WM_LBUTTONUP, point, 80);
     };
 
+    dropAt(450, 574);
+    waitFor(30);
+    require(frame().event == PV_EVT_LAND_HARD, "missing hard landing");
+    waitFor(15);
     const auto high = grab(450, 90);
     pointer(WM_LBUTTONUP, {high.x - 72, high.y + 72}, 75);
     tick(100);
@@ -1023,14 +1078,15 @@ void SelfTest::toss(int x, int y, int dx, int dy, Time ms) {
     app.testPointer_.reset();
 }
 
-void SelfTest::drop(int x, int y) {
+void SelfTest::drop(int x, int y, bool cancelCapture) {
     const auto body = grip();
     const Point release{app.screen_.scale.pixels(x) + body.x - app.origin_.x,
                         app.screen_.scale.pixels(y) + body.y - app.origin_.y};
     pointer(WM_LBUTTONDOWN, body, 1);
     pointer(WM_MOUSEMOVE, release, 200);
-    require(app.gesture_.dragging(), "window test must drag from real ink");
-    pointer(WM_LBUTTONUP, release, 80);
+    require(app.gesture_.dragging() && frame().has(PV_FLAG_HELD), "window test must drag from real ink");
+    if (cancelCapture) send(WM_CAPTURECHANGED);
+    else pointer(WM_LBUTTONUP, release, 80);
 }
 
 void SelfTest::scene(const wchar_t* name, const WindowSnapshot& list) {
@@ -1111,7 +1167,7 @@ void SelfTest::ledgeHighFive() {
     require(support() == test::ledgeId && frame().x == raised.x + 80 &&
                 frame().y == raised.y - 30 && frame().tile == raised.tile, "pending hit lost its ledge");
     app.testTime_ += 100;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(frame().tile == 141 && !app.feedback_, "ledge high-five did not complete");
     command(Command::Sit);
     const auto body = center();
@@ -1119,7 +1175,7 @@ void SelfTest::ledgeHighFive() {
     pointer(WM_LBUTTONUP, body, 10);
     list = {};
     app.testTime_ += 491;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(!support() && !app.gesture_.waiting() && !app.feedback_ && frame().has(PV_FLAG_AIRBORNE),
             "lost window committed a pending zone touch");
     command(Command::Find);
@@ -1137,15 +1193,9 @@ void SelfTest::ledgeHighFive() {
     app.testWindows_ = nullptr;
 }
 
-void SelfTest::pointerStubs() {
-    auto& core = app.core_;
-    const auto input = core.bind<decltype(&pv_pointer)>("pv_pointer");
-    const auto delayFn = core.bind<decltype(&pv_pointer_delay)>("pv_pointer_delay");
+void SelfTest::localInput() {
     const auto verify = [&] {
-        const auto maxDelay = test::checkPointerStubs(
-            [&](double x, double y, unsigned valid) { input(core.session_, x, y, valid); },
-            [&] { return delayFn(core.session_); },
-            [&](Time dt) { tick(dt); return frame(); });
+        const auto maxDelay = test::localInputOnly(*this);
         evidence.pointerDelay = std::max(evidence.pointerDelay, maxDelay);
     };
     command(Command::Find);
@@ -1168,7 +1218,7 @@ void SelfTest::perform(const test::Show& show) {
     const auto items = test::menuItems(app.menu());
     require(items.size() == std::size(test::shows) && items.at(show.index).title == show.label,
             "missing or miswired performance submenu item");
-    require(app.endMenu(items[show.index].choice), "could not dispatch performance");
+    require(app.endMenu(app.menuEpoch_, items[show.index].choice), "could not dispatch performance");
     observe();
 }
 
@@ -1181,7 +1231,7 @@ void SelfTest::highFive() {
     tick(465);
     require(app.pendingHighFive() && !delay() && !app.feedback_, "late high-five became a pat");
     app.testTime_ += 20;
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(frame().tile == (frame().reduced ? 140U : 141U) &&
                 !frame().has(PV_FLAG_INVITING | PV_FLAG_CAN_ACCEPT) && !app.feedback_ &&
                 !app.gesture_.waiting(), "high-five click");
@@ -1196,7 +1246,7 @@ void SelfTest::performances() {
     tick(200);
     require(frame().has(PV_FLAG_HOVER_GREETING), "missing invitation greeting");
     tick(999);
-    require(frame().action != 21, "premature invitation");
+    require(frame().action != 20, "premature invitation");
     tick(1);
     require(frame().tile == 135 && frame().has(PV_FLAG_INVITING), "long hover did not invite a high-five");
     tick(416);
@@ -1208,7 +1258,7 @@ void SelfTest::performances() {
         pointer(WM_LBUTTONDOWN, point, 60);
         pointer(WM_LBUTTONUP, point, 15);
     }
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(app.panel_.view() == View::Chat && !app.feedback_ && !app.gesture_.waiting() &&
                 frame().mood == mood, "double-click also committed a high-five");
     click(Command::Dismiss);
@@ -1219,14 +1269,14 @@ void SelfTest::performances() {
     tick(200);
     require(frame().action == 17, "normal hover blocked during invitation cooldown");
     tick(1300);
-    require(frame().action != 21, "long hover invitation ignored its cooldown");
+    require(frame().action != 20, "long hover invitation ignored its cooldown");
     send(WM_MOUSELEAVE);
     tick(39000);
     command(Command::Sit);
     test::original(*this, 15);
     mouse({point.x + 2, point.y});
     tick(1200);
-    require(frame().action == 21, "invitation did not re-arm after a new visit");
+    require(frame().action == 20, "invitation did not re-arm after a new visit");
     send(WM_MOUSELEAVE);
 
     evidence.performanceTiles = test::performances(*this);
@@ -1237,7 +1287,7 @@ void SelfTest::performances() {
     pointer(WM_LBUTTONDOWN, early, 10);
     pointer(WM_LBUTTONUP, early, 20);
     tick(485);
-    send(WM_TIMER, clickTimer);
+    send(WM_TIMER, app.timerId(clickTimer));
     require(frame().action == 4 && app.feedback_, "tap before the raised paw scored a high-five");
     perform(test::shows[3]);
     mouse(grip());
@@ -1282,7 +1332,7 @@ void SelfTest::settings() {
     require(!app.hover_.inside() && !app.frame_.next_ms && !delay(), "quiet hover or floor wake");
     app.testTime_ += 361000;
     require(app.settleIdle() == 361000 && !app.settleIdle(), "pause clock");
-    command(Command::Pat);
+    directPat();
     require(!app.feedback_, "reduced motion");
     send(WM_POWERBROADCAST, PBT_APMSUSPEND);
     app.testTime_ += 10000;
@@ -1298,7 +1348,7 @@ void SelfTest::visibility() {
     const auto foreground = [&](Foreground sample) {
         app.testForeground_ = sample;
         send(shellMessage, ABN_FULLSCREENAPP);
-        send(WM_TIMER, displayTimer);
+        send(WM_TIMER, app.timerId(displayTimer));
     };
     const auto silent = [&] {
         return app.visibility_.hidden() && !frame().next_ms && !delay() &&
@@ -1333,9 +1383,10 @@ void SelfTest::visibility() {
     require(!report.hiddenCount, "fullscreen alone triggered reunion");
 
     // No shell hint or animation tick. Exercise the production foreground
-    // callback with a private token and drain only our own empty messages.
+    // callback with a private token. Only the original binding epoch may cross.
     app.foregroundNotifications(true);
     const auto token = reinterpret_cast<HWINEVENTHOOK>(app.pet_);
+    const auto binding = app.epoch_;
     const auto notify = [&] {
         App::onForeground(token, EVENT_SYSTEM_FOREGROUND, nullptr, 0, 0, 0, 0);
     };
@@ -1343,7 +1394,9 @@ void SelfTest::visibility() {
         MSG message{};
         unsigned count = 0;
         while (PeekMessageW(&message, app.pet_, foregroundMessage, foregroundMessage, PM_REMOVE)) {
-            require(!message.wParam && !message.lParam && ++count == 1, "foreground data or duplicate");
+            require(message.hwnd == app.pet_ && message.message == foregroundMessage &&
+                    binding && message.wParam == binding && !message.lParam, "foreground payload");
+            require(++count == 1, "duplicate foreground event");
             DispatchMessageW(&message);
             observe();
         }
@@ -1503,7 +1556,7 @@ void SelfTest::bubbles() {
         if (longName) {
             command(Command::Pause);
             for (int i = 0; i < 3; ++i) {
-                command(Command::Pat);
+                directPat();
                 tick(5000);
             }
             command(Command::Resume);
@@ -1568,9 +1621,9 @@ void SelfTest::bubbles() {
                         card.left + panel.tailX_ == 308, "small-screen chat layout");
                 savePanel(panel, variants / L"small.png");
                 click(Command::Greet);
-                evidence.dialogue.longText = panel.text().find(app.core_.name()) != std::wstring::npos &&
+                evidence.dialogue.longText = panel.text().find(app.core_.name()) == std::wstring::npos &&
                     panel.textFits_ && !panel.reading_ && panel.statusFits_;
-                require(evidence.dialogue.longText, "24-character name in long reply");
+                require(evidence.dialogue.longText, "reply injected nickname or failed to fit");
                 const auto folder = output / L"bubbles";
                 fs::create_directories(folder);
                 savePanel(panel, folder / L"narrow.png");
@@ -1583,15 +1636,20 @@ void SelfTest::bubbles() {
 void SelfTest::rewards() {
     command(Command::Pause);
     const auto initial = life();
-    for (int i = 0; i < 20; ++i) command(Command::Pat);
+    const auto binding = openContact(Command::Pat, true);
+    require(app.endMenu(binding, id(Command::Pat)), "menu pat dispatch");
+    observe();
+    require(frame().has(PV_FLAG_PAT) && !app.feedback_ && life().mood == initial.mood &&
+            !life().reward_left_ms && !life().calm_habit, "menu pat rewarded or played effect");
+    for (int i = 0; i < 20; ++i) directPat();
     const auto first = life();
     require(first.reward_left_ms == 5000 && first.mood == initial.mood + 5 &&
             first.calm_habit == 1 && first.play_habit == 0, "twenty pats bypassed cooldown");
     tick(4999);
-    command(Command::Pat);
+    directPat();
     require(life().reward_left_ms == 1 && frame().mood == first.mood, "early reward");
     tick(1);
-    command(Command::Pat);
+    directPat();
     require(life().calm_habit == 2 && frame().mood == first.mood + 5, "missing reward at 5 seconds");
     tick(5000);
     perform(test::shows[0]);
@@ -1602,7 +1660,7 @@ void SelfTest::rewards() {
 
 void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Evidence& proof,
                        const fs::path& file) {
-    // This old v2 profile is also exercised when winsqlite3.dll is absent.
+    // This fixed v3 profile is also exercised when winsqlite3.dll is absent.
     // No calls between sync and first bounds that can cancel a cold reunion.
     test::fixedProfile(core, file);
     constexpr Time secondOpen = 2000;
@@ -1622,7 +1680,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
         if (launch < 2) {
             require(!(saved.flags & test::reunion) && saved.reward_left_ms == (launch ? 3000u : 0u),
                     "fake migration reunion or lost cooldown on restart");
-            test.command(Command::Pat);
+            test.directPat();
             require(test.life().mood == 70 && test.life().calm_habit == 1, "restart duplicated reward");
         } else if (launch == 2) {
             require(saved.flags & PV_LIFE_REUNION_PENDING, "no offline reunion on cold start");
@@ -1647,7 +1705,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
         require(instance.exitSaved_, "offline exit");
     }
     for (const bool noScreen : {false, true}) {
-        core.open(L":memory:");
+        core.open(L":memory:", PV_OPEN_PREVIEW);
         App preview(core, assets, true, true);
         const auto screen = preview.screen_;
         if (noScreen) preview.screen_ = {};
@@ -1656,21 +1714,61 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
         SelfTest test{preview, directory, proof};
         require(!test.frame().adopted && !preview.panel_.window() && !test.delay() &&
                 preview.visibility_.noScreen == noScreen, "silent preview adopted");
+        preview.foregroundNotifications(true);
+        const auto token = reinterpret_cast<HWINEVENTHOOK>(preview.pet_);
+        const auto notify = [&] {
+            App::onForeground(token, EVENT_SYSTEM_FOREGROUND, nullptr, 0, 0, 0, 0);
+        };
+        const auto drain = [&](Epoch origin) {
+            MSG message{};
+            require(PeekMessageW(&message, preview.pet_, foregroundMessage, foregroundMessage, PM_REMOVE) &&
+                    message.hwnd == preview.pet_ && message.message == foregroundMessage &&
+                    message.wParam == origin && !message.lParam, "preview foreground binding");
+            DispatchMessageW(&message);
+            test.observe();
+        };
+        const auto previous = preview.epoch_;
+        notify(); // still queued when the shell restores the screen
         preview.screen_ = screen;
         preview.testForeground_ = {};
         if (noScreen) test.send(WM_DISPLAYCHANGE);
         else test.send(shellMessage, ABN_FULLSCREENAPP);
-        require(test.frame().adopted && !preview.panel_.window() && test.delay(), "preview did not recover");
+        require(test.frame().adopted && !preview.panel_.window() && test.delay() && preview.epoch_ &&
+                preview.epoch_ != previous, "preview did not recover");
+        preview.testForeground_ = {screen.bounds, true};
+        notify();
+        drain(previous);
+        require(!preview.visibility_.hidden(), "old foreground event hid new preview");
+        drain(preview.epoch_);
+        require(preview.visibility_.fullscreen && !test.delay(), "preview failed to rebind foreground");
+        preview.testForeground_ = {};
+        notify();
+        drain(preview.epoch_);
+        require(!preview.visibility_.hidden() && test.delay(), "preview failed to resume");
+        preview.foregroundNotifications(false);
     }
 }
+
+#include "companion_flow.hpp"
+#include "menu_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
+    const auto companions = SelfTest::companions(core, assets, profiles.root, output, evidence);
+    const auto menuFile = profiles.root / L"菜单.sqlite3";
+    test::fixedProfile(core, menuFile);
+    {
+        App instance(core, assets, true);
+        instance.start();
+        SelfTest test{instance, output, evidence};
+        test.menuTouches();
+        test.saveNotices(menuFile);
+    }
     const auto speech = PromptTest::run(core, assets, profiles.root, output);
-    const bool upgraded = test::upgrade(core, profiles.root / L"旧档案.sqlite3");
+    const bool nativeStore = test::nativeStore(core, profiles.root);
     SelfTest::startup(core, assets, output, evidence, profiles.root / L"重开.sqlite3");
     for (int scenario = 0; scenario < 8; ++scenario) {
         core.open(L":memory:");
@@ -1712,7 +1810,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         SelfTest test{app, output, evidence};
         test.transitions();
         require(evidence.transitions.size() == transitionTiles, "incomplete transition coverage");
-        evidence.actions.reset(); // 原有回归仍须独立覆盖全部 25 个动作。
+        evidence.actions.reset(); // 原有回归仍须独立覆盖全部 32 个动作。
     }
     const auto fresh = profiles.root / L"新领养.sqlite3";
     core.open(fresh);
@@ -1741,7 +1839,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         test.falling();
         test.play();
         test.windows();
-        test.pointerStubs();
+        test.localInput();
         test.performances();
         test.ledgeHighFive();
         test.zones();
@@ -1776,9 +1874,10 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     evidence.life.report(report, core.lifeVersion());
     evidence.dialogue.report(report);
     speech.report(report);
+    companions.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
-           << R"(,"actions":)" << evidence.actions.count() << R"(,"upgraded":)" << upgraded
+           << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore
            << R"(,"replies":)" << evidence.replies << R"(,"reopens":)" << evidence.reopens
            << R"(,"panels":)" << evidence.panels << R"(,"hidden":)" << evidence.hidden
            << R"(,"clockTestMs":)" << evidence.idle << R"(,"pngs":)" << evidence.pngs

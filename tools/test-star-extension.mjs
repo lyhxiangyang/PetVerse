@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
-assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
-const exe = resolve(process.argv[2]);
 const source = join(import.meta.dirname, '../assets/starmoon');
-const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex');
-const samples = [0, 59, 60, 69, 70, 179, 180, 199, 200, 289, 290, 319, 320, 399, 400];
 const wave = {
-  id: 'hello.wave', reduced: 140,
+  id: 'h.wave', reduced: 140,
   frames: [135, 136, 137, 138, 139, 140, 139, 138, 139, 140, 139, 138, 137, 136, 135],
   ms: [75, 65, 60, 55, 60, 125, 65, 90, 65, 150, 65, 55, 60, 65, 75],
 };
@@ -28,66 +25,132 @@ function tiles({ frames, fps, ms }, cellMap) {
   return samples.map(t => cellMap[frames[ends.findIndex(end => t < end)]]);
 }
 
-const temp = mkdtempSync(join(tmpdir(), 'petverse-star-'));
-try {
-  const pack = join(temp, 'starmoon');
-  mkdirSync(pack);
-  for (const file of ['manifest.json', 'atlas.png', 'portrait.png']) {
-    copyFileSync(join(source, file), join(pack, file));
+function extend(original) {
+  const m = structuredClone(original);
+  m.actions.push(structuredClone(wave));
+  m.events['touch.part.wave'] = wave.id;
+  m.zones.front.push({ part: 'wave', rect: [0.29, 0.66, 0.35, 0.76] });
+  m.manual.push({ name: '挥挥爪', clip: wave.id });
+  return m;
+}
+
+// A different identity and a single pose, without any chat, touch or answer
+// bindings. Point directly at the same physical cell without a logical map.
+function minimal(m) {
+  const base = bindings(m).event('pose.base');
+  const { schema, cell, columns, rows, baseline, sha256 } = m;
+  return {
+    schema, packId: 'fdf438e6-f6fa-4b49-8fc1-3de0fed70e15', version: '1.0.0',
+    displayName: '单帧校验', defaultName: '单帧', cell, columns, rows, baseline, sha256,
+    actions: [{ id: 'still', frames: [m.cellMap[base.frames[0]]], fps: 1, loop: true }],
+    events: { 'pose.base': 'still' },
+  };
+}
+
+// Exercise the actual loader for every independent mutation of the good minimal
+// pack. Do not reject these in JavaScript before the host has seen them.
+function invalidPacks(m) {
+  return {
+    welcome: { ...m, welcome: '替换欢迎' },
+    style: { ...m, welcomeBubble: 'night' },
+    replies: { ...m, replies: { greet: [{ text: '替换问候', bubble: 'note' }] } },
+    proactive: { ...m, proactive: speech().proactive },
+    permissions: { ...m, permissions: { idle: true, night: true } },
+    autonomy: { ...m, autonomy: [{ clip: 'still', base: 10 }] },
+    reward: { ...m, actions: [{ ...m.actions[0], reward: 100 }] },
+    temperament: { ...m, temperament: { calm: 1, play: 2 } },
+    instance: { ...m, instance_id: starId },
+    hash: { ...m, sha256: { ...m.sha256, 'atlas.png': '0'.repeat(64) } },
+  };
+}
+
+export function starCases() {
+  const original = read(join(source, 'manifest.json'));
+  assert.equal(original.packId, starId);
+  assert.equal(bindings(original).manual.length, 6);
+  const single = minimal(original);
+  return { valid: { original, wave: extend(original), minimal: single }, invalid: invalidPacks(single) };
+}
+
+// Also usable on unchanged native replay reports supplied for independent review.
+export function checkStarReport(stage, report) {
+  const m = starCases().valid[stage];
+  assert.ok(m, 'unknown replay');
+  checkPreview(report, m, stage + ' ');
+  if (stage === 'minimal') {
+    fields(report, { menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: m.actions[0].frames[0] },
+      'minimal ');
+    return;
   }
-  const manifest = join(pack, 'manifest.json');
-  const m = read(manifest);
-  assert.equal(m.manual.length, 6);
-  const sneeze = m.actions.find(a => a.id === 'h.sneeze');
+  const { event, manual } = bindings(m);
+  const sneeze = event('touch.part.face'), action = manual.at(-1);
+  const original = stage === 'original';
+  assert.equal(sneeze.id, 'h.sneeze');
+  assert.equal(action.id, original ? sneeze.id : wave.id);
+  const menuTiles = tiles(action, m.cellMap);
   // At (0.32, 0.72) the original pat starts with a transition from the seated pose.
   const patTiles = [212, 18, 18, 18, 18, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21].map(i => m.cellMap[i]);
-  const files = [exe, join(pack, 'atlas.png'), join(pack, 'portrait.png')];
-  if (process.platform === 'win32') files.push(join(dirname(exe), 'pet_core.dll'));
-  const before = files.map(sha256);
-
-  function replay(stage, action) {
-    const out = join(temp, stage);
-    const started = performance.now();
-    const result = spawnSync(exe, ['--self-test-pack', pack, out], {
-      cwd: temp, encoding: 'utf8', timeout: 90_000, windowsHide: true,
-      env: { ...process.env, PV_PACK_TRACE: '1' },
-    });
-    checkPackExit(result, stage, out, started);
-    assert.deepEqual(files.map(sha256), before, `${stage} binary or PNG changed`);
-    let report;
-    try {
-      report = read(join(out, 'report.json'));
-    } catch {
-      assert.fail(`${stage} missing or invalid report.json`);
-    }
-    const menuTiles = tiles(action, m.cellMap);
-    const original = stage === 'original';
-    const expected = {
-      passed: true, id: 'H.starmoon', default_name: '星月', alpha_hit: true, corner_passthrough: true,
-      welcome_bubble: original ? 1 : 3, greet_bubble: original ? 1 : 4,
-      menu: m.manual.map(item => item.label), samples_ms: samples,
-      menu_clip: action.id, end_clip: action.id, menu_tiles: menuTiles,
-      reduced_tiles: samples.map(() => m.cellMap[action.reduced]),
-      face_clip: sneeze.id, face_tiles: tiles(sneeze, m.cellMap),
-      zone_clip: original ? 'touch.pat' : wave.id, zone_tiles: original ? patTiles : menuTiles,
-    };
-    for (const [key, value] of Object.entries(expected)) {
-      assert.ok(isDeepStrictEqual(report?.[key], value), `${stage} ${key}`);
-    }
-    assert.ok(Number.isFinite(report.ledge_error_pt) && Math.abs(report.ledge_error_pt) <= 1e-6);
-  }
-
-  replay('original', sneeze);
-  m.actions.push(wave);
-  m.events['custom.wave'] = wave.id;
-  m.zones.front.push({ event: 'custom.wave', rect: [0.29, 0.66, 0.35, 0.76] });
-  m.manual.push({ label: '挥挥爪', event: 'custom.wave' });
-  m.welcomeBubble = 'night';
-  m.replies.greet[0] = { text: '{name}向你挥挥爪。', event: 'custom.wave', bubble: 'note' };
-  m.autonomy.push({ event: 'custom.wave', base: 10 });
-  writeFileSync(manifest, JSON.stringify(m));
-  replay('wave', wave);
-} finally {
-  rmSync(temp, { recursive: true, force: true });
+  fields(report, {
+    menu: [speech().inviteLabel, ...m.manual.map(item => item.name)],
+    menu_clip: action.id, end_clip: action.id, menu_tiles: menuTiles,
+    reduced_tiles: samples.map(() => m.cellMap[action.reduced]),
+    face_clip: sneeze.id, face_tiles: tiles(sneeze, m.cellMap),
+    zone_clip: original ? 'touch.pat' : wave.id, zone_tiles: original ? patTiles : menuTiles,
+  }, stage + ' ');
 }
-console.log(`PASS  星月菜单 6 → 7，「挥挥爪」菜单与点区 ${samples.length} 次采样一致，欢迎语和首句问候改用星夜和便笺，减弱动效与脸部喷嚏通过，程序和两张 PNG 摘要不变。`);
+
+export function testStarExtension(exe, run = spawnSync) {
+  const temp = mkdtempSync(join(tmpdir(), 'petverse-star-'));
+  try {
+    const pack = join(temp, 'starmoon');
+    mkdirSync(pack);
+    for (const file of ['manifest.json', 'atlas.png', 'portrait.png']) {
+      copyFileSync(join(source, file), join(pack, file));
+    }
+    const manifest = join(pack, 'manifest.json');
+    const { valid, invalid } = starCases();
+    const files = [exe, join(pack, 'atlas.png'), join(pack, 'portrait.png')];
+    if (process.platform === 'win32') files.push(join(dirname(exe), 'pet_core.dll'));
+    const before = files.map(sha256);
+    assert.deepEqual(before.slice(1, 3), [valid.original.sha256['atlas.png'], valid.original.sha256['portrait.png']]);
+
+    function replay(stage, m, expected = 0) {
+      // Preserve every byte of the shipped manifest for the control replay.
+      if (stage !== 'original') writeFileSync(manifest, JSON.stringify(m));
+      const digest = sha256(manifest);
+      const out = join(temp, stage);
+      const started = performance.now();
+      const result = run(exe, ['--self-test-pack', pack, out], {
+        cwd: temp, encoding: 'utf8', timeout: 90_000, windowsHide: true,
+        env: { ...process.env, PV_PACK_TRACE: '1' },
+      });
+      checkPackExit(result, stage, out, started, expected);
+      assert.deepEqual(files.map(sha256), before, stage + ' binary or PNG changed');
+      assert.equal(sha256(manifest), digest, stage + ' host changed manifest');
+      const file = join(out, 'report.json');
+      if (expected === 1) {
+        assert.ok(!existsSync(file), stage + ' rejected pack produced a report');
+        return;
+      }
+      let report;
+      try {
+        report = read(file);
+      } catch {
+        assert.fail(stage + ' missing or invalid report.json');
+      }
+      checkStarReport(stage, report);
+    }
+
+    for (const [stage, m] of Object.entries(valid)) replay(stage, m);
+    for (const [stage, m] of Object.entries(invalid)) replay(stage, m, 1);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
+  assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
+  testStarExtension(resolve(process.argv[2]));
+  console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
+    '原包、扩展与单帧包共用框架欢迎和问候，拒绝注入及错配图集，程序与图片摘要不变。');
+}

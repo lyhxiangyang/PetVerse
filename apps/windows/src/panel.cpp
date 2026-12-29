@@ -1,5 +1,6 @@
 #include "panel.hpp"
 #include "panel_art.hpp"
+#include "status.hpp"
 
 namespace pv {
 namespace {
@@ -8,28 +9,32 @@ constexpr auto panelClass = L"PetVerse.Starmoon.Card";
 constexpr COLORREF ink = RGB(54, 38, 82);
 constexpr COLORREF white = RGB(255, 255, 255);
 constexpr int editId = 100;
-constexpr std::array<const wchar_t*, 3> choices{L"打招呼", L"撒个娇", L"讲笑话"};
 
 } // namespace
 
 void Panel::background() {
     HDC dc = background_.dc();
     const int top = cardTop();
-    art::vectors(background_, scale_, false, [&](g::Graphics& graphics) {
-        if (view_ == View::Chat) {
-            graphics.TranslateTransform(0.f, static_cast<float>(top));
-            art::bubble(graphics, bubble_, scale_, below_, tailX_);
-            drawPortrait(graphics, *assets_.portrait, 47, 30, 38);
-        } else formArt(graphics);
-    });
     if (view_ == View::Chat) {
+        // Chat shells include the portrait, unlike the compact prompt shells.
+        assets_.balloons.draw(background_, {bubble_, scale_.dpi, background_.width(), background_.height(),
+                                            below_, tailX_, true}, [&] {
+            art::vectors(background_, scale_, false, [&](g::Graphics& graphics) {
+                graphics.TranslateTransform(0.f, static_cast<float>(top));
+                art::bubble(graphics, bubble_, scale_, below_, tailX_);
+                drawPortrait(graphics, *assets_.portrait, 47, 30, 38);
+            });
+        });
         const auto palette = art::palette(bubble_);
         nameFits_ = label(dc, name_, 89, top + 27, 147, 27, 16, art::rgb(palette.ink), FW_BOLD, DT_LEFT);
         label(dc, L"本地互动", 89, top + 49, 142, 21, 12, art::rgb(palette.detail), FW_NORMAL, DT_LEFT);
         statusFits_ = !status_.empty() &&
             label(dc, status_, 37, top + 68, 298, 25, 13, art::rgb(palette.detail), FW_SEMIBOLD, DT_CENTER, 11);
         paragraph(dc, text_, 38, top + 92, 296, 73, 18);
-    } else formLabels(dc);
+    } else {
+        art::vectors(background_, scale_, false, [&](g::Graphics& graphics) { formArt(graphics); });
+        formLabels(dc);
+    }
 }
 
 void Panel::button(HWND control, HDC target, UINT state) {
@@ -39,6 +44,10 @@ void Panel::button(HWND control, HDC target, UINT state) {
     MapWindowPoints(nullptr, window_, reinterpret_cast<POINT*>(&rect), 2);
     const int width = rect.right - rect.left, height = rect.bottom - rect.top;
     if (width < 1 || height < 1) return;
+    if (view_ == View::Identity && code >= 150) {
+        BitBlt(target, 0, 0, width, height, background_.dc(), rect.left, rect.top, SRCCOPY);
+        return;
+    }
     Surface local(width, height);
     BitBlt(local.dc(), 0, 0, width, height, background_.dc(), rect.left, rect.top, SRCCOPY);
     const int w = static_cast<int>(std::lround(scale_.points(width)));
@@ -67,7 +76,7 @@ void Panel::button(HWND control, HDC target, UINT state) {
     else if (!close) {
         wchar_t value[128]{};
         GetWindowTextW(control, value, static_cast<int>(std::size(value)));
-        const int pad = view_ == View::Help ? 28 : 48;
+        const int pad = view_ == View::Help || view_ == View::Identity ? 28 : 48;
         label(local.dc(), value, options ? 23 : pad, (pressed ? 2 : 0) - 1,
               options ? w - 25 : w - pad * 2, h, options ? 14 : 17, labelColor, FW_BOLD, DT_CENTER, 12);
     }
@@ -142,10 +151,9 @@ void Panel::position(Monitor screen, Point pet, int size) {
             if (previous) DeleteObject(previous);
             place(editId, fieldLeft() + 14, fieldTop() + 10, 356 - fieldLeft(), 26);
         }
-        const auto submit = view_ == View::Adoption ? Command::Adopt :
-                            view_ == View::Rename ? Command::Save : Command::Close;
+        if (view_ == View::Identity) positionNumbers();
         const auto& buttonArea = form.action;
-        place(id(submit), buttonArea.left, buttonArea.top, buttonArea.width(), buttonArea.height());
+        place(id(submit()), buttonArea.left, buttonArea.top, buttonArea.width(), buttonArea.height());
     }
     layout_ = false;
     refresh();
@@ -160,16 +168,16 @@ void Panel::addButton(Command command, const wchar_t* text) {
 }
 
 void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-                 std::wstring status) {
+                 std::wstring status, const PvIdentity& identity) {
     close();
     owner_ = owner;
+    epoch_ = identity.epoch;
     view_ = view;
     name_ = name;
     status_ = std::move(status);
     text_ = assets_.welcome;
     bubble_ = assets_.welcomeBubble;
     choice_ = -1;
-    error_ = false;
     layout_ = true;
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSEXW info{};
@@ -180,7 +188,9 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     info.lpfnWndProc = procedure;
     info.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "panel class");
-    const std::wstring title = view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? L"修改昵称" :
+    const std::wstring title = view == View::Identity ? L"伙伴身份卡 · " + name :
+                       view == View::Another ? L"再领养一位，原伙伴会保留，可在「我的伙伴」切回" :
+                       view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? L"修改昵称" :
                        view == View::Help ? L"手势帮助" : L"本地互动";
     const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOPMOST |
                         (view == View::Adoption ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
@@ -188,7 +198,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
                               screen.work.left, screen.work.top, 1, 1, owner_, nullptr, instance, this);
     require(window_ != nullptr, "panel creation");
     if (assets_.icon) SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(assets_.icon));
-    if (view == View::Adoption || view == View::Rename) {
+    if (adopting() || view == View::Rename) {
         edit_ = CreateWindowExW(0, L"EDIT", view == View::Rename ? name.c_str() : L"",
                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
                                 0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(editId)), instance, nullptr);
@@ -196,11 +206,15 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
                 "nickname edit");
         SendMessageW(edit_, EM_SETLIMITTEXT, 128, 0);
         SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(assets_.defaultName.c_str()));
-        if (view == View::Adoption) addButton(Command::Adopt, title.c_str());
+        if (view == View::Another) addButton(Command::ConfirmAnother, L"确认再领养");
+        else if (view == View::Adoption) addButton(Command::Adopt, title.c_str());
         else addButton(Command::Save, L"保存昵称");
+    } else if (view == View::Identity) {
+        createNumbers(identity);
+        addButton(Command::Close, L"收好身份卡");
     } else if (view == View::Chat) {
         for (int i = 0; i < 3; ++i)
-            addButton(static_cast<Command>(id(Command::Greet) + i), choices[i]);
+            addButton(static_cast<Command>(id(Command::Greet) + i), assets_.choices[i].c_str());
     } else {
         addButton(Command::Close, L"合上图鉴");
     }
@@ -223,7 +237,11 @@ void Panel::close() {
     if (window_) DestroyWindow(window_);
     if (editFont_) DeleteObject(editFont_);
     editFont_ = nullptr;
-    window_ = edit_ = reading_ = hot_ = nullptr;
+    window_ = edit_ = reading_ = hot_ = packId_ = instanceId_ = nullptr;
+    name_.clear();
+    text_.clear();
+    status_.clear();
+    error_ = nullptr;
     composing_ = false;
     view_ = View::Hidden;
     layout_ = false;
@@ -235,8 +253,10 @@ std::wstring Panel::nickname() const {
     return name;
 }
 
-void Panel::invalid() {
-    error_ = true;
+void Panel::invalid(int status) {
+    error_ = nameError(status);
+    if (view_ == View::Rename && error_)
+        SetWindowTextW(window_, (std::wstring(L"修改昵称 · ") + error_).c_str());
     refresh();
     if (!testing_) SetFocus(edit_);
 }
@@ -272,8 +292,9 @@ bool Panel::translate(const MSG& message) {
     }
     if (message.wParam != VK_RETURN) return false;
     if (message.hwnd == edit_) {
-        const auto action = view_ == View::Adoption ? Command::Adopt : Command::Save;
-        SendMessageW(owner_, WM_COMMAND, id(action), 0);
+        send(submit());
+    } else if (message.hwnd == instanceId_ || message.hwnd == packId_) {
+        SendMessageW(message.hwnd, EM_SETSEL, 0, -1);
     } else if (IsChild(window_, message.hwnd)) {
         SendMessageW(message.hwnd, BM_CLICK, 0, 0);
     }
@@ -283,6 +304,17 @@ bool Panel::translate(const MSG& message) {
 LRESULT CALLBACK Panel::childProcedure(HWND child, UINT message, WPARAM wp, LPARAM lp,
                                        UINT_PTR, DWORD_PTR ref) {
     auto& panel = *reinterpret_cast<Panel*>(ref);
+    if (child == panel.instanceId_ || child == panel.packId_) {
+        if (message == WM_SETFOCUS) {
+            const auto result = DefSubclassProc(child, message, wp, lp);
+            SendMessageW(child, EM_SETSEL, 0, -1);
+            return result;
+        }
+        if (message == WM_CHAR && wp == 1) {
+            SendMessageW(child, EM_SETSEL, 0, -1);
+            return 0;
+        }
+    }
     if (message == WM_IME_STARTCOMPOSITION || message == WM_IME_ENDCOMPOSITION) {
         panel.composing_ = message == WM_IME_STARTCOMPOSITION;
         if (panel.testing_) return 0; // Never start a system IME during synthetic checks.
@@ -321,15 +353,22 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     switch (message) {
     case WM_COMMAND:
         if (reinterpret_cast<HWND>(lp) == edit_ && edit_) {
-            if (HIWORD(wp) == EN_CHANGE) error_ = false;
-            if (HIWORD(wp) == EN_CHANGE || HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS)
+            // The native EDIT paints its own value. Its surrounding artwork
+            // changes only when focus moves or a validation hint clears.
+            if (HIWORD(wp) == EN_CHANGE && error_) {
+                error_ = nullptr;
+                if (view_ == View::Rename) SetWindowTextW(window_, L"修改昵称");
                 refresh();
-        } else if (reinterpret_cast<HWND>(lp) != reading_ && HIWORD(wp) == BN_CLICKED) {
-            SendMessageW(owner_, WM_COMMAND, LOWORD(wp), 0);
+            } else if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) refresh();
+        } else if (!layout_ && !composing_ && lp && HIWORD(wp) == BN_CLICKED &&
+                   reinterpret_cast<HWND>(lp) == GetDlgItem(window, LOWORD(wp)) &&
+                   reinterpret_cast<HWND>(lp) != reading_ && reinterpret_cast<HWND>(lp) != instanceId_ &&
+                   reinterpret_cast<HWND>(lp) != packId_) {
+            send(static_cast<Command>(LOWORD(wp)));
         }
         return 0;
     case WM_CLOSE:
-        SendMessageW(owner_, WM_COMMAND, id(Command::Dismiss), 0);
+        if (!layout_) send(Command::Dismiss);
         return 0;
     case WM_LBUTTONDOWN:
         if (edit_ && GET_X_LPARAM(lp) >= px(fieldLeft()) && GET_X_LPARAM(lp) <= px(384) &&
@@ -385,7 +424,7 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
                 GetWindowRect(child, &rect);
                 MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&rect), 2);
                 Surface image(rect.right - rect.left, rect.bottom - rect.top);
-                if (child == edit_ || child == reading_) {
+                if (child == edit_ || child == reading_ || child == instanceId_ || child == packId_) {
                     SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(image.dc()), PRF_CLIENT);
                 } else {
                     button(child, image.dc(), 0);

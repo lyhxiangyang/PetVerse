@@ -1,4 +1,7 @@
 #include "pet_core.h"
+#ifdef NDEBUG
+#error ABI regressions require active assertions
+#endif
 #include <assert.h>
 #include <math.h>
 #include <stddef.h>
@@ -10,19 +13,33 @@
 #else
 #define CHECK_LAYOUT _Static_assert
 #endif
-CHECK_LAYOUT(sizeof(PvFrame) == 56, "PvFrame ABI v1");
+CHECK_LAYOUT(sizeof(PvFrame) == 56, "PvFrame");
 CHECK_LAYOUT(offsetof(PvFrame, action) == 24, "action offset");
 CHECK_LAYOUT(offsetof(PvFrame, reduced) == 52, "reduced offset");
 CHECK_LAYOUT(sizeof(PvWindow) == 40, "PvWindow layout");
 CHECK_LAYOUT(offsetof(PvWindow, left) == 8, "window ID width");
 CHECK_LAYOUT(offsetof(PvWindow, bottom) == 32, "bottom offset");
 
-CHECK_LAYOUT(sizeof(PvFrameEx) == 72, "extended frame");
-CHECK_LAYOUT(offsetof(PvFrameEx, base) == 0, "v1 frame prefix");
+CHECK_LAYOUT(sizeof(PvFrameEx) == 88, "extended frame");
+CHECK_LAYOUT(offsetof(PvFrameEx, base) == 0, "base frame prefix");
 CHECK_LAYOUT(offsetof(PvFrameEx, physical) == 56, "physical tile");
 CHECK_LAYOUT(offsetof(PvFrameEx, clip) == 60, "clip key");
 CHECK_LAYOUT(offsetof(PvFrameEx, flags) == 64, "semantic flags");
 CHECK_LAYOUT(offsetof(PvFrameEx, zone_set) == 68, "zone set");
+CHECK_LAYOUT(offsetof(PvFrameEx, event) == 72, "framework event");
+CHECK_LAYOUT(offsetof(PvFrameEx, reserved) == 76, "reserved");
+CHECK_LAYOUT(offsetof(PvFrameEx, input_stamp) == 80, "input stamp");
+CHECK_LAYOUT(sizeof(PvIdentity) == 88, "identity");
+CHECK_LAYOUT(offsetof(PvIdentity, epoch) == 0, "binding epoch");
+CHECK_LAYOUT(offsetof(PvIdentity, pack_id) == 8, "pack ID");
+CHECK_LAYOUT(offsetof(PvIdentity, instance_id) == 45, "instance ID");
+CHECK_LAYOUT(offsetof(PvIdentity, reserved) == 82, "identity tail");
+CHECK_LAYOUT(sizeof(PvInstanceRow) == 184, "instance row");
+CHECK_LAYOUT(offsetof(PvInstanceRow, flags) == 8, "active");
+CHECK_LAYOUT(offsetof(PvInstanceRow, pack_id) == 12, "pack");
+CHECK_LAYOUT(offsetof(PvInstanceRow, instance_id) == 49, "instance");
+CHECK_LAYOUT(offsetof(PvInstanceRow, nickname) == 86, "nickname");
+CHECK_LAYOUT(offsetof(PvInstanceRow, reserved) == 183, "row tail");
 CHECK_LAYOUT(sizeof(PvPackInfo) == 104, "pack info");
 CHECK_LAYOUT(offsetof(PvPackInfo, baseline) == 16, "baseline");
 CHECK_LAYOUT(offsetof(PvPackInfo, atlas_sha256) == 40, "atlas");
@@ -40,75 +57,114 @@ CHECK_LAYOUT(PV_BUBBLE_CLOUD == 1 && PV_BUBBLE_EARS == 2 && PV_BUBBLE_NIGHT == 3
 
 static unsigned char seen[215];
 
-static void test_atlas_helpers(void) {
-    uint32_t next = 0;
-    for (uint32_t tile = 0; tile < 215; ++tile) {
-        switch (tile) {
-            case 46: assert(pv_physical_tile(tile) == 0); break;
-            case 146: case 158: case 170: case 182: case 194:
-                assert(pv_physical_tile(tile) == 94);
-                break;
-            default: assert(pv_physical_tile(tile) == next); ++next;
-        }
-        if (tile < 95 || tile > 118)
-            assert(pv_touch_event(tile, 0, .5, .44) == 1);
-    }
-    assert(next == 209);
-    assert(pv_physical_tile(215) == UINT32_MAX);
-    assert(pv_physical_tile(UINT32_MAX) == UINT32_MAX);
+static PvPack *bundle;
+static const int64_t now_ms = INT64_C(1704099600000);
 
-    for (uint32_t tile = 95; tile <= 118; ++tile) {
-        const int loaf = tile >= 103 && tile <= 110;
-        const double spots[][3] = {
-            {.50, loaf ? .54 : .22, 1}, {.50, loaf ? .73 : .44, 28},
-            {.50, loaf ? .89 : .74, loaf ? 31. : 29.}, {.18, loaf ? .81 : .59, 30},
-            {.78, loaf ? .72 : .58, 30}, {.36, loaf ? .92 : .89, 31},
-            {.64, loaf ? .92 : .89, 31}, {.81, .90, 1}, {.76, .90, 1}
-        };
-        for (size_t i = 0; i < sizeof spots / sizeof spots[0]; ++i) {
-            double u = spots[i][0], v = spots[i][1];
-            assert(pv_touch_event(tile, 0, u, v) == (uint32_t)spots[i][2]);
-            assert(pv_touch_event(tile, 1, 1 - u, v) == (uint32_t)spots[i][2]);
-        }
+static void *open_session(const char *path, const PvPack *pack, uint32_t mode) {
+    void *s = NULL;
+    assert(pv_open_pack_ex(path, pack, mode, &s) == PV_PACK_OK && s);
+    return s;
+}
+
+static void *open_local(void) {
+    void *s = open_session(":memory:", bundle, PV_OPEN_LOCAL);
+    assert(!pv_life_sync(s, now_ms, 0, 0));
+    return s;
+}
+
+static PvIdentity identity(void *s) {
+    PvIdentity id;
+    memset(&id, 0xff, sizeof id);
+    assert(!pv_identity(s, &id));
+    for (size_t i = 0; i < sizeof id.reserved; ++i) assert(!id.reserved[i]);
+    assert(!id.instance_id[36] && !id.pack_id[36]);
+    return id;
+}
+
+static uint64_t epoch(void *s) {
+    return identity(s).epoch;
+}
+
+static void command(void *s, uint32_t kind) {
+    assert(pv_command(s, epoch(s), kind) == PV_PACK_OK);
+}
+
+static int32_t perform(void *s, uint32_t index) {
+    return pv_perform(s, epoch(s), index);
+}
+
+static uint32_t reply(void *s, uint32_t category, char *buf, uint32_t size) {
+    uint32_t style = 0;
+    return pv_reply_ex(s, epoch(s), category, buf, size, &style);
+}
+
+static PvFrameEx step_ex(void *s, uint32_t elapsed) {
+    PvFrameEx f, again;
+    assert(!pv_step_v2(s, elapsed, &f) && !pv_step_v2(s, 0, &again));
+    assert(!memcmp(&f, &again, sizeof f) && !f.reserved);
+    if (f.base.adopted) {
+        assert(f.event && f.input_stamp && f.clip != PV_PACK_NONE);
+        assert(f.base.action == f.clip + 1 && f.physical != PV_PACK_NONE);
+    } else {
+        assert(!f.event && !f.input_stamp && !f.base.action && !f.flags && !f.zone_set);
+        assert(f.clip == PV_PACK_NONE && f.physical == PV_PACK_NONE);
     }
-    for (uint32_t tile = 103; tile <= 110; ++tile)
-        for (int y = 0; y < 100; ++y)
-            for (int x = 0; x < 100; ++x)
-                assert(pv_touch_event(tile, 0, .01 * x, .01 * y) != 29);
-    for (uint32_t tile = 207; tile <= 214; ++tile)
-        for (uint32_t side = 0; side < 2; ++side)
-            for (int y = 0; y < 100; ++y)
-                for (int x = 0; x < 100; ++x)
-                    assert(pv_touch_event(tile, side, .01 * x, .01 * y) == 1);
-    assert(pv_touch_event(95, 1, NAN, .55) == 1);
-    assert(pv_touch_event(103, 0, .50, INFINITY) == 1);
-    assert(pv_touch_event(111, 0, 1., .60) == 1);
-    assert(pv_touch_event(140, 1, .36, .90) == 1);
+    return f;
+}
+
+static int32_t tap(void *s, double u, double v) {
+    const PvFrameEx f = step_ex(s, 0);
+    const uint64_t ticket = pv_probe_touch_v2(s, &f, u, v);
+    assert(ticket);
+    return pv_commit_touch(s, ticket);
+}
+
+static void pat(void *s) {
+    assert(tap(s, .50, .22) == PV_EFFECT_HEART);
+}
+
+/* This oracle is specific to the artwork under test. Neither the host nor
+ * the public API needs the layout or preassigned action numbers. */
+static uint32_t expected_cell(uint32_t tile) {
+    assert(tile < 215);
+    if (tile == 46) return 0;
+    uint32_t cell = tile - (tile > 46 ? 1u : 0u);
+    for (uint32_t last = 146; last <= 194; last += 12) {
+        if (tile == last) return 94;
+        if (tile > last) --cell;
+    }
+    return cell;
 }
 
 static PvFrame read_frame(void *s, uint32_t ms) {
-    PvFrame f;
     static const uint32_t start[] = {0, 0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87,
-                                     95, 103, 111, 119, 127, 135, 135, 147, 159, 171,
+                                     95, 103, 111, 119, 127, 135, 141, 147, 159, 171,
                                      183, 195, 207};
-    assert(pv_step(s, ms, &f) == 0);
-    assert(f.action >= 1 && f.action <= 26 && f.action != 20);
+    const PvFrameEx displayed = step_ex(s, ms);
+    const PvFrame f = displayed.base;
+    assert(f.adopted && f.action >= 1 && f.action <= 32);
     if (f.tile >= 207) {
         assert(f.tile < 215 && !f.reduced && f.next_ms && f.next_ms <= 42);
         assert(f.action == 1 || f.action == 3 || f.action == 4 ||
                (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) || f.action >= 22);
+        assert(!displayed.zone_set);
+    } else if (f.action > 26) {
+        static const uint32_t events[] = {PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
+                                          PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST};
+        static const uint32_t art[][4] = {{32,30,28,28}, {186,187,188,187}, {34,36,39,33},
+                                         {43,44,45,46}, {44,45,46,46}, {190,192,34,190}};
+        const uint32_t *tiles = art[f.action - 27];
+        assert(events[f.action - 27] == displayed.event);
+        assert(f.tile == tiles[0] || f.tile == tiles[1] || f.tile == tiles[2] || f.tile == tiles[3]);
+    } else if (f.reduced && f.action == 21) {
+        assert(f.tile == 140);
     } else {
         assert(f.tile >= start[f.action] && f.tile < start[f.action + 1]);
     }
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
-    if (f.adopted) {
-        PvFrameEx displayed;
-        assert(!pv_step_ex(s, 0, &displayed));
-        assert(!memcmp(&f, &displayed.base, sizeof f));
-        assert(displayed.physical == pv_physical_tile(f.tile));
-        assert(!!(displayed.flags & PV_FLAG_TRANSITION) == (f.tile >= 207));
-        seen[f.tile] = 1;
-    }
+    assert(displayed.physical == expected_cell(f.tile));
+    assert(!!(displayed.flags & PV_FLAG_TRANSITION) == (f.tile >= 207));
+    seen[f.tile] = 1;
     return f;
 }
 
@@ -150,10 +206,10 @@ static void check_wall(void *s, PvFrame grip, uint32_t duration, uint32_t steps)
 }
 
 static void test_wall_interrupts(void) {
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 1000, 720);
-    pv_event(s, 8); /* 104 points */
+    command(s, PV_CMD_SIZE_104); /* 104 points */
     for (int right = 0; right < 2; ++right) {
         const double edge = right ? 896 : 0;
         const double sign = right ? 1 : -1;
@@ -171,11 +227,11 @@ static void test_wall_interrupts(void) {
             pv_drag(s, 0, 224);
             pv_release_2d(s, 0, 0);
             PvFrameEx displayed;
-            assert(!pv_step_ex(s, 2000 + age, &displayed));
+            assert(!pv_step_v2(s, 2000 + age, &displayed));
             const PvFrame before = displayed.base;
             assert(before.action == 13 && displayed.flags == PV_FLAG_EDGE);
-            assert(!pv_probe_touch(s, &displayed, .43, .42));
-            assert(pv_perform(s, 0) == PV_PACK_REJECTED);
+            assert(!pv_probe_touch_v2(s, &displayed, .43, .42));
+            assert(perform(s, 0) == PV_PACK_REJECTED);
             if (!event) {
                 pv_drag(s, before.x, before.y);
                 const PvFrame held = read_frame(s, 0);
@@ -183,12 +239,12 @@ static void test_wall_interrupts(void) {
                 assert(read_frame(s, 3000).action == 5);
                 continue;
             }
-            pv_event(s, event == 1 ? 5 : 9);
+            command(s, event == 1 ? PV_CMD_PAUSE : PV_CMD_REDUCE);
             const PvFrame drop = read_frame(s, 0);
             assert(drop.action == 6 && drop.y == before.y && drop.x == before.x);
             const PvFrame rest = read_frame(s, 4500);
             assert(rest.action == 15 && rest.y == 616 && rest.x == before.x);
-            pv_event(s, event == 1 ? 6 : 10);
+            command(s, event == 1 ? PV_CMD_RESUME : PV_CMD_NORMAL);
         }
     }
     pv_close(s);
@@ -198,26 +254,26 @@ static void test_wall_interrupts(void) {
  * or test-only hooks. Every real tile must cross the C boundary. */
 static void test_motion(void *s) {
     PvFrame f;
-    pv_event(s, 4);
+    command(s, PV_CMD_STAND);
     assert(read_frame(s, 167).tile == 0);
     sample(s, 1, 4, 250);
-    pv_event(s, 3);
+    command(s, PV_CMD_SIT);
     assert(read_frame(s, 167).tile == 95);
     sample(s, 15, 8, 250);
-    pv_event(s, 13); /* Start the gate away from the next autonomous decision. */
-    pv_event(s, 14);
+    command(s, PV_CMD_RECOVER); /* Start the gate away from the next autonomous decision. */
+    command(s, PV_CMD_ENTER);
     assert(read_frame(s, 199).action == 15);
     assert(read_frame(s, 1).action == 17);
     sample(s, 17, 8, 125);
-    pv_event(s, 15);
+    command(s, PV_CMD_LEAVE);
     assert(read_frame(s, 125).action == 15);
-    pv_event(s, 16);
+    command(s, PV_CMD_RUN);
     read_frame(s, 32);
     sample(s, 18, 8, 42);
-    pv_event(s, 2);
+    command(s, PV_CMD_WALK);
     read_frame(s, 42);
     sample(s, 3, 10, 42);
-    pv_event(s, 1);
+    pat(s);
     sample(s, 4, 17, 42);
     const uint32_t mood = read_frame(s, 0).mood;
     pv_drag(s, -500, 0);
@@ -247,8 +303,10 @@ static void test_motion(void *s) {
             landing = t;
             break;
         }
-        if (f.action == 6) {
+        if (t < 320) {
             assert(!apex && f.y < prev.y);
+            assert(f.action == (t < 170 ? 29u : 6u));
+            if (t < 170) assert(f.tile == (t < 44 ? 34u : t < 86 ? 36u : t < 128 ? 39u : 33u));
         } else if (!apex) {
             assert(f.action == 7 && fabs(f.y - 542.08) < .001 && fabs(f.x + 375.946441) < .001);
             apex = t;
@@ -271,7 +329,7 @@ static void test_motion(void *s) {
     }
 
     pv_drag(s, -995, -25);
-    pv_release(s, 0);
+    pv_cancel_drag(s);
     assert(read_frame(s, 0).action == 6);
     pv_drag(s, -995, -25);
     pv_release_2d(s, 0, 0);
@@ -292,18 +350,20 @@ static void test_motion(void *s) {
 
     /* Every adoption has a different seed, but the bounded gap guarantees
      * coverage of all nine stationary activities. Follow advertised wakeups. */
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     f = read_frame(s, 0);
     for (uint32_t t = 0; t < 240000;) {
         assert(f.next_ms && f.next_ms <= 250);
         t += f.next_ms;
         f = read_frame(s, f.next_ms);
-        assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 21);
+        assert(f.y == 624 && f.action != 3 && f.action != 18 && f.action != 20 && f.action != 21);
     }
-    /* 旧侧坐回复也使用正坐，回复不算单击。 */
-    char reply[512];
-    assert(pv_reply(s, 0, reply, sizeof reply));
-    assert(pv_reply(s, 0, reply, sizeof reply));
+    /* The framework greeting uses a short reaction and never earns a pat reward. */
+    char message[512];
+    assert(reply(s, 0, message, sizeof message));
+    assert(reply(s, 0, message, sizeof message));
+    assert(step_ex(s, 0).event == PV_EVT_CHAT_GREET);
+    read_frame(s, 1000);
     sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
     /* The activity mix can differ during one placement. Keep the same
@@ -342,23 +402,23 @@ static PvFrame transition_strip(void *s, uint32_t action, uint32_t first, uint32
 static void test_transitions(uint32_t size, uint32_t left) {
     const double floor_y = 720 - size;
     const PvWindow perch = {35, 100, 360, 900, 600};
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, "星月"));
     pv_bounds(s, 0, 0, 1000, 720);
-    pv_event(s, size == 96 ? 7 : 8);
+    command(s, size == 96 ? PV_CMD_SIZE_96 : PV_CMD_SIZE_104);
     pv_drag(s, left ? 1000 - size : 0, 200);
     pv_release_2d(s, 0, 0);
     assert(read_frame(s, 0).facing_left == left);
     pv_windows(s, &perch, 1);
     pv_drag(s, 420, perch.top - size * 250.0 / 256);
-    pv_release(s, 0);
+    pv_release_2d(s, 0, 0);
     assert(pv_support(s) == perch.id && read_frame(s, 0).tile == 42);
     assert(read_frame(s, 183).tile == 214);
     PvFrame f = transition_strip(s, 8, 214, 211);
     assert(f.action == 15 && f.tile == 95 && f.facing_left == left);
-    pv_event(s, 4);
+    command(s, PV_CMD_STAND);
     assert(transition_strip(s, 1, 211, 214).tile == 0);
-    pv_event(s, 3);
+    command(s, PV_CMD_SIT);
     f = transition_strip(s, 15, 214, 211);
     assert(f.tile == 95);
     for (uint32_t age = 0; f.action != 16;) {
@@ -367,34 +427,32 @@ static void test_transitions(uint32_t size, uint32_t left) {
         f = read_frame(s, f.next_ms);
     }
     assert(transition_strip(s, 16, 207, 210).tile == 103);
-    pv_event(s, 3);
+    command(s, PV_CMD_SIT);
     assert(transition_strip(s, 15, 210, 207).tile == 95);
 
     /* 过渡按下沿用抚摸，不能把刚刚站起的身体判成分区点击。 */
-    pv_event(s, 4);
+    command(s, PV_CMD_STAND);
     f = read_frame(s, 100);
     assert(f.tile == 213);
-    pv_event(s, 3);
+    command(s, PV_CMD_SIT);
     assert(read_frame(s, 0).tile == f.tile && read_frame(s, 25).tile == 212);
-    const uint32_t click = pv_touch_event(f.tile, left, .5, .44);
-    assert(click == 1);
-    pv_event(s, click);
+    assert(tap(s, .5, .44) == PV_EFFECT_HEART);
     assert(read_frame(s, 0).action == 4 && read_frame(s, 699).tile == 24);
     assert(read_frame(s, 1).tile == 214);
     pv_windows(s, NULL, 0);
-    assert(!pv_support(s) && read_frame(s, 0).tile == 30);
+    assert(!pv_support(s) && read_frame(s, 0).tile == 190);
     pv_drag(s, 420, floor_y);
-    assert(read_frame(s, 0).tile == 25);
-    pv_release(s, 0);
+    assert(read_frame(s, 0).action == 27 && read_frame(s, 160).action == 5);
+    pv_release_2d(s, 0, 0);
     assert(read_frame(s, 350).tile == 95);
 
     /* 折返前后按建议间隔推进，穿过 212 才换朝向。 */
     const double speed = size * 5.0 / 6 * 2.5;
     const double x = left ? .6 * speed : 1000 - size - .6 * speed;
     pv_drag(s, x, floor_y);
-    pv_release(s, 0);
+    pv_release_2d(s, 0, 0);
     assert(read_frame(s, 350).tile == 95);
-    pv_event(s, 16);
+    command(s, PV_CMD_RUN);
     f = read_frame(s, 0);
     uint32_t turns = 0;
     for (uint32_t age = 0; age < 1000;) {
@@ -412,19 +470,19 @@ static void test_transitions(uint32_t size, uint32_t left) {
             assert(prev.tile != 121 && prev.tile != 125 && prev.tile != 126);
     }
     assert(turns == 1 && f.tile == 214 && f.action == 15);
-    pv_event(s, 9);
-    pv_event(s, 5);
+    command(s, PV_CMD_REDUCE);
+    command(s, PV_CMD_PAUSE);
     f = read_frame(s, 0);
-    assert(f.tile == 95 && !f.next_ms && !pv_pointer_delay(s));
-    pv_event(s, 10);
-    pv_event(s, 6);
+    assert(f.tile == 95 && !f.next_ms);
+    command(s, PV_CMD_NORMAL);
+    command(s, PV_CMD_RESUME);
     assert(read_frame(s, 0).tile == 95);
     pv_close(s);
 }
 
 static void test_inertia(void) {
     static const double speeds[] = {320, 480, 640, 800, 1100, 1600, 2400, 3500};
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, "星月"));
     pv_bounds(s, 0, 0, 1500, 720);
     for (int high = 0; high <= 1; ++high) {
@@ -453,11 +511,11 @@ static void test_inertia(void) {
 /* On a wide synthetic desktop, measure the actual glide right through the
  * last millisecond. Neither last-quarter progress nor contact depends on fps. */
 static void test_glide_tail(void) {
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 3000, 720);
     for (uint32_t large = 0; large <= 1; ++large) {
-        pv_event(s, 7 + large);
+        command(s, large ? PV_CMD_SIZE_104 : PV_CMD_SIZE_96);
         const uint32_t end = large ? 2760u : 3011u;
         for (int sign = -1; sign <= 1; sign += 2) {
             pv_drag(s, 1200, 250);
@@ -466,7 +524,7 @@ static void test_glide_tail(void) {
             for (uint32_t t = 1; t <= end; ++t) {
                 const PvFrame f = read_frame(s, 1);
                 assert((f.x - x) * sign > 0);
-                assert(t == end ? f.action == 8 : (f.action == 6 || f.action == 7));
+                assert(t == end ? f.action == 8 : t < 170 ? f.action == 29 : (f.action == 6 || f.action == 7));
                 x = f.x;
                 if (t == end - 400) tail = x;
                 if (t == 3 * end / 4) quarter = x;
@@ -484,15 +542,19 @@ static void test_glide_tail(void) {
 
 static void test_touches(void) {
     static const uint32_t actions[] = {26, 24, 25, 2};
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, "星月"));
     pv_bounds(s, 0, 0, 1000, 720);
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     const PvFrame start = read_frame(s, 0);
-    for (uint32_t kind = 28; kind <= 31; ++kind) {
-        pv_event(s, kind);
+    static const double points[][2] = {{.50, .44}, {.50, .74}, {.18, .59}, {.36, .89}};
+    for (uint32_t i = 0; i < 4; ++i) {
+        command(s, PV_CMD_RECOVER);
+        const double x = start.facing_left ? 1 - points[i][0] : points[i][0];
+        assert(tap(s, x, points[i][1]) == (i ? PV_EFFECT_NONE : PV_EFFECT_SPARK));
+        assert(step_ex(s, 0).event == PV_EVT_TOUCH_PART);
         PvFrame f = read_frame(s, 0);
-        assert(f.action == actions[kind - 28]);
+        assert(f.action == actions[i]);
         assert(f.mood == start.mood + 5 && f.x == start.x && f.y == start.y);
     }
     for (uint32_t tile = 4; tile <= 7; ++tile) {
@@ -500,23 +562,24 @@ static void test_touches(void) {
         assert(f.action == 2 && f.tile == tile && f.next_ms == 100);
     }
     assert(read_frame(s, 100).action == 15);
-    pv_event(s, 5);
-    pv_event(s, 9);
+    command(s, PV_CMD_PAUSE);
+    command(s, PV_CMD_REDUCE);
     assert(read_frame(s, 4600).mood == start.mood + 5);
-    pv_event(s, 31);
+    assert(tap(s, .36, .89) == PV_EFFECT_NONE);
     assert(read_frame(s, 0).tile == 6 && read_frame(s, 399).tile == 6);
     const PvFrame end = read_frame(s, 1);
     assert(end.mood == start.mood + 10 && !end.next_ms && end.action == 15);
     pv_close(s);
 }
 
-static void test_inert_pointer(void *s) {
-    pv_event(s, 13);
+static void test_inert_probes(void *s) {
+    command(s, PV_CMD_RECOVER);
     const PvFrame initial = read_frame(s, 0);
     for (uint32_t i = 0; i < 48; ++i) {
-        pv_pointer(s, initial.x + (i % 2 ? 152 : -42), initial.y + i, 1);
-        pv_pointer(s, NAN, INFINITY, i % 4);
-        assert(!pv_pointer_delay(s));
+        const PvFrameEx f0 = step_ex(s, 0);
+        assert(!pv_probe_touch_v2(s, &f0, i % 2 ? 1.25 : -.5, .5));
+        assert(!pv_probe_touch_v2(s, &f0, NAN, INFINITY));
+        assert(!pv_probe_intent(s, &f0, PV_INTENT_ACCEPT));
         PvFrame f = read_frame(s, 50);
         assert(f.action == 15 && f.tile == 95 + (i + 1) / 5 % 8);
         assert(f.x == initial.x && f.y == initial.y && f.mood == initial.mood);
@@ -541,8 +604,9 @@ static void test_windows(void *s) {
     f = read_frame(s, 0);
     assert(pv_support(s) == id && f.x == -470 && f.y == 340 - 250 * f.size / 256);
     pv_windows(s, windows, 1);
-    assert(!pv_support(s) && read_frame(s, 0).action == 6);
-    f = read_frame(s, 2000);
+    assert(!pv_support(s) && read_frame(s, 0).action == 32);
+    assert(read_frame(s, 166).tile == 34 && read_frame(s, 1).action == 7);
+    f = read_frame(s, 1833);
     assert(pv_support(s) == 1 && f.y == 600 - 250 * f.size / 256);
     pv_windows(s, NULL, 0);
     assert(!pv_support(s) && read_frame(s, 1000).y == 624);
@@ -552,7 +616,7 @@ static void test_snapshot_limits(void) {
     PvWindow many[257] = {{0, 0, 0, 0, 0}};
     const PvWindow perch = {77, 100, 320, 880, 660};
     const double y = 320 - 96 * 250.0 / 256;
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s);
     pv_windows(s, &perch, 1); /* submitted before adoption */
     assert(!pv_support(s));
@@ -592,110 +656,115 @@ static void test_hover_and_manual_overrides(void *s) {
     pv_drag(s, -350, 624);
     pv_release_2d(s, 0, 0);
     const PvFrame start = read_frame(s, 350);
-    pv_event(s, 14);
+    command(s, PV_CMD_ENTER);
     assert(read_frame(s, 450).tile == 113);
-    pv_event(s, 15);
-    pv_event(s, 14);
+    command(s, PV_CMD_LEAVE);
+    command(s, PV_CMD_ENTER);
     assert(read_frame(s, 250).tile == 115); /* no restart */
-    pv_event(s, 16);
+    command(s, PV_CMD_RUN);
     PvFrame f = read_frame(s, 400);
     assert(f.action == 18 && fabs(f.x - start.x) == 80 && f.mood == start.mood);
-    pv_event(s, 2);
+    command(s, PV_CMD_WALK);
     const double x = f.x;
     f = read_frame(s, 500);
     assert(f.action == 3 && fabs(f.x - x) == 40);
-    pv_event(s, 3);
-    pv_event(s, 15);
-    pv_event(s, 14);
+    command(s, PV_CMD_SIT);
+    command(s, PV_CMD_LEAVE);
+    command(s, PV_CMD_ENTER);
     assert(read_frame(s, 0).action == 15); /* within cooldown */
-    pv_event(s, 15);
+    command(s, PV_CMD_LEAVE);
     f = read_frame(s, 6000);
-    pv_event(s, 14);
+    command(s, PV_CMD_ENTER);
     assert(read_frame(s, 200).action == 17);
-    pv_event(s, 11);
+    command(s, PV_CMD_OPEN_CHAT);
     assert(!read_frame(s, 0).next_ms);
-    pv_event(s, 12);
-    pv_event(s, 15);
+    command(s, PV_CMD_CLOSE_CHAT);
+    command(s, PV_CMD_LEAVE);
     assert(read_frame(s, 280000).x == f.x); /* manual requests preserved quiet time */
     assert(read_frame(s, 0).mood == start.mood);
 }
 
 static void test_perform(void) {
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && !pv_adopt(s, "星月"));
     pv_bounds(s, -1000, -30, 0, 720);
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     const PvFrame start = read_frame(s, 0);
-    for (uint32_t code = 17; code <= 20; ++code) {
-        pv_event(s, code);
+    for (uint32_t code = 17; code <= 31; ++code) {
+        assert(pv_command(s, epoch(s), code) == PV_PACK_INVALID_ARG);
         assert(read_frame(s, 0).action == 15);
     }
-    pv_event(s, 14);
+    command(s, PV_CMD_ENTER);
     PvFrame f = read_frame(s, 0);
     assert(f.action == 15 && f.next_ms == 200);
     assert(read_frame(s, 199).next_ms == 1);
     assert(read_frame(s, 1).action == 17);
     f = read_frame(s, 1000);
-    assert(f.action == 21 && f.tile == 135);
-    pv_event(s, 15); /* Button-down leave must preserve the raised paw. */
+    assert(f.action == 20 && f.tile == 135);
+    command(s, PV_CMD_LEAVE); /* Button-down leave must preserve the raised paw. */
     for (uint32_t tile = 135; tile < 140; ++tile) {
         assert(f.tile == tile && f.next_ms && f.next_ms <= 84);
         f = read_frame(s, f.next_ms);
     }
     assert(f.tile == 140 && f.mood == start.mood);
-    pv_event(s, 1);
+    assert(tap(s, .5, .5) == PV_EFFECT_NONE);
     f = read_frame(s, 0);
     for (uint32_t tile = 141; tile <= 146; ++tile) {
         assert(f.action == 21 && f.tile == tile && f.mood == start.mood + 5);
         assert(f.next_ms && f.next_ms <= 84);
-        pv_event(s, 1); /* A duplicate must neither restart nor reward. */
+        const PvFrameEx hit = step_ex(s, 0);
+        assert(!pv_probe_touch_v2(s, &hit, .5, .5)); /* no restart or reward */
         f = read_frame(s, f.next_ms);
     }
     assert(f.action == 15 && f.mood == start.mood + 5);
 
-    pv_event(s, 21); /* The menu bypasses the automatic invitation cooldown. */
+    assert(!perform(s, 0)); /* The menu bypasses the automatic invitation cooldown. */
     assert(read_frame(s, 416).tile == 139);
     assert(read_frame(s, 1).tile == 140);
     f = read_frame(s, 2882);
     assert(f.tile == 140 && f.next_ms == 1);
     f = read_frame(s, f.next_ms);
     for (uint32_t tile = 139; tile >= 135; --tile) {
-        assert(f.action == 21 && f.tile == tile && f.next_ms && f.next_ms <= 84);
+        assert(f.action == 20 && f.tile == tile && f.next_ms && f.next_ms <= 84);
         f = read_frame(s, f.next_ms);
     }
     assert(f.action == 15 && f.mood == start.mood + 5);
 
-    for (uint32_t code = 22; code <= 26; ++code) {
-        pv_event(s, code);
-        pv_event(s, 14);
-        pv_event(s, 15);
+    static const uint32_t clips[] = {20, 22, 23, 24, 25, 26};
+    static const uint32_t duration[] = {2800, 1500, 1500, 1500, 1000, 1000};
+    for (uint32_t index = 1; index < 6; ++index) {
+        assert(!perform(s, index));
+        assert(step_ex(s, 0).event == PV_EVT_MANUAL);
+        command(s, PV_CMD_ENTER);
+        command(s, PV_CMD_LEAVE);
         f = read_frame(s, 0);
         uint32_t elapsed = 0;
         for (uint32_t beat = 0; beat < 12; ++beat) {
-            assert(f.action == code && f.tile == 147 + (code - 22) * 12 + beat);
-            assert(f.next_ms && f.next_ms <= 125 && !pv_pointer_delay(s));
+            assert(f.action == clips[index] && f.tile == 147 + (index - 1) * 12 + beat);
+            assert(f.next_ms && f.next_ms <= 125);
             assert(f.x == start.x && f.y == start.y && f.facing_left == start.facing_left);
             elapsed += f.next_ms;
             f = read_frame(s, f.next_ms);
         }
-        assert(f.action == 15 && elapsed == (code <= 24 ? 1500u : 1000u));
+        assert(f.action == 15 && elapsed == duration[index]);
     }
 
-    pv_event(s, 5);
-    pv_event(s, 9);
-    for (uint32_t code = 21; code <= 26; ++code) {
+    command(s, PV_CMD_PAUSE);
+    command(s, PV_CMD_REDUCE);
+    for (uint32_t index = 0; index < 6; ++index) {
         static const uint32_t still[] = {140, 153, 165, 177, 189, 201};
-        pv_event(s, code);
+        assert(!perform(s, index));
+        assert(step_ex(s, 0).event == (index ? PV_EVT_MANUAL : PV_EVT_INVITE_OFFER));
         f = read_frame(s, 0);
         uint32_t elapsed = 0;
-        while (f.action == code) {
-            assert(f.tile == still[code - 21] && f.next_ms && f.next_ms <= 250);
-            assert(f.reduced && f.paused && !pv_pointer_delay(s));
+        while (f.action == clips[index]) {
+            assert(f.tile == still[index] && f.next_ms && f.next_ms <= 250);
+            assert(f.reduced && f.paused);
             elapsed += f.next_ms;
             assert(elapsed <= 2800);
             f = read_frame(s, f.next_ms);
         }
-        assert(elapsed == (code == 21 ? 2800u : (code <= 24 ? 1500u : 1000u)));
+        assert(elapsed == duration[index]);
         assert(f.action == 15 && !f.next_ms && f.mood == start.mood + 5);
     }
     pv_close(s);
@@ -723,13 +792,10 @@ static PvPack *load_manifest(const char *path, PvPackInfo *info) {
     return pack;
 }
 
-static PvFrameEx step_ex(void *s, uint32_t elapsed) {
-    PvFrameEx f;
-    assert(pv_step_ex(s, elapsed, &f) == PV_PACK_OK);
-    PvFrame base;
-    assert(!pv_step(s, 0, &base));
-    assert(!memcmp(&base, &f.base, sizeof base));
-    return f;
+static uint32_t capability(const PvPack *p, uint32_t event) {
+    uint32_t result = UINT32_MAX;
+    assert(pv_pack_capability(p, event, &result) == 0 && result <= PV_CAP_SAFE_POSE);
+    return result;
 }
 
 static void test_pack_errors(void) {
@@ -746,40 +812,67 @@ static void test_pack_errors(void) {
     assert(pv_pack_create(NULL, 1, &pack, &info, NULL, 0) == PV_PACK_INVALID_ARG);
     assert(pv_pack_create(bad, 1, NULL, &info, NULL, 0) == PV_PACK_INVALID_ARG);
     assert(pv_pack_create(bad, 1, &pack, NULL, NULL, 0) == PV_PACK_INVALID_ARG);
-    assert(!pv_open_pack(":memory:", NULL));
-    assert(!pv_pack_welcome_bubble(NULL));
+    void *bad_ctx = &info;
+    assert(pv_open_pack_ex(":memory:", NULL, PV_OPEN_LOCAL, &bad_ctx) == PV_PACK_INVALID_ARG && !bad_ctx);
+    assert(pv_open_pack_ex(NULL, bundle, PV_OPEN_LOCAL, &bad_ctx) == PV_PACK_INVALID_ARG && !bad_ctx);
+    assert(pv_open_pack_ex("", bundle, PV_OPEN_LOCAL, &bad_ctx) == PV_PACK_INVALID_ARG && !bad_ctx);
+    assert(pv_open_pack_ex("\xff", bundle, PV_OPEN_LOCAL, &bad_ctx) == PV_PACK_INVALID_ARG && !bad_ctx);
+    assert(pv_open_pack_ex(":memory:", bundle, 0, &bad_ctx) == PV_PACK_INVALID_ARG && !bad_ctx);
+    assert(pv_open_pack_ex(":memory:", bundle, PV_OPEN_LOCAL, NULL) == PV_PACK_INVALID_ARG);
+    const uint8_t old[] = "{\"schema\":3}";
+    assert(pv_pack_create(old, sizeof old - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
+    uint32_t kind = UINT32_MAX;
+    assert(pv_pack_capability(bundle, PV_EVT_NONE, &kind) == PV_PACK_INVALID_ARG && !kind);
+    assert(pv_pack_capability(bundle, 1129, &kind) == PV_PACK_INVALID_ARG && !kind);
+    assert(pv_pack_capability(NULL, PV_EVT_POSE_BASE, &kind) == PV_PACK_INVALID_ARG && !kind);
+    assert(pv_pack_capability(bundle, PV_EVT_POSE_BASE, NULL) == PV_PACK_INVALID_ARG);
+    assert(capability(bundle, PV_EVT_POSE_BASE) == PV_CAP_DIRECT);
+    assert(capability(bundle, PV_EVT_AIR_RISE) == PV_CAP_DEFAULT);
+    assert(capability(bundle, PV_EVT_INVITE_OFFER) == PV_CAP_DIRECT);
+    assert(capability(bundle, PV_EVT_INVITE_HIT) == PV_CAP_DIRECT);
+    assert(capability(bundle, PV_EVT_MANUAL) == PV_CAP_DIRECT);
+    assert(capability(bundle, PV_EVT_TOUCH_PART) == PV_CAP_DIRECT);
+    assert(!pv_pack_text(bundle, PV_TEXT_MENU_LABEL, 0, err, sizeof err));
+    assert(pv_pack_text(bundle, PV_TEXT_MENU_LABEL, 1, err, sizeof err));
     assert(!pv_pack_uses_tile(NULL, 0));
     assert(!pv_pack_text(NULL, PV_TEXT_ID, 0, err, sizeof err));
-    assert(pv_step_ex(NULL, 0, NULL) < 0 && pv_perform(NULL, 0) < 0);
-    assert(!pv_probe_touch(NULL, NULL, 0, 0) && pv_commit_touch(NULL, 0) < 0);
+    assert(pv_step_v2(NULL, 0, NULL) < 0 && pv_perform(NULL, 0, 0) < 0);
+    assert(!pv_probe_touch_v2(NULL, NULL, 0, 0) && pv_commit_touch(NULL, 0) < 0);
     pv_cancel_touch(NULL, 0);
     pv_pack_close(NULL);
 
     /* Unused map entries do not require opaque padding. The three set bits
      * come from frames, reduced and path, respectively, after remapping. */
     const uint8_t sparse[] =
-        "{\"schema\":3,\"id\":\"sparse\",\"version\":\"1.0.0\","
+        "{\"schema\":4,\"packId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"1.0.0\","
         "\"displayName\":\"A\",\"defaultName\":\"B\","
         "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
         "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
         "\"portrait.png\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},"
         "\"cellMap\":[5,0,2,4,5],"
-        "\"actions\":[{\"id\":\"rest\",\"frames\":[0,4],\"fps\":2,\"reduced\":2}],"
-        "\"events\":{\"pose.sit\":\"rest\"},"
+        "\"actions\":[{\"id\":\"rest\",\"frames\":[0,4],\"fps\":2,\"loop\":true,\"reduced\":2}],"
+        "\"events\":{\"pose.base\":\"rest\"},"
         "\"transitions\":{\"path\":[3],\"poses\":{\"front\":0}}}";
     assert(!pv_pack_create(sparse, sizeof sparse - 1, &pack, &info, NULL, 0));
     assert(pack && info.physical_count == 6 && info.logical_count == 5);
     for (uint32_t i = 0; i <= 6; ++i)
         assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i == 2 || i == 4 || i == 5));
     assert(!pv_pack_uses_tile(pack, UINT32_MAX));
-    void *s = pv_open_pack(":memory:", pack);
-    assert(s);
+    assert(capability(pack, PV_EVT_TOUCH_PAT) == PV_CAP_NONE);
+    assert(capability(pack, PV_EVT_DRAG_HOLD) == PV_CAP_SAFE_POSE);
+    assert(capability(pack, PV_EVT_LAND_HARD) == PV_CAP_SAFE_POSE);
+    void *s = open_session(":memory:", pack, PV_OPEN_PREVIEW);
     pv_pack_close(pack);
-    assert(!pv_adopt(s, ""));
+    assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 1000, 720);
-    pv_event(s, 13);
-    assert(step_ex(s, 0).physical == 5);
-    pv_event(s, 9);
+    command(s, PV_CMD_RECOVER);
+    const PvFrameEx sparse_frame = step_ex(s, 0);
+    assert(sparse_frame.physical == 5 && !(sparse_frame.flags & (PV_FLAG_TAPPABLE | PV_FLAG_CAN_PAT)));
+    assert(!pv_probe_touch_v2(s, &sparse_frame, .4, .4));
+    assert(!pv_probe_intent(s, &sparse_frame, PV_INTENT_PAT));
+    assert(perform(s, 0) == PV_PACK_INVALID_ARG);
+    assert(step_ex(s, 0).base.mood == 65);
+    command(s, PV_CMD_REDUCE);
     assert(step_ex(s, 0).physical == 2);
     pv_close(s);
 }
@@ -790,13 +883,10 @@ static void test_program(void *s, uint32_t flash) {
     const uint32_t clip = flash ? 3u : 1u;
     for (uint32_t i = 0; i < 4; ++i) {
         PvFrameEx f = step_ex(s, i ? 1 : 0);
-        assert(f.clip == clip && f.base.action == PV_PACK_ACTION_BASE + clip);
+        assert(f.clip == clip && f.base.action == 1 + clip);
         assert(f.physical == tiles[flash][i] && f.base.next_ms == ms[flash][i]);
-        /* Alternate old and new steps. Both use the same clock. */
-        PvFrame v1;
-        assert(!pv_step(s, ms[flash][i] - 1, &v1));
-        f = step_ex(s, 0);
-        assert(f.clip == clip && f.base.next_ms == 1 && v1.tile == tiles[flash][i]);
+        f = step_ex(s, ms[flash][i] - 1);
+        assert(f.clip == clip && f.base.next_ms == 1 && f.base.tile == tiles[flash][i]);
     }
     const PvFrameEx end = step_ex(s, 1);
     assert(end.clip == 0 && end.physical == 0 && (end.flags & PV_FLAG_IDLE));
@@ -807,14 +897,17 @@ static void test_grid(const char *path, uint32_t extended) {
     PvPack *pack = load_manifest(path, &info);
     assert(info.cell == 128 && info.baseline == 112 && info.columns == 3 && info.rows == 2 + extended);
     assert(info.menu_count == 1 + extended && info.zone_count == 1);
-    assert(info.clip_count == 3 + 2 * extended && info.logical_count == info.physical_count);
+    assert(info.clip_count == 4 + 2 * extended && info.logical_count == info.physical_count);
     for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == 1);
     assert(!pv_pack_uses_tile(pack, info.physical_count));
     char text[PV_PACK_TEXT_CAPACITY];
-    assert(pv_pack_text(pack, PV_TEXT_ID, 0, text, sizeof text) && !strcmp(text, "test.grid"));
+    assert(pv_pack_text(pack, PV_TEXT_ID, 0, text, sizeof text) == 36 && text[14] == '4');
     assert(pv_pack_text(pack, PV_TEXT_DISPLAY_NAME, 0, text, sizeof text) && !strcmp(text, "校验"));
-    assert(pv_pack_text(pack, PV_TEXT_WELCOME, 0, text, sizeof text) && !strcmp(text, "测试"));
-    assert(pv_pack_welcome_bubble(pack) == PV_BUBBLE_CLOUD);
+    assert(!pv_pack_text(pack, 5, 0, text, sizeof text) && !text[0]);
+    assert(capability(pack, PV_EVT_DRAG_HOLD) == (extended ? PV_CAP_DIRECT : PV_CAP_SAFE_POSE));
+    assert(capability(pack, PV_EVT_TRAVEL_RUN) == PV_CAP_NONE);
+    assert(capability(pack, PV_EVT_INVITE_OFFER) == PV_CAP_NONE);
+    assert(capability(pack, PV_EVT_AIR_GLIDE) == PV_CAP_DIRECT);
     assert(pv_pack_text(pack, PV_TEXT_DEFAULT_NAME, 0, text, sizeof text) && !strcmp(text, "校验"));
     assert(!pv_pack_text(pack, PV_TEXT_ID, 1, text, sizeof text));
     assert(!pv_pack_text(pack, PV_TEXT_MENU_LABEL, 0, text, 6) && !text[0]);
@@ -824,76 +917,88 @@ static void test_grid(const char *path, uint32_t extended) {
     assert(pv_pack_text(pack, PV_TEXT_CLIP_ID, extended ? 3 : 1, text, sizeof text));
     assert(!strcmp(text, extended ? "flash" : "blink"));
 
-    void *s = pv_open_pack(":memory:", pack);
-    void *other = pv_open_pack(":memory:", pack);
-    assert(s && other && !pv_open_pack(NULL, pack));
+    void *s = open_session(":memory:", pack, PV_OPEN_PREVIEW);
+    void *other = open_session(":memory:", pack, PV_OPEN_PREVIEW);
+    assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_life_sync(other, now_ms, 0, 0));
+    void *denied = NULL;
+    assert(pv_open_pack_ex(":memory:", pack, PV_OPEN_LOCAL, &denied) == PV_PACK_MISMATCH && !denied);
     pv_pack_close(pack);
     const PvWindow window = {99, 100, 360, 900, 600};
     pv_windows(s, &window, 1);
     PvFrameEx f = step_ex(s, 100);
     assert(!f.base.adopted && !f.flags && !f.zone_set && f.physical == PV_PACK_NONE && f.clip == PV_PACK_NONE);
-    assert(!pv_probe_touch(s, &f, .43, .42) && pv_perform(s, 0) < 0);
+    assert(!pv_probe_touch_v2(s, &f, .43, .42) && perform(s, 0) < 0);
     pv_bounds(s, 0, 0, 1000, 720);
     assert(!pv_adopt(s, " ") && pv_adopt(s, "again") < 0);
     assert(pv_name(s, text, sizeof text) == 6 && !strcmp(text, "校验"));
     pv_drag(s, 400, 284); /* pre-adoption snapshot, baseline and +8 pt placement */
     f = step_ex(s, 0);
     assert((f.flags & PV_FLAG_HELD) && f.physical == (extended ? 7u : 0u));
-    assert(!pv_probe_touch(s, &f, .43, .42) && pv_perform(s, 0) < 0);
+    assert(!pv_probe_touch_v2(s, &f, .43, .42) && perform(s, 0) < 0);
     pv_release_2d(s, 0, 0);
     assert(step_ex(s, 350).base.y == 276 && pv_support(s) == 99);
-    pv_event(s, 8);
+    command(s, PV_CMD_SIZE_104);
     assert(step_ex(s, 0).base.y == 269 && pv_support(s) == 99);
-    pv_event(s, 7);
+    command(s, PV_CMD_SIZE_96);
     assert(step_ex(s, 0).base.y == 276 && pv_support(s) == 99);
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     f = step_ex(s, 0);
     const uint32_t mood = f.base.mood;
     assert(f.zone_set && (f.flags & PV_FLAG_TAPPABLE) && (f.flags & PV_FLAG_CAN_PERFORM));
     assert(!(f.flags & (PV_FLAG_CAN_WALK | PV_FLAG_CAN_RUN)));
-    pv_event(s, 2);
-    pv_event(s, 16);
-    pv_event(s, 21);
-    assert(pv_perform(s, info.menu_count) < 0 && step_ex(s, 0).base.x == f.base.x);
+    assert(pv_command(s, epoch(s), PV_CMD_WALK) == PV_PACK_REJECTED);
+    assert(pv_command(s, epoch(s), PV_CMD_RUN) == PV_PACK_REJECTED);
+    assert(pv_command(s, epoch(s), 21) == PV_PACK_INVALID_ARG);
+    assert((f.flags & PV_FLAG_CAN_SIT) && (f.flags & PV_FLAG_CAN_PAT) && !(f.flags & PV_FLAG_CAN_STAND));
+    assert(perform(s, info.menu_count) < 0 && step_ex(s, 0).base.x == f.base.x);
     for (uint32_t i = 0; i < info.menu_count; ++i) {
-        assert(pv_perform(s, i) == PV_PACK_OK);
+        assert(perform(s, i) == PV_PACK_OK);
         test_program(s, i);
     }
-    pv_event(s, 11);
-    assert(pv_perform(s, 0) < 0 && !pv_reply(s, 0, text, 3));
-    assert((step_ex(s, 0).flags & PV_FLAG_IDLE) && pv_reply(s, 0, text, sizeof text));
-    assert(!strcmp(text, extended ? "校验扩展" : "校验基础"));
-    test_program(s, extended);
-    /* Both old grids omit the style fields and two reply categories. */
+    command(s, PV_CMD_OPEN_CHAT);
+    assert(perform(s, 0) < 0 && !reply(s, 0, text, 3));
     uint32_t bubble = 0;
-    assert(pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == PV_BUBBLE_CLOUD);
-    assert(!strcmp(text, extended ? "校验扩展" : "校验基础"));
-    test_program(s, extended);
-    assert(pv_reply_ex(s, 1, text, sizeof text, &bubble) && bubble == PV_BUBBLE_EARS);
-    assert(pv_reply_ex(s, 2, text, sizeof text, &bubble) && bubble == PV_BUBBLE_BURST);
-    pv_event(s, 12);
+    char expected[PV_SPEECH_TEXT_CAPACITY];
+    void *control = open_local();
+    assert(!pv_adopt(control, "另一个名字"));
+    for (uint32_t i = 0; i < 2; ++i) {
+        assert(step_ex(s, 0).flags & PV_FLAG_IDLE);
+        assert(pv_reply_ex(s, epoch(s), 0, text, sizeof text, &bubble));
+        assert(bubble == (i ? PV_BUBBLE_MIST : PV_BUBBLE_CLOUD));
+        assert(reply(control, 0, expected, sizeof expected) && !strcmp(text, expected));
+        assert(step_ex(s, 0).event == PV_EVT_CHAT_GREET);
+        test_program(s, extended);
+    }
+    assert(pv_reply_ex(s, epoch(s), 1, text, sizeof text, &bubble) && bubble == PV_BUBBLE_EARS);
+    assert(pv_reply_ex(s, epoch(s), 2, text, sizeof text, &bubble) && bubble == PV_BUBBLE_BURST);
+    assert(step_ex(s, 0).flags & PV_FLAG_IDLE);
+    assert(pv_speech_text(s, PV_SPEECH_WELCOME, 0, text, sizeof text, &bubble) && bubble == PV_BUBBLE_CLOUD);
+    assert(pv_speech_text(control, PV_SPEECH_WELCOME, 0, expected, sizeof expected, &bubble));
+    assert(!strcmp(text, expected));
+    pv_close(control);
+    command(s, PV_CMD_CLOSE_CHAT);
     f = step_ex(s, 0);
     assert(f.base.mood == mood && f.base.facing_left);
     assert(!pv_adopt(other, ""));
-    assert(!pv_probe_touch(s, &f, 1., 0.) && !pv_probe_touch(s, &f, NAN, 0.));
-    assert(!pv_probe_touch(s, &f, 0., INFINITY));
+    assert(!pv_probe_touch_v2(s, &f, 1., 0.) && !pv_probe_touch_v2(s, &f, NAN, 0.));
+    assert(!pv_probe_touch_v2(s, &f, 0., INFINITY));
     PvFrameEx stale = f;
     ++stale.physical;
-    assert(!pv_probe_touch(s, &stale, .43, .42));
-    const uint64_t face = pv_probe_touch(s, &f, .43, .42);
-    const uint64_t ignored = pv_probe_touch(s, &f, .43, .42);
-    assert(face && ignored && ignored != face && !pv_probe_touch(s, &f, .43, .42));
+    assert(!pv_probe_touch_v2(s, &stale, .43, .42));
+    const uint64_t face = pv_probe_touch_v2(s, &f, .43, .42);
+    const uint64_t ignored = pv_probe_touch_v2(s, &f, .43, .42);
+    assert(face && ignored && ignored != face && !pv_probe_touch_v2(s, &f, .43, .42));
     assert(pv_commit_touch(other, face) < 0);
     pv_cancel_touch(s, ignored);
     assert(pv_commit_touch(s, ignored) < 0);
-    pv_event(s, 15);
-    assert(step_ex(s, 250).physical == 2 && !pv_probe_touch(s, &f, .43, .42));
+    command(s, PV_CMD_LEAVE);
+    assert(step_ex(s, 250).physical == 2 && !pv_probe_touch_v2(s, &f, .43, .42));
     assert(!pv_commit_touch(s, face) && pv_commit_touch(s, face) < 0);
     test_program(s, extended);
     f = step_ex(s, 0);
     assert(f.base.mood == mood + 5);
-    const uint64_t region = pv_probe_touch(s, &f, .68, .72);
-    assert(region && pv_commit_touch(s, region) == (extended ? 0 : PV_TOUCH_PAT_EFFECT));
+    const uint64_t region = pv_probe_touch_v2(s, &f, .68, .72);
+    assert(region && pv_commit_touch(s, region) == PV_EFFECT_NONE);
     if (extended) test_program(s, 1);
     else {
         assert(step_ex(s, 0).physical == 3);
@@ -902,19 +1007,19 @@ static void test_grid(const char *path, uint32_t extended) {
     }
     f = step_ex(s, 0);
     assert(f.base.mood == mood + 5);
-    const uint64_t old = pv_probe_touch(s, &f, .43, .42);
+    const uint64_t old = pv_probe_touch_v2(s, &f, .43, .42);
     pv_drag(s, 300, 40);
     assert(old && pv_commit_touch(s, old) < 0);
-    pv_release(s, 0);
+    pv_release_2d(s, 0, 0);
     assert(step_ex(s, 0).flags & PV_FLAG_AIRBORNE);
     f = step_ex(s, 2000);
     assert(pv_support(s) == 99 && f.base.y == 276);
-    const uint64_t lost = pv_probe_touch(s, &f, .43, .42);
+    const uint64_t lost = pv_probe_touch_v2(s, &f, .43, .42);
     pv_windows(s, NULL, 0);
     assert(lost && (step_ex(s, 0).flags & PV_FLAG_AIRBORNE) && pv_commit_touch(s, lost) < 0);
-    pv_event(s, 13);
-    pv_event(s, 9);
-    assert(!pv_perform(s, extended));
+    command(s, PV_CMD_RECOVER);
+    command(s, PV_CMD_REDUCE);
+    assert(!perform(s, extended));
     assert(step_ex(s, 399).physical == (extended ? 8u : 5u));
     assert(!step_ex(s, 1).base.next_ms);
     pv_close(other);
@@ -927,57 +1032,59 @@ static void test_real_press(void) {
     assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 19);
     assert(info.physical_count == 209 && info.logical_count == 215);
     for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i));
-    void *s = pv_open_pack(":memory:", pack);
+    void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
-    assert(s && !pv_adopt(s, ""));
+    assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 1000, 720);
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     const PvFrameEx initial = step_ex(s, 0);
     assert(initial.flags & PV_FLAG_HOVER_ELIGIBLE);
-    pv_event(s, 14);
+    command(s, PV_CMD_ENTER);
     PvFrameEx f = step_ex(s, 199);
     assert(f.physical == initial.physical && f.base.next_ms == 1 && (f.flags & PV_FLAG_HOVER_PENDING));
-    pv_event(s, 15);
+    command(s, PV_CMD_LEAVE);
     f = step_ex(s, 1);
     assert(!(f.flags & PV_FLAG_HOVER_PENDING) && (f.flags & PV_FLAG_IDLE));
-    pv_event(s, 14);
+    command(s, PV_CMD_ENTER);
     assert(step_ex(s, 199).flags & PV_FLAG_HOVER_PENDING);
     f = step_ex(s, 1);
     assert((f.flags & PV_FLAG_HOVER_GREETING) && f.zone_set);
     f = step_ex(s, 1000);
     assert((f.flags & PV_FLAG_INVITING) && !(f.flags & PV_FLAG_CAN_ACCEPT) && !f.zone_set);
     f = step_ex(s, 416);
-    const uint64_t early = pv_probe_touch(s, &f, .5, .5);
-    assert(early && (step_ex(s, 1).flags & PV_FLAG_CAN_ACCEPT));
-    assert(pv_commit_touch(s, early) == PV_TOUCH_PAT_EFFECT);
+    const uint64_t early = pv_probe_touch_v2(s, &f, .5, .5);
+    assert(early && !pv_probe_intent(s, &f, PV_INTENT_ACCEPT));
+    assert(step_ex(s, 1).flags & PV_FLAG_CAN_ACCEPT);
+    assert(!pv_probe_touch_v2(s, &f, .5, .5));
+    assert(pv_commit_touch(s, early) == PV_EFFECT_HEART);
     assert(step_ex(s, 0).flags & PV_FLAG_PAT);
-    assert(!pv_perform(s, 0));
+    assert(!perform(s, 0));
     f = step_ex(s, 3299);
     assert((f.flags & PV_FLAG_CAN_ACCEPT) && f.base.next_ms == 1);
-    const uint64_t last = pv_probe_touch(s, &f, .5, .5);
-    pv_event(s, 15);
+    const uint64_t last = pv_probe_touch_v2(s, &f, .5, .5);
+    command(s, PV_CMD_LEAVE);
     assert(last && !pv_commit_touch(s, last));
     f = step_ex(s, 0);
     assert(f.base.tile == 141 && !(f.flags & (PV_FLAG_TAPPABLE | PV_FLAG_CAN_ACCEPT | PV_FLAG_INVITING)));
-    assert(!pv_probe_touch(s, &f, .5, .5));
+    assert(!pv_probe_touch_v2(s, &f, .5, .5));
     assert(step_ex(s, 500).flags & PV_FLAG_IDLE);
-    pv_event(s, 9);
-    assert(!pv_perform(s, 0));
+    command(s, PV_CMD_REDUCE);
+    assert(!perform(s, 0));
     f = step_ex(s, 0);
     assert(f.flags & PV_FLAG_CAN_ACCEPT);
-    const uint64_t reduced = pv_probe_touch(s, &f, .5, .5);
+    const uint64_t reduced = pv_probe_touch_v2(s, &f, .5, .5);
     assert(reduced && !pv_commit_touch(s, reduced));
     const PvFrameEx hit = step_ex(s, 0);
     assert(hit.physical == f.physical && hit.clip != f.clip && !(hit.flags & PV_FLAG_CAN_ACCEPT));
-    pv_event(s, 10);
-    pv_event(s, 13);
-    pv_event(s, 4);
+    command(s, PV_CMD_NORMAL);
+    command(s, PV_CMD_RECOVER);
+    command(s, PV_CMD_STAND);
     f = step_ex(s, 50);
     assert(f.flags & PV_FLAG_TRANSITION);
-    assert(!f.zone_set && pv_physical_tile(f.base.tile) == f.physical);
-    const uint64_t join = pv_probe_touch(s, &f, .43, .42);
+    assert(!f.zone_set && expected_cell(f.base.tile) == f.physical);
+    const uint64_t join = pv_probe_touch_v2(s, &f, .43, .42);
     assert(join && step_ex(s, 200).flags & PV_FLAG_STANDING);
-    assert(pv_commit_touch(s, join) == PV_TOUCH_PAT_EFFECT);
+    assert(pv_commit_touch(s, join) == PV_EFFECT_HEART);
     pv_close(s);
 }
 
@@ -992,59 +1099,140 @@ static PvLifeSnapshot status_of(void *s) {
     return life;
 }
 
-/* Compare the embedded v1 path with the real external pack. Failures
- * between valid calls must leave a running gesture and its cursor intact. */
+static void test_offer_boundaries(void) {
+    /* Same timing as the bundle, no ordinary touch. */
+    const uint8_t no_pat[] =
+        "{\"schema\":4,\"packId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"1.0.0\","
+        "\"displayName\":\"A\",\"defaultName\":\"B\","
+        "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
+        "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
+        "\"portrait.png\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},"
+        "\"actions\":[{\"id\":\"base\",\"frames\":[0],\"fps\":2,\"loop\":true},"
+        "{\"id\":\"offer\",\"frames\":[1,2,3],\"ms\":[417,2883,417],\"acceptWindowMs\":[417,3300]},"
+        "{\"id\":\"hit\",\"frames\":[4],\"ms\":[500]}],"
+        "\"events\":{\"pose.base\":\"base\",\"invite.offer\":\"offer\",\"invite.hit\":\"hit\"}}";
+    PvPackInfo info;
+    PvPack *only = NULL;
+    assert(!pv_pack_create(no_pat, sizeof no_pat - 1, &only, &info, NULL, 0));
+    assert(capability(only, PV_EVT_TOUCH_PAT) == PV_CAP_NONE);
+    const uint32_t ages[] = {320, 416, 417, 3299, 3300, 3716};
+    for (uint32_t variant = 0; variant < 2; ++variant) {
+        for (size_t i = 0; i < sizeof ages / sizeof ages[0]; ++i) {
+            void *s = variant ? open_session(":memory:", only, PV_OPEN_PREVIEW) : open_local();
+            assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
+            pv_bounds(s, 0, 0, 1000, 720);
+            command(s, PV_CMD_RECOVER);
+            assert(!perform(s, 0));
+            const PvFrameEx f = step_ex(s, ages[i]);
+            const int accepting = ages[i] >= 417 && ages[i] < 3300;
+            assert(f.event == PV_EVT_INVITE_OFFER && (f.flags & PV_FLAG_INVITING));
+            assert(!!(f.flags & PV_FLAG_CAN_ACCEPT) == accepting);
+            const uint64_t ticket = pv_probe_touch_v2(s, &f, .5, .5);
+            if (accepting) {
+                assert(ticket && pv_commit_touch(s, ticket) == PV_EFFECT_NONE);
+                const PvFrameEx hit = step_ex(s, 0);
+                assert(hit.event == PV_EVT_INVITE_HIT && !(hit.flags & PV_FLAG_TAPPABLE));
+                assert(!pv_probe_touch_v2(s, &hit, .5, .5) && !pv_probe_intent(s, &hit, PV_INTENT_PAT));
+                assert(status_of(s).play_habit == 1 && status_of(s).calm_habit == 0);
+            } else if (variant) {
+                assert(!ticket && !pv_probe_intent(s, &f, PV_INTENT_PAT));
+                const PvFrameEx still = step_ex(s, 0);
+                assert(!memcmp(&f, &still, sizeof f) && !status_of(s).reward_left_ms);
+            } else {
+                assert(ticket && pv_commit_touch(s, ticket) == PV_EFFECT_HEART);
+                assert(step_ex(s, 0).event == PV_EVT_TOUCH_PAT);
+                assert(status_of(s).play_habit == 0 && status_of(s).calm_habit == 1);
+            }
+            pv_close(s);
+        }
+    }
+    pv_pack_close(only);
+    void *s = open_local();
+    assert(!pv_adopt(s, ""));
+    pv_bounds(s, 0, 0, 1000, 720);
+    command(s, PV_CMD_RECOVER);
+    assert(!perform(s, 0));
+    PvFrameEx f = step_ex(s, 320);
+    const uint64_t menu = pv_probe_intent(s, &f, PV_INTENT_PAT);
+    assert(menu && (step_ex(s, 97).flags & PV_FLAG_CAN_ACCEPT));
+    assert(pv_commit_touch(s, menu) == PV_EFFECT_NONE);
+    assert(step_ex(s, 0).event == PV_EVT_TOUCH_PAT && !status_of(s).reward_left_ms);
+    assert(!perform(s, 0));
+    f = step_ex(s, 3299);
+    const uint64_t expired = pv_probe_intent(s, &f, PV_INTENT_ACCEPT);
+    assert(expired && !(step_ex(s, 1).flags & PV_FLAG_CAN_ACCEPT));
+    assert(pv_commit_touch(s, expired) == PV_PACK_REJECTED && !status_of(s).reward_left_ms);
+    assert(!perform(s, 0));
+    f = step_ex(s, 417);
+    assert(!pv_probe_intent(s, &f, PV_INTENT_PAT));
+    const uint64_t accept = pv_probe_intent(s, &f, PV_INTENT_ACCEPT);
+    assert(accept && pv_commit_touch(s, accept) == PV_EFFECT_NONE);
+    assert(step_ex(s, 0).event == PV_EVT_INVITE_HIT);
+    assert(status_of(s).play_habit == 1 && status_of(s).calm_habit == 0);
+    pv_close(s);
+}
+
+/* Compare differently named sessions. Failures between valid calls must
+ * leave a running gesture and the corresponding speech cursor intact. */
 static void test_bubbles(void) {
     static const uint32_t styles[3][4] = {{1, 6, 5, 3}, {2, 6, 4, 2}, {5, 4, 5, 3}};
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
-    char version[32], text[512], expected[512];
-    assert(pv_pack_text(pack, PV_TEXT_VERSION, 0, version, sizeof version));
-    const int legacy = !strcmp(version, "0.6.0");
-    assert(pv_pack_welcome_bubble(pack) == PV_BUBBLE_CLOUD);
-    void *s = pv_open_pack(":memory:", pack);
-    void *control = pv_open(":memory:");
+    char text[PV_SPEECH_TEXT_CAPACITY], expected[PV_SPEECH_TEXT_CAPACITY];
+    void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
+    void *control = open_local();
     pv_pack_close(pack);
     uint32_t bubble = UINT32_MAX;
     assert(s && control);
-    assert(!pv_reply_ex(NULL, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
-    assert(!pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
-    assert(!pv_adopt(s, "测试") && !pv_adopt(control, "测试"));
+    assert(!pv_reply_ex(NULL, 0, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, epoch(s), 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_life_sync(s, now_ms, 0, 0));
+    for (uint32_t field = PV_SPEECH_WELCOME; field <= PV_SPEECH_COMPACT_HELP; ++field) {
+        const uint32_t count = field == PV_SPEECH_CHAT_LABEL ? 3u : 1u;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t style = UINT32_MAX;
+            uint32_t n = pv_speech_text(s, field, i, text, sizeof text, &style);
+            assert(n && n == strlen(text));
+            assert(style == (field == PV_SPEECH_WELCOME ? PV_BUBBLE_CLOUD : 0u));
+            style = UINT32_MAX;
+            assert(!pv_speech_text(s, field, i, text, n, &style) && !text[0] && style == UINT32_MAX);
+            assert(pv_speech_text(s, field, i, text, n + 1, &style) == n);
+        }
+        assert(!pv_speech_text(s, field, count, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    }
+    assert(!pv_adopt(s, "测试") && !pv_adopt(control, "完全不同的昵称"));
     pv_bounds(s, 0, 0, 1000, 720);
     pv_bounds(control, 0, 0, 1000, 720);
-    pv_event(s, 13);
-    pv_event(control, 13);
-    pv_event(s, 11);
-    pv_event(control, 11);
+    command(s, PV_CMD_RECOVER);
+    command(control, PV_CMD_RECOVER);
+    command(s, PV_CMD_OPEN_CHAT);
+    command(control, PV_CMD_OPEN_CHAT);
     assert(!pv_life_sync(s, INT64_C(1704067200000), 0, PV_HOST_HIDDEN));
-    assert(!pv_reply_ex(s, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, epoch(s), 0, text, sizeof text, &bubble) && bubble == UINT32_MAX);
     assert(!pv_life_sync(s, INT64_C(1704067200000), 0, 0));
     const PvFrameEx initial = step_ex(s, 0);
-    assert(!pv_reply_ex(s, 0, text, sizeof text, NULL));
-    assert(!pv_reply_ex(s, 0, NULL, sizeof text, &bubble) && bubble == UINT32_MAX);
-    assert(!pv_reply_ex(s, 0, text, 0, &bubble) && bubble == UINT32_MAX);
-    assert(!pv_reply_ex(s, UINT32_MAX, text, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, epoch(s), 0, text, sizeof text, NULL));
+    assert(!pv_reply_ex(s, epoch(s), 0, NULL, sizeof text, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, epoch(s), 0, text, 0, &bubble) && bubble == UINT32_MAX);
+    assert(!pv_reply_ex(s, epoch(s), UINT32_MAX, text, sizeof text, &bubble) && bubble == UINT32_MAX);
     const PvFrameEx unchanged = step_ex(s, 0);
     assert(!memcmp(&initial, &unchanged, sizeof initial));
     for (uint32_t round = 0; round < 8; ++round) {
         for (uint32_t cat = 0; cat < 3; ++cat) {
-            const uint32_t n = pv_reply(control, cat, expected, sizeof expected);
+            const uint32_t n = reply(control, cat, expected, sizeof expected);
             assert(n && n == strlen(expected) && n < sizeof text);
             const PvFrameEx before = step_ex(s, 0);
             bubble = UINT32_MAX;
-            assert(!pv_reply_ex(s, cat, text, n, &bubble) && bubble == UINT32_MAX);
+            assert(!pv_reply_ex(s, epoch(s), cat, text, n, &bubble) && bubble == UINT32_MAX);
             const PvFrameEx after = step_ex(s, 0);
             assert(!memcmp(&before, &after, sizeof before));
-            if (round >= 4 && !(round % 2)) {
-                assert(pv_reply(s, cat, text, n + 1) == n);
-            } else {
-                assert(pv_reply_ex(s, cat, text, n + 1, &bubble) == n);
-                assert(bubble == styles[cat][legacy ? 0 : round % 4]);
-            }
+            assert(pv_reply_ex(s, epoch(s), cat, text, n + 1, &bubble) == n);
+            assert(bubble == styles[cat][round % 4]);
             assert(!memcmp(text, expected, n + 1));
             const PvFrameEx ref = step_ex(control, 137);
             const PvFrameEx actual = step_ex(s, 137);
-            assert(!memcmp(&actual, &ref, sizeof ref));
+            assert(actual.input_stamp != ref.input_stamp);
+            assert(!memcmp(&actual, &ref, offsetof(PvFrameEx, input_stamp)));
         }
     }
     const PvLifeSnapshot life = status_of(s);
@@ -1058,7 +1246,7 @@ static void test_life(void) {
     const int64_t day = INT64_C(86400000);
     const int64_t wake = start + INT64_C(14400000);
     PvLifeSnapshot life, zero;
-    void *s = pv_open(":memory:");
+    void *s = open_local();
     assert(s && pv_life_api_version() == PV_LIFE_API_VERSION);
     memset(&zero, 0, sizeof zero);
     memset(&life, 0xff, sizeof life);
@@ -1079,11 +1267,11 @@ static void test_life(void) {
     assert(!pv_life_sync(s, start, 480, 0));
     assert(!pv_adopt(s, ""));
     pv_bounds(s, 0, 0, 1400, 800);
-    pv_event(s, 13);
+    command(s, PV_CMD_RECOVER);
     life = status_of(s);
     assert(life.days == 1 && life.phase == 1 && life.mood == 65 && life.energy == 75);
     const PvFrameEx before = step_ex(s, 0);
-    const uint64_t ticket = pv_probe_touch(s, &before, .5, .3);
+    const uint64_t ticket = pv_probe_touch_v2(s, &before, .5, .3);
     assert(ticket && !pv_life_sync(s, start, 480, PV_HOST_ASLEEP));
     assert(!pv_life_sync(s, wake, 480, PV_HOST_ASLEEP | PV_HOST_HIDDEN));
     assert(pv_commit_touch(s, ticket) == PV_PACK_REJECTED);
@@ -1097,15 +1285,15 @@ static void test_life(void) {
     assert(status_of(s).flags == PV_LIFE_REUNION_PENDING);
     assert(step_ex(s, 1).base.x == before.base.x);
     assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
-    pv_event(s, 1);
+    pat(s);
     life = status_of(s);
     assert(!life.flags && life.calm_habit == 1 && life.mood == 70 && life.reward_left_ms == 5000);
-    for (int i = 0; i < 20; ++i) pv_event(s, 1);
+    for (int i = 0; i < 20; ++i) pat(s);
     assert(step_ex(s, 4999).base.mood == 70);
-    pv_event(s, 1);
+    pat(s);
     assert(status_of(s).reward_left_ms == 1);
     step_ex(s, 1);
-    pv_event(s, 1);
+    pat(s);
     assert(status_of(s).mood == 75);
     assert(!pv_life_sync(s, wake, 0, PV_HOST_FULLSCREEN));
     assert(!pv_life_sync(s, wake + day, -720, PV_HOST_HIDDEN));
@@ -1131,10 +1319,10 @@ static void test_unlock(void) {
     const int64_t start = INT64_C(1704067200000);
     const int64_t wake = start + INT64_C(14400000);
     for (int test = 0; test < 8; ++test) {
-        void *s = pv_open(":memory:");
+        void *s = open_local();
         assert(s && !pv_life_sync(s, start, 0, 0) && !pv_adopt(s, ""));
         pv_bounds(s, 0, 0, 1400, 800);
-        pv_event(s, 13);
+        command(s, PV_CMD_RECOVER);
         const uint32_t asleep = test == 4 ? 0u : PV_HOST_ASLEEP;
         assert(!pv_life_sync(s, start, 0, asleep | PV_HOST_LOCKED));
         if (test == 1) assert(!pv_life_sync(s, start + 1000, 0, PV_HOST_ASLEEP));
@@ -1158,12 +1346,12 @@ static void test_unlock(void) {
             step_ex(s, 1);
             assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
             const PvFrameEx playing = step_ex(s, 100);
-            pv_event(s, 14);
+            command(s, PV_CMD_ENTER);
             const PvFrameEx crossed = step_ex(s, 50);
             assert(crossed.clip == playing.clip && (crossed.flags & PV_FLAG_HOVER_PENDING));
-            pv_event(s, 15);
+            command(s, PV_CMD_LEAVE);
             assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
-            pv_event(s, 14);
+            command(s, PV_CMD_ENTER);
             step_ex(s, 199);
             assert(status_of(s).flags == PV_LIFE_REUNION_ACTIVE);
             assert(step_ex(s, 1).flags & PV_FLAG_HOVER_GREETING);
@@ -1178,13 +1366,129 @@ static void test_unlock(void) {
 
 #include "proactive_test.h"
 
-int main(void) {
+static void check_uuid(const char *id) {
+    assert(strlen(id) == 36 && id[14] == '4' && strchr("89ab", id[19]));
+    for (size_t i = 0; i < 36; ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) assert(id[i] == '-');
+        else assert(strchr("0123456789abcdef", id[i]));
+    }
+}
+
+/* The runner provides a fresh synthetic directory for each C/C++ execution.
+ * Never print opaque IDs, paths or the state of a local profile. */
+static void test_instances(const char *path) {
+    PvPackInfo info;
+    PvPack *foreign = load_manifest("assets/tests/fixtures/grid-b.json", &info);
+    void *s = NULL;
+    assert(pv_open_pack_ex(path, foreign, PV_OPEN_PREVIEW, &s) == PV_PACK_INVALID_ARG && !s);
+    assert(pv_open_pack_ex(path, foreign, PV_OPEN_LOCAL, &s) == PV_PACK_MISMATCH && !s);
+    s = open_session(path, bundle, PV_OPEN_LOCAL);
+    PvIdentity empty = identity(s);
+    check_uuid(empty.pack_id);
+    assert(!empty.epoch && !empty.instance_id[0]);
+    assert(pv_identity(NULL, &empty) == PV_PACK_INVALID_ARG && !empty.pack_id[0]);
+    assert(pv_identity(s, NULL) == PV_PACK_INVALID_ARG);
+    uint32_t n = UINT32_MAX;
+    assert(pv_list_instances(s, NULL, 1, &n) == PV_PACK_INVALID_ARG && !n);
+    assert(pv_list_instances(s, NULL, 0, NULL) == PV_PACK_INVALID_ARG);
+    assert(!pv_list_instances(s, NULL, 0, &n) && !n);
+    assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, "合成"));
+    const PvIdentity a = identity(s);
+    check_uuid(a.pack_id);
+    check_uuid(a.instance_id);
+    assert(a.epoch && strcmp(a.instance_id, a.pack_id));
+    pv_bounds(s, 0, 0, 1000, 720);
+    command(s, PV_CMD_RECOVER);
+    command(s, PV_CMD_SIZE_104);
+    assert(!pv_proactive_set(s, a.epoch, PV_PRO_ON));
+    const PvLifeSnapshot traits = status_of(s);
+    const PvFrameEx first = step_ex(s, 0);
+    const uint64_t ticket = pv_probe_touch_v2(s, &first, .50, .22);
+    assert(ticket && !pv_select_instance(s, a.epoch, bundle, a.instance_id));
+    assert(pv_adopt_new(s, a.epoch, foreign, "") == PV_PACK_MISMATCH);
+    assert(pv_select_instance(s, a.epoch, bundle, "bad") == PV_PACK_INVALID_ARG);
+    assert(pv_select_instance(s, a.epoch, bundle, a.pack_id) == PV_NOT_FOUND);
+    void *stale = open_session(path, bundle, PV_OPEN_LOCAL);
+    assert(epoch(stale) == a.epoch);
+    assert(!pv_adopt_new(s, a.epoch, bundle, "合成"));
+    /* The old handle still passes its own in-memory epoch check. A second
+     * check inside the write transaction must catch the changed binding. */
+    assert(pv_rename(stale, a.epoch, "过期") == PV_STALE_EPOCH);
+    assert(pv_command(stale, a.epoch, PV_CMD_PAUSE) == PV_STALE_EPOCH);
+    assert(!step_ex(stale, 0).base.paused);
+    pv_close(stale);
+    const PvIdentity b = identity(s);
+    check_uuid(b.instance_id);
+    assert(b.epoch > a.epoch && strcmp(a.instance_id, b.instance_id) && !strcmp(a.pack_id, b.pack_id));
+    assert(!pro_state(s).options && step_ex(s, 0).base.size == 96);
+    PvInstanceRow rows[2], untouched[2];
+    memset(rows, 0xa5, sizeof rows);
+    memcpy(untouched, rows, sizeof rows);
+    assert(!pv_list_instances(s, NULL, 0, &n) && n == 2);
+    assert(pv_list_instances(s, rows, 1, &n) == PV_BUFFER_TOO_SMALL && n == 2);
+    assert(!memcmp(rows, untouched, sizeof rows));
+    assert(!pv_list_instances(s, rows, 2, &n) && n == 2);
+    assert(strcmp(rows[0].instance_id, rows[1].instance_id) < 0);
+    for (size_t i = 0; i < 2; ++i) {
+        const PvInstanceRow *row = &rows[i];
+        assert(!row->reserved && row->adopted_at == now_ms / 1000);
+        assert(!strcmp(row->pack_id, a.pack_id) && !strcmp(row->nickname, "合成"));
+        assert(row->flags == (!strcmp(row->instance_id, b.instance_id) ? PV_INSTANCE_ACTIVE : 0u));
+        assert(!strcmp(row->instance_id, row->flags ? b.instance_id : a.instance_id));
+    }
+    assert(!pv_rename(s, b.epoch, "第二只"));
+    assert(!pv_life_sync(s, now_ms, 0, PV_HOST_HIDDEN));
+    assert(pv_select_instance(s, b.epoch, bundle, a.instance_id) == PV_PACK_REJECTED);
+    assert(!pv_life_sync(s, now_ms, 0, 0));
+    assert(!pv_life_sync(s, now_ms, 0, PV_HOST_EXIT));
+    pv_close(s);
+    s = open_session(path, bundle, PV_OPEN_LOCAL);
+    const PvIdentity current = identity(s);
+    char text[PV_SPEECH_TEXT_CAPACITY];
+    assert(!strcmp(current.instance_id, b.instance_id) && !strcmp(current.pack_id, b.pack_id));
+    assert(pv_name(s, text, sizeof text) && !strcmp(text, "第二只"));
+    assert(!pv_life_sync(s, now_ms + 35 * 60000, 0, 0));
+    assert(!pv_select_instance(s, current.epoch, bundle, a.instance_id));
+    const PvIdentity back = identity(s);
+    assert(back.epoch > b.epoch && !strcmp(back.instance_id, a.instance_id));
+    assert(!pv_life_sync(s, now_ms + 35 * 60000, 0, 0));
+    pv_bounds(s, 0, 0, 1000, 720);
+    const PvLifeSnapshot restored = status_of(s);
+    assert(restored.activity == traits.activity && restored.curiosity == traits.curiosity);
+    assert(!(restored.flags & (PV_LIFE_REUNION_ACTIVE | PV_LIFE_REUNION_PENDING)));
+    assert(pro_state(s).options == PV_PRO_ON && step_ex(s, 0).base.size == 104);
+    assert(pv_name(s, text, sizeof text) && !strcmp(text, "合成"));
+    assert(!pv_probe_touch_v2(s, &first, .50, .22) && !pv_probe_intent(s, &first, PV_INTENT_PAT));
+    assert(pv_commit_touch(s, ticket) == PV_PACK_REJECTED);
+    assert(pv_rename(s, a.epoch, "过期") == PV_STALE_EPOCH);
+    assert(pv_command(s, a.epoch, PV_CMD_SIZE_96) == PV_STALE_EPOCH);
+    assert(pv_perform(s, a.epoch, 0) == PV_STALE_EPOCH);
+    assert(pv_proactive_set(s, a.epoch, 0) == PV_STALE_EPOCH);
+    uint32_t bubble = UINT32_MAX;
+    assert(!pv_reply_ex(s, a.epoch, 0, text, sizeof text, &bubble) && bubble == UINT32_MAX && !text[0]);
+    assert(pv_adopt_new(s, a.epoch, bundle, "") == PV_STALE_EPOCH);
+    assert(pv_select_instance(s, a.epoch, bundle, b.instance_id) == PV_STALE_EPOCH);
+    assert(!pv_list_instances(s, rows, 2, &n) && n == 2);
+    assert(pv_command(s, back.epoch, 1) == PV_PACK_INVALID_ARG);
+    assert(pv_command(s, back.epoch, PV_EVT_TOUCH_PAT) == PV_PACK_INVALID_ARG);
+    assert(!status_of(s).reward_left_ms && pro_state(s).options == PV_PRO_ON);
+    pv_close(s);
+    pv_pack_close(foreign);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2 && argv[1] && argv[1][0]);
+    PvPackInfo info;
+    bundle = load_manifest("assets/starmoon/manifest.json", &info);
+    assert(info.clip_count == 32 && info.menu_count == 6);
+    assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
+    assert(PV_PACK_API_VERSION == 2 && PV_PACK_SCHEMA == 4);
+    test_instances(argv[1]);
     char buf[512];
     char tiny[7] = "xxxxxx";
     void *s;
     PvFrame f;
-    assert(pv_version() == 1);
-    test_atlas_helpers();
+
     test_bubbles();
     test_life();
     test_unlock();
@@ -1193,19 +1497,20 @@ int main(void) {
     test_grid("assets/tests/fixtures/grid-a.json", 0);
     test_grid("assets/tests/fixtures/grid-b.json", 1);
     test_real_press();
-    assert(!pv_open(NULL) && !pv_open("") && !pv_open("\xff"));
-    assert(pv_step(NULL, 0, &f) != 0);
+    test_offer_boundaries();
+    PvFrameEx invalid;
+    assert(pv_step_v2(NULL, 0, &invalid) == PV_PACK_INVALID_ARG);
+    assert(!pv_probe_intent(NULL, NULL, PV_INTENT_PAT));
+    assert(pv_command(NULL, 0, 1) == PV_PACK_INVALID_ARG);
+    pv_cancel_drag(NULL);
     pv_release_2d(NULL, 100, -100);
     pv_windows(NULL, NULL, 0);
-    pv_pointer(NULL, 30, 40, 1);
-    assert(!pv_pointer_delay(NULL));
     assert(!pv_support(NULL));
     pv_close(NULL);
-    s = pv_open(":memory:");
-    assert(s && pv_step(s, 0, NULL) != 0);
-    assert(!read_frame(s, 0).adopted);
-    assert(!pv_pointer_delay(s));
-    assert(pv_rename(s, "小龙") != 0);
+    s = open_local();
+    assert(s && pv_step_v2(s, 0, NULL) == PV_PACK_INVALID_ARG);
+    assert(!step_ex(s, 0).base.adopted);
+    assert(pv_rename(s, epoch(s), "小龙") != 0);
     assert(pv_adopt(s, NULL) != 0 && pv_adopt(s, "\xff") != 0);
     pv_bounds(s, -1000, -30, 0, 720);
     assert(!pv_adopt(s, "　 "));
@@ -1213,63 +1518,64 @@ int main(void) {
     assert(!pv_name(s, NULL, 512) && !pv_name(s, tiny, 0));
     assert(!pv_name(s, tiny, 6) && tiny[0] == 0 && tiny[6] == 0);
     assert(pv_name(s, tiny, 7) == 6 && !strcmp(tiny, "星月"));
-    assert(!pv_rename(s, "  小月  "));
-    assert(pv_rename(s, "  ") != 0 && pv_rename(s, "星\n月") != 0);
+    assert(!pv_rename(s, epoch(s), "  小月  "));
+    assert(pv_rename(s, epoch(s), "  ") != 0 && pv_rename(s, epoch(s), "星\n月") != 0);
     assert(pv_name(s, buf, sizeof buf) == 6 && !strcmp(buf, "小月"));
     f = read_frame(s, 1000);
     assert(f.adopted && f.size == 96 && f.y == 624 && f.action == 15);
-    pv_event(s, 5);
-    pv_event(s, 3);
+    command(s, PV_CMD_PAUSE);
+    command(s, PV_CMD_SIT);
     f = read_frame(s, 0);
     assert(f.paused && !f.next_ms && f.action == 15);
-    pv_event(s, 2);
+    command(s, PV_CMD_WALK);
     assert(read_frame(s, 16).action == 3);
-    pv_event(s, 1);
+    pat(s);
     assert(read_frame(s, 0).action == 4);
     pv_drag(s, -500, 0);
     assert(read_frame(s, 0).action == 5);
-    pv_release(s, 1000);
+    pv_release_2d(s, 1000, 0); /* 2D level throw with the full velocity curve. */
     assert(read_frame(s, 16).action == 6);
     f = read_frame(s, 300);
-    assert(f.action == 7 && f.x > -500 && f.x <= -420);
+    assert(f.action == 7 && fabs(f.x + 347.971310345) < .001);
     pv_drag(s, -700, 616);
-    pv_release(s, 0);
+    pv_release_2d(s, 0, 0);
     f = read_frame(s, 110);
-    assert(f.action == 8 && f.y == 624 && f.x == -700);
-    pv_event(s, 1);
+    assert(f.action == 31 && f.tile == 44 && f.y == 624 && f.x == -700);
+    pat(s);
     assert(read_frame(s, 0).action == 4);
-    pv_event(s, 8);
-    pv_event(s, 9);
+    command(s, PV_CMD_SIZE_104);
+    command(s, PV_CMD_REDUCE);
     pv_drag(s, -500, 616);
-    pv_release(s, 0);
+    pv_release_2d(s, 0, 0);
     assert(read_frame(s, 0).tile == 46);
     f = read_frame(s, UINT32_MAX);
     assert(f.reduced && f.size == 104 && f.y == 616 && !f.next_ms);
-    pv_event(s, 11);
-    assert(!pv_reply(s, 3, buf, sizeof buf));
-    assert(!pv_reply(s, 0, tiny, sizeof tiny));
+    command(s, PV_CMD_OPEN_CHAT);
+    assert(!reply(s, 3, buf, sizeof buf));
+    assert(!reply(s, 0, tiny, sizeof tiny));
     for (uint32_t category = 0; category < 3; ++category) {
         char lines[4][512];
         for (int i = 0; i < 4; ++i) {
-            uint32_t n = pv_reply(s, category, lines[i], sizeof lines[i]);
+            uint32_t n = reply(s, category, lines[i], sizeof lines[i]);
             assert(n && n == strlen(lines[i]));
             if (i == 1 || i == 3 || (category == 2 && i == 0)) {
-                f = read_frame(s, 0);
+                assert(step_ex(s, 0).event == PV_EVT_CHAT_GREET + category);
+                f = read_frame(s, 2000);
                 assert(f.action == 15 && f.tile == 95 && !f.next_ms);
             }
             for (int j = 0; j < i; ++j) assert(strcmp(lines[i], lines[j]));
         }
-        if (!category) assert(strstr(lines[0], "小月"));
+        for (int i = 0; i < 4; ++i) assert(!strstr(lines[i], "小月"));
     }
-    pv_event(s, 12);
-    pv_event(s, 13);
-    pv_event(s, 6);
-    pv_event(s, 7);
-    pv_event(s, 10);
+    command(s, PV_CMD_CLOSE_CHAT);
+    command(s, PV_CMD_RECOVER);
+    command(s, PV_CMD_RESUME);
+    command(s, PV_CMD_SIZE_96);
+    command(s, PV_CMD_NORMAL);
     f = read_frame(s, 0);
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
     test_motion(s);
-    test_inert_pointer(s);
+    test_inert_probes(s);
     test_windows(s);
     test_hover_and_manual_overrides(s);
     pv_close(s);
@@ -1284,6 +1590,7 @@ int main(void) {
         test_transitions(104, side);
     }
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
-    puts("C ABI v1 + pack API v1 + life API v1 + proactive API v1 OK (39 functions, 6 bubbles, 25 legacy codes, 215 logical tiles, 209 physical tiles)");
+    pv_pack_close(bundle);
+    puts("C ABI v2 + pack API v2 + life API v1 + proactive API v2 OK (6 bubbles, 215 logical tiles, 209 physical tiles)");
     return 0;
 }

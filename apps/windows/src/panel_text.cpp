@@ -153,7 +153,19 @@ bool drawLabel(HDC dc, Scale scale, const std::wstring& text, int x, int y, int 
     bool fits = true;
     if (align & DT_WORDBREAK) {
         RECT measured = rect;
-        DrawTextW(dc, text.c_str(), -1, &measured, flags | DT_CALCRECT);
+        const auto measure = [&] {
+            measured = rect;
+            return DrawTextW(dc, text.c_str(), -1, &measured, flags | DT_CALCRECT) &&
+                   measured.right <= rect.right && measured.bottom <= rect.bottom;
+        };
+        fits = measure();
+        while (!fits && minimumPoints && points > minimumPoints) {
+            SelectObject(dc, old);
+            DeleteObject(face);
+            face = uiFont(px(--points), weight);
+            SelectObject(dc, face);
+            fits = measure();
+        }
         rect.top += std::max(0L, (rect.bottom - measured.bottom) / 2);
     } else {
         flags |= DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
@@ -238,7 +250,7 @@ void Panel::paragraph(HDC dc, const std::wstring& text, int x, int y, int w, int
         if (reading_) DestroyWindow(std::exchange(reading_, nullptr));
         return;
     }
-    // Unusually long pack text stays fully accessible with a native reading control.
+    // Unusually long framework text stays fully accessible with a native reading control.
     auto face = uiFont(px(15), FW_NORMAL);
     if (!reading_) {
         reading_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |

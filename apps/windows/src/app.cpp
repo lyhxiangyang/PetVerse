@@ -39,6 +39,8 @@ App::~App() {
 }
 
 void App::start() {
+    epoch_ = core_.identity().epoch;
+    assets_.loadSpeech(core_);
     prompt_.owner_ = this;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
@@ -76,7 +78,7 @@ void App::start() {
     updateSpeech(true);
     schedule();
     if (frame_.adopted) tray(true);
-    else if (!visibility_.hidden()) show(View::Adoption);
+    else if (!visibility_.hidden()) show(epoch_, View::Adoption);
     check();
 }
 
@@ -92,12 +94,13 @@ int App::run() {
         check();
         require(status != -1, "message loop");
         if (!status) break;
+        const auto binding = epoch_;
         dispatched_ = &message;
         if (!prompt_.translate(message) && !panel_.translate(message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        serviceTimer();
+        if (current(binding)) serviceTimer();
         dispatched_ = nullptr;
         check();
     }
@@ -135,7 +138,9 @@ void App::render() {
     }
     if (key != painted_) {
         sprite_.resize(side, side);
-        rasterize(assets_.atlas, frame_.physical, sprite_.pixels(), side, left, pressed);
+        assets_.sprites.draw(sprite_, key, [&] {
+            rasterize(assets_.atlas, frame_.physical, sprite_.pixels(), side, left, pressed);
+        });
         sprite_.present(pet_, point);
         painted_ = key;
     } else if (moved) {
@@ -180,10 +185,10 @@ void App::schedule() {
     const Time current = now();
     const Time delay = nextWake(current);
     if (!testing_) {
-        if (!delay) KillTimer(pet_, tickTimer);
+        if (!delay) KillTimer(pet_, timerId(tickTimer));
         else {
             if (!timer_.due(current) && timer_.remaining(current) == delay) return;
-            require(SetTimer(pet_, tickTimer, delay, nullptr) != 0, "pet timer");
+            require(SetTimer(pet_, timerId(tickTimer), delay, nullptr) != 0, "pet timer");
         }
     }
     timer_.set(current, delay);
@@ -215,7 +220,7 @@ void App::step(bool advance) {
         core_.cancel(gesture_.cancel());
         speed_ = {};
         releaseCapture();
-        if (!testing_) KillTimer(pet_, clickTimer);
+        if (!testing_) KillTimer(pet_, timerId(clickTimer));
     }
     animation_.frame(current, before, frame_);
     render();
@@ -226,9 +231,9 @@ void App::step(bool advance) {
 
 void App::stopFeedback() {
     if (!feedback_) return;
-    feedback_ = false;
+    feedback_ = PV_EFFECT_NONE;
     if (!testing_) {
-        KillTimer(pet_, effectTimer);
+        KillTimer(pet_, timerId(effectTimer));
         ShowWindow(effect_, SW_HIDE);
     }
 }
@@ -242,38 +247,40 @@ void App::feedback() {
     }
     const int size = sprite_.width();
     sparkle_.resize(size, std::max(1, size / 2));
-    drawFeedback(sparkle_, static_cast<double>(elapsed) / effectDuration);
+    drawFeedback(sparkle_, static_cast<double>(elapsed) / effectDuration, feedback_);
     sparkle_.present(effect_, {origin_.x, std::max(screen_.work.top, origin_.y - size / 3)});
     if (!testing_ && !IsWindowVisible(effect_)) ShowWindow(effect_, SW_SHOWNOACTIVATE);
 }
 
-void App::startFeedback() {
-    if (visibility_.hidden() || frame_.reduced || !frame_.has(PV_FLAG_PAT)) return;
+void App::startFeedback(int effect) {
+    if (visibility_.hidden() || frame_.reduced ||
+        (effect != PV_EFFECT_HEART && effect != PV_EFFECT_SPARK)) return;
     effectStart_ = now();
-    feedback_ = true;
+    feedback_ = effect;
     feedback();
-    if (!testing_) SetTimer(pet_, effectTimer, 24, nullptr);
+    if (!testing_) SetTimer(pet_, timerId(effectTimer), 24, nullptr);
 }
 
 bool App::touch(Ticket ticket) {
-    stopFeedback();
     const auto result = core_.commit(ticket);
+    if (result < 0) return false;
+    stopFeedback();
     step();
     if (speechBlocked_) {
         updateSpeech(true);
         schedule();
     }
     if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
-    if (result == PV_TOUCH_PAT_EFFECT) startFeedback();
-    return result == PV_PACK_OK || result == PV_TOUCH_PAT_EFFECT;
+    startFeedback(result);
+    return result == PV_PACK_OK || result == PV_EFFECT_HEART || result == PV_EFFECT_SPARK;
 }
 
 bool App::resolveClick() {
-    if (!testing_) KillTimer(pet_, clickTimer);
+    if (!testing_) KillTimer(pet_, timerId(clickTimer));
     if (!gesture_.waiting()) return false;
     const auto delay = gesture_.delay(now());
     if (delay) {
-        if (!testing_) require(SetTimer(pet_, clickTimer, delay, nullptr) != 0, "click timer");
+        if (!testing_) require(SetTimer(pet_, timerId(clickTimer), delay, nullptr) != 0, "click timer");
         return false;
     }
     // 确认时窗沿可能刚刚失效，不能等到下一轮 200 ms 检查。
@@ -316,7 +323,7 @@ void App::leaveHover(bool resume) {
     if (!hover_.leave()) return;
     const bool advance = resume && !visibility_.hidden() && !inMenu_ && !gesture_.held();
     if (advance) step(true);
-    core_.event(Command::Leave);
+    core_.event(epoch_, Command::Leave);
     if (advance) step();
 }
 
@@ -342,7 +349,7 @@ void App::hover(Point point, WPARAM buttons) {
     // Advance the previous mode first. Even an unchanged image now has a
     // new deadline. A moving body cannot create another visit on its own.
     step(true);
-    if (frame_.has(PV_FLAG_HOVER_ELIGIBLE) && hit(point)) core_.event(Command::Hover);
+    if (frame_.has(PV_FLAG_HOVER_ELIGIBLE) && hit(point)) core_.event(epoch_, Command::Hover);
     else hover_.leave();
     step();
 }
@@ -357,7 +364,7 @@ void App::press(Point point) {
     hover_.ignore(point);
     // 以用户看到的举爪帧判定。按下时不推进到下一帧，避免提前点击变成击掌。
     settleIdle();
-    if (!testing_) KillTimer(pet_, clickTimer);
+    if (!testing_) KillTimer(pet_, timerId(clickTimer));
     if (gesture_.waiting() && core_.support()) {
         windows_.invalidate();
         step(true);
@@ -439,6 +446,7 @@ void App::releaseCapture() {
 }
 
 void App::release(Point point) {
+    const auto binding = epoch_;
     if (!gesture_.held()) return;
     move(point);
     if (!gesture_.held()) return;
@@ -451,7 +459,7 @@ void App::release(Point point) {
     }
     speed_ = {};
     step();
-    if (action == Release::Chat) command(Command::Open);
+    if (action == Release::Chat) command(binding, Command::Open);
     if (action == Release::Pending && !testing_) resolveClick();
 }
 
@@ -462,7 +470,7 @@ void App::cancel() {
     const bool interrupted = gesture_.held() || gesture_.waiting();
     core_.cancel(gesture_.cancel());
     speed_ = {};
-    if (!testing_) KillTimer(pet_, clickTimer);
+    if (!testing_) KillTimer(pet_, timerId(clickTimer));
     releaseCapture();
     if (dragged) {
         if (!visibility_.hidden()) {
@@ -474,7 +482,8 @@ void App::cancel() {
     if (interrupted) step();
 }
 
-void App::show(View view) {
+void App::show(Epoch epoch, View view) {
+    if (!current(epoch)) return;
     withdrawSpeech();
     if (panel_.view() == view) {
         if (view == View::Chat) {
@@ -485,12 +494,13 @@ void App::show(View view) {
         return;
     }
     dismiss();
+    if (!current(epoch)) return;
     if (view == View::Chat) {
-        core_.event(Command::Open);
+        core_.event(epoch, Command::Open);
         step();
     }
     panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
-                view == View::Chat ? statusLine(core_.life()) : L"");
+                view == View::Chat ? statusLine(core_.life()) : L"", core_.identity());
     if (speechEnabled_) schedule();
 }
 
@@ -499,7 +509,7 @@ void App::dismiss() {
     if (previous == View::Hidden) return;
     panel_.close();
     if (previous == View::Chat) {
-        core_.event(Command::Close);
+        core_.event(epoch_, Command::Close);
         step();
         if (speechBlocked_) {
             updateSpeech(true);
@@ -519,10 +529,11 @@ void App::quit() {
     if (!testing_) PostQuitMessage(0);
 }
 
-void App::command(Command code) {
+void App::command(Epoch epoch, Command code) {
+    if (!current(epoch)) return;
     if (id(code) >= id(Command::Speak) && id(code) <= id(Command::Examples)) {
         if (code != Command::Examples) settleBoundary();
-        changeSpeech(code);
+        changeSpeech(epoch, code);
         return;
     }
     if (visibility_.hidden() && code != Command::Find && code != Command::Exit &&
@@ -539,19 +550,25 @@ void App::command(Command code) {
     case Command::Exit:
         quit();
         return;
+    case Command::ConfirmAnother:
+        if (panel_.view() == View::Another) changeCompanion(epoch, nullptr, panel_.nickname());
+        return;
     case Command::Adopt:
     case Command::Save: {
         const bool rename = code == Command::Save;
         if (panel_.view() != (rename ? View::Rename : View::Adoption)) return;
         if (!rename) core_.sync(calendar(), visibility_.mask());
-        if (!core_.namePet(rename, panel_.nickname())) {
-            panel_.invalid();
+        const auto status = core_.namePet(epoch, rename, panel_.nickname());
+        if (status != PV_PACK_OK) {
+            panel_.invalid(status);
             return;
         }
-        dismiss();
-        step();
-        if (!rename) updateSpeech(true);
-        tray(true);
+        if (!rename) resetCompanion();
+        else {
+            dismiss();
+            step();
+            tray(true);
+        }
         return;
     }
     default:
@@ -561,13 +578,19 @@ void App::command(Command code) {
     switch (code) {
     case Command::Open:
         core_.sync(calendar(), visibility_.mask());
-        show(View::Chat);
+        show(epoch, View::Chat);
+        return;
+    case Command::Another:
+        if (!preview_) show(epoch, View::Another);
+        return;
+    case Command::Identity:
+        if (!preview_) show(epoch, View::Identity);
         return;
     case Command::Rename:
-        show(View::Rename);
+        show(epoch, View::Rename);
         return;
     case Command::Help:
-        show(View::Help);
+        show(epoch, View::Help);
         return;
     case Command::Greet:
     case Command::Affection:
@@ -575,9 +598,10 @@ void App::command(Command code) {
         if (panel_.view() == View::Chat) {
             const auto index = id(code) - id(Command::Greet);
             core_.sync(calendar(), visibility_.mask());
-            auto reply = core_.reply(index);
+            auto reply = core_.reply(epoch, index);
+            if (!reply) return;
             step();
-            panel_.reply(index, std::move(reply), statusLine(core_.life()));
+            panel_.reply(index, std::move(*reply), statusLine(core_.life()));
         }
         return;
     case Command::Find:
@@ -590,26 +614,15 @@ void App::command(Command code) {
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
         return;
-    case Command::Pat:
-        dismiss();
-        if (frame_.has(PV_FLAG_TAPPABLE | PV_FLAG_CAN_ACCEPT)) {
-            stopFeedback();
-            core_.event(Command::Pat);
-            step();
-            if (speechBlocked_) {
-                updateSpeech(true);
-                schedule();
-            }
-            startFeedback();
-        }
-        return;
     default:
         if (code == Command::Run ||
             (id(code) >= id(Command::Walk) && id(code) <= id(Command::Normal))) {
             if (gesture_.held()) return;
             dismiss();
-            if (code == Command::Reduce) stopFeedback();
-            core_.event(code);
+            if (!current(epoch)) return;
+            const auto status = core_.event(epoch, code);
+            preferenceNotices_.record(code, status);
+            if (code == Command::Reduce && status == PV_PACK_OK) stopFeedback();
             step();
         }
         return;
@@ -634,27 +647,56 @@ HMENU App::menu() const {
                 "append menu item");
     };
     item(list, Command::Open, L"本地互动(&C)\t双击");
-    const auto pat = menuText(core_.text(frame_.has(PV_FLAG_CAN_ACCEPT)
-                                    ? PV_TEXT_ACCEPT_LABEL : PV_TEXT_PAT_LABEL)) + L"(&P)";
-    item(list, Command::Pat, pat.c_str());
-    if (!frame_.has(PV_FLAG_TAPPABLE | PV_FLAG_CAN_ACCEPT))
-        EnableMenuItem(list, id(Command::Pat), MF_BYCOMMAND | MF_GRAYED);
+    const auto contact = inMenu_ ? menuTouch_ : MenuTouch(frame_, core_.support(), !visibility_.hidden());
+    const bool accepting = contact.intent == PV_INTENT_ACCEPT;
+    if (accepting || core_.supports(PV_EVT_TOUCH_PAT)) {
+        const auto pat = menuText(core_.speech(accepting ? PV_SPEECH_ACCEPT_LABEL :
+                                                PV_SPEECH_PAT_LABEL).text) + L"(&P)";
+        item(list, contact.command(), pat.c_str());
+        if (!contact.intent)
+            EnableMenuItem(list, id(contact.command()), MF_BYCOMMAND | MF_GRAYED);
+    }
     if (frame_.has(PV_FLAG_CAN_WALK)) item(list, Command::Walk, L"沿边走几步(&W)");
     if (frame_.has(PV_FLAG_CAN_RUN)) item(list, Command::Run, L"小跑几步(&R)");
     if (core_.info().menu_count) {
         for (unsigned i = 0; i < core_.info().menu_count; ++i) {
-            const auto title = menuText(core_.text(PV_TEXT_MENU_LABEL, i));
+            const auto title = menuText(!i && core_.supports(PV_EVT_INVITE_OFFER) ?
+                core_.speech(PV_SPEECH_INVITE_LABEL).text : core_.text(PV_TEXT_MENU_LABEL, i));
             const UINT flags = MF_STRING | (frame_.has(PV_FLAG_CAN_PERFORM) ? 0 : MF_GRAYED);
             require(AppendMenuW(shows.get(), flags, performanceBase + i, title.c_str()) != 0,
                     "append performance");
         }
         submenu(shows, L"表演(&T)");
     }
-    item(list, Command::Sit, L"坐下来(&S)");
-    item(list, Command::Stand, L"站起来(&U)", frame_.has(PV_FLAG_STANDING));
+    if (showSit(frame_)) item(list, Command::Sit, L"坐下来(&S)");
+    if (frame_.has(PV_FLAG_CAN_STAND))
+        item(list, Command::Stand, L"站起来(&U)", frame_.has(PV_FLAG_STANDING));
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
+    if (const auto notice = preferenceNotices_.message())
+        require(AppendMenuW(list, MF_STRING | MF_GRAYED, 0, notice) != FALSE, "preference notice");
     if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
     else item(list, Command::Pause, L"暂停自主活动(&A)");
+    if (!preview_) {
+        Menu companions(CreatePopupMenu(), DestroyMenu);
+        require(!!companions, "companion menu");
+        const auto people = companions.get();
+        item(people, Command::Identity, L"查看身份卡…(&I)");
+        item(people, Command::Another, L"再领养一位…(&A)");
+        AppendMenuW(people, MF_SEPARATOR, 0, nullptr);
+        for (unsigned i = 0; i < roster_.size(); ++i) {
+            const auto& row = roster_[i];
+            const auto nickname = wide(row.nickname, static_cast<int>(std::strlen(row.nickname)));
+            const auto label = std::to_wstring(i + 1) + L"　" + menuText(nickname);
+            const UINT flags = MF_STRING | ((row.flags & PV_INSTANCE_ACTIVE) ? MF_CHECKED : 0u);
+            require(AppendMenuW(people, flags, companionBase + i, label.c_str()) != FALSE,
+                    "companion entry");
+        }
+        if (roster_.empty())
+            AppendMenuW(people, MF_STRING | MF_GRAYED, 0, L"暂时无法读取伙伴列表");
+        const auto pos = GetMenuItemCount(list);
+        submenu(companions, L"我的伙伴(&M)");
+        if (visibility_.hidden()) EnableMenuItem(list, static_cast<UINT>(pos), MF_BYPOSITION | MF_GRAYED);
+    }
     item(list, Command::Rename, L"修改昵称…(&N)");
     item(settings, Command::Small, L"标准大小（96 点）");
     item(settings, Command::Large, L"大一点（104 点）");
@@ -677,18 +719,40 @@ HMENU App::menu() const {
 }
 
 void App::beginMenu() {
+    menuEpoch_ = epoch_;
+    if (!preview_) roster_ = core_.companions();
     withdrawSpeech();
     cancel();
     interruptReunion();
     stopFeedback();
     settleIdle();
+    menuTouch_ = MenuTouch(frame_, core_.support(), !visibility_.hidden());
     inMenu_ = true;
     schedule();
 }
 
-bool App::dispatch(unsigned choice) {
+bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
+    if (!current(epoch)) return false;
+    if (choice == static_cast<unsigned>(id(Command::Pat)) ||
+        choice == static_cast<unsigned>(id(Command::Accept))) {
+        if (inMenu_ || visibility_.hidden() || gesture_.held() ||
+            !contact.matches(choice, frame_, core_.support())) return false;
+        // The core also compares the original pose, flags and clip. Closing
+        // chat changes the input stamp, so commit before touching the panel.
+        const auto ticket = core_.intent(contact.shown, contact.intent);
+        if (!ticket || !touch(ticket)) return false;
+        if (current(epoch)) dismiss();
+        return true;
+    }
+    if (choice >= companionBase) {
+        const auto index = choice - companionBase;
+        if (index >= roster_.size() || menuEpoch_ != epoch) return false;
+        const auto target = roster_[index];
+        if (target.flags & PV_INSTANCE_ACTIVE) return true;
+        return changeCompanion(epoch, target.instance_id);
+    }
     if (choice < performanceBase) {
-        command(static_cast<Command>(choice));
+        command(epoch, static_cast<Command>(choice));
         return true;
     }
     const unsigned index = choice - performanceBase;
@@ -697,12 +761,14 @@ bool App::dispatch(unsigned choice) {
     cancel();
     stopFeedback();
     dismiss();
-    if (!core_.perform(index)) return false;
+    if (!core_.perform(epoch, index)) return false;
     step();
     return true;
 }
 
-bool App::endMenu(unsigned choice) {
+bool App::endMenu(Epoch epoch, unsigned choice) {
+    if (!inMenu_ || !current(epoch) || epoch != menuEpoch_) return false;
+    const auto contact = std::exchange(menuTouch_, {});
     inMenu_ = false;
     // Opening a submenu can take longer than a whole performance. Start the
     // selected action at its first frame and recheck the window underneath.
@@ -710,14 +776,16 @@ bool App::endMenu(unsigned choice) {
     animation_ = {};
     windows_.invalidate();
     if (core_.support()) step();
-    const bool dispatched = choice && dispatch(choice);
-    if (!quitting_) step();
+    const bool dispatched = choice && dispatch(epoch, choice, contact);
+    roster_.clear();
+    if (!quitting_ && current(epoch)) step();
     return dispatched;
 }
 
 void App::popup(Point point, bool fromTray) {
-    if (testing_ || !frame_.adopted || inMenu_ ||
+    if (testing_ || !frame_.adopted || inMenu_ || changing_ || speechBusy_ ||
         (visibility_.hidden() && (!fromTray || visibility_.sleeping()))) return;
+    const auto originEpoch = epoch_;
     beginMenu();
     auto list = menu();
     // Keep the pet nonactivating even for a context menu. TPM_RETURNCMD keeps
@@ -726,12 +794,12 @@ void App::popup(Point point, bool fromTray) {
                                    TPM_WORKAREA, point.x, point.y, pet_, nullptr);
     DestroyMenu(list);
     PostMessageW(pet_, WM_NULL, 0, 0);
-    endMenu(choice);
-    if (!choice && fromTray) {
+    endMenu(originEpoch, choice);
+    if (!choice && fromTray && current(originEpoch)) {
         NOTIFYICONDATAW icon{};
         icon.cbSize = sizeof(icon);
         icon.hWnd = pet_;
-        icon.uID = 1;
+        icon.uID = trayId();
         Shell_NotifyIconW(NIM_SETFOCUS, &icon);
     }
 }
@@ -741,7 +809,7 @@ void App::tray(bool enable) {
     NOTIFYICONDATAW icon{};
     icon.cbSize = sizeof(icon);
     icon.hWnd = pet_;
-    icon.uID = 1;
+    icon.uID = trayId();
     if (!enable) {
         Shell_NotifyIconW(NIM_DELETE, &icon);
         tray_ = false;
@@ -765,7 +833,7 @@ LRESULT CALLBACK App::procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
         app = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
     }
-    if (!app || app->quitting_) return DefWindowProcW(window, message, wp, lp);
+    if (!app || app->quitting_ || app->changing_) return DefWindowProcW(window, message, wp, lp);
     try {
         return app->handle(window, message, wp, lp);
     } catch (...) {
@@ -840,21 +908,22 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_CONTEXTMENU:
         popup(lp == -1 ? origin_ : Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, false);
         return 0;
-    case WM_COMMAND:
-        if (!inMenu_) dispatch(LOWORD(wp));
+    case panelMessage:
+        if (!inMenu_ && current(static_cast<Epoch>(lp)) && panel_.window())
+            command(static_cast<Epoch>(lp), static_cast<Command>(wp));
         return 0;
     case WM_TIMER:
-        if (wp == displayTimer) {
-            if (!testing_) KillTimer(window, displayTimer);
+        if (wp == timerId(displayTimer)) {
+            if (!testing_) KillTimer(window, timerId(displayTimer));
             refreshVisibility();
             return 0;
         }
         if (visibility_.hidden() || inMenu_) return 0;
-        if (wp == clickTimer) {
+        if (wp == timerId(clickTimer)) {
             resolveClick();
-        } else if (wp == effectTimer) {
+        } else if (wp == timerId(effectTimer)) {
             feedback();
-        } else if (wp == tickTimer && (!gesture_.held() || gesture_.dragging() || core_.support())) {
+        } else if (wp == timerId(tickTimer) && (!gesture_.held() || gesture_.dragging() || core_.support())) {
             timer_ = {};
             step(true);
         }
@@ -870,17 +939,17 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             leaveHover(true);
             syncing_ = true;
             if (testing_) sync(false, visibility_);
-            else PostMessageW(window, syncMessage, 0, 0);
+            else PostMessageW(window, syncMessage, epoch_, 0);
         }
         return 0;
     case syncMessage:
-        sync(false, visibility_);
+        if (current(wp)) sync(false, visibility_);
         return 0;
     case shellMessage:
         if (wp == ABN_FULLSCREENAPP || wp == ABN_POSCHANGED) displayHint(false);
         return 0;
     case foregroundMessage:
-        displayHint(true);
+        if (current(wp)) displayHint(true);
         return 0;
     case WM_WTSSESSION_CHANGE:
         if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK)
@@ -905,15 +974,16 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (wp) quit();
         return 0;
     case trayMessage:
+        if (HIWORD(lp) != trayId()) return 0;
         if (LOWORD(lp) == WM_CONTEXTMENU)
             popup({GET_X_LPARAM(wp), GET_Y_LPARAM(wp)}, true);
         else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT)
-            command(Command::Find);
+            command(epoch_, Command::Find);
         return 0;
     case restoreMessage:
         if (!frame_.adopted && visibility_.hidden()) sync(false, visibility_);
         else if (!visibility_.hidden() && panel_.view() != View::Hidden) panel_.activate();
-        else command(Command::Find);
+        else command(epoch_, Command::Find);
         return 0;
     case WM_CLOSE:
         quit();

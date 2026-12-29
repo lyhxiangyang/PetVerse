@@ -6,6 +6,10 @@ use crate::{
     store::{Preferences, Profile},
 };
 
+mod reactions;
+mod replay;
+pub(super) use replay::{NOW, Replay};
+
 pub(super) const AREA: Bounds = Bounds {
     left: 0.,
     top: 0.,
@@ -31,22 +35,85 @@ pub(super) fn pet(seed: u64) -> Pet {
     )
 }
 
+// Retain the exact original Starmoon art checks on the same atlas, with
+// only the six new overrides removed. The shipped bindings are checked
+// against this control, millisecond by millisecond, in reactions.
+pub(super) fn original_art(seed: u64) -> Pet {
+    use crate::pack::{BUNDLED, Pack};
+    use std::sync::{Arc, OnceLock};
+    static CONTROL: OnceLock<Arc<Pack>> = OnceLock::new();
+    let pack = CONTROL.get_or_init(|| {
+        let mut v: serde_json::Value = serde_json::from_slice(BUNDLED).unwrap();
+        let events = v["events"].as_object_mut().unwrap();
+        for key in [
+            "drag.catch",
+            "drag.wait",
+            "throw.up",
+            "land.hard",
+            "land.soft",
+            "ledge.lost",
+        ] {
+            assert!(
+                events.remove(key).is_some(),
+                "missing Starmoon binding {key}"
+            );
+        }
+        Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap())
+    });
+    Pet::with_pack(pet(seed).profile, Some(AREA), false, pack.clone())
+}
+
+pub(super) fn event(p: &Pet) -> Event {
+    Event::from_code(p.display().event).expect("unknown frame event")
+}
+
+#[test]
+fn starmoon_original_sheet_and_clip_order_stay_intact() {
+    let p = pet(0);
+    assert_eq!(
+        (p.pack.info.logical_count, p.pack.info.physical_count),
+        (215, 209)
+    );
+    let starts = [
+        0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103, 111, 119, 127, 135, 141, 147,
+        159, 171, 183, 195,
+    ];
+    for (i, start) in starts.into_iter().enumerate() {
+        let clip = &p.pack.clips[i];
+        assert_eq!((clip.code, clip.frames[0]), (i as u32 + 1, start));
+        for &tile in clip.frames.iter().chain([&clip.reduced]) {
+            assert_eq!(tile <= 46, i < 8);
+            assert!(tile < 215 && p.pack.cells[tile as usize] < 209);
+        }
+    }
+}
+
 pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     p.advance(ms);
-    let f = p.frame();
-    assert!(f.x.is_finite() && f.y.is_finite());
     let ex = p.display();
+    let f = ex.base;
+    assert!(f.x.is_finite() && f.y.is_finite());
+    assert_ne!(ex.input_stamp, 0);
+    assert_eq!(ex.reserved, 0);
+    assert!(ex.clip < p.pack.info.clip_count);
+    assert!(f.tile < p.pack.info.logical_count && ex.physical < p.pack.info.physical_count);
+    let semantic = Event::from_code(ex.event).expect("unknown frame event");
+    if !matches!(semantic, Event::Manual | Event::Part) {
+        assert_eq!(p.pack.key(semantic), ex.clip as usize, "{semantic:?}");
+    }
     let clip = &p.pack.clips[ex.clip as usize];
+    assert_eq!(f.action, ex.clip + 1);
     assert_eq!(clip.code, f.action);
-    assert!(f.action != 20 && f.tile < 215 && ex.physical < 209);
+    assert_eq!(f.action == 20, semantic == Event::Offer);
+    assert_eq!(f.action == 21, semantic == Event::Hit);
     assert_eq!(ex.physical, p.pack.cells[f.tile as usize]);
+    assert!(p.pack.used[ex.physical as usize]);
     if ex.flags & crate::flags::TRANSITION != 0 {
         assert!(p.pack.path.tiles.contains(&f.tile));
         assert_eq!((f.reduced, ex.zone_set), (0, 0));
         assert!((1..=42).contains(&f.next_ms));
     } else {
         assert!(clip.frames.contains(&f.tile) || clip.reduced == f.tile);
-        assert_eq!(f.tile <= 46, f.action <= 8);
     }
     f
 }
@@ -110,7 +177,8 @@ fn regrab_cancels_air_momentum_and_pats_do_not_cancel_gravity() {
     p.release(500.);
     assert_eq!(step(&mut p, 99).action, 6);
     let f = step(&mut p, 1);
-    assert_eq!((f.action, f.x, f.y), (8, 300., 624.));
+    assert_eq!(event(&p), Event::LandSoft);
+    assert_eq!((f.action, f.x, f.y), (31, 300., 624.));
     assert!(p.gesture(Event::Pat));
     assert_eq!(step(&mut p, 699).action, 4);
     assert_eq!(step(&mut p, 1).action, 15);
@@ -118,22 +186,24 @@ fn regrab_cancels_air_momentum_and_pats_do_not_cancel_gravity() {
 
 #[test]
 fn one_hundred_replays_preserve_frames_and_decisions() {
-    fn replay(seed: u64) -> Vec<PvFrame> {
+    fn replay(seed: u64) -> Vec<(Event, PvFrame)> {
         let mut p = pet(seed);
         let mut frames = Vec::new();
         p.drag(350., 56.);
         p.release(500.);
         for _ in 0..240 {
-            frames.push(step(&mut p, 16));
+            let f = step(&mut p, 16);
+            frames.push((event(&p), f));
         }
         for _ in 0..900 {
-            frames.push(step(&mut p, 1000));
+            let f = step(&mut p, 1000);
+            frames.push((event(&p), f));
         }
         frames
     }
     let expected = replay(42);
-    assert!(expected.iter().any(|f| f.action == 16));
-    assert!(expected.iter().any(|f| f.action == 3));
+    assert!(expected.iter().any(|(e, _)| *e == Event::Rest));
+    assert!(expected.iter().any(|(e, _)| *e == Event::Walk));
     for _ in 0..100 {
         assert_eq!(replay(42), expected);
     }
@@ -155,6 +225,7 @@ fn flight_position_does_not_depend_on_the_render_rate() {
             }
             let a = reference.frame();
             let b = step(&mut batched, ms);
+            assert_eq!(event(&reference), event(&batched));
             assert_eq!(a.action, b.action);
             assert!((a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01);
         }
@@ -172,7 +243,7 @@ fn manual_landing_suppresses_only_autonomous_walk_for_five_minutes() {
         p.gesture(Event::Pat);
         for _ in 0..1199 {
             let f = step(&mut p, 250);
-            assert!(!matches!(f.action, 3 | 18));
+            assert!(!matches!(event(&p), Event::Walk | Event::Run));
             assert_eq!(f.x, 320.);
         }
         assert_eq!(step(&mut p, 199).x, 320.);
@@ -204,7 +275,8 @@ fn changing_only_habit_changes_sitting_preference() {
             let mut p = pet(seed);
             p.profile.habit = habit;
             for _ in 0..1200 {
-                count += u32::from(step(&mut p, 250).action == 15);
+                step(&mut p, 250);
+                count += u32::from(event(&p) == Event::Front);
             }
         }
         count
@@ -216,14 +288,15 @@ fn changing_only_habit_changes_sitting_preference() {
 fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     let mut p = pet(42);
     for _ in 0..2000 {
-        if step(&mut p, 250).action == 3 {
+        step(&mut p, 250);
+        if event(&p) == Event::Walk {
             break;
         }
     }
-    assert_eq!(p.frame().action, 3);
+    assert_eq!(event(&p), Event::Walk);
     p.chat(true);
     let anchor = p.frame();
-    assert!(matches!(anchor.action, 15 | 16));
+    assert!(matches!(event(&p), Event::Front | Event::Rest));
     assert_eq!((anchor.paused, anchor.next_ms), (0, 0));
     for _ in 0..180 {
         assert_eq!(step(&mut p, 1000).x, anchor.x);
@@ -236,7 +309,7 @@ fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     assert_eq!(p.frame().next_ms, 0);
     p.gesture(Event::Walk);
     let walk = step(&mut p, 500);
-    assert_eq!(walk.action, 3);
+    assert_eq!(event(&p), Event::Walk);
     assert!((1..=16).contains(&walk.next_ms));
     assert_ne!(walk.x, anchor.x);
     p.drag(10., 0.);

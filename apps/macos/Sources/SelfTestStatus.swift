@@ -7,7 +7,7 @@ extension SelfTest {
         var fits = false
         for large in [false, true] {
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: large ? 4 : 1, habit: large ? 3 : 0)
+            let file = try seededFile(in: temp, seed: large ? 4 : 1, habit: large ? 3 : 0)
             let app = try lifeHost(clock, storage: .file(file))
             defer { app.stop() }
             let engine = app.engine

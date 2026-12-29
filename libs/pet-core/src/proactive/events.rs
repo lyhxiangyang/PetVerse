@@ -5,7 +5,7 @@ impl Session {
         let pressed = self.pending_touch();
         let talk = &mut self.proactive;
         let p = self.pet.as_mut().ok_or(REJECTED)?;
-        if self.host.exited() || !talk.available {
+        if self.preview || self.host.exited() || !talk.available {
             return Err(REJECTED);
         }
         if i.op == ENV {
@@ -52,7 +52,8 @@ impl Session {
                 token: crate::api::next_token().ok_or(INTERNAL)?,
                 index,
                 support: p.support(),
-                revision: p.revision,
+                epoch: self.epoch,
+                input_stamp: p.input_stamp,
                 pose_since: p.since,
                 followup,
                 rest,
@@ -68,12 +69,13 @@ impl Session {
             talk.cancel(p);
             return Ok(());
         }
-        let line = &self.pack.proactive[r.index];
+        let line = &talk.lines[r.index];
+        let answer = line.invite.as_ref().map(|i| i.event);
         match i.op {
             VERIFY if r.phase == PREPARED => (),
             SHOWN if r.phase == VERIFIED => (),
             READ | EXPIRE if r.phase >= SHOWING => (),
-            YES | LATER if r.phase == SHOWING && line.invite.is_some() => (),
+            YES | LATER if r.phase == SHOWING && answer.is_some() => (),
             _ => return Err(REJECTED),
         }
         let Some(c) = talk.clock.filter(|c| c.at == p.now) else {
@@ -81,7 +83,8 @@ impl Session {
             return Err(REJECTED);
         };
         if !i.ready()
-            || !r.valid(p)
+            || !r.valid(p, self.epoch)
+            || !line.supported(&p.pack)
             || !talk.enabled()
             || talk.blocked
             || talk.deferred.is_some()
@@ -101,6 +104,7 @@ impl Session {
                 // paint. Never poll input from a presentation callback.
                 Some((r.followup, r.rest))
             };
+            let line = &talk.lines[r.index];
             if !talk.due(p, c)
                 || !valid_source.is_some_and(|(followup, rest)| {
                     followup == r.followup
@@ -136,11 +140,7 @@ impl Session {
                 }
                 p.begin_speech();
                 r.phase = SHOWING;
-                r.remaining = if line.invite.is_some() {
-                    ASK_MS
-                } else {
-                    SAY_MS
-                };
+                r.remaining = if answer.is_some() { ASK_MS } else { SAY_MS };
                 r.anchor = p.now;
                 r.hold = i.hold;
             }
@@ -157,7 +157,7 @@ impl Session {
         }
         match i.op {
             YES | LATER => {
-                let invite = line.invite.as_ref().ok_or(REJECTED)?;
+                let event = answer.ok_or(REJECTED)?;
                 // Clear backoff exactly once, independent of the pat reward.
                 if let Err(e) = talk.missed(&mut self.store, p.now, 0) {
                     talk.cancel(p);
@@ -173,11 +173,12 @@ impl Session {
                 r.anchor = p.now;
                 r.remaining = SAY_MS;
                 r.hold = i.hold;
-                p.answer(invite.clip);
+                p.answer(event);
+                r.input_stamp = p.input_stamp;
             }
             EXPIRE if left == 0 && r.hold == 0 && i.hold == 0 => {
                 talk.cancel(p);
-                if r.phase == SHOWING && line.invite.is_some() {
+                if r.phase == SHOWING && answer.is_some() {
                     talk.missed(&mut self.store, p.now, (talk.record.missed + 1).min(2))?;
                 }
                 return Ok(());

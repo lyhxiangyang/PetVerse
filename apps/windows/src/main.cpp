@@ -30,7 +30,7 @@ fs::path localProfile() {
     const fs::path path = fs::path(folder) / L"PetVerse";
     CoTaskMemFree(folder);
     fs::create_directories(path);
-    return path / L"petverse.sqlite3";
+    return path / L"profiles-v3.sqlite3";
 }
 
 void diagnostic(const std::string& message) {
@@ -71,7 +71,7 @@ int launch(bool testing, const fs::path& pack, fs::path& output) {
         return 0;
     }
     if (pack.empty()) core.open(localProfile());
-    else core.open(L":memory:");
+    else core.open(L":memory:", PV_OPEN_PREVIEW);
     App app(core, assets, false, !pack.empty());
     app.start();
     return app.run();

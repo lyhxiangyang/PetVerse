@@ -13,7 +13,7 @@ extension SelfTest {
         let fixture = TalkFixture()
         func scene() throws -> DesktopController {
             PackStage.mark(.engine)
-            let engine = try makeEngine(storage: .memory, uptime: { clock })
+            let engine = try makeEngine(storage: .preview, uptime: { clock })
             try expect(engine.save(name: "", renaming: false), "内存领养失败")
             PackStage.mark(.panel)
             let app = DesktopController(engine: engine, testDesktop: base, testSignals: fixture.signals,
@@ -30,14 +30,25 @@ extension SelfTest {
         PackStage.mark(.menu)
         let root = NSMenu()
         let menu = first.populate(root, inMenuBar: false)
+        let bar = NSMenu()
+        first.populate(bar, inMenuBar: true)
+        try expect(first.engine.frame.event == PV_EVT_POSE_BASE && first.engine.frame.has(PV_FLAG_CAN_SIT),
+                   "预览初始姿态不是可坐下的基础姿态")
+        for surface in [root, bar] {
+            let stand = surface.item(withTitle: "站起来")
+            try expect(surface.item(withTitle: "坐下") == nil &&
+                       (pack.supports(PV_EVT_POSE_STAND) ? stand?.isEnabled == true : stand == nil),
+                       "基础姿态出现重复坐下或站立入口与能力不符")
+        }
         let titles = menu?.items.map(\.title) ?? []
-        try expect(titles.count == info.menu_count && titles == art.menuLabels, "表演菜单与角色包不符")
+        try expect(titles.count == info.menu_count && titles == first.engine.menuLabels, "表演菜单与角色包不符")
         let pro = first.engine.proactive
         let settings = talkMenu(first)
         try expect(!first.proactive.active && first.proactive.deadline == nil && pro.next_ms == 0 &&
-                   pro.options == 0 && pro.token == 0 && (settings != nil) == pro.available &&
+                   pro.options == 0 && pro.token == 0 && pro.hasExamples && !pro.available && !pro.maySample && settings != nil &&
                    settings?.item(withTitle:"允许主动说话") == nil, "内存档有自动入口、时钟或授权")
-        if settings?.item(withTitle:"看看示例")?.isEnabled == true {
+        try expect(settings?.item(withTitle:"看看示例")?.isEnabled == true, "缺少框架示例入口")
+        do {
             let pose = first.engine.frame
             try selectTalk("看看示例", on:first)
             let example = try require(first.proactive.view, "内存包未打开手动示例")
@@ -49,9 +60,17 @@ extension SelfTest {
             example.closeButton.performClick(nil)
             try expect(first.proactive.panel == nil && !first.engine.frame.poseChanged(since:pose),
                        "外包示例改变了动作")
-        } else if !pro.available {
-            try expect(!first.proactive.hasExamples && first.engine.example(id:1) == nil,
-                       "旧包出现其他角色的示例")
+        }
+        try expect(first.engine.configure(PV_PRO_ON | PV_PRO_IDLE, origin: first.engine.epoch) == false &&
+                   first.engine.proactive.options == 0 && first.engine.proactive.next_ms == 0 &&
+                   fixture.gateReads == 0 && fixture.idleReads == 0, "外包意外获得主动权限")
+        for (event, title) in [(PV_EVT_TRAVEL_WALK, "走几步"), (PV_EVT_TRAVEL_RUN, "小跑几步"),
+                               (PV_EVT_TOUCH_PAT, first.engine.speech.pat)] {
+            if !pack.supports(event) { try expect(root.item(withTitle: title) == nil, "无能力仍显示菜单命令") }
+        }
+        if !pack.supports(PV_EVT_ANSWER_SPARK) {
+            try expect(first.engine.example(id: 19) == nil && first.engine.example(id: 26) == nil &&
+                       first.engine.example(id: 3) != nil, "缺少动作仍提供相应邀请或误删一般话语")
         }
         let face = CGPoint(x: 0.43, y: 0.42), zone = CGPoint(x: 0.32, y: 0.72)
         func local(_ point: CGPoint, _ app: DesktopController) -> CGPoint {
@@ -84,6 +103,10 @@ extension SelfTest {
             firstClips.append(pack.text(PV_TEXT_CLIP_ID, app.engine.frame.clip))
             PackStage.mark(.capture)
             _ = try capturePose(app)
+            if index == 0 {
+                try self.menu("坐下", on: app)
+                try expect(app.engine.frame.event == PV_EVT_POSE_BASE, "表演期间无法从菜单坐回基础姿态")
+            }
         }
         report["menu_first_clips"] = firstClips
 
@@ -108,9 +131,15 @@ extension SelfTest {
                 try expect(app.gesture.isDown && app.pet.pressed, "实体点击未按下")
                 try mouse(.leftMouseUp, app, at: p)
                 let deadline = try require(app.gesture.deadline, "未进入单击判定")
-                let ticket = try require(app.gesture.pendingTouch, "没有生成分区凭据")
+                let ticket = app.gesture.pendingTouch
+                let before = engine.frame
                 app.settleClick(at: deadline)
-                try expect(engine.commit(ticket) == PV_PACK_REJECTED, "凭据能重复提交")
+                if let ticket {
+                    try expect(engine.commit(ticket) == PV_PACK_REJECTED, "凭据能重复提交")
+                } else {
+                    try expect(engine.frame.input_stamp == before.input_stamp && engine.frame.mood == before.mood &&
+                               !engine.frame.poseChanged(since: before), "空部位误触或改变状态")
+                }
             } else {
                 guard let index = titles.indices.last else { return }
                 if reduced { app.trigger(.reduceMotion) }
@@ -158,7 +187,8 @@ extension SelfTest {
         PackStage.mark(.chat)
         conversation.showInteraction()
         let chat = try require(conversation.interaction?.view, "本地互动未打开")
-        try expect(chat.message == pack.text(PV_TEXT_WELCOME), "欢迎语与当前角色包不符")
+        try expect(chat.message == conversation.engine.speech.welcome.text && chat.line.style == .cloud, "欢迎语与框架不符")
+        report["welcome_text"] = chat.message
         report["welcome_bubble"] = chat.line.style.code
         PackStage.mark(.greeting)
         chat.choices[0].performClick(nil)
@@ -190,7 +220,7 @@ extension SelfTest {
         // No clip ID or package name participates in the selection.
         let calendar = Clock()
         PackStage.mark(.adoption)
-        let returning = try lifeHost(calendar)
+        let returning = try lifeHost(calendar, storage: .preview)
         defer { returning.stop() }
         let resting = returning.engine.frame
         returning.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
@@ -213,6 +243,10 @@ extension SelfTest {
         first.render()
         try expect(engine.frame.has(PV_FLAG_HELD), "缺少抓取状态")
         report["hold_tile"] = engine.frame.physical
+        if !pack.supports(PV_EVT_DRAG_HOLD) {
+            try expect(pack.capability(PV_EVT_DRAG_HOLD) == PV_CAP_SAFE_POSE && engine.frame.event == PV_EVT_DRAG_HOLD,
+                       "缺少抓取专图未使用安全画面或改变了物理状态")
+        }
         _ = try capturePose(first)
         engine.windows([edge])
         engine.release(velocity: .zero)
@@ -225,6 +259,27 @@ extension SelfTest {
         let largeError = abs(engine.frame.y + pack.foot(104) - edge.top)
         try expect(engine.frame.size == 104 && engine.support == edge.id && largeError <= 1e-6, "缩放时脚底离开窗沿")
         report["ledge_error_104_pt"] = largeError
+        if !pack.supports(PV_EVT_TOUCH_PAT) && !pack.supports(PV_EVT_TOUCH_PART) && alpha {
+            let silent = try scene()
+            defer { silent.stop() }
+            let p = base.flip(silent.panel.convertPoint(toScreen: local(face, silent)))
+            for click in 1...2 {
+                try mouse(.leftMouseDown, silent, at: p, clicks: click)
+                try mouse(.leftMouseUp, silent, at: p, clicks: click)
+            }
+            try expect(silent.interaction != nil && silent.gesture.pendingTouch == nil, "零票吞掉了双击")
+            silent.closeInteraction()
+            try mouse(.leftMouseDown, silent, at: p)
+            try mouse(.leftMouseDragged, silent, at: CGPoint(x: p.x - 24, y: p.y - 50))
+            try expect(silent.gesture.dragging && silent.engine.frame.has(PV_FLAG_HELD), "零票吞掉了拖动")
+            silent.cancelGesture()
+            try expect(!silent.gesture.isDown && !silent.engine.frame.has(PV_FLAG_EDGE), "取消拖动错误贴边")
+        }
+        if pack.info.clip_count == 1 && !pack.supports(PV_EVT_AIR_RISE) && !pack.supports(PV_EVT_AIR_FALL) {
+            let minimal = try scene()
+            defer { minimal.stop() }
+            try checkFallbackFlight(minimal)
+        }
         try expect(!NSApp.isActive && NSApp.keyWindow == nil && !NSApp.windows.contains(where: \.isVisible),
                    "角色包自测窗口意外显示或激活")
         report["passed"] = true
@@ -232,6 +287,40 @@ extension SelfTest {
         let json = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
         try json.write(to: output.appendingPathComponent("report.json"), options: .atomic)
         PackStage.mark(.cleanup)
+    }
+
+    /// On the single-picture fixture the physical state and deadlines
+    /// must advance even though the rendered character never changes.
+    private func checkFallbackFlight(_ app: DesktopController) throws {
+        let engine = app.engine, pack = engine.art.pack
+        let idle = engine.frame
+        let poses = [PV_EVT_AIR_RISE, PV_EVT_AIR_FALL, PV_EVT_LAND,
+                     PV_EVT_LAND_THROW, PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT]
+        try expect(poses.allSatisfy { pack.capability($0) == PV_CAP_SAFE_POSE },
+                   "最小包的借图被当作作者授权")
+        // Keep this vertical throw to the right of the synthetic ledge.
+        let start = CGPoint(x: 980, y: 250)
+        engine.drag(to: start)
+        engine.release(velocity: CGPoint(x: 0, y: -420))
+        var events: [UInt32] = []
+        var highest = start.y
+        for _ in 0..<200 where !engine.frame.idle {
+            let frame = engine.frame
+            highest = min(highest, frame.y)
+            try expect(frame.physical == idle.physical && frame.input_stamp != 0 && frame.next_ms > 0 &&
+                       frame.x == start.x && pack.capability(frame.event) == PV_CAP_SAFE_POSE &&
+                       !frame.has(PV_FLAG_TAPPABLE) && !frame.has(PV_FLAG_EDGE), "安全画面吞掉物理状态或开放了触摸")
+            if frame.event != events.last {
+                events.append(frame.event)
+                app.render()
+                _ = try capturePose(app, scale: 1)
+            }
+            try expect(engine.step(min(frame.next_ms, 16)), "安全画面物理时钟停滞")
+        }
+        try expect(events.count == 3 && events[0] == PV_EVT_AIR_RISE && events[1] == PV_EVT_AIR_FALL &&
+                   [PV_EVT_LAND_THROW, PV_EVT_LAND_HARD].contains(events[2]) && highest < start.y &&
+                   engine.frame.idle && engine.support == 0 && engine.frame.y == idle.y &&
+                   engine.frame.physical == idle.physical, "缺少专图的上抛、下落或落地阶段错误")
     }
 
     func selectPerformance(_ app: DesktopController, index: Int, status: Bool = false) throws {

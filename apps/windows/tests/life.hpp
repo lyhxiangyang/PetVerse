@@ -237,7 +237,8 @@ void quietAndInterrupt(Driver& driver) {
         sleepAndWake(driver);
         driver.tick(750);
         check(driver.life().flags & PV_LIFE_REUNION_ACTIVE, "missing interruptible reunion");
-        driver.command(mode);
+        if (mode == Command::Pat) driver.directPat();
+        else driver.command(mode);
         check(!(driver.life().flags & reunion), "command did not interrupt reunion");
         if (mode == Command::Pat) {
             check(driver.frame().has(PV_FLAG_PAT) && driver.life().reward_left_ms == 5000,

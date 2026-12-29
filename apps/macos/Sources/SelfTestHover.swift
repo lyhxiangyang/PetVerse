@@ -9,7 +9,7 @@ extension SelfTest {
         for (name, entry) in [("baseline", -100), ("pending", 500), ("crossing", 725), ("playing", 850),
                               ("dwell", 850), ("pressPending", 500), ("pressPlaying", 850)] {
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: 4)
+            let file = try seededFile(in: temp, seed: 4)
             let app = try lifeHost(clock, storage: .file(file))
             defer { app.stop() }
             let engine = app.engine
@@ -90,19 +90,20 @@ extension SelfTest {
         let box = base.flip(app.panel.frame)
         let face = CGPoint(x: box.midX, y: box.minY + 0.44 * box.height)
         let clear = CGPoint(x: box.minX + 1, y: box.minY + 1)
-        // The old ABI is inert even for repeated nearby and corner signals.
-        var delay = pv_pointer_delay(engine.handle)
+        // Local movement outside the silhouette never starts a hover timer.
         let original = engine.frame
+        let originalWake = app.nextWake
+        var delayed = 0
         for i in 0..<120 {
-            let p = i % 3 == 0 ? CGPoint.zero : CGPoint(x: box.midX - 120, y: box.midY - CGFloat(i % 2) * 60)
-            pv_pointer(engine.handle, p.x, p.y, 1)
+            let p = i % 3 == 0 ? clear : CGPoint(x: box.midX - 120, y: box.midY - CGFloat(i % 2) * 60)
+            try mouse(.mouseMoved, app, at: p)
             engine.step(0)
-            delay = max(delay, pv_pointer_delay(engine.handle))
-            try expect(!engine.frame.poseChanged(since: original) && engine.frame.rect == original.rect,
-                       "兼容指针输入改变了姿势")
+            if app.hoverPoint != nil || app.nextWake != originalWake { delayed += 1 }
+            try expect(!engine.frame.poseChanged(since: original) && engine.frame.rect == original.rect &&
+                       !engine.frame.has(PV_FLAG_HOVER_PENDING), "轮廓外移动改变了姿势")
         }
-        try expect(delay == 0, "兼容接口仍请求指针采样")
-        facts["pointer_delay_ms"] = delay
+        try expect(delayed == 0, "轮廓外移动仍请求指针采样")
+        facts["pointer_delay_ms"] = delayed
         func enter() throws {
             try mouse(.mouseMoved, app, at: face)
             try expect(app.handVisible && engine.frame.has(PV_FLAG_HOVER_PENDING) &&

@@ -15,7 +15,7 @@ extension SelfTest {
         for edge in [nil, CGFloat(0), CGFloat(224)] {
             let compact = edge != nil
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: 4)
+            let file = try seededFile(in: temp, seed: 4)
             let app = try lifeHost(clock, storage: .file(file))
             defer { app.stop() }
             let name = compact ? "喜欢躺在月亮上数星星的云朵小队长和它的棉花糖尾巴" : art.pack.text(PV_TEXT_DEFAULT_NAME)
@@ -85,8 +85,8 @@ extension SelfTest {
                 let before = app.engine.frame
                 var byte: CChar = 0
                 var style = UInt32.max
-                let count = pv_reply_ex(app.engine.handle, ReplyKind.greet.rawValue, &byte, 1, &style)
-                try expect(pv_pack_welcome_bubble(nil) == 0 && count == 0 && style == UInt32.max &&
+                let count = pv_reply_ex(app.engine.handle, app.engine.epoch, ReplyKind.greet.rawValue, &byte, 1, &style)
+                try expect(pv_speech_text(nil, PV_SPEECH_WELCOME, 0, &byte, 1, &style) == 0 && count == 0 && style == UInt32.max &&
                            app.engine.step(0) && !app.engine.frame.poseChanged(since: before),
                            "无效包或容量不足的回复改变了样式或动作")
             }
@@ -94,7 +94,7 @@ extension SelfTest {
             for (category, button) in view.choices.enumerated() {
                 var ids: [UInt32] = []
                 for i in 1...4 {
-                    button.performClick(nil)
+                    if i == 1 { button.performClick(nil) } else { try sendButtonAction(button) }
                     try expect(view.choices.filter(\.chosen) == [button], "选中状态没有保留")
                     ids.append(view.line.style.code)
                     try record("\(keys[category])-\(i)")
@@ -105,7 +105,7 @@ extension SelfTest {
             if !compact { try checkLongSpeech(view) }
             app.closeInteraction()
         }
-        try expect(welcome == PV_BUBBLE_CLOUD && replies == [[1,6,5,3], [2,6,4,2], [5,4,5,3]], "实显样式与星月清单不符")
+        try expect(welcome == PV_BUBBLE_CLOUD && replies == [[1,6,5,3], [2,6,4,2], [5,4,5,3]], "实显样式与框架不符")
         try expect(stable && fits, "回复时按键位移或正文截断")
         facts["bubbles"] = ["welcome": welcome, "replies": replies, "buttons_stable": stable, "long_text_fits": fits,
                             "theme_fonts": fonts] as [String: Any]

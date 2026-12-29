@@ -1,0 +1,97 @@
+import Foundation
+
+struct CompanionIdentity: Equatable {
+    let epoch: UInt64
+    let packID: String
+    let instanceID: String
+
+    static func validID(_ value: String) -> Bool {
+        guard let id = UUID(uuidString: value), id.uuidString.lowercased() == value else { return false }
+        return id.uuid.6 >> 4 == 4 && id.uuid.8 >> 6 == 2
+    }
+}
+
+struct CompanionRow {
+    let name: String
+    let instanceID: String
+    let active: Bool
+    let adoptedAt: Int64
+}
+
+enum CompanionChange {
+    case adopt(String), select(String)
+}
+
+private func string<T>(_ bytes: T) -> String? {
+    withUnsafeBytes(of: bytes) { raw in
+        guard let end = raw.firstIndex(of: 0) else { return nil }
+        return String(bytes: raw.prefix(end), encoding: .utf8)
+    }
+}
+
+extension Engine {
+    var identity: CompanionIdentity? {
+        var raw = PvIdentity()
+        guard pv_identity(handle, &raw) == PV_PACK_OK,
+              let pack = string(raw.pack_id), CompanionIdentity.validID(pack),
+              let instance = string(raw.instance_id), pack != instance,
+              raw.epoch == 0 ? instance.isEmpty : CompanionIdentity.validID(instance) else { return nil }
+        return CompanionIdentity(epoch: raw.epoch, packID: pack, instanceID: instance)
+    }
+
+    // Main-actor only. Compare before touching time, panels, or a pending gesture.
+    func matches(_ origin: UInt64) -> Bool { epoch == origin }
+
+    func companions() -> [CompanionRow]? {
+        guard !preview, let current = identity, matches(current.epoch) else { return nil }
+        var count: UInt32 = 0
+        guard pv_list_instances(handle, nil, 0, &count) == PV_PACK_OK else { return nil }
+        let capacity = count
+        var rows = [PvInstanceRow](repeating: PvInstanceRow(), count: Int(capacity))
+        guard pv_list_instances(handle, &rows, capacity, &count) == PV_PACK_OK, count <= capacity else { return nil }
+        var result: [CompanionRow] = []
+        for row in rows.prefix(Int(count)) {
+            guard string(row.pack_id) == current.packID,
+                  let instance = string(row.instance_id), CompanionIdentity.validID(instance),
+                  let name = string(row.nickname), !name.isEmpty else { return nil }
+            let active = row.flags & PV_INSTANCE_ACTIVE != 0
+            guard active == (instance == current.instanceID) else { return nil }
+            result.append(CompanionRow(name: name, instanceID: instance, active: active, adoptedAt: row.adopted_at))
+        }
+        return result.filter(\.active).count == 1 ? result : nil
+    }
+}
+
+/// All dialogue and gesture instructions come from the same core as the session.
+struct FrameworkSpeech {
+    let welcome: Dialogue
+    let choices: [String]
+    let performances: [String]
+    let help, compact, pat, accept, offer: String
+
+    init?(handle: UnsafeMutableRawPointer, pack: CharacterPack) {
+        var bubble: UInt32 = 0
+        func read(_ field: UInt32, _ index: UInt32 = 0) -> String {
+            var bytes = [CChar](repeating: 0, count: Int(PV_SPEECH_TEXT_CAPACITY))
+            let size = pv_speech_text(handle, field, index, &bytes, PV_SPEECH_TEXT_CAPACITY, &bubble)
+            guard size > 0, size < bytes.count, bytes[Int(size)] == 0 else { return "" }
+            return bytes.withUnsafeBytes { String(decoding: $0.prefix(Int(size)), as: UTF8.self) }
+        }
+        let text = read(PV_SPEECH_WELCOME)
+        guard !text.isEmpty, let style = BubbleStyle(code: bubble) else { return nil }
+        welcome = Dialogue(text: text, style: style)
+        choices = ReplyKind.allCases.map { read(PV_SPEECH_CHAT_LABEL, $0.rawValue) }
+        help = read(PV_SPEECH_HELP)
+        compact = read(PV_SPEECH_COMPACT_HELP)
+        pat = read(PV_SPEECH_PAT_LABEL)
+        accept = read(PV_SPEECH_ACCEPT_LABEL)
+        offer = read(PV_SPEECH_OFFER_HINT)
+        let invited = pack.supports(PV_EVT_INVITE_OFFER)
+        performances = (0..<pack.info.menu_count).map { index in
+            invited && index == 0 ? read(PV_SPEECH_INVITE_LABEL) : pack.text(PV_TEXT_MENU_LABEL, index)
+        }
+        guard !choices.contains(""), !performances.contains(""), !help.isEmpty, !compact.isEmpty,
+              !invited || (!offer.isEmpty && !accept.isEmpty),
+              !pack.supports(PV_EVT_TOUCH_PAT) || !pat.isEmpty else { return nil }
+    }
+}

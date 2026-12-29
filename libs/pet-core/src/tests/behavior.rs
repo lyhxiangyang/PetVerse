@@ -1,7 +1,9 @@
 //! Synthetic paired adoptions. The independent decision stream changes
 //! across pairs but is exactly the same within each pair.
-use super::motion::{AREA, pet};
-use crate::{pack::Category, pet::Pet, physics::Bounds, routine::RESTING, store::LifeRecord};
+use super::motion::{AREA, event, pet};
+use crate::{
+    action::Event, pack::Category, pet::Pet, physics::Bounds, routine::RESTING, store::LifeRecord,
+};
 
 fn desktop(seed: u64, stream: u64) -> Pet {
     let p = pet(seed);
@@ -30,30 +32,30 @@ struct Totals {
 
 impl Totals {
     fn observe(&mut self, mut p: Pet) {
-        let mut prev = 0;
+        let mut prev = None;
         let mut left = 1_200_000;
         let mut rested = false;
         let mut recovered = false;
         while left > 0 {
             let f = p.display();
-            let a = f.base.action;
+            let a = Event::from_code(f.event).unwrap();
             let dt = f.base.next_ms.min(left);
             assert!(dt > 0);
             let category = p
                 .pack
                 .activities
                 .iter()
-                .find(|it| it.clip == f.clip as usize)
+                .find(|it| it.event == a)
                 .map(|it| it.category);
-            if prev != a {
-                self.moves += u32::from(matches!(a, 3 | 18));
+            if prev != Some(a) {
+                self.moves += u32::from(matches!(a, Event::Walk | Event::Run));
                 self.shows += u32::from(category.is_some());
                 self.play += u32::from(category == Some(Category::Play));
             }
-            if a == 16 || category == Some(Category::Rest) {
+            if a == Event::Rest || category == Some(Category::Rest) {
                 self.rest_ms += dt;
             }
-            if matches!(a, 16 | 11) {
+            if matches!(a, Event::Rest | Event::IdleRest) {
                 self.sleep_ms += dt;
             }
             if p.record().mind == RESTING {
@@ -61,7 +63,7 @@ impl Totals {
             } else if rested {
                 recovered = true;
             }
-            prev = a;
+            prev = Some(a);
             p.advance(dt);
             left -= dt;
         }
@@ -114,19 +116,19 @@ fn fifty_actual_shows_per_adoption_repeat_on_identical_inputs() {
             let f = p.display();
             let dt = f.base.next_ms;
             assert!(dt > 0 && now < 1_500_000);
-            if previous != f.base.action {
+            if previous != f.event {
                 if let Some(it) = p
                     .pack
                     .activities
                     .iter()
-                    .find(|it| it.clip == f.clip as usize)
+                    .find(|it| it.event.code() == f.event)
                 {
-                    started.push((now, f.base.action, p.record().energy));
+                    started.push((now, f.event, p.record().energy));
                     play += u32::from(it.category == Category::Play);
                 }
-                moves += u32::from(matches!(f.base.action, 3 | 18));
+                moves += u32::from(matches!(event(&p), Event::Walk | Event::Run));
             }
-            previous = f.base.action;
+            previous = f.event;
             now += dt;
             p.advance(dt);
         }
@@ -160,9 +162,10 @@ fn low_energy_alone_can_defer_a_trip_then_recovers_without_input() {
             assert!(dt > 0 && now < 120_000);
             now += dt;
             p.advance(dt);
-            if matches!(p.frame().action, 3 | 18) {
+            let motion = event(&p);
+            if matches!(motion, Event::Walk | Event::Run) {
                 // Reconstruct the energy at launch from its one cost.
-                let cost = if p.frame().action == 3 { 8 } else { 12 };
+                let cost = if motion == Event::Walk { 8 } else { 12 };
                 if before.mind == RESTING {
                     assert!(p.record().energy + cost >= 45);
                 }

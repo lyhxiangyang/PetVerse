@@ -43,7 +43,8 @@ static PvProactiveState pro_event(void *ctx, PvProactiveInput i, int32_t expecte
 }
 
 static void pro_examples(void *ctx) {
-    static const uint32_t ids[] = {3, 7, 13, 19, 26, 33};
+    static const uint32_t ids[] = {3, 10, 1, 24, 6, 33};
+    static const uint32_t art[] = {3, 7, 13, 19, 26, 33};
     char buf[PV_PRO_TEXT_CAPACITY];
     PvProactiveExample ex;
     const PvProactiveState before = pro_state(ctx);
@@ -51,7 +52,9 @@ static void pro_examples(void *ctx) {
     const PvLifeSnapshot life = status_of(ctx);
     for (uint32_t style = 1; style <= 6; ++style) {
         assert(!pv_proactive_preview(ctx, style, 0, &ex));
-        assert(ex.bubble == style && ex.line_id == ids[style - 1]);
+        assert(ex.bubble == style && ex.line_id == ids[style - 1] && ex.kind == PV_PRO_SAY);
+        assert(!pv_proactive_preview(ctx, 0, art[style - 1], &ex));
+        assert(ex.bubble == style && ex.line_id == art[style - 1]);
     }
     uint32_t invitations = 0;
     for (uint32_t id = 1; id <= PV_PRO_MAX_LINES; ++id) {
@@ -88,7 +91,7 @@ static void pro_examples(void *ctx) {
 }
 
 static void pro_delivery(void *ctx, int64_t now) {
-    assert(!pv_proactive_set(ctx, PV_PRO_ON | PV_PRO_IDLE));
+    assert(!pv_proactive_set(ctx, epoch(ctx), PV_PRO_ON | PV_PRO_IDLE));
     assert(pro_state(ctx).next_ms == 180000);
     step_ex(ctx, 180000);
     now += 180000;
@@ -133,7 +136,7 @@ static void pro_delivery(void *ctx, int64_t now) {
     i.op = PV_PRO_EXPIRE;
     s = pro_event(ctx, i, 0);
     assert(!s.token && !s.missed && !s.phase);
-    assert(!pv_proactive_set(ctx, 0));
+    assert(!pv_proactive_set(ctx, epoch(ctx), 0));
     assert(!pro_state(ctx).next_ms);
 }
 
@@ -147,8 +150,8 @@ static void test_proactive(void) {
         {0, 3, 3, 1, 0, 0, 0}, {0, 1, 4, 1, 0, 0, 0}, {0, 2, 3, 8, 0, 0, 0},
         {0, 2, 3, 1, 16, 0, 0}, {0, 2, 3, 1, 0, 6, 0}, {0, 2, 3, 1, 0, 0, 1}
     };
-    assert(pv_proactive_api_version() == PV_PROACTIVE_API_VERSION);
-    assert(pv_proactive_set(NULL, 1) == PV_PACK_INVALID_ARG);
+    assert(pv_proactive_api_version() == PV_PROACTIVE_API_VERSION && PV_PROACTIVE_API_VERSION == 2);
+    assert(pv_proactive_set(NULL, 0, 1) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_state(NULL, &s) == PV_PACK_INVALID_ARG && !s.flags);
     assert(pv_proactive_event(NULL, NULL, &s) == PV_PACK_INVALID_ARG && !s.token);
     assert(pv_proactive_preview(NULL, 1, 0, &ex) == PV_PACK_INVALID_ARG && !ex.kind);
@@ -156,21 +159,20 @@ static void test_proactive(void) {
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
     assert(pv_pack_text(pack, PV_TEXT_VERSION, 0, buf, sizeof buf));
-    const int legacy = !strcmp(buf, "0.7.0") || !strcmp(buf, "0.6.0");
-    void *ctx = pv_open_pack(":memory:", pack);
+    void *ctx = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
     assert(ctx && !pro_state(ctx).flags);
-    assert(pv_proactive_set(ctx, 1) == PV_PACK_REJECTED);
+    assert(pv_proactive_set(ctx, epoch(ctx), 1) == PV_PACK_REJECTED);
     assert(pv_proactive_preview(ctx, 1, 0, &ex) == PV_PACK_REJECTED);
     assert(!pv_life_sync(ctx, start, 0, 0) && !pv_adopt(ctx, ""));
     pv_bounds(ctx, 0, 0, 1000, 720);
-    pv_event(ctx, 13);
-    pv_event(ctx, 9);
+    command(ctx, PV_CMD_RECOVER);
+    command(ctx, PV_CMD_REDUCE);
     assert(pv_proactive_state(ctx, NULL) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_event(ctx, &invalid[0], NULL) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_event(ctx, NULL, &s) == PV_PACK_INVALID_ARG);
-    assert(pv_proactive_set(ctx, 2) == PV_PACK_INVALID_ARG);
-    assert(pv_proactive_set(ctx, 17) == PV_PACK_INVALID_ARG);
+    assert(pv_proactive_set(ctx, epoch(ctx), 2) == PV_PACK_INVALID_ARG);
+    assert(pv_proactive_set(ctx, epoch(ctx), 17) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_preview(ctx, 0, 1, NULL) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_preview(ctx, 0, 0, &ex) == PV_PACK_INVALID_ARG);
     assert(pv_proactive_preview(ctx, 4, 7, &ex) == PV_PACK_INVALID_ARG);
@@ -183,12 +185,26 @@ static void test_proactive(void) {
         pro_event(ctx, invalid[k], PV_PACK_INVALID_ARG);
     s = pro_state(ctx);
     assert(!s.options && !s.saved_options && !s.next_ms && !s.token && !s.missed);
-    if (legacy) {
-        assert(!s.flags && pv_proactive_set(ctx, 1) == PV_PACK_REJECTED);
-    } else {
-        assert(s.flags == PV_PRO_AVAILABLE);
-        pro_examples(ctx);
-        pro_delivery(ctx, start);
+    assert(s.flags == (PV_PRO_AVAILABLE | PV_PRO_HAS_EXAMPLES));
+    pro_examples(ctx);
+    pro_delivery(ctx, start);
+    pv_close(ctx);
+
+    pack = load_manifest("assets/tests/fixtures/grid-b.json", &info);
+    ctx = open_session(":memory:", pack, PV_OPEN_PREVIEW);
+    pv_pack_close(pack);
+    assert(!pv_life_sync(ctx, start, 0, 0) && !pv_adopt(ctx, ""));
+    assert(pv_proactive_set(ctx, epoch(ctx), PV_PRO_ON) == PV_PACK_REJECTED);
+    for (uint32_t k = 1; k <= 6; ++k) {
+        assert(!pv_proactive_preview(ctx, k, 0, &ex));
+        assert(ex.kind == PV_PRO_SAY && ex.bubble == k);
+        assert(pv_proactive_text(ctx, ex.line_id, PV_PRO_TEXT, buf, sizeof buf));
     }
+    assert(pv_proactive_preview(ctx, 0, 7, &ex) == PV_PACK_REJECTED);
+    assert(!pv_proactive_text(ctx, 7, PV_PRO_TEXT, buf, sizeof buf) && !buf[0]);
+    step_ex(ctx, 180000);
+    assert(!pv_life_sync(ctx, start + 180000, 0, 0));
+    s = pro_state(ctx);
+    assert(s.flags == PV_PRO_HAS_EXAMPLES && !s.token && !s.options && !s.saved_options && !s.next_ms);
     pv_close(ctx);
 }

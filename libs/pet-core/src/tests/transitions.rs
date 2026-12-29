@@ -1,8 +1,9 @@
 //! 用可公开复现的事件、时钟和窗口矩形验证实际显示格。
-use super::motion::{AREA, pet, step};
+use super::motion::{AREA, event, pet, step};
 use crate::{
     PvFrame,
     action::Event,
+    pack::Touch,
     pet::Pet,
     physics::body,
     store::Preferences,
@@ -42,12 +43,25 @@ fn placed(size: u32, left: bool, x: f64, window: bool) -> Pet {
 fn until_loaf(p: &mut Pet) -> PvFrame {
     let mut f = p.frame();
     let mut elapsed = 0;
-    while f.action != 16 {
+    while event(p) != Event::Rest {
         elapsed += f.next_ms;
         assert!(f.next_ms > 0 && elapsed <= 60_000);
         f = step(p, f.next_ms);
     }
     f
+}
+
+// Save a verified press on a stable front frame. Later animation changes
+// cannot reclassify it as a different part or a high five.
+fn front_press(p: &Pet, u: f64, v: f64) -> Touch {
+    let f = p.display();
+    let flip = f.base.facing_left != 0;
+    let press = p
+        .pack
+        .touch(f.zone_set, flip, if flip { 1. - u } else { u }, v)
+        .unwrap();
+    assert!(matches!(press, Touch::Direct(Event::Part, _)));
+    press
 }
 
 fn series(p: &mut Pet, action: u32, tiles: &[u32], times: &[u32]) -> PvFrame {
@@ -106,6 +120,7 @@ fn loaf_rises_into_hover_dwell_and_the_real_high_five_without_flashing_back() {
     for size in [96, 104] {
         for left in [true, false] {
             let mut p = placed(size, left, 440., false);
+            let paw = front_press(&p, 0.32, 0.88);
             until_loaf(&mut p);
             assert_eq!(step(&mut p, 750).tile, 106);
             p.hover(true);
@@ -119,11 +134,13 @@ fn loaf_rises_into_hover_dwell_and_the_real_high_five_without_flashing_back() {
                 &[111, 112, 113, 114, 115, 116, 117, 118],
                 &[41, 125, 125, 125, 125, 125, 125, 125],
             );
-            assert_eq!((hold.action, hold.tile, hold.next_ms), (21, 135, 84));
+            assert_eq!((hold.action, hold.tile, hold.next_ms), (20, 135, 84));
+            assert_eq!(event(&p), Event::Offer);
             assert_eq!(step(&mut p, 417).tile, 140);
-            assert!(!p.touch(Event::Paw));
+            assert_eq!(p.commit(paw), None);
             assert_eq!(p.frame().tile, 140);
             assert!(p.pat());
+            assert_eq!(event(&p), Event::Hit);
             assert_eq!(p.frame().tile, 141);
             assert_eq!(step(&mut p, 499).tile, 146);
             assert_eq!(step(&mut p, 1).tile, 95);
@@ -134,11 +151,12 @@ fn loaf_rises_into_hover_dwell_and_the_real_high_five_without_flashing_back() {
 #[test]
 fn quiet_menu_shows_keep_the_first_beat_and_touches_take_effect_immediately() {
     for size in [96, 104] {
-        for (action, first) in [(22, 147), (23, 159)] {
+        for (index, action, first) in [(1, 22, 147), (2, 23, 159)] {
             let mut p = placed(size, false, 440., false);
             until_loaf(&mut p);
             step(&mut p, 750);
-            assert!(p.legacy(action));
+            assert!(p.perform(index));
+            assert_eq!(event(&p), Event::Manual);
             let f = series(&mut p, action, &[209, 208], &[42, 42]);
             assert_eq!((f.tile, f.next_ms), (first, 41));
             for i in 1..12 {
@@ -146,18 +164,21 @@ fn quiet_menu_shows_keep_the_first_beat_and_touches_take_effect_immediately() {
             }
             assert_eq!(step(&mut p, 125).tile, 95);
         }
-        for (action, tile) in [
-            (Event::Paw, 4),
-            (Event::Face, 195),
-            (Event::Wing, 183),
-            (Event::Belly, 171),
+        for (u, v, tile) in [
+            (0.32, 0.88, 4),
+            (0.50, 0.42, 195),
+            (0.24, 0.56, 183),
+            (0.50, 0.66, 171),
         ] {
             let mut p = placed(size, true, 440., false);
+            let press = front_press(&p, u, v);
             until_loaf(&mut p);
             step(&mut p, 70);
-            assert!(p.touch(action));
+            assert_eq!(p.display().zone_set, 0);
+            assert!(p.commit(press).is_some());
+            assert_eq!(event(&p), Event::Part);
             assert_eq!(p.frame().tile, tile);
-            assert!(p.legacy(21));
+            assert!(p.perform(0));
             assert_eq!(p.frame().tile, 135);
         }
     }
@@ -217,10 +238,14 @@ fn pause_chat_reduced_motion_and_loss_of_support_discard_the_transition() {
             assert_eq!(step(&mut p, 100).tile, 213);
             p.windows(&[]);
             let f = step(&mut p, 0);
-            assert_eq!((f.action, f.tile, p.support()), (6, 30, 0));
+            assert_eq!(event(&p), Event::LedgeLost);
+            assert_eq!((f.action, f.tile, p.support()), (32, 190, 0));
             assert!(step(&mut p, 30).y > f.y);
             p.drag(330., 200.);
-            assert_eq!(p.frame().tile, 25);
+            assert_eq!(event(&p), Event::DragCatch);
+            assert_eq!(p.frame().tile, 32);
+            assert_eq!(step(&mut p, 160).tile, 28);
+            assert_eq!(event(&p), Event::Hold);
         }
     }
 }
@@ -435,7 +460,7 @@ fn a_show_ending_front_changes_the_next_pose_without_rescheduling_it() {
         let mut reference = Routine::new(seed, crate::pack::bundled().unwrap());
         let mut performed = Routine::new(seed, crate::pack::bundled().unwrap());
         for r in [&mut reference, &mut performed] {
-            r.set_pose(Event::Loaf, 0, profile.habit);
+            r.set_pose(Event::Rest, 0, profile.habit);
             r.rest(1_500);
         }
         performed.face_front();

@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.8.0' -or $version.ProductVersion -ne '0.8.0' -or
-    $version.FilePrivatePart -ne 10 -or $version.ProductPrivatePart -ne 10) {
+if ($version.FileVersion -ne '0.9.0' -or $version.ProductVersion -ne '0.9.0' -or
+    $version.FilePrivatePart -ne 11 -or $version.ProductPrivatePart -ne 11) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -16,7 +16,7 @@ if (-not $OutputDirectory) {
 }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
-Write-Host "PetVerse self-test evidence: $output"
+Write-Host 'Running the isolated PetVerse self-test.'
 
 # Windows GUI binaries need an explicit wait. A different working directory
 # also proves that the DLL and artwork resolve relative to the executable.
@@ -37,11 +37,11 @@ function Invoke-HiddenPetTest {
             $reason = if (Test-Path -LiteralPath "$Evidence/failure.txt") {
                 Get-Content -LiteralPath "$Evidence/failure.txt" -Raw
             } else { 'The executable did not report a reason.' }
-            throw "Unexpected exit code $($process.ExitCode) in $Evidence. $reason"
+            throw "Unexpected exit code $($process.ExitCode). $reason"
         }
         if ($Expected -eq 1 -and ((Test-Path -LiteralPath "$Evidence/report.json") -or
             -not (Test-Path -LiteralPath "$Evidence/failure.txt" -PathType Leaf))) {
-            throw "Invalid pack did not fail cleanly in $Evidence"
+            throw "Invalid pack did not fail cleanly."
         }
     } finally {
         $process.Dispose()
@@ -60,8 +60,8 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'front', 'loaf', 'hover', 'run', 'pounce', 'swat',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
-if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
-    $report.actions -ne 25 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
+if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
+    $report.actions -ne 32 -or $report.tiles -ne 207 -or $report.physical_tiles -ne 209 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
     $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
     $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or
@@ -73,7 +73,19 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 1 -or
     ($report.flightSamples * 3) -ge $report.flightTicks -or
     $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
-    -not $report.upgraded -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+    $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$partners = $report.companions
+if ($partners.schema -isnot [long] -or $partners.schema -ne 4 -or
+    $partners.store_version -isnot [long] -or $partners.store_version -ne 3) {
+    throw 'Unexpected companion schema or storage version.'
+}
+foreach ($field in 'distinct_instances', 'same_pack', 'reopened_active', 'state_isolated',
+                   'stale_input_rejected', 'preview_isolated', 'menu_switch', 'framework_speech') {
+    if ($partners.$field -isnot [bool] -or -not $partners.$field) { throw "Missing companion check $field." }
+}
+if (@(Get-ChildItem -LiteralPath $output -Filter '*.png' -File).Count -ne $previews.Count) {
+    throw 'Unexpected root preview count.'
+}
 $life = $report.life
 if ($life.api -ne 1 -or $life.bytes -ne 48 -or ($life.days -join ',') -ne '1,90,91,365,366,366' -or
     ($life.phases -join ',') -ne '1,1,2,2,3,3' -or $life.reunion_count -ne 1 -or
@@ -137,8 +149,24 @@ foreach ($style in 'cloud', 'ears', 'night', 'note', 'burst', 'mist') {
 }
 Assert-PanelImage 'proactive/accept' 320 136
 Assert-PanelImage 'proactive/preview' 320 206
-$bundled = Get-Content -LiteralPath "$root/dist/win/starmoon/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
-$lines = $bundled.proactive.lines
+Assert-PanelImage 'companions/identity' 860 920
+Assert-PanelImage 'companions/new' 832 1046
+foreach ($backdrop in 'dark', 'light') {
+    Assert-PanelImage "companions/$backdrop/identity" 924 984
+    Assert-PanelImage "companions/$backdrop/new" 896 1110
+}
+$effects = foreach ($effect in 'heart', 'spark') {
+    $path = Join-Path $output "companions/effects/$effect.png"
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -lt 128 -or [BitConverter]::ToString($bytes, 0, 8) -ne '89-50-4E-47-0D-0A-1A-0A' -or
+        [BitConverter]::ToString($bytes, 16, 10) -ne '00-00-00-60-00-00-00-30-08-06') {
+        throw 'Missing 96 by 48 RGBA contact effect.'
+    }
+    (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+}
+if ($effects[0] -eq $effects[1]) { throw 'The two click effects are identical.' }
+$words = Get-Content -LiteralPath "$root/libs/pet-core/src/speech/zh-CN.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$lines = $words.proactive.lines
 $invitations = @($lines | Where-Object { $_.PSObject.Properties['invite'] })
 if ($lines.Count -ne $speech.lines -or $invitations.Count -ne $speech.invitations -or
     @(Get-ChildItem -LiteralPath "$output/proactive/lines" -Filter '*.png' -File).Count -ne
@@ -209,6 +237,7 @@ try {
     $blink = '4,4,1,1,1,1,5,5,5,5,5,5,0,0,0'
     $flash = '6,6,6,6,1,1,1,1,8,8,6,6,6,6,0'
     $tap = '3,3,3,3,3,2,2,2,2,3,3,3,3,0,0'
+    $seenIds = @{}
     foreach ($stage in 'a', 'b') {
         $expanded = $stage -eq 'b'
         $dir = Join-Path $grids $stage
@@ -224,9 +253,17 @@ try {
         $zoneTiles = if ($expanded) { $flash } else { $tap }
         $still = if ($expanded) { 8 } else { 5 }
         $reduced = (@($still) * 14 + @(0)) -join ','
-        if (-not $result.passed -or $result.id -cne 'test.grid' -or $result.default_name -cne '校验' -or
+        $grid = Get-Content -LiteralPath "$dir/manifest.json" -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($grid.schema -ne 4 -or $grid.packId -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -or
+            $seenIds.ContainsKey($grid.packId)) { throw 'Invalid or duplicate grid identity.' }
+        $seenIds[$grid.packId] = $true
+        if (-not $result.passed -or $result.id -cne $grid.packId -or $result.default_name -cne '校验' -or
             $result.welcome_bubble -ne 1 -or $result.greet_bubble -ne 1 -or
-            $result.proactive_available -ne $false -or $result.speech_queries -ne 0 -or
+            $result.welcome_text -cne $words.welcome -or $result.greet_reply -cne $words.replies.greet[0].text -or
+            $result.examples_drawn -isnot [long] -or $result.examples_drawn -ne 6 -or
+            $result.proactive_options -isnot [long] -or $result.proactive_options -ne 0 -or
+            $result.proactive_wake -isnot [long] -or $result.proactive_wake -ne 0 -or
+            $result.proactive_available -isnot [bool] -or $result.proactive_available -or $result.speech_queries -ne 0 -or
             $result.hold_tile -ne $hold -or $result.cell -ne 128 -or $result.columns -ne 3 -or $result.rows -ne $rows -or $result.baseline -ne 112 -or
             ($result.menu -join ',') -cne $labels -or ($result.samples_ms -join ',') -cne $times -or
             $result.menu_clip -cne $clip -or $result.face_clip -cne $clip -or $result.zone_clip -cne $zone -or
@@ -254,21 +291,32 @@ try {
     }
     $manifest = Join-Path $fixture 'manifest.json'
     $data = Get-Content -LiteralPath $manifest -Raw -Encoding utf8 | ConvertFrom-Json
-    $data.manual[0].label = '闪 & 烁'
+    $data.manual[0].name = '闪A2'
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch '标题 & 路径'
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
-    $escaped = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
-    if ($escaped.menu[0] -cne $data.manual[0].label) { throw 'Menu accelerator escaped incorrectly.' }
-    Add-Member -InputObject $data -MemberType NoteProperty -Name welcomeBubble -Value 'night' -Force
-    Add-Member -InputObject ($data.replies.greet[0]) -MemberType NoteProperty -Name bubble -Value 'mist' -Force
-    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
-    $target = Join-Path $scratch '仅改样式'
-    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
-    $restyled = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
-    if ($escaped.welcome_bubble -ne 1 -or $escaped.greet_bubble -ne 1 -or
-        $restyled.welcome_bubble -ne 3 -or $restyled.greet_bubble -ne 6) {
-        throw 'Changing only the dialogue styles did not reach the native panels.'
+    $renamed = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($renamed.menu[0] -cne $data.manual[0].name -or $renamed.welcome_bubble -ne 1 -or
+        $renamed.greet_bubble -ne 1 -or $renamed.welcome_text -cne $words.welcome -or
+        $renamed.greet_reply -cne $words.replies.greet[0].text) {
+        throw 'Performance identifier or framework speech changed unexpectedly.'
+    }
+    # A free-form label and every old speech field must fail independently.
+    foreach ($field in 'label', 'name', 'welcome', 'welcomeBubble', 'replies', 'proactive', 'help',
+                        'offerHint', 'acceptLabel', 'patLabel', 'choices', 'id') {
+        $bad = $data | ConvertTo-Json -Depth 100 | ConvertFrom-Json
+        $owner = if ($field -in 'label', 'name') { $bad.manual[0] } else { $bad }
+        $value = switch ($field) {
+            'welcomeBubble' { 'night' }
+            'replies' { $words.replies }
+            'proactive' { $words.proactive }
+            'choices' { $words.choices }
+            default { '闪 & 烁' }
+        }
+        Add-Member -InputObject $owner -MemberType NoteProperty -Name $field -Value $value -Force
+        [IO.File]::WriteAllText($manifest, ($bad | ConvertTo-Json -Depth 100))
+        $target = Join-Path $scratch "forbidden-$field"
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
     }
     $data.manual = @()
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
@@ -279,6 +327,22 @@ try {
         throw 'Empty menu blocked an independent face tap.'
     }
 
+    $minimal = $data | ConvertTo-Json -Depth 100 | ConvertFrom-Json
+    $minimal.actions = @([pscustomobject]@{ id = 'sit'; frames = @(0); fps = 1; loop = $true })
+    $minimal.events = [pscustomobject]@{ 'pose.base' = 'sit' }
+    $minimal.PSObject.Properties.Remove('zones')
+    $minimal.PSObject.Properties.Remove('manual')
+    [IO.File]::WriteAllText($manifest, ($minimal | ConvertTo-Json -Depth 100))
+    $target = Join-Path $scratch 'only-pose'
+    Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target
+    $still = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+    if ($still.menu.Count -or $still.menu_clip -or $still.menu_tiles.Count -or $still.reduced_tiles.Count -or
+        $still.hold_tile -ne 0 -or $still.examples_drawn -ne 6 -or $still.proactive_options -or
+        $still.speech_queries -or $still.proactive_wake -or $still.welcome_text -cne $words.welcome -or
+        $still.greet_reply -cne $words.replies.greet[0].text) {
+        throw 'Minimal pack gained a capability or lost framework interaction.'
+    }
+    [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $junction = Join-Path $scratch 'junction'
     New-Item -ItemType Junction -Path $junction -Target $fixture | Out-Null
     try {
@@ -300,7 +364,7 @@ try {
     [IO.File]::WriteAllText($manifest, ($data | ConvertTo-Json -Depth 100))
     $target = Join-Path $scratch 'corrupt'
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
-    [IO.File]::WriteAllText($manifest, '{"schema":3,"schema":3}')
+    [IO.File]::WriteAllText($manifest, '{"schema":4,"schema":4}')
     $target = Join-Path $scratch 'bad-json'
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture, $target) -Evidence $target -Expected 1
     Invoke-HiddenPetTest -Arguments @('--self-test-pack', $fixture) -Evidence $scratch -Expected 2
@@ -310,4 +374,8 @@ try {
 }
 if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed during negative tests.' }
 Write-Host "Verified unchanged SHA-256 for PetVerse.exe and pet_core.dll  $before"
+# Run every independent check even if a compatibility layer has no system SQLite.
+if ($report.native_store -isnot [bool] -or -not $report.native_store) {
+    throw 'native_store requires the full Windows SQLite v3 read, write, lock and recovery checks.'
+}
 Write-Host 'PASS  Windows hidden windows, persistence, gestures and dynamic pack replay.'

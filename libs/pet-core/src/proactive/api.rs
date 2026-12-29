@@ -1,6 +1,6 @@
 //! Fixed-size C boundary. Both metadata paths are independent of scheduling.
 use super::*;
-use crate::{Handle, output, with_session};
+use crate::{Handle, output, with_epoch, with_session};
 use std::ffi::c_char;
 
 #[repr(C)]
@@ -79,8 +79,8 @@ unsafe fn fill<T: Default>(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn pv_proactive_api_version() -> u32 {
-    1
+pub(crate) extern "C" fn pv_proactive_api_version() -> u32 {
+    2
 }
 
 #[unsafe(no_mangle)]
@@ -89,13 +89,11 @@ pub(crate) unsafe extern "C" fn pv_proactive_state(ctx: Handle, out: *mut PvProa
 }
 
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn pv_proactive_set(ctx: Handle, options: u32) -> i32 {
-    if ctx.is_null() || options > 15 || (options != 0 && options & ON == 0) {
+pub(crate) extern "C" fn pv_proactive_set(ctx: Handle, epoch: u64, options: u32) -> i32 {
+    if options > 15 || (options != 0 && options & ON == 0) {
         return INVALID;
     }
-    with_session(ctx, INTERNAL, |s| {
-        s.proactive_set(options).err().unwrap_or(0)
-    })
+    with_epoch(ctx, epoch, |s| s.proactive_set(options).err().unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
@@ -128,11 +126,10 @@ pub(crate) unsafe extern "C" fn pv_proactive_preview(
             if s.pet.is_none() {
                 return Err(REJECTED);
             }
-            let line = s
-                .pack
-                .proactive
+            let line = speech::lines()
                 .iter()
                 .find(|l| l.id == line_id || (l.example && l.bubble as u32 == bubble))
+                .filter(|l| l.supported(&s.pack))
                 .ok_or(REJECTED)?;
             Ok(PvProactiveExample {
                 line_id: line.id,
@@ -156,7 +153,11 @@ pub(crate) unsafe extern "C" fn pv_proactive_text(
     }
     unsafe { buf.write(0) };
     with_session(ctx, 0, |s| {
-        let Some(line) = s.pack.proactive.iter().find(|l| l.id == line_id) else {
+        let Some(line) = speech::lines()
+            .iter()
+            .find(|l| l.id == line_id)
+            .filter(|l| s.pet.is_some() && l.supported(&s.pack))
+        else {
             return 0;
         };
         let text = match (field, &line.invite) {

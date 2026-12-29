@@ -1,6 +1,6 @@
 {
-  "schema": 3,
-  "id": "test.grid",
+  "schema": 4,
+  "packId": "a2fdb8b8-7067-4e48-ae20-656887568b95",
   "version": "1.1.0",
   "displayName": "校验",
   "defaultName": "校验",
@@ -17,125 +17,77 @@
   "actions": [
     {
       "id": "sit",
-      "frames": [
-        0,
-        2
-      ],
+      "frames": [0, 2],
       "fps": 4,
       "loop": true,
       "zones": "front"
     },
     {
       "id": "blink",
-      "frames": [
-        4,
-        1,
-        5,
-        0
-      ],
-      "ms": [
-        60,
-        120,
-        140,
-        80
-      ],
+      "frames": [4, 1, 5, 0],
+      "ms": [60, 120, 140, 80],
       "reduced": 5
     },
     {
       "id": "tap",
-      "frames": [
-        3,
-        2,
-        3,
-        0
-      ],
+      "frames": [3, 2, 3, 0],
       "fps": 8,
       "reduced": 3
     },
     {
       "id": "flash",
-      "frames": [
-        6,
-        1,
-        8,
-        6
-      ],
-      "ms": [
-        70,
-        130,
-        90,
-        110
-      ],
+      "frames": [6, 1, 8, 6],
+      "ms": [70, 130, 90, 110],
       "reduced": 8
     },
     {
       "id": "hold",
-      "frames": [
-        7
-      ],
+      "frames": [7],
       "fps": 4,
       "loop": true
+    },
+    {
+      "id": "glide",
+      "frames": [4, 1, 5, 0],
+      "ms": [60, 120, 140, 80],
+      "loop": true,
+      "reduced": 5
     }
   ],
   "events": {
-    "pose.sit": "sit",
+    "pose.base": "sit",
     "touch.pat": "tap",
-    "touch.face": "flash",
+    "touch.part.face": "flash",
     "hover.greet": "tap",
-    "air.glide": "blink",
-    "custom.flash": "flash",
-    "drag.hold": "hold"
+    "air.glide": "glide",
+    "idle.look": "tap",
+    "chat.greet": "flash",
+    "drag.hold": "hold",
+    "idle.play": "flash"
   },
   "zones": {
     "front": [
       {
-        "event": "touch.face",
-        "rect": [
-          0.22,
-          0.28,
-          0.62,
-          0.54
-        ]
+        "part": "face",
+        "rect": [0.22, 0.28, 0.62, 0.54]
       },
       {
-        "event": "custom.flash",
-        "rect": [
-          0.24,
-          0.64,
-          0.4,
-          0.8
-        ]
+        "part": "extra",
+        "rect": [0.24, 0.64, 0.4, 0.8]
       }
     ]
   },
   "manual": [
     {
-      "label": "闪烁",
+      "name": "闪烁",
       "clip": "blink"
     },
     {
-      "label": "变色",
-      "event": "custom.flash"
+      "name": "变色",
+      "clip": "flash"
     }
   ],
-  "autonomy": [
-    {
-      "clip": "tap",
-      "base": 12,
-      "energyDelta": -3
-    },
-    {
-      "event": "custom.flash",
-      "base": 10
-    }
-  ],
-  "welcome": "测试",
-  "replies": {
-    "greet": [
-      {
-        "text": "{name}扩展",
-        "event": "custom.flash"
-      }
-    ]
+  "defaults": {
+    "touch.part.extra": "flash"
   }
 }

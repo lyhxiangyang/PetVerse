@@ -8,12 +8,12 @@
 
 namespace pv {
 // Expectations specific to the shipped character. No production code knows
-// these ranges. The duplicate boundary is the retired v1 slot.
+// these ranges. The final six actions reuse earlier cells.
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
-                            103, 111, 119, 127, 135, 135, 147, 159, 171, 183, 195, 207};
-constexpr unsigned actionCount = 25, actionTiles = 207, transitionTiles = 8;
+                            103, 111, 119, 127, 135, 141, 147, 159, 171, 183, 195, 207};
+constexpr unsigned actionCount = 32, actionTiles = 207, transitionTiles = 8;
 constexpr unsigned physicalTiles = 209, tileCount = actionTiles + transitionTiles;
-inline unsigned actionIndex(unsigned tag) { return tag > 20 ? tag - 2 : tag - 1; }
+inline unsigned actionIndex(unsigned tag) { return tag - 1; }
 inline bool transition(unsigned tile) { return tile >= actionTiles && tile < tileCount; }
 inline unsigned expectedPhysical(unsigned logical) {
     unsigned index = logical;
@@ -33,10 +33,27 @@ inline void check(bool ok, const char* why) {
 }
 
 inline void checkFrame(const Frame& f) {
-    check(f.action && f.action <= 26 && f.action != 20 && f.facing_left <= 1 &&
-          f.physical == expectedPhysical(f.tile) && f.has(PV_FLAG_TRANSITION) == transition(f.tile) &&
-          (transition(f.tile) ? !f.reduced && f.next_ms && !f.zoneSet :
-             f.tile >= starts[f.action - 1] && f.tile < starts[f.action]), "action/tile mismatch");
+    check(f.action && f.action <= actionCount && f.action == f.clip + 1 && f.facing_left <= 1 &&
+          f.stamp && !f.reserved && f.tile < tileCount &&
+          f.physical == expectedPhysical(f.tile) && f.has(PV_FLAG_TRANSITION) == transition(f.tile),
+          "action/tile mismatch");
+    if (transition(f.tile)) {
+        check(!f.reduced && f.next_ms && !f.zoneSet, "transition metadata");
+        return;
+    }
+    if (f.action <= 26) {
+        check((f.action == 21 && f.reduced && f.tile == 140) ||
+              (f.tile >= starts[f.action - 1] && f.tile < starts[f.action]), "action/tile range");
+        return;
+    }
+    constexpr unsigned events[]{PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
+                                PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST};
+    constexpr unsigned frames[][4]{{32, 30, 28, 28}, {186, 187, 188, 187}, {34, 36, 39, 33},
+                                   {43, 44, 45, 46}, {44, 45, 45, 46}, {190, 192, 34, 190}};
+    const auto& cells = frames[f.action - 27];
+    check(f.event == events[f.action - 27] && !f.zoneSet &&
+          std::find(std::begin(cells), std::end(cells), f.tile) != std::end(cells),
+          "reaction frame or semantics");
 }
 
 // 事件已切换行为，首张可见的动作原画可能在过渡之后才到达。
@@ -89,7 +106,7 @@ struct Show {
 };
 
 constexpr Show shows[]{
-    {0, 21, L"击掌", L"highfive.png", 140},
+    {0, 20, L"击掌", L"highfive.png", 140},
     {1, 22, L"洗脸", L"wash.png", 153},
     {2, 23, L"伸懒腰", L"yawn.png", 165},
     {3, 24, L"打滚", L"roll.png", 177},
@@ -98,7 +115,7 @@ constexpr Show shows[]{
 };
 
 // Follow actual native deadlines. The high-five invitation needs a real
-// gesture (event 1) before the second half of the sheet can become visible.
+// committed gesture before the second half of the sheet can become visible.
 template<class Driver>
 unsigned performances(Driver& driver) {
     driver.command(Command::Sit);
@@ -111,7 +128,7 @@ unsigned performances(Driver& driver) {
         const bool highFive = show.index == 0;
         for (unsigned offset = 0; offset < 12; ++offset) {
             const auto f = driver.frame();
-            check(f.action == code && f.tile == 135 + seen && f.x == home.x && f.y == home.y,
+            check(f.action == (highFive && offset >= 6 ? 21u : code) && f.tile == 135 + seen && f.x == home.x && f.y == home.y,
                   "performance skipped a tile or moved the pet");
             check(f.next_ms && driver.delay() == f.next_ms, "performance clock");
             if (offset == (highFive ? 7U : 6U)) driver.showImage(show);
@@ -124,7 +141,7 @@ unsigned performances(Driver& driver) {
             }
             ++seen;
         }
-        check(driver.frame().action != code && driver.frame().x == home.x && driver.frame().y == home.y,
+        check(driver.frame().action != code && (!highFive || driver.frame().action != 21) && driver.frame().x == home.x && driver.frame().y == home.y,
               "performance looped or shifted its landing");
     }
 
@@ -137,7 +154,7 @@ unsigned performances(Driver& driver) {
     driver.tick(416);
     check(driver.frame().tile == 135, "unanswered high-five skipped the return");
     driver.tick(1);
-    check(driver.frame().action != 21 && driver.frame().mood == mood, "high-five timeout penalty");
+    check(driver.frame().action != 20 && driver.frame().action != 21 && driver.frame().mood == mood, "high-five timeout penalty");
 
     driver.command(Command::Pause);
     for (const bool reduced : {false, true}) {
@@ -180,7 +197,7 @@ template<class Driver>
 Arc arc(Driver& driver) {
     const auto start = driver.frame();
     const double body = start.size * 5 / 6;
-    check(start.action == 6 && start.x == -600 && start.y == -start.size, "release position or DPI");
+    check(start.action == 29 && start.event == PV_EVT_THROW_UP && start.x == -600 && start.y == -start.size, "release position or DPI");
     Arc result;
     while (driver.frame().has(PV_FLAG_AIRBORNE) && result.duration < 3000) {
         const auto before = driver.frame();
@@ -220,7 +237,7 @@ Trajectories flights(Driver& driver, WindowSnapshot& list) {
             driver.command(Command::Find);
             driver.command(Command::Sit);
             driver.toss(x, y, flick.pixels * sign, flick.pixels * vertical, flick.ms);
-            check(driver.frame().action == 6, "no launch after flick");
+            check(driver.frame().action == (vertical < 0 ? 29u : 6u), "no launch after flick");
         };
         const auto contact = [&] {
             bool glided = false;

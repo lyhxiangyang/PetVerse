@@ -219,7 +219,7 @@ extension SelfTest {
             let prior = try loaf()
             try selectPerformance(app, index: index)
             let clips = try play(title, after: prior) { engine.frame.idle }
-            let poses = try checkRise(clips, action: UInt32(21 + index), first: first)
+            let poses = try checkRise(clips, action: UInt32(index == 0 ? 20 : 21 + index), first: first)
             let range = first..<(first + 12)
             try expect(poses.map(\.tile) == Array(range) + [95] && ms - prior.ms == 1500 &&
                        clips.allSatisfy { $0.frame.rect == prior.frame.rect && $0.left == left },
@@ -307,7 +307,7 @@ extension SelfTest {
             try expect(app.pet.tile == 212, "安静模式前没有开始转身")
             app.trigger(mode)
             try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 207 &&
-                       pv_pointer_delay(engine.handle) == 0, "安静模式下过渡未停表")
+                       !engine.frame.has(PV_FLAG_HOVER_PENDING), "安静模式下过渡未停表")
             app.trigger(.sit)
             try expect(app.pet.tile == 95 && app.nextWake == nil, "安静模式下坐姿唤醒了计时器")
             app.trigger(mode == .pause ? .resume : (mode == .openChat ? .closeChat : .normalMotion))

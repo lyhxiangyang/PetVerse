@@ -1,0 +1,132 @@
+{
+  "welcome": "你来啦！这朵云，咱俩坐正好。",
+  "welcomeBubble": "cloud",
+  "choices": [
+    "打招呼",
+    "撒个娇",
+    "讲笑话"
+  ],
+  "replies": {
+    "greet": [
+      {
+        "text": "嗨，给你留了个靠窗的位置！",
+        "bubble": "cloud"
+      },
+      {
+        "text": "好巧，刚想和你说说话。",
+        "bubble": "mist"
+      },
+      {
+        "text": "收到一声你好，回赠两个！你好，你好！",
+        "bubble": "burst"
+      },
+      {
+        "text": "今天的第一颗星，咱们一起找吧。",
+        "bubble": "night"
+      }
+    ],
+    "affection": [
+      {
+        "text": "能挨着你待一小会儿吗？",
+        "bubble": "ears"
+      },
+      {
+        "text": "再陪我一会儿，就一首歌那么久。",
+        "bubble": "mist"
+      },
+      {
+        "text": "嘘，我把最软的那朵云留给你了。",
+        "bubble": "note"
+      },
+      {
+        "text": "今天想多分一点点喜欢。",
+        "bubble": "ears"
+      }
+    ],
+    "joke": [
+      {
+        "text": "月亮是块饼，我咬了一口就成了月牙。",
+        "bubble": "burst"
+      },
+      {
+        "text": "我给影子放了一天假。它非要跟我去玩。",
+        "bubble": "note"
+      },
+      {
+        "text": "我问风要去哪里。它说，随便逛逛。",
+        "bubble": "burst"
+      },
+      {
+        "text": "数羊数到一半，羊说，该你跳了。",
+        "bubble": "night"
+      }
+    ]
+  },
+  "patLabel": "摸一摸",
+  "acceptLabel": "回应击掌",
+  "offerHint": "等你来击掌",
+  "inviteLabel": "击掌",
+  "help": {
+    "common": "双击聊聊天，看看相伴天数、性格和近况。",
+    "pat": "单击可以摸一摸。",
+    "part": "点不同位置，试试有什么反应。",
+    "offer": "看到击掌邀请时，单击或选「回应击掌」。",
+    "drag": "按住拖动，松开放下。窗沿也能接住我。",
+    "glide": "斜向上甩出可以滑翔。",
+    "hang": "在顶边轻放可以挂住。",
+    "peek": "在侧边轻放可以探头。",
+    "climb": "撞到侧边可以抓住边缘往下爬。",
+    "manual": "右键选「表演」点播动作。",
+    "settings": "右键打开「设置」里的「主动交流」，可先看看示例。默认关闭。开启后，我偶尔会在互动后接话。另行允许参考本机空闲时长，短暂停顿时我也可能开口。只在本机判断距上次输入的时长，不记录、不上传。系统专注可能不同步，需要安静可选「保持静音」。",
+    "preview": "预览时可以看看示例，我不会主动说话。"
+  },
+  "compact": {
+    "common": "双击聊天，按住拖动。",
+    "pat": "单击摸一摸。",
+    "part": "试试点不同位置。",
+    "offer": "收到邀请时单击回应击掌。",
+    "manual": "右键点播表演。",
+    "settings": "「设置」里的「主动交流」默认关闭，可先看看示例。",
+    "preview": "预览时不主动说话。"
+  },
+  "proactive": {
+    "lines": [
+      {"id": "B01", "topic": "daily", "bubble": "night", "when": "evening", "minDay": 1, "example": true, "text": "我就在这儿，陪你晒一会儿月亮。"},
+      {"id": "B02", "topic": "daily", "bubble": "cloud", "when": "morning", "minDay": 1, "text": "早呀！天刚亮，云还没叠被子呢。"},
+      {"id": "B03", "topic": "daily", "bubble": "cloud", "when": "settled", "minDay": 1, "example": true, "text": "今天的风，把云吹成了逗号。"},
+      {"id": "B04", "topic": "daily", "bubble": "cloud", "when": "settled", "pose": "base", "minDay": 1, "text": "这儿刚好，能看一整天的云。"},
+      {"id": "B05", "topic": "daily", "bubble": "cloud", "when": "settled", "pose": "rest", "minDay": 1, "text": "这一小块地方，刚好放得下我。"},
+      {"id": "B06", "topic": "daily", "bubble": "burst", "when": "settled", "minDay": 1, "example": true, "text": "咦，口袋里多了一颗星期天！"},
+      {"id": "B07", "topic": "affection", "bubble": "ears", "when": "settled", "pose": "base", "minDay": 1, "text": "可以摸一摸我吗？", "invite": {"accept": "摸一摸", "later": "待会儿", "reply": "嗯，今天又多了一点甜。", "event": "answer.cozy"}},
+      {"id": "B08", "topic": "affection", "bubble": "ears", "when": "settled", "pose": "base", "minDay": 1, "text": "猜猜我在忙什么？", "invite": {"accept": "我看看", "later": "等会儿", "reply": "把刚睡醒的梦理一理。", "event": "answer.tidy"}},
+      {"id": "B09", "topic": "affection", "bubble": "ears", "when": "settled", "mind": "play", "minDay": 1, "text": "要一小阵凉风吗？", "invite": {"accept": "好呀", "later": "下次吧", "reply": "送到啦，还带着薄荷味！", "event": "answer.breeze"}},
+      {"id": "B10", "topic": "affection", "bubble": "ears", "when": "settled", "minDay": 1, "example": true, "text": "喜欢和你挤在同一朵云上。"},
+      {"id": "B11", "topic": "affection", "bubble": "ears", "when": "settled", "pose": "base", "minDay": 1, "text": "让我靠一会儿，好不好？", "invite": {"accept": "靠过来", "later": "先不了", "reply": "刚好够我充满电。", "event": "answer.cozy"}},
+      {"id": "B12", "topic": "affection", "bubble": "ears", "when": "settled", "pose": "rest", "mind": "calm", "minDay": 1, "text": "今天的安静，分你一半。"},
+      {"id": "B13", "topic": "night", "bubble": "night", "when": "night", "minDay": 1, "text": "月亮我替你挂好了。晚安，做个好梦。"},
+      {"id": "B14", "topic": "night", "bubble": "night", "when": "night", "minDay": 1, "text": "最后一颗星星，留给今晚的梦。"},
+      {"id": "B15", "topic": "night", "bubble": "night", "when": "night", "pose": "rest", "minDay": 1, "text": "月牙摇呀摇，今晚的梦坐稳啦。"},
+      {"id": "B16", "topic": "night", "bubble": "night", "when": "night", "minDay": 1, "text": "晚安。梦里那盏小灯，我留着。"},
+      {"id": "B17", "topic": "night", "bubble": "night", "when": "night", "minDay": 1, "text": "梦里有条小船，给你留了个位置。"},
+      {"id": "B18", "topic": "night", "bubble": "night", "when": "night", "pose": "rest", "minDay": 1, "text": "云朵盖好了，晚安，明天见。"},
+      {"id": "B19", "topic": "secret", "bubble": "note", "when": "settled", "minDay": 1, "text": "我知道星星的一个小秘密。", "invite": {"accept": "告诉我", "later": "先保密", "reply": "那颗星星呀，五个角都怕痒。", "event": "answer.spark"}},
+      {"id": "B20", "topic": "secret", "bubble": "note", "when": "settled", "minDay": 1, "text": "猜猜谁总在偷偷跟着我？", "invite": {"accept": "谁呀", "later": "先保密", "reply": "影子呀！回头就装没事。", "event": "answer.look"}},
+      {"id": "B21", "topic": "secret", "bubble": "note", "when": "settled", "minDay": 1, "text": "我给自己的影子取了个名字。", "invite": {"accept": "叫什么", "later": "先保密", "reply": "小跟班。它还没答应。", "event": "answer.tap"}},
+      {"id": "B22", "topic": "secret", "bubble": "note", "when": "settled", "pose": "base", "minDay": 1, "text": "有颗星星来找你了。", "invite": {"accept": "在哪儿", "later": "下次吧", "reply": "在云后面，等你许愿呢。", "event": "answer.gaze"}},
+      {"id": "B23", "topic": "secret", "bubble": "note", "when": "settled", "mind": "calm", "minDay": 1, "text": "我练会了一件很难的事。", "invite": {"accept": "说说看", "later": "下次吧", "reply": "什么都不做，还做得很认真。", "event": "answer.rest"}},
+      {"id": "B24", "topic": "secret", "bubble": "note", "when": "settled", "minDay": 1, "example": true, "text": "刚刚有个梦打了个滚，又睡回去了。"},
+      {"id": "B25", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 91, "text": "攒了一小撮星光，想看吗？", "invite": {"accept": "想看", "later": "下次吧", "reply": "阿嚏！下起了星星雨。", "event": "answer.surprise"}},
+      {"id": "B26", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 1, "text": "听听看，星星会响吗？", "invite": {"accept": "拨一拨", "later": "待会儿", "reply": "叮！原来是一串小风铃。", "event": "answer.spark"}},
+      {"id": "B27", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 366, "text": "猜猜这阵风能吹多远？", "invite": {"accept": "试试看", "later": "下次吧", "reply": "吹到了昨天，昨天说好凉快！", "event": "answer.breeze"}},
+      {"id": "B28", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 1, "text": "我和小星星，谁跳得高？", "invite": {"accept": "跳一下", "later": "下次吧", "reply": "它赖皮，一直没落地！", "event": "answer.hop"}},
+      {"id": "B29", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 91, "text": "我和汤圆比赛打滚，猜谁赢？", "invite": {"accept": "开赛", "later": "等一等", "reply": "汤圆赢了。它没刹住。", "event": "answer.roll"}},
+      {"id": "B30", "topic": "surprise", "bubble": "burst", "when": "settled", "minDay": 366, "text": "笑的时候，有什么会掉下来？", "invite": {"accept": "什么呀", "later": "下次吧", "reply": "烦恼呀，刚刚扫掉一大把！", "event": "answer.tidy"}},
+      {"id": "B31", "topic": "quiet", "bubble": "mist", "when": "settled", "pose": "rest", "minDay": 1, "text": "我把脚步声也哄睡了。"},
+      {"id": "B32", "topic": "quiet", "bubble": "mist", "when": "settled", "pose": "base", "minDay": 1, "text": "把这段安静夹进书里，当书签。"},
+      {"id": "B33", "topic": "quiet", "bubble": "mist", "when": "settled", "minDay": 1, "example": true, "text": "我只占半朵云，另半朵给你。"},
+      {"id": "B34", "topic": "quiet", "bubble": "mist", "when": "evening", "pose": "base", "minDay": 1, "text": "今晚的星星也想静静待一会儿。"},
+      {"id": "B35", "topic": "break", "bubble": "mist", "when": "break", "minDay": 1, "text": "我想伸个懒腰。要一起吗？", "invite": {"accept": "一起", "later": "待会儿", "reply": "哈——连影子都舒展开了。", "event": "answer.stretch"}},
+      {"id": "B36", "topic": "break", "bubble": "mist", "when": "break", "minDay": 1, "text": "歇一小会儿，看看远处的风景吧。"}
+    ]
+  }
+}

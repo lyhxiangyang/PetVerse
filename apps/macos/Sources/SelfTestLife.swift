@@ -56,6 +56,8 @@ extension SelfTest {
         try testReunionMenu(in: temp)
         try testInterruptions(in: temp, report: &report)
         try testLifeStorage(in: temp, report: &report)
+        // Reached only after v3 ownership, native locks, rollback and corrupt-file rejection.
+        facts["native_store"] = (report["user_version"] as? Int32) == 3 && report["wake_write_retried"] as? Bool == true
         try testStatus(in: temp, report: &report)
         facts["life"] = report
     }
@@ -284,7 +286,7 @@ extension SelfTest {
     private func testReunionMenu(in temp: URL) throws {
         for (standing, delay) in [(true, 749), (false, 749), (true, 850), (false, 850)] {
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: 4)
+            let file = try seededFile(in: temp, seed: 4)
             let app = try lifeHost(clock, storage: .file(file))
             defer { app.stop() }
             let engine = app.engine
@@ -339,7 +341,7 @@ extension SelfTest {
         let cases = ["pause", "reduce", "chat", "menu", "touch", "drag", "hidden"]
         for entry in cases {
             let clock = Clock()
-            let file = try legacyFile(in: temp, seed: 4)
+            let file = try seededFile(in: temp, seed: 4)
             let app = try lifeHost(clock, storage: .file(file))
             defer { app.stop() }
             let engine = app.engine
@@ -362,7 +364,7 @@ extension SelfTest {
                 longSleep()
                 try expect(engine.frame.next_ms == 0 && app.nextWake == nil && engine.life?.flags == 0,
                            "暂停或减弱动效时唤醒启动了重逢")
-                app.trigger(.pat)
+                try touchBody(app)
                 try expect(engine.frame.has(PV_FLAG_PAT) && engine.frame.mood == state.mood + 5,
                            "安静模式丢失直接抚摸")
                 app.trigger(pause ? .resume : .normalMotion)

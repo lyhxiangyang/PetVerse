@@ -1,6 +1,7 @@
 //! Synthetic wall catches and side placements. All clocks start at grip.
-use super::motion::{AREA, pet, step};
+use super::motion::{AREA, event, pet, step};
 use crate::{
+    action::Event,
     flags::{AIRBORNE, EDGE, HELD},
     pet::Pet,
     physics::{Bounds, Climb, body},
@@ -21,10 +22,12 @@ fn short_walls_keep_the_half_body_threshold_and_tail_priority() {
         p.drag(0., y);
         p.release_2d(0., 0.);
         assert_eq!(step(&mut p, 1999).action, 12);
+        assert_eq!(event(&p), Event::Peek);
         let start = step(&mut p, 1);
         assert_eq!(start.y, y);
         if duration == 0 {
             assert_eq!(start.action, 6);
+            assert_eq!(event(&p), Event::Fall);
             assert_ne!(p.display().flags & AIRBORNE, 0);
             assert!(step(&mut p, 50).y > y);
             continue;
@@ -34,6 +37,7 @@ fn short_walls_keep_the_half_body_threshold_and_tail_priority() {
         assert!(last.action == 13 && last.y < 624. && last.next_ms == 1);
         let land = step(&mut p, 1);
         assert_eq!((land.action, land.y), (8, 624.));
+        assert_eq!(event(&p), Event::LandClimb);
         assert_eq!(step(&mut p, 349).action, 8);
         assert_eq!(step(&mut p, 1).action, 15);
     }
@@ -109,6 +113,7 @@ fn catch(size: u32, right: bool, toss: bool, area: Bounds) -> Pet {
         p.advance(2000);
     }
     let f = p.frame();
+    assert_eq!(event(&p), Event::Climb);
     assert_eq!((f.action, f.x, f.tile, f.next_ms), (13, edge, 79, 200));
     assert_ne!(p.display().flags & EDGE, 0);
     p
@@ -130,6 +135,8 @@ fn catches_and_peeks_are_mirrored_and_independent_of_wake_frequency() {
             loop {
                 let a = left.display();
                 let b = right.display();
+                assert_eq!(a.event, b.event);
+                assert_ne!(a.input_stamp, b.input_stamp);
                 assert_eq!((a.base.x, b.base.x), (0., area.end(f64::from(size))));
                 assert_eq!((a.base.facing_left, b.base.facing_left), (0, 1));
                 assert_eq!(
@@ -138,11 +145,13 @@ fn catches_and_peeks_are_mirrored_and_independent_of_wake_frequency() {
                 );
                 assert!(a.base.y >= previous && a.base.y <= floor);
                 trace.push(a);
-                if a.base.action == 8 {
+                if a.event == Event::LandClimb.code() {
+                    assert_eq!(a.base.action, 8);
                     assert_eq!(a.base.y, floor);
                     break;
                 }
                 assert_eq!(a.base.action, 13);
+                assert_eq!(a.event, Event::Climb.code());
                 assert!(a.base.y < floor && trace.len() < 20_000);
                 previous = a.base.y;
                 left.advance(1);
@@ -159,9 +168,17 @@ fn catches_and_peeks_are_mirrored_and_independent_of_wake_frequency() {
                 &[0],
             ] {
                 let mut p = catch(size, false, toss, area);
+                // Stamps are unique per interaction. A new replay must have
+                // its own stamp and keep it throughout normal advancement.
+                let input_stamp = p.display().input_stamp;
+                assert_ne!(input_stamp, 0);
+                assert_ne!(input_stamp, trace[0].input_stamp);
                 let mut t = 0;
                 for dt in pattern.iter().copied().cycle() {
-                    assert_eq!(p.display(), trace[t], "size {size} toss {toss} age {t}");
+                    let mut expected = trace[t];
+                    assert_eq!(expected.input_stamp, trace[0].input_stamp);
+                    expected.input_stamp = input_stamp;
+                    assert_eq!(p.display(), expected, "size {size} toss {toss} age {t}");
                     if t + 1 == trace.len() {
                         break;
                     }

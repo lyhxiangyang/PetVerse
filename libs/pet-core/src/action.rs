@@ -3,59 +3,171 @@
 
 pub(crate) type Key = usize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Event {
-    Front,
-    Loaf,
-    Stand,
-    Walk,
-    Run,
-    Hold,
-    Fall,
-    Rise,
-    Glide,
-    Land,
-    Peek,
-    Climb,
-    Hang,
-    Pat,
-    Face,
-    Belly,
-    Wing,
-    Paw,
-    Hover,
-    Offer,
-    Hit,
+// One catalogue supplies dense pack indices, stable public codes and parser.
+// Part and Manual are aggregate codes. A manifest must use their parameters.
+macro_rules! events {
+    ($($variant:ident = $code:literal => $name:literal,)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub(crate) enum Event { $($variant,)+ }
+
+        impl Event {
+            pub const ALL: [Self; [$(Self::$variant,)+].len()] = [$(Self::$variant,)+];
+            pub const COUNT: usize = Self::ALL.len();
+
+            pub fn parse(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+
+            pub const fn code(self) -> u32 {
+                match self { $(Self::$variant => $code,)+ }
+            }
+
+            pub const fn from_code(code: u32) -> Option<Self> {
+                match code {
+                    $($code => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 
-impl Event {
-    pub const COUNT: usize = Self::Hit as usize + 1;
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "pose.sit" => Self::Front,
-            "pose.loaf" => Self::Loaf,
-            "pose.stand" => Self::Stand,
-            "travel.walk" => Self::Walk,
-            "travel.run" => Self::Run,
-            "drag.hold" => Self::Hold,
-            "air.fall" => Self::Fall,
-            "air.rise" => Self::Rise,
-            "air.glide" => Self::Glide,
-            "land" => Self::Land,
-            "edge.peek" => Self::Peek,
-            "edge.climb" => Self::Climb,
-            "edge.hang" => Self::Hang,
-            "touch.pat" => Self::Pat,
-            "touch.face" => Self::Face,
-            "touch.belly" => Self::Belly,
-            "touch.wing" => Self::Wing,
-            "touch.paw" => Self::Paw,
-            "hover.greet" => Self::Hover,
-            "invite.offer" => Self::Offer,
-            "invite.hit" => Self::Hit,
-            _ => return None,
-        })
+events! {
+    Front = 1000 => "pose.base",
+    Rest = 1001 => "pose.rest",
+    Stand = 1002 => "pose.stand",
+    Walk = 1003 => "travel.walk",
+    Run = 1004 => "travel.run",
+    Hold = 1005 => "drag.hold",
+    Fall = 1006 => "air.fall",
+    Rise = 1007 => "air.rise",
+    Glide = 1008 => "air.glide",
+    Land = 1009 => "land",
+    Peek = 1010 => "edge.peek",
+    Climb = 1011 => "edge.climb",
+    Hang = 1012 => "edge.hang",
+    Pat = 1013 => "touch.pat",
+    Part = 1014 => "touch.part",
+    Hover = 1015 => "hover.greet",
+    Offer = 1016 => "invite.offer",
+    Hit = 1017 => "invite.hit",
+    Manual = 1018 => "manual",
+    ReunionCalm = 1019 => "reunion.calm",
+    ReunionPlay = 1020 => "reunion.play",
+    DragCatch = 1101 => "drag.catch",
+    DragUnhook = 1102 => "drag.unhook",
+    DragLift = 1103 => "drag.lift",
+    DragWait = 1104 => "drag.wait",
+    PlaceSide = 1105 => "place.side",
+    PlaceTop = 1106 => "place.top",
+    ThrowUp = 1107 => "throw.up",
+    ThrowLevel = 1108 => "throw.level",
+    ThrowDown = 1109 => "throw.down",
+    AirApex = 1110 => "air.apex",
+    AirCeiling = 1111 => "air.ceiling",
+    AirWallUp = 1112 => "air.wall_up",
+    AirWallDown = 1113 => "air.wall_down",
+    HangDrop = 1114 => "edge.hang_drop",
+    LandEntry = 1115 => "land.entry",
+    LandPlaceLedge = 1116 => "land.place_ledge",
+    LandCatchLedge = 1117 => "land.catch_ledge",
+    LandClimb = 1118 => "land.climb",
+    LandHard = 1119 => "land.hard",
+    LandGlide = 1120 => "land.glide",
+    LandSoft = 1121 => "land.soft",
+    LandThrow = 1122 => "land.throw",
+    LedgeLost = 1123 => "ledge.lost",
+    LedgeBlocked = 1124 => "ledge.blocked",
+    LedgeAdjust = 1125 => "ledge.adjust",
+    TravelTurn = 1126 => "travel.turn",
+    ChatOpen = 1127 => "chat.open",
+    InviteTimeout = 1128 => "invite.timeout",
+    IdleLook = 1201 => "idle.look",
+    IdlePlay = 1202 => "idle.play",
+    IdleRest = 1203 => "idle.rest",
+    IdleHop = 1204 => "idle.hop",
+    IdleTidy = 1205 => "idle.tidy",
+    IdleStretch = 1206 => "idle.stretch",
+    IdleRoll = 1207 => "idle.roll",
+    IdleWave = 1208 => "idle.wave",
+    IdleSurprise = 1209 => "idle.surprise",
+    ChatGreet = 1301 => "chat.greet",
+    ChatAffection = 1302 => "chat.affection",
+    ChatJoke = 1303 => "chat.joke",
+    AnswerCozy = 1401 => "answer.cozy",
+    AnswerTidy = 1402 => "answer.tidy",
+    AnswerBreeze = 1403 => "answer.breeze",
+    AnswerSpark = 1404 => "answer.spark",
+    AnswerLook = 1405 => "answer.look",
+    AnswerTap = 1406 => "answer.tap",
+    AnswerGaze = 1407 => "answer.gaze",
+    AnswerRest = 1408 => "answer.rest",
+    AnswerSurprise = 1409 => "answer.surprise",
+    AnswerHop = 1410 => "answer.hop",
+    AnswerRoll = 1411 => "answer.roll",
+    AnswerStretch = 1412 => "answer.stretch",
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Fx {
+    None = 0,
+    Heart = 1,
+    Spark = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum Capability {
+    None = 0,
+    Direct = 1,
+    Default = 2,
+    SafePose = 3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Binding {
+    pub clip: Key,
+    pub fx: Fx,
+    pub kind: Capability,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OfferTiming {
+    pub open: u64,
+    pub close: u64,
+    pub end: u64,
+    pub hit_end: u64,
+}
+
+impl OfferTiming {
+    pub fn playback(self, reduced: bool) -> Self {
+        if reduced {
+            Self {
+                open: 0,
+                close: 2800,
+                end: 2800,
+                hit_end: 500,
+            }
+        } else {
+            self
+        }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RewardKind {
+    Affection,
+    Play,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Commit {
+    pub effect: Fx,
+    pub reward: Option<RewardKind>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -86,6 +198,7 @@ pub(crate) struct Clip {
     pub manual_join: Option<Join>,
     pub gait: Option<Stride>,
     pub step_frames: Option<usize>,
+    pub accept_window_ms: Option<[u64; 2]>,
 }
 
 /// The phase to start on for each possible final beat, and the first
@@ -130,22 +243,4 @@ impl Clip {
 pub(crate) enum Invitation {
     Offer,
     Hit,
-}
-
-impl Invitation {
-    pub fn duration(self, reduced: bool) -> u64 {
-        match self {
-            Self::Hit => 500,
-            Self::Offer if reduced => 2800,
-            Self::Offer => 3717,
-        }
-    }
-
-    pub fn waiting(age: u64, reduced: bool) -> bool {
-        if reduced {
-            age < 2800
-        } else {
-            (417..3300).contains(&age)
-        }
-    }
 }

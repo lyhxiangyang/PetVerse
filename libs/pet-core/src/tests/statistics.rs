@@ -1,7 +1,8 @@
 //! Reproducible behaviour evidence. Run with --nocapture for the measured
 //! ranges. Sample at fixed wall times so faster animations get no extra votes.
-use super::motion::{AREA, pet, step};
+use super::motion::{AREA, event, pet, step};
 use crate::{
+    action::Event,
     physics::{Bounds, body},
     store::Preferences,
 };
@@ -10,7 +11,24 @@ use std::collections::BTreeSet;
 #[test]
 fn five_minute_activity_distribution_across_adoptions() {
     const DT: u32 = 50;
-    const CLIPS: [u32; 9] = [9, 10, 11, 19, 22, 23, 24, 25, 26];
+    let star = pet(0);
+    let pool: Vec<_> = star.pack.activities.iter().map(|it| it.event).collect();
+    assert_eq!(
+        pool,
+        [
+            Event::IdleLook,
+            Event::IdlePlay,
+            Event::IdleRest,
+            Event::IdleHop,
+            Event::IdleTidy,
+            Event::IdleStretch,
+            Event::IdleRoll,
+            Event::IdleWave,
+            Event::IdleSurprise,
+        ]
+    );
+    let clips: Vec<_> = pool.iter().map(|&e| star.pack.key(e) + 1).collect();
+    assert_eq!(clips, [9, 10, 11, 19, 22, 23, 24, 25, 26]);
     for size in [96, 104] {
         let mut first_moves = BTreeSet::new();
         let mut worst_run = 0;
@@ -19,8 +37,8 @@ fn five_minute_activity_distribution_across_adoptions() {
         let mut most_turns = 0;
         let mut walks = 0;
         let mut runs = 0;
-        let mut counts = [0u32; CLIPS.len()];
-        let mut latest_debut = [0u32; CLIPS.len()];
+        let mut counts = vec![0u32; pool.len()];
+        let mut latest_debut = vec![0u32; pool.len()];
         let mut play_intervals = 0;
         let mut total_interval = 0;
         for seed in 0..128 {
@@ -36,19 +54,21 @@ fn five_minute_activity_distribution_across_adoptions() {
             let mut front = 0;
             let mut stationary = 0;
             let mut switches = 0;
-            let mut pose = prev.action;
+            let mut previous = event(&p);
+            let mut pose = previous;
             let mut turns = 0;
             let mut first_move = None;
             let mut first_run = None;
             let mut first_pounce = None;
             let mut distance = 0.;
             let mut trips = 0;
-            let mut first = [None; CLIPS.len()];
+            let mut first = vec![None; pool.len()];
             let mut last_play = None;
             let mut num_plays = 0;
             for t in (DT..=300_000).step_by(DT as usize) {
                 let f = step(&mut p, DT);
-                if prev.action == 18 && f.action != 18 {
+                let action = event(&p);
+                if previous == Event::Run && action != Event::Run {
                     assert!(
                         !matches!(prev.tile, 121 | 125 | 126),
                         "悬空收步 {seed} {t}ms"
@@ -59,39 +79,39 @@ fn five_minute_activity_distribution_across_adoptions() {
                 assert_eq!(f.y, AREA.floor(f.size));
                 assert!(dx <= 2.5 * f64::from(DT) / 1000. + 1e-9);
                 turns += u32::from(f.facing_left != prev.facing_left);
-                match f.action {
-                    3 | 18 => {
-                        if prev.action != f.action {
+                match action {
+                    Event::Walk | Event::Run => {
+                        if previous != action {
                             distance = 0.;
                             trips += 1;
-                            if f.action == 18 {
+                            if action == Event::Run {
                                 runs += 1;
                             } else {
                                 walks += 1;
                             }
                         } else if prev.facing_left == f.facing_left {
-                            let speed = if f.action == 18 { 2.5 } else { 1. };
+                            let speed = if action == Event::Run { 2.5 } else { 1. };
                             assert!((dx - speed * f64::from(DT) / 1000.).abs() < 1e-8);
                         }
                         distance += dx;
-                        assert!(distance <= if f.action == 18 { 2.75 } else { 1.8 });
+                        assert!(distance <= if action == Event::Run { 2.75 } else { 1.8 });
                         first_move.get_or_insert(t);
-                        if f.action == 18 {
+                        if action == Event::Run {
                             first_run.get_or_insert(t);
                         }
                     }
-                    15 | 16 | 9..=11 | 19 | 22..=26 => {
+                    _ if matches!(action, Event::Front | Event::Rest) || pool.contains(&action) => {
                         stationary += 1;
                         assert!(f.next_ms > 0 && f.next_ms <= 250);
-                        if f.action == 19 {
+                        if action == Event::IdleHop {
                             first_pounce.get_or_insert(t);
                         }
-                        if matches!(f.action, 15 | 16) {
+                        if matches!(action, Event::Front | Event::Rest) {
                             front += 1;
-                            switches += u32::from(pose != f.action);
-                            pose = f.action;
-                        } else if prev.action != f.action {
-                            let i = CLIPS.iter().position(|&a| a == f.action).unwrap();
+                            switches += u32::from(pose != action);
+                            pose = action;
+                        } else if previous != action {
+                            let i = pool.iter().position(|&a| a == action).unwrap();
                             first[i].get_or_insert(t);
                             counts[i] += 1;
                             num_plays += 1;
@@ -103,8 +123,9 @@ fn five_minute_activity_distribution_across_adoptions() {
                             }
                         }
                     }
-                    other => panic!("unexpected autonomous action {other}"),
+                    other => panic!("unexpected autonomous action {other:?}"),
                 }
+                previous = action;
                 prev = f;
             }
             let pct = 100. * f64::from(front) / f64::from(stationary);
@@ -135,7 +156,7 @@ fn five_minute_activity_distribution_across_adoptions() {
         assert!(counts.iter().all(|&n| n > 0));
         assert!(runs > 0 && walks > 2 * runs);
         println!(
-            "{size}pt, {CLIPS:?}: starts {counts:?}, last first appearances (ms) {latest_debut:?}, mean interval {:.2}s",
+            "{size}pt, {pool:?}: starts {counts:?}, last first appearances (ms) {latest_debut:?}, mean interval {:.2}s",
             f64::from(total_interval) / f64::from(play_intervals) / 1_000.
         );
         println!(
@@ -291,12 +312,14 @@ fn stationary_wakeup_budget_and_long_steps_match_frame_at_a_time() {
         }
         most = most.max(wakes);
         assert_eq!(step(&mut batched, 300_000), regular.frame());
+        assert_eq!(event(&batched), event(&regular));
         assert_eq!(batched.record(), regular.record());
         // Exercise several trips, turns and pounces in a single call too.
         for _ in 0..6_000 {
             regular.advance(100);
         }
         assert_eq!(step(&mut batched, 600_000), regular.frame());
+        assert_eq!(event(&batched), event(&regular));
         assert_eq!(batched.record(), regular.record());
         assert_eq!(batched.snapshot(false), regular.snapshot(false));
         regular.chat(true);

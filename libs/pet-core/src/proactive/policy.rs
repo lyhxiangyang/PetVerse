@@ -183,7 +183,8 @@ impl Proactive {
     ) -> bool {
         let life = p.record();
         let last = self.record.line_ms[line.id as usize - 1];
-        c.matches(line.when)
+        line.supported(&p.pack)
+            && c.matches(line.when)
             && (line.when != When::Break || rest)
             && line.min_day <= life.days
             && line.mind.is_none_or(|m| life.mind == m)
@@ -202,7 +203,7 @@ impl Proactive {
     // display, not the mutable movement RNG or the order of JSON members.
     pub(super) fn choose(&self, p: &Pet, c: Calendar, pose: Event, rest: bool) -> Option<usize> {
         let mut groups = [0u64; 7];
-        for (i, line) in p.pack.proactive.iter().enumerate() {
+        for (i, line) in self.lines.iter().enumerate() {
             if self.eligible(p, c, line, pose, rest) {
                 groups[line.topic as usize] |= 1u64 << i;
             }
@@ -219,9 +220,17 @@ impl Proactive {
             )
         })?;
         let options = groups[topic];
-        (0..p.pack.proactive.len())
+        (0..self.lines.len())
             .filter(|&i| options & (1u64 << i) != 0)
-            .min_by_key(|&i| rank(seed.rotate_left(23), p.pack.proactive[i].id as usize))
+            .min_by_key(|&i| {
+                // A matching mood-specific line wins over generic copy in
+                // the same topic. A preview flag never changes eligibility.
+                let line = &self.lines[i];
+                (
+                    line.mind.is_none(),
+                    rank(seed.rotate_left(23), line.id as usize),
+                )
+            })
     }
 }
 

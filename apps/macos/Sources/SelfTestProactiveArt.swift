@@ -100,7 +100,12 @@ extension SelfTest {
         try json.write(to: output.appendingPathComponent("proactive/geometry.json"), options: .atomic)
         var variants = Set<BubbleStyle>()
         for style in BubbleStyle.allCases {
-            let line = try require(engine.example(style), "缺少\(style)示例")
+            let i = Int(style.code) - 1
+            let sample = try require(engine.example(style), "缺少按样式试看")
+            try expect(sample.id == [3,10,1,24,6,33][i] && sample.style == style &&
+                       sample.options.isEmpty && sample.reply == nil, "按样式示例不是约定独白")
+            let line = try require(engine.example(id: [3,7,13,19,26,33][i]), "缺少按编号代表图")
+            try expect(line.style == style, "代表图的原始样式不符")
             let key = style.rawValue
             let main = try draw(line, pet:normal, area:screen, path:key)
             variants.insert(main.line.style)

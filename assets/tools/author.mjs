@@ -1,0 +1,231 @@
+// Local authoring only. Never opens a pet session or a database.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { lstatSync, mkdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { geometry } from './geometry.mjs'
+import { inspectImages, readRegular } from './pack-info.mjs'
+import { formatManifest } from './write-images.mjs'
+
+const usage = [
+  'node assets/tools/author.mjs new <新目录> [--zones]   创建单格或分区示例',
+  'node assets/tools/author.mjs clone <源目录> <新目录>  校验后换一个 packId',
+  'node assets/tools/author.mjs check <目录> [目录...]   核对清单、图格与重复身份',
+  'node assets/tools/author.mjs action <目录> <动作ID>   列出每拍的时刻和裁片位置',
+  'new 仅需 Node。其余命令需要 Python 3 和本项目的 release 核心库。',
+  '首次准备核心库请在项目根目录运行 cargo build --offline --locked --release -p pet_core'
+].join('\n')
+
+function example(zones) {
+  const layout = { cell: 128, columns: zones ? 3 : 1, rows: 1, baseline: 112 }
+  const { files, sha256 } = geometry(layout)
+  const base = { id: 'still', frames: [0], fps: 1, loop: true }
+  const manifest = {
+    schema: 4, packId: randomUUID(), version: '1.0.0', displayName: '色块', defaultName: '色块',
+    ...layout, sha256, actions: [base], events: { 'pose.base': 'still' }
+  }
+  if (zones) {
+    base.zones = 'front'
+    manifest.actions.push(
+      { id: 'tap', frames: [1, 0], fps: 5, reduced: 1 },
+      { id: 'blink', frames: [2, 1, 2, 0], ms: [80, 120, 120, 80], reduced: 2 }
+    )
+    manifest.zones = { front: [
+      { part: 'top', rect: [.2, .15, .8, .4] },
+      { part: 'bottom', rect: [.2, .6, .8, .85] }
+    ] }
+    manifest.reactions = { love: { clip: 'tap', fx: 'heart' }, shine: { clip: 'blink', fx: 'spark' } }
+    manifest.events['touch.pat'] = { reaction: 'love' }
+    manifest.events['touch.part.top'] = { reaction: 'shine' }
+    manifest.defaults = { 'touch.part.bottom': 'blink' }
+    manifest.manual = [{ name: '闪烁', clip: 'blink' }]
+  }
+  return { files, manifest, raw: formatManifest(manifest) }
+}
+
+function compile(raw) {
+  // Pass the original bytes before JSON.parse can discard duplicate keys or normalize numbers.
+  const python = process.platform === 'win32' ? 'python' : 'python3'
+  const script = fileURLToPath(new URL('./validate-pack.py', import.meta.url))
+  const result = spawnSync(python, ['-IB', script], {
+    cwd: new URL('../../', import.meta.url), input: raw, encoding: 'utf8', timeout: 15000
+  })
+  if (result.error) throw new Error('Python 3 — ' + result.error.code)
+  if (result.status !== 0) throw new Error(result.stderr.trim() || 'pet_core 校验失败')
+  const used = JSON.parse(result.stdout)
+  assert(used.length > 0, '没有使用任何图格')
+  return used
+}
+
+function visible(atlas, cell, columns, index) {
+  const left = index % columns * cell
+  const top = Math.floor(index / columns) * cell
+  for (let y = top; y < top + cell; y++) {
+    let p = (y * atlas.width + left) * 4 + 3
+    for (let x = 0; x < cell; x++, p += 4) if (atlas.data[p] >= 8) return true
+  }
+  return false
+}
+
+function load(directory) {
+  const dir = resolve(directory)
+  assert(lstatSync(dir).isDirectory(), '请选择普通目录，不能是链接')
+  const raw = readRegular(join(dir, 'manifest.json'), 1)
+  const used = compile(raw)
+  const manifest = JSON.parse(raw)
+  const { cell, columns, rows, sha256 } = manifest
+  const { info, files, atlas } = inspectImages(dir, cell)
+  assert(columns === info.columns && rows === info.rows, 'atlas.png 行列数与清单不符')
+  for (const name of Object.keys(files)) {
+    assert(sha256[name] === info.sha256[name], name + ' 摘要不符，请核对配套文件或重算 SHA-256')
+  }
+  for (const n of used) assert(visible(atlas, cell, columns, n), 'atlas.png 物理格 ' + n + ' 没有可见像素')
+  return { manifest, raw, files, used }
+}
+
+// Only the root packId changes. Access to the validated token preserves escapes, decimal
+// coordinates, whitespace and any other occurrence of the same string in a local identifier.
+function replaceId(raw, id) {
+  const text = raw.toString('utf8')
+  let depth = 0, next = false
+  for (const { 0: token, index } of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/g)) {
+    if (token[0] !== '"') {
+      depth += token === '{' || token === '[' ? 1 : -1
+    } else if (depth === 1) {
+      if (next) return text.slice(0, index) + JSON.stringify(id) + text.slice(index + token.length)
+      next = JSON.parse(token) === 'packId' && /^\s*:/.test(text.slice(index + token.length))
+    }
+  }
+  throw new Error('缺少 packId')
+}
+
+function clone(source, target) {
+  const { files, raw, manifest, used } = load(source)
+  const parent = realpathSync(dirname(resolve(target)))
+  const path = relative(realpathSync(source), parent)
+  assert(isAbsolute(path) || path === '..' || path.startsWith('..' + sep), '新目录不能位于源包内')
+  const packId = randomUUID()
+  assert(packId !== manifest.packId, '生成的 packId 与源包重复')
+  const updated = replaceId(raw, packId)
+  assert.deepEqual(compile(updated), used, '另存后图格引用变化')
+  const copy = JSON.parse(updated)
+  assert.deepEqual(copy, { ...manifest, packId }, '另存时只能修改 packId')
+  return { files, manifest: copy, raw: updated }
+}
+
+function save(directory, { files, manifest, raw }) {
+  const dir = resolve(directory)
+  // mkdir is exclusive even if another writer races us. Write the manifest last.
+  mkdirSync(dir)
+  const created = []
+  try {
+    for (const [name, data] of Object.entries({ ...files, 'manifest.json': raw })) {
+      const path = join(dir, name)
+      writeFileSync(path, data, { flag: 'wx' })
+      created.push(path)
+    }
+  } catch (error) {
+    for (const path of created) unlinkSync(path)
+    rmdirSync(dir)
+    throw error
+  }
+  return { packId: manifest.packId, version: manifest.version }
+}
+
+// Geometry hints only. A small or deliberately inactive zone is legal. Sample
+// pixel centres in unmirrored artwork order, before the host's alpha test.
+function hints({ actions, events, defaults, zones = {}, manual = [], reactions = {} }) {
+  const messages = []
+  const bindings = { ...defaults, ...events }
+  const linked = [...Object.values(bindings), ...manual]
+  const ids = new Set(linked.map(v => typeof v === 'string' ? v : v.clip ?? reactions[v.reaction].clip))
+  const groups = new Set()
+  for (const [i, action] of actions.entries()) {
+    if (!ids.has(action.id)) messages.push('actions[' + i + '] 没有生效的绑定')
+    else if (action.zones) groups.add(action.zones)
+  }
+  const inside = (p, low, high, l, h) => (p > low || l && p === low) && (p < high || h && p === high)
+  const pixels = Array.from({ length: 96 }, (_, i) => (i + .5) / 96)
+  for (const [i, name] of Object.keys(zones).sort().entries()) {
+    const group = 'zones[' + i + ']'
+    if (!groups.has(name)) messages.push(group + ' 没有已绑定动作引用')
+    const claimed = new Uint8Array(96 * 96)
+    for (const [j, area] of zones[name].entries()) {
+      const tag = group + '[' + j + ']'
+      const [l, t, r, b] = area.rect
+      const [lc, tc, rc, bc] = area.closed ?? [true, true, false, false]
+      let hit = false
+      for (let y = 0; y < 96; ++y) {
+        if (!inside(pixels[y], t, b, tc, bc)) continue
+        for (let x = 0; x < 96; ++x) {
+          const p = y * 96 + x
+          if (claimed[p] || !inside(pixels[x], l, r, lc, rc)) continue
+          claimed[p] = 1
+          hit = true
+        }
+      }
+      if (!hit) messages.push(tag + ' 在 96×96 采样中太小或被前区挡住')
+      if (!Object.hasOwn(bindings, 'touch.part.' + area.part)) messages.push(tag + ' 命中后无动作')
+    }
+  }
+  return messages
+}
+
+function check(directories) {
+  const seen = new Map()
+  return directories.map((dir, index) => {
+    let pack
+    try {
+      pack = load(dir)
+    } catch (error) {
+      throw new Error('第 ' + (index + 1) + ' 个目录 — ' + (error.syscall ? error.code : error.message))
+    }
+    const { manifest, used } = pack
+    const { packId, version, actions } = manifest
+    if (seen.has(packId)) {
+      throw new Error('第 ' + seen.get(packId) + ' 和第 ' + (index + 1) + ' 个目录的 packId 重复，请用 clone 另存')
+    }
+    seen.set(packId, index + 1)
+    return { packId, version, actions: actions.length, usedTiles: used.length, hints: hints(manifest) }
+  })
+}
+
+function timeline({ manifest }, id) {
+  const { actions, cell, columns, cellMap } = manifest
+  const clip = actions.find(a => a.id === id)
+  assert(clip, '找不到该动作 ID')
+  const physical = logical => cellMap?.[logical] ?? logical
+  let end = 0
+  const beats = clip.frames.map((logical, i) => {
+    const start = end
+    end = clip.ms ? start + clip.ms[i] : Math.ceil((i + 1) * 1000 / clip.fps)
+    const tile = physical(logical)
+    return { start, end, logical, tile, x: tile % columns * cell, y: Math.floor(tile / columns) * cell }
+  })
+  return { id, cell, loop: clip.loop ?? false, reducedTile: physical(clip.reduced ?? clip.frames[0]), beats }
+}
+
+function run([command, ...args]) {
+  const [a, b] = args
+  if (!args.every(s => s.trim())) throw new Error(usage)
+  if (command === 'new' && a && !a.startsWith('--') && (args.length === 1 || (args.length === 2 && b === '--zones'))) {
+    return save(a, example(b === '--zones'))
+  }
+  if (command === 'clone' && args.length === 2) return save(b, clone(a, b))
+  if (command === 'check' && args.length) return check(args)
+  if (command === 'action' && args.length === 2) return timeline(load(a), b)
+  throw new Error(usage)
+}
+
+try {
+  const args = process.argv.slice(2)
+  if (args.length === 1 && args[0] === '--help') console.log(usage)
+  else console.log(JSON.stringify(run(args), null, 2))
+} catch (error) {
+  const detail = error.code === 'EEXIST' ? '目标已存在，请换一个新目录' :
+    error.syscall ? error.code : error.message
+  console.error('author — ' + detail)
+  process.exitCode = 1
+}

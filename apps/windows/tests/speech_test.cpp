@@ -30,12 +30,20 @@ bool hasNotice(HMENU menu, const wchar_t* expected) {
 }
 }
 
+void PromptTest::directPat() {
+    const auto side = app.sprite_.width();
+    const Point local{side / 2, side / 4};
+    require(app.hit({app.origin_.x + local.x, app.origin_.y + local.y}), "head hit");
+    const auto ticket = app.core_.probe(app.frame_, local, side);
+    require(ticket && app.touch(ticket) && app.frame_.has(PV_FLAG_PAT), "speech contact");
+}
+
 void PromptTest::menu(Command choice) {
     app.beginMenu();
     const auto root = app.menu();
     const bool enabled = enabledItem(root, static_cast<UINT>(id(choice)));
     DestroyMenu(root);
-    require(enabled && app.endMenu(id(choice)), "missing or disabled speech menu command");
+    require(enabled && app.endMenu(app.menuEpoch_, id(choice)), "missing or disabled speech menu command");
     app.check();
 }
 
@@ -68,6 +76,9 @@ void PromptTest::examples(bool exportView) {
         auto& prompt = app.prompt_;
         checkControls();
         const auto entry = app.core_.example(theme);
+        constexpr unsigned examples[]{3, 10, 1, 24, 6, 33};
+        require(entry.line_id == examples[theme - 1] && entry.bubble == theme &&
+                entry.kind == PV_PRO_SAY, "incorrect framework example");
         require(prompt.preview() && !prompt.ticket() && prompt.entry().line_id == entry.line_id &&
                 prompt.entry().kind == entry.kind, "wrong preview order");
         if (theme == exampleOrder[0] && exportView) save(folder / L"preview.png");
@@ -82,9 +93,19 @@ void PromptTest::examples(bool exportView) {
     }
     key(Action::Another, VK_ESCAPE);
     require(!app.prompt_.window(), "Esc left example open");
-    menu(Command::Examples);
-    click(Action::Later);
-    require(!app.prompt_.window(), "deferred preview stayed open");
+    // A style preview is always a monologue. Check the native deferred
+    // preview path separately with the real invitation and answer controls.
+    if (const auto ask = app.core_.example(0, 7); ask.kind == PV_PRO_ASK) {
+        const auto layout = promptLayout(app.screen_.work, app.screen_.scale, app.origin_,
+                                         app.sprite_.width(), true, true);
+        require(layout && app.prompt_.prepare(ask, 0, *layout) && app.prompt_.present(), "ask example");
+        click(Action::Later);
+        require(!app.prompt_.window(), "deferred preview stayed open");
+        require(app.prompt_.prepare(ask, 0, *layout) && app.prompt_.present(), "preview answer");
+        key(Action::Accept, VK_RETURN);
+        require(app.prompt_.entry().kind == PV_PRO_REPLY, "missing preview answer");
+        click(Action::Close);
+    }
     menu(Command::Examples);
     click(Action::Close);
     const auto after = app.core_.proactive();
@@ -110,7 +131,7 @@ void PromptTest::environment() {
     menu(Command::Speak);
     require(!app.nextWake(app.now()), "no consent or interaction but host started polling");
     advance(180000);
-    menu(Command::Pat);
+    directPat();
     advance(29999);
     require(!app.prompt_.window(), "follow-up interrupted an interaction");
     advance(1);
@@ -182,7 +203,7 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     std::wstring firstReply;
     // Same session type and preview flag as --character-pack, using the
     // bundled test input. Exercise the real submenu before any disk profile.
-    core.open(L":memory:");
+    core.open(L":memory:", PV_OPEN_PREVIEW);
     {
         App app(core, assets, true, true);
         app.start();
@@ -241,7 +262,7 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
     scenario(L"撤下", [](PromptTest& test) { test.interruption(); });
     scenario(L"降级", [](PromptTest& test) { test.environment(); });
     scenario(L"撤权", [](PromptTest& test) { test.revoke(); });
-    // The native upgrade check independently requires this system component.
+    // The native store check independently requires this system component.
     // Keep the lock real, including when a second permission change fails.
     if (test::FixtureDatabase writer; writer.available()) {
         scenario(L"补存", [&](PromptTest& test) {
@@ -430,7 +451,7 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
                 test.waitForDisplay();
             }
             const auto popup = app.prompt_.window();
-            const auto button = test.child(Action::Accept);
+            const auto button = test.child(preview ? Action::Another : Action::Accept);
             require(popup && button, "missing popup before exit");
             SendMessageW(app.pet_, WM_CLOSE, 0, 0);
             require(!IsWindow(popup) && !IsWindow(button) && app.exitSaved_ &&
@@ -473,7 +494,7 @@ SpeechEvidence PromptTest::run(Core& core, Assets& assets, const fs::path& root,
         test.examples(false);
         test.advance(3600000);
         require(!app.prompt_.window() && core.proactive().missed == 2, "restart shortened cooldown");
-        test.menu(Command::Pat);
+        test.directPat();
         proof.missed[3] = core.proactive().missed;
         proof.intervals[2] = core.proactive().interval_ms;
         require(!proof.missed[3] && proof.intervals[2] == proof.intervals[0] && !app.prompt_.window(),

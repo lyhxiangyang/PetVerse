@@ -81,6 +81,9 @@ jobs:
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test assets/tests/author-core.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Validate native test report
         run: node tools/check-native-report.mjs
       - name: Test milestone policy offline

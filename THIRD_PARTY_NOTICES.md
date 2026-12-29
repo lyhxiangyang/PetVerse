@@ -10,13 +10,13 @@
 | --- | --- |
 | [Rust 标准库](https://www.rust-lang.org/policies/licenses) 1.86.0 | MIT 或 Apache-2.0，所含其他组件另见随附声明 |
 | [SQLite](https://sqlite.org/copyright.html) | 内嵌 SQLite 源码按其公有领域声明使用。Rust 封装单独遵循各自许可 |
-| rusqlite、libsqlite3-sys、zmij | MIT |
+| rusqlite、libsqlite3-sys、zmij、generic-array | MIT |
 | memchr | 采用其提供的 MIT 许可，原项目也提供 Unlicense 选项 |
 | foldhash | Zlib |
-| bitflags、cfg-if、fallible-iterator、fallible-streaming-iterator、getrandom、hashbrown、hashlink、itoa、serde_core、serde_json、smallvec、uuid、libc（仅 macOS） | 采用其提供的 MIT 许可，原项目也提供 Apache-2.0 选项 |
+| bitflags、block-buffer、cfg-if、cpufeatures、crypto-common、digest、fallible-iterator、fallible-streaming-iterator、getrandom、hashbrown、hashlink、itoa、serde_core、serde_json、sha2、smallvec、typenum、uuid、libc（仅 macOS） | 采用其提供的 MIT 许可，原项目也提供 Apache-2.0 选项 |
 
 Rust 依赖版本见 [Cargo.lock](Cargo.lock)。官方试玩包内的 `ThirdPartyNotices` 目录附有相应平台的依赖许可、版权声明和 Rust 标准库声明。macOS 应用内另存于 `Contents/Resources/Legal`。
 
 ## 开发依赖
 
-Nx 和其他构建、测试工具仅用于开发，不随桌宠应用提供。其版本和许可信息见 [package-lock.json](package-lock.json)、[Cargo.lock](Cargo.lock) 与上游发行包。操作系统组件遵循各自条款。
+version_check 用于构建期版本检测，采用 MIT 许可，原项目也提供 Apache-2.0 选项。Nx 和其他构建、测试工具仅用于开发，不随桌宠应用提供。其版本和许可信息见 [package-lock.json](package-lock.json)、[Cargo.lock](Cargo.lock) 与上游发行包。操作系统组件遵循各自条款。

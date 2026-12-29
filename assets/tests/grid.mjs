@@ -1,31 +1,14 @@
 // Temporary input for the native pack replays. Only the JSON is checked in.
-import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { encode, surface, tile } from '../tools/png.mjs'
-
-const colors = ['ffae43', 'ef7090', '78bf47', 'ab82eb', 'ff7751', 'ffca31', '638fee', 'eb62c9', '34ca8d']
+import { geometry } from '../tools/geometry.mjs'
 
 function grid(stage) {
   const source = new URL('./fixtures/grid-' + stage + '.json', import.meta.url)
   const manifest = JSON.parse(readFileSync(source, 'utf8'))
-  const { cell, columns, rows } = manifest
-  const atlas = surface(columns * cell, rows * cell)
-  for (let i = 0; i < columns * rows; i++) {
-    const rgba = Buffer.from(colors[i] + 'ff', 'hex')
-    const left = i % columns * cell, top = Math.floor(i / columns) * cell
-    for (let y = 16; y < 112; y++) {
-      const start = ((top + y) * atlas.width + left + 24) * 4
-      atlas.data.fill(rgba, start, start + 80 * 4)
-    }
-  }
-  const files = { 'atlas.png': encode(atlas), 'portrait.png': encode(tile(atlas, 0, cell)) }
-  // zlib builds may differ. The native loader verifies the emitted bytes.
-  for (const [name, bytes] of Object.entries(files)) {
-    manifest.sha256[name] = createHash('sha256').update(bytes).digest('hex')
-  }
-  files['manifest.json'] = JSON.stringify(manifest, null, 2) + '\n'
+  const { files, sha256 } = geometry(manifest)
+  files['manifest.json'] = JSON.stringify({ ...manifest, sha256 }, null, 2) + '\n'
   return files
 }
 

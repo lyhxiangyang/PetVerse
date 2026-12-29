@@ -1,12 +1,9 @@
-use rusqlite::{Connection, Error, OptionalExtension, Result, params};
+use rusqlite::{Connection, Error, Result, params};
 
-use super::Stored;
+use super::{InstanceId, ensure};
 
-// Version this table independently. Older clients continue to own the same
-// ten columns in pet and only advance the total habit, never its play share.
-pub(super) const CREATE: &str = "
-    CREATE TABLE IF NOT EXISTS pet_life (
-        pet_id TEXT PRIMARY KEY,
+pub(super) const CREATE: &str = "CREATE TABLE pet_life (
+        instance_id TEXT PRIMARY KEY REFERENCES pet(instance_id),
         version INTEGER NOT NULL CHECK (version = 1),
         offset_min INTEGER CHECK (offset_min BETWEEN -720 AND 840),
         days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 4000000),
@@ -23,7 +20,7 @@ pub(super) const CREATE: &str = "
         reward_left_ms INTEGER NOT NULL CHECK (reward_left_ms BETWEEN 0 AND 5000),
         CHECK ((offset_min IS NULL AND last_seen_ms = 0 AND days = 1) OR
                (offset_min IS NOT NULL AND last_seen_ms > 0))
-    ) STRICT;";
+    ) STRICT";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LifeRecord {
@@ -62,7 +59,7 @@ impl LifeRecord {
     }
 
     // Check the actual values even when a damaged file lacks CHECK constraints.
-    fn validate(&self, habit: u32) -> Result<()> {
+    pub(super) fn validate(&self, habit: u32) -> Result<()> {
         if self.offset_min.is_some_and(|m| !(-720..=840).contains(&m))
             || !(1..=4_000_000).contains(&self.days)
             || (self.last_seen_ms != 0
@@ -85,21 +82,24 @@ impl LifeRecord {
         Ok(())
     }
 
-    pub(super) fn read(db: &Connection, pet: Option<&Stored>) -> Result<Option<Self>> {
-        // Read the whole singleton, including any orphan or second identity.
+    pub(super) fn read(
+        db: &Connection,
+        id: InstanceId,
+        adopted_at: i64,
+        habit: u32,
+    ) -> Result<Self> {
         db.query_one(
-            "SELECT pet_id,version,offset_min,days,last_seen_ms,away,energy,play_habit,
+            "SELECT instance_id,version,offset_min,days,last_seen_ms,away,energy,play_habit,
                     mind,rng_state,mood_ms,rest_ms,quiet_left_ms,reward_left_ms
-             FROM pet_life LIMIT 2",
-            [],
+             FROM pet_life WHERE instance_id=?1",
+            [id.as_str()],
             |r| {
-                let pet = pet.ok_or(Error::InvalidQuery)?;
                 let away: u32 = r.get(5)?;
-                if r.get::<_, String>(0)? != pet.id || r.get::<_, i64>(1)? != 1 || away > 1 {
+                if r.get::<_, String>(0)? != id.as_str() || r.get::<_, i64>(1)? != 1 || away > 1 {
                     return Err(Error::InvalidQuery);
                 }
                 let life = Self {
-                    adopted_at: pet.life.adopted_at,
+                    adopted_at,
                     offset_min: r.get(2)?,
                     days: r.get(3)?,
                     last_seen_ms: r.get(4)?,
@@ -113,24 +113,33 @@ impl LifeRecord {
                     quiet_left_ms: r.get(12)?,
                     reward_left_ms: r.get(13)?,
                 };
-                life.validate(pet.profile.habit)?;
+                life.validate(habit)?;
                 Ok(life)
             },
         )
-        .optional()
     }
 
-    pub(super) fn write(&self, db: &Connection, id: &str, habit: u32) -> Result<()> {
+    pub(super) fn write(
+        &self,
+        db: &Connection,
+        id: InstanceId,
+        habit: u32,
+        insert: bool,
+    ) -> Result<()> {
         self.validate(habit)?;
-        let changed = db.execute(
-            "INSERT INTO pet_life(pet_id,version,offset_min,days,last_seen_ms,away,energy,
+        let sql = if insert {
+            "INSERT INTO pet_life(instance_id,version,offset_min,days,last_seen_ms,away,energy,
                     play_habit,mind,rng_state,mood_ms,rest_ms,quiet_left_ms,reward_left_ms)
-             VALUES (?1,1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
-             ON CONFLICT(pet_id) DO UPDATE SET
-                 offset_min=?2,days=?3,last_seen_ms=?4,away=?5,energy=?6,play_habit=?7,
-                 mind=?8,rng_state=?9,mood_ms=?10,rest_ms=?11,quiet_left_ms=?12,reward_left_ms=?13",
+             VALUES (?1,1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"
+        } else {
+            "UPDATE pet_life SET offset_min=?2,days=?3,last_seen_ms=?4,away=?5,energy=?6,
+                 play_habit=?7,mind=?8,rng_state=?9,mood_ms=?10,rest_ms=?11,
+                 quiet_left_ms=?12,reward_left_ms=?13 WHERE instance_id=?1 AND version=1"
+        };
+        let changed = db.execute(
+            sql,
             params![
-                id,
+                id.as_str(),
                 self.offset_min,
                 self.days,
                 self.last_seen_ms,
@@ -145,9 +154,6 @@ impl LifeRecord {
                 self.reward_left_ms
             ],
         )?;
-        if changed != 1 {
-            return Err(Error::InvalidQuery);
-        }
-        Ok(())
+        ensure(changed == 1)
     }
 }

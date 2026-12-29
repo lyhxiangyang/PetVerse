@@ -14,3 +14,6 @@ pub(crate) const HOVER_PENDING: u32 = 0x00001000;
 pub(crate) const HOVER_GREETING: u32 = 0x00002000;
 pub(crate) const CAN_WALK: u32 = 0x00004000;
 pub(crate) const CAN_RUN: u32 = 0x00008000;
+pub(crate) const CAN_STAND: u32 = 0x00010000;
+pub(crate) const CAN_SIT: u32 = 0x00020000;
+pub(crate) const CAN_PAT: u32 = 0x00040000;

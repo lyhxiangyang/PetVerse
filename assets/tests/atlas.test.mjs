@@ -9,6 +9,7 @@ import { newActions } from '../tools/curiosity.mjs'
 import { cut } from '../tools/layers.mjs'
 import { performances } from '../tools/performances.mjs'
 import './grid.test.mjs'
+import './author.test.mjs'
 import './pack-info.mjs'
 import './proactive.test.mjs'
 
@@ -16,14 +17,18 @@ const dir = new URL('../starmoon/', import.meta.url)
 const read = name => readFileSync(new URL(name, dir))
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 const manifest = JSON.parse(read('manifest.json'))
+const speech = JSON.parse(readFileSync(new URL('../../libs/pet-core/src/speech/zh-CN.json', import.meta.url)))
 const atlas = decode(read('atlas.png'))
 const portrait = decode(read('portrait.png'))
 const frames = manifest.cellMap.map(index => tile(atlas, index))
 
-test('星月 schema 3 保留 25 个行为号，举爪与接掌分段，按实际时钟播放', () => {
-  const { schema, id, cell, columns, rows, baseline, facing, hit, actions } = manifest
-  assert.deepEqual([schema, id, cell, columns, rows, baseline, facing, hit],
-    [3, 'H.starmoon', 256, 11, 19, 250, 'right', 'alpha'])
+test('星月 schema 4 原 26 段顺序和实际时钟不变，举爪与接掌分段', () => {
+  const { schema, packId, version, cell, columns, rows, baseline, facing, hit, actions } = manifest
+  assert.deepEqual([schema, packId, version, cell, columns, rows, baseline, facing, hit],
+    [4, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.9.0', 256, 11, 19, 250, 'right', 'alpha'])
+  assert.deepEqual(Object.keys(manifest).sort(), ['schema', 'packId', 'version', 'displayName', 'defaultName',
+    'cell', 'columns', 'rows', 'baseline', 'facing', 'hit', 'sha256', 'cellMap', 'transitions', 'actions',
+    'zones', 'reactions', 'events', 'defaults', 'manual'].sort())
   const pat = [18, 18, 19, 19, 20, 20, 21, 21, 21, 21, 22, 22, 23, 23, 24, 24, 24]
   const raise = [135, 136, 137, 138, 139, 140, 139, 138, 137, 136, 135]
   const range = (first, length) => Array.from({ length }, (_, i) => first + i)
@@ -47,19 +52,62 @@ test('星月 schema 3 保留 25 个行为号，举爪与接掌分段，按实际
     [17, 'touch.hover', range(111, 8), 8, false, 111, 'front'],
     [18, 'run.edge', range(119, 8), 24, true, 119, 'side'],
     [19, 'h.pounce', range(127, 8), 8, false, 127, 'flat'],
-    [21, 'touch.highfive', raise, [84, 83, 83, 84, 83, 2883, 84, 83, 83, 84, 83], false, 140, 'front'],
+    [20, 'touch.highfive', raise, [84, 83, 83, 84, 83, 2883, 84, 83, 83, 84, 83], false, 140, 'front'],
     [21, 'touch.answer', range(141, 6), 12, false, 140, 'front'],
     [22, 'idle.wash', range(147, 12), 8, false, 153, 'front'],
     [23, 'idle.yawn', range(159, 12), 8, false, 165, 'front'],
     [24, 'play.roll', range(171, 12), 8, false, 177, 'front'],
     [25, 'h.flutter', range(183, 12), 12, false, 189, 'front'],
-    [26, 'h.sneeze', range(195, 12), 12, false, 201, 'front']
+    [26, 'h.sneeze', range(195, 12), 12, false, 201, 'front'],
+    [27, 'catch.tuck', [32, 30, 28], [50, 60, 50], false, 28, 'front'],
+    [28, 'held.flap', [186, 187, 188], [55, 65, 60], false, 187, 'front'],
+    [29, 'launch', [34, 36, 39, 33], [44, 42, 42, 42], false, 34, 'front'],
+    [30, 'land.deep', [43, 44, 45], [89, 40, 54], false, 46, 'side'],
+    [31, 'land.light', [44, 45], [75, 108], false, 46, 'side'],
+    [32, 'slip', [190, 192, 34], [60, 60, 47], false, 190, 'front']
   ]
-  assert.deepEqual(actions.map(a => {
+  assert.deepEqual(actions.map((a, index) => {
     assert.notEqual('fps' in a, 'ms' in a, a.id)
-    return [a.legacyAction, a.id, a.frames, a.fps ?? a.ms, a.loop, a.reduced, a.pose]
+    assert(!('legacyAction' in a))
+    return [index + 1, a.id, a.frames, a.fps ?? a.ms, a.loop, a.reduced, a.pose]
   }), expected)
   assert.deepEqual(actions.find(a => a.id === 'run.edge').gait.startOrder, [0, 3, 1, 4, 5])
+  const offer = actions[19]
+  assert.deepEqual(actions.filter(a => 'acceptWindowMs' in a), [offer])
+  assert.deepEqual(offer.acceptWindowMs, [417, 3300])
+  const start = offer.ms.slice(0, 5).reduce((a, b) => a + b)
+  assert.deepEqual([start, start + offer.ms[5]], offer.acceptWindowMs)
+  assert.equal(offer.ms.reduce((a, b) => a + b), 3717)
+})
+
+test('六种反应首拍可辨，空中反应不超过 180 ms，轻重落地在原 183 ms 收势', () => {
+  const { actions, events, defaults, cellMap } = manifest
+  const reaction = ['drag.catch', 'drag.wait', 'throw.up', 'land.hard', 'land.soft', 'ledge.lost']
+  assert.deepEqual(reaction.map(key => events[key]), actions.slice(26).map(a => a.id))
+  assert.deepEqual(defaults, { 'air.rise': 'fall' })
+  const clip = key => actions.find(a => a.id === (events[key] ?? defaults[key]))
+  const starts = new Set()
+  const targets = {
+    'drag.catch': [120, 125], 'drag.wait': [98, 65], 'throw.up': [105, 80],
+    'land.hard': [137, 140], 'land.soft': [137, 140], 'ledge.lost': [98, 76]
+  }
+  for (const key of reaction) {
+    const main = key.startsWith('land.') ? 'land' : key.startsWith('drag.') ? 'drag.hold' :
+      key === 'throw.up' ? 'air.rise' : 'air.fall'
+    const { frames: [first], ms, pose } = clip(key)
+    assert.notEqual(cellMap[first], cellMap[clip(main).frames[0]], key)
+    starts.add(sha256(frames[first].data))
+    const [x, y] = targets[key]
+    for (const frame of clip(key).frames) {
+      assert.equal(landmark(frame, x, y, x + 60, y + 60, () => true).count, 3600, key + ' ' + frame)
+    }
+    const end = ms.reduce((sum, n) => sum + n)
+    if (main === 'land') {
+      assert.equal(end, 183)
+      assert.equal(pose, clip(main).pose)
+    } else assert(end <= 180)
+  }
+  assert.equal(starts.size, 6)
 })
 
 test('正坐、趴卧、起身与折返的路径使用逻辑格，快捷衔接使用路径下标', () => {
@@ -74,54 +122,71 @@ test('正坐、趴卧、起身与折返的路径使用逻辑格，快捷衔接�
     ],
     turnIndices: [7, 6, 5]
   })
-  for (const a of manifest.actions) {
-    const { legacyAction: n } = a
+  for (const [index, a] of manifest.actions.entries()) {
+    const n = index + 1
     const auto = [9, 10, 11, 19].includes(n) ? { limit: 4, fps: 48 } :
-      n >= 22 ? { limit: n < 25 ? 2 : 1, fps: 24 } : undefined
+      n >= 22 && n <= 26 ? { limit: n < 25 ? 2 : 1, fps: 24 } : undefined
     assert.deepEqual(a.autoJoin, auto, a.id)
     assert.deepEqual(a.manualJoin, [22, 23].includes(n) ? { limit: 2, fps: 24 } : undefined, a.id)
   }
 })
 
-test('正面与趴卧按动作分区，爪部轻拨，原地扑星仍在自主池', () => {
-  const { actions, events, zones, manual, autonomy } = manifest
+test('正面与趴卧按动作分区，通用摸摸有心形，点鼻脸打星星喷嚏并闪星', () => {
+  const { actions, events, zones, manual, reactions } = manifest
   assert.deepEqual(actions.filter(a => a.zones).map(a => [a.id, a.zones]),
     [['idle.front', 'front'], ['idle.loaf', 'loaf'], ['touch.hover', 'front']])
   assert.deepEqual(Object.keys(zones).sort(), ['front', 'loaf'])
-  assert.deepEqual(['sit', 'loaf', 'stand'].map(id => events['pose.' + id]),
+  assert.deepEqual(['base', 'rest', 'stand'].map(id => events['pose.' + id]),
     ['idle.front', 'idle.loaf', 'idle.stand'])
-  assert.deepEqual(['pat', 'face', 'belly', 'wing', 'paw'].map(id => events['touch.' + id]),
-    ['touch.pat', 'h.sneeze', 'play.roll', 'h.flutter', 'touch.swat'])
+  assert.deepEqual(reactions, {
+    love: { clip: 'touch.pat', fx: 'heart' }, sparkle: { clip: 'h.sneeze', fx: 'spark' }
+  })
+  assert.deepEqual(Object.entries(events).filter(([, value]) => typeof value !== 'string'), [
+    ['touch.pat', { reaction: 'love' }], ['touch.part.face', { reaction: 'sparkle' }]
+  ])
+  assert.deepEqual(['belly', 'wing', 'paw'].map(id => events['touch.part.' + id]),
+    ['play.roll', 'h.flutter', 'touch.swat'])
   for (const [group, parts] of [['front', ['face', 'wing', 'wing', 'paw', 'paw', 'belly']],
     ['loaf', ['paw', 'wing', 'wing', 'face']]]) {
-    assert.deepEqual(zones[group].map(r => r.event), parts.map(part => 'touch.' + part))
-    // Each rectangle overlaps actual solid pixels on every applicable pose.
+    assert.deepEqual(zones[group].map(r => r.part), parts)
+    // Every rectangle still intersects opaque pixels on every assigned frame.
     for (const action of actions.filter(a => a.zones === group)) {
-      for (const i of action.frames) for (const { rect, event } of zones[group]) {
+      for (const i of action.frames) for (const { rect, part } of zones[group]) {
         const box = rect.map((v, k) => k < 2 ? Math.ceil(256 * v) : Math.floor(256 * v))
-        assert(landmark(i, ...box, () => true).count > 0, event + ' on tile ' + i)
+        assert(landmark(i, ...box, () => true).count > 0, part + ' on tile ' + i)
       }
     }
   }
-  assert.deepEqual(manual.map(m => [m.label, m.legacyEvent, m.invite ?? m.clip]), [
-    ['击掌', 21, true], ['洗脸', 22, 'idle.wash'], ['伸懒腰', 23, 'idle.yawn'],
-    ['打滚', 24, 'play.roll'], ['扇翅膀', 25, 'h.flutter'], ['星星喷嚏', 26, 'h.sneeze']
+  const at = (x, y) => zones.front.find(({ rect: [l, t, r, b] }) => l <= x && x < r && t <= y && y < b)
+  assert.equal(at(.43, .42).part, 'face')
+  assert.equal(at(.32, .72), undefined, '扩展动作示例保留通用摸摸区')
+  for (const i of actions.find(a => a.id === events['pose.base']).frames) {
+    for (const [x, y] of [[.43, .42], [.32, .72]]) {
+      assert(alpha(frames[i], Math.floor(x * 256), Math.floor(y * 256)) >= 8)
+    }
+  }
+  assert.deepEqual([events['invite.offer'], events['invite.hit']], ['touch.highfive', 'touch.answer'])
+  assert.equal(speech.inviteLabel, '击掌')
+  assert.deepEqual(manual, [
+    { name: '洗脸', clip: 'idle.wash' }, { name: '伸懒腰', clip: 'idle.yawn' },
+    { name: '打滚', clip: 'play.roll' }, { name: '扇翅膀', clip: 'h.flutter' },
+    { name: '星星喷嚏', clip: 'h.sneeze' }
   ])
-  assert.deepEqual(autonomy.map(a => a.clip), ['idle.look', 'h.starplay', 'idle.rest', 'h.pounce',
-    'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze'])
-  assert.deepEqual(autonomy.filter(a => a.returnPose === 'previous'), autonomy.slice(0, 4))
 })
 
-test('星月 0.8 保留九项自主节目的精力变化，重逢只复用短时单次动作', () => {
-  const { version, help, actions, events, autonomy, reunion } = manifest
-  assert.equal(version, '0.8.0')
-  assert.match(help, /双击能看到相伴天数、性格和近况。摸摸头或回应击掌，慢慢养成不同习惯。/)
-  assert.deepEqual(autonomy.map(a => [a.category, a.energyDelta ?? 0]), [
-    ['idle', 0], ['play', -12], ['rest', 20], ['play', -12], ['idle', 0],
-    ['rest', 20], ['play', -12], ['play', -12], ['idle', 0],
-  ])
-  assert.deepEqual(reunion, { calm: 'idle.yawn', play: 'h.flutter' })
-  for (const id of Object.values(reunion)) {
+test('九项自主节目仅绑定表现，重逢和三种聊天只复用短时单次动作', () => {
+  const { actions, events } = manifest
+  const bindings = prefix => Object.fromEntries(Object.entries(events).filter(([key]) => key.startsWith(prefix)))
+  assert.deepEqual(bindings('idle.'), {
+    'idle.look': 'idle.look', 'idle.play': 'h.starplay', 'idle.rest': 'idle.rest', 'idle.hop': 'h.pounce',
+    'idle.tidy': 'idle.wash', 'idle.stretch': 'idle.yawn', 'idle.roll': 'play.roll',
+    'idle.wave': 'h.flutter', 'idle.surprise': 'h.sneeze'
+  })
+  assert.deepEqual(bindings('reunion.'), { 'reunion.calm': 'idle.yawn', 'reunion.play': 'h.flutter' })
+  assert.deepEqual(bindings('chat.'), {
+    'chat.greet': 'touch.pat', 'chat.affection': 'touch.pat', 'chat.joke': 'touch.swat'
+  })
+  for (const id of Object.values({ ...bindings('reunion.'), ...bindings('chat.') })) {
     const clip = actions.find(a => a.id === id)
     assert.ok(clip && !clip.loop, id)
     assert.ok(![events['invite.offer'], events['invite.hit']].includes(id), id)
@@ -130,24 +195,20 @@ test('星月 0.8 保留九项自主节目的精力变化，重逢只复用短时
   }
 })
 
-test('原有三组十二句保留文字、昵称占位、轮换顺序和对应手势', () => {
-  assert.equal(manifest.welcome, '你来啦！我刚好攒了一尾巴的故事。')
-  const { greet, affection, joke } = manifest.replies
-  assert.deepEqual(Object.keys(manifest.replies).sort(), ['affection', 'greet', 'joke'])
-  for (const reply of [...greet, ...affection, ...joke]) {
-    assert.deepEqual(Object.keys(reply).sort(), ['bubble', 'gesture', 'text'])
+test('框架提供欢迎和三组十二句，无昵称占位或包内手势指令', () => {
+  assert.equal(speech.welcome, '你来啦！这朵云，咱俩坐正好。')
+  const { greet, affection, joke } = speech.replies
+  assert.deepEqual(Object.keys(speech.replies).sort(), ['affection', 'greet', 'joke'])
+  const lines = [...greet, ...affection, ...joke]
+  for (const reply of lines) {
+    assert.deepEqual(Object.keys(reply).sort(), ['bubble', 'text'])
+    assert.doesNotMatch(reply.text, /[{}]/)
   }
-  assert.ok(greet[0].text.includes('{name}'))
-  const pat = 'touch.pat', sit = 'pose.sit'
-  assert.deepEqual([greet, affection, joke].map(group => group.map(r => r.gesture)),
-    [[pat, sit, pat, sit], [pat, sit, pat, sit], [sit, sit, pat, sit]])
-  const lines = [...greet, ...affection, ...joke].map(r => r.text.replace('{name}', '{}'))
-  // b1a0a8f REPLIES, separated by one LF.
-  assert.equal(sha256(lines.join('\n')), '8c420b58f4fb416d2a8c454705faba35098018985aebd01a9ddd3ada3c1c6f02')
+  assert.equal(sha256(lines.map(r => r.text).join('\n')), 'dd68c8ba51e367be57475e93438333466901d4dceee612139ea1872d20d1f32e')
 })
 
-test('星月欢迎语和十二句回复逐句指定气泡，每种外观至少出现两次', () => {
-  const { welcomeBubble, replies } = manifest
+test('欢迎语和十二句回复逐句指定气泡，每种外观至少出现两次', () => {
+  const { welcomeBubble, replies } = speech
   assert.equal(welcomeBubble, 'cloud')
   const groups = ['greet', 'affection', 'joke'].map(key => replies[key].map(line => line.bubble))
   assert.deepEqual(groups, [
@@ -171,9 +232,9 @@ test('运行时只有三件套，图集为带校验的 52.25 MiB sRGB RGBA8', ()
 })
 
 test('207 个动作格和 8 个过渡格覆盖 209 个物理格，无空格、无重复', () => {
-  const { actions, events, autonomy, manual } = manifest
-  const ids = new Set([...Object.values(events), ...autonomy.map(a => a.clip),
-    ...manual.filter(a => a.clip).map(a => a.clip)])
+  const { actions, events, defaults, reactions, manual } = manifest
+  const bound = Object.values(events).map(value => typeof value === 'string' ? value : reactions[value.reaction].clip)
+  const ids = new Set([...bound, ...Object.values(defaults), ...manual.map(a => a.clip)])
   assert.deepEqual(ids, new Set(actions.map(a => a.id)), '每个动作都有来源')
   const used = new Set(actions.flatMap(a => [...a.frames, a.reduced]))
   assert.deepEqual([...used].sort((a, b) => a - b), Array.from({ length: 207 }, (_, i) => i))

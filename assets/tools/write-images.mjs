@@ -12,7 +12,7 @@ export function formatManifest(manifest) {
     row => row.replace(/\s/g, '').replaceAll(',', ', ')) + '\n'
 }
 
-// The checked-in manifest owns all behavior. An art build can update only
+// The author owns pack identity and animation bindings. An art build can update only
 // the two PNG digests and, for deduplicated art, the logical-to-physical map.
 export function writeImages(dir, { atlas, portrait, cellMap }) {
   const path = new URL('manifest.json', dir)

@@ -1,4 +1,4 @@
-use super::motion::{AREA, pet, step};
+use super::motion::{AREA, event, original_art, pet, step};
 use crate::{
     PvFrame,
     action::Event,
@@ -6,6 +6,7 @@ use crate::{
     physics::{Bounds, Flight, body},
     store::Preferences,
 };
+use std::collections::HashSet;
 
 const WIDE: Bounds = Bounds {
     left: -4_096.,
@@ -27,6 +28,7 @@ fn hover_is_a_single_rate_limited_greeting_without_rewards() {
     p.advance(200);
     for tile in 111..119 {
         p.hover(true);
+        assert_eq!(event(&p), Event::Hover);
         let f = p.frame();
         assert_eq!((f.action, f.tile, f.next_ms), (17, tile, 125));
         p.hover(false);
@@ -65,6 +67,7 @@ fn hover_yields_to_explicit_input_and_never_steals_a_held_or_flying_pet() {
         p.hover(true);
         assert_eq!(step(&mut p, 300).action, 17);
         assert!(p.gesture(action));
+        assert_eq!(event(&p), action);
         assert_eq!(p.frame().action, p.pack.clips[p.pack.key(action)].code);
     }
     let mut p = pet(4);
@@ -115,7 +118,7 @@ fn a_floor_toss_keeps_drifting_through_both_halves_of_the_arc() {
         let body = f64::from(size) * 5. / 6.;
         let floor = AREA.bottom - f64::from(size);
         for sign in [-1., 1.] {
-            let mut p = pet(4);
+            let mut p = original_art(4);
             p.bounds(WIDE);
             p.preferences(Preferences {
                 size,
@@ -191,7 +194,8 @@ fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
     assert_eq!(release(&mut p, 0., 0., 240., 0.).action, 6);
     assert!(step(&mut p, 250).x > 0.);
     assert_eq!(release(&mut p, 10.01, 10.01, 0., 0.).action, 6);
-    assert_eq!(release(&mut p, 5., 614., 0., 0.).action, 8);
+    assert_eq!(release(&mut p, 5., 614., 0., 0.).action, 31);
+    assert_eq!(event(&p), Event::LandSoft);
     assert_eq!(release(&mut p, 5., 600., 0., 0.).action, 12);
     assert_eq!(step(&mut p, 2_000).action, 6);
     assert_eq!(step(&mut p, 180).action, 8);
@@ -361,7 +365,7 @@ fn extreme_finite_axes_and_zero_or_tiny_reach_remain_bounded() {
 #[test]
 fn tosses_slow_down_smoothly_over_long_drops_and_keep_downward_launch_speed() {
     for vy in [-640., 0., 640.] {
-        let mut p = pet(11);
+        let mut p = original_art(11);
         let start = release(&mut p, 260., 160., 280., vy);
         let spread = if vy < 0. { 320 } else { 167 };
         let mut prev = start;
@@ -426,7 +430,8 @@ fn both_walls_catch_the_rising_arc_but_adjacent_or_low_throws_do_not_stick() {
         for gap in [0., 0.25, 10.] {
             let x = edge - gap * sign;
             let start = release(&mut p, x, 400., vx, -640.);
-            assert_eq!(start.action, 6);
+            assert_eq!(event(&p), Event::ThrowUp);
+            assert_eq!(start.action, 29);
             let apex = step(&mut p, 320);
             assert_eq!((apex.x, apex.action), (x, 7));
             assert!((apex.y - 318.08).abs() < 1e-9);
@@ -544,7 +549,7 @@ fn a_toss_near_the_top_has_a_single_apex_and_paused_throws_never_grip() {
 #[test]
 fn fast_releases_never_bounce_teleport_or_peek_and_only_climb_on_contact() {
     for size in [96, 104] {
-        let mut p = pet(19);
+        let mut p = original_art(19);
         p.preferences(Preferences {
             size,
             ..p.profile.prefs
@@ -710,39 +715,41 @@ fn same_events_replay_identically_at_different_render_rates() {
 
 #[test]
 fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
-    let mut all_seen = 0u32;
+    let pool: HashSet<_> = pet(0).pack.activities.iter().map(|a| a.event).collect();
+    let mut all_seen = HashSet::new();
     for seed in 0..64 {
         let mut p = pet(seed);
         let profile = p.profile.clone();
         release(&mut p, 400., 624., 0., 0.);
         assert_eq!(step(&mut p, 3_349).action, 15);
         let mut f = step(&mut p, 1);
-        assert!(matches!(f.action, 9..=11 | 19 | 22..=26));
-        let mut recent = [0; 2];
-        let mut previous = 0;
-        let mut seen = 0u32;
+        assert!(pool.contains(&event(&p)));
+        let mut recent = [None; 2];
+        let mut previous = None;
+        let mut seen = HashSet::new();
         let mut gap = 0;
         for _ in 0..2_375 {
             assert_eq!((f.x, f.y, f.mood), (400., 624., profile.mood));
-            assert!(matches!(f.action, 15 | 16 | 9..=11 | 19 | 22..=26));
-            if !matches!(f.action, 15 | 16) && f.action != previous {
-                assert!(!recent.contains(&f.action));
-                recent = [recent[1], f.action];
-                seen |= 1 << f.action;
+            let action = event(&p);
+            assert!(matches!(action, Event::Front | Event::Rest) || pool.contains(&action));
+            if pool.contains(&action) && Some(action) != previous {
+                assert!(!recent.contains(&Some(action)));
+                recent = [recent[1], Some(action)];
+                seen.insert(action);
                 gap = 0;
             }
             gap += 125;
             assert!(gap <= 20_125, "no idle gesture for {gap}ms");
-            previous = f.action;
+            previous = Some(action);
             f = step(&mut p, 125);
         }
-        assert!(seen.count_ones() >= 6);
-        all_seen |= seen;
+        assert!(seen.len() >= 6);
+        all_seen.extend(seen);
         assert_eq!(p.profile, profile);
         assert_eq!(p.replies, [0; 3]);
         assert!(p.reward_due());
     }
-    assert_eq!(all_seen.count_ones(), 9);
+    assert_eq!(all_seen, pool);
 }
 
 #[test]
@@ -763,14 +770,15 @@ fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
         ..p.profile.prefs
     });
     f = step(&mut p, 3_000);
-    assert!(matches!(f.action, 9..=11 | 19 | 22..=26));
+    let pool: HashSet<_> = p.pack.activities.iter().map(|a| a.event).collect();
+    assert!(pool.contains(&event(&p)));
     let mut clips = 0;
     for _ in 0..2_000 {
-        if matches!(f.action, 9..=11 | 19 | 22..=26) {
+        if pool.contains(&event(&p)) {
             let pack = p.pack.clone();
             let clip = &pack.clips[p.display().clip as usize];
             let mut elapsed = 0;
-            while f.tile >= 207 {
+            while p.display().flags & crate::flags::TRANSITION != 0 {
                 elapsed += f.next_ms;
                 assert!(elapsed <= 167);
                 f = step(&mut p, f.next_ms);
@@ -781,7 +789,7 @@ fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
                 f = step(&mut p, f.next_ms);
             }
             assert_eq!(elapsed, clip.duration as u32);
-            assert!(matches!(f.action, 15 | 16));
+            assert!(matches!(event(&p), Event::Front | Event::Rest));
             clips += 1;
         }
         assert!(f.next_ms > 0);
@@ -797,7 +805,8 @@ fn a_happier_pet_is_more_likely_to_play_with_its_star() {
             .filter(|&seed| {
                 let mut p = pet(seed);
                 p.profile.mood = mood;
-                step(&mut p, 3_000).action == 10
+                step(&mut p, 3_000);
+                event(&p) == Event::IdlePlay
             })
             .count()
     };

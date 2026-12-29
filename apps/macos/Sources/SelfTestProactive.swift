@@ -118,7 +118,7 @@ extension SelfTest {
 
     func testProactive(in temp: URL) throws {
         let fixture = TalkFixture()
-        let file = try legacyFile(in:temp, seed:12)
+        let file = try seededFile(in:temp, seed:12)
         let app = try talkHost(fixture, file:file)
         defer { app.stop() }
         var report = [String:Any]()
@@ -165,33 +165,32 @@ extension SelfTest {
         try selectTalk("看看示例", on:app)
         let window = try require(app.proactive.panel, "手动示例未打开")
         let first = try require(app.proactive.view, "手动示例无视图")
-        try expect(window.manual && window.canBecomeKey && first.manual && first.choices.count == 2 &&
-                   first.line.style == .note && window.firstResponder === first.choices[0], "示例首张、按键或键盘焦点错误")
+        try expect(window.manual && window.canBecomeKey && first.manual && first.choices.isEmpty && first.line.id == 24 &&
+                   first.line.style == .note && window.firstResponder === first.nextButton, "示例首张、按键或键盘焦点错误")
         try checkProactiveView(first)
         if export { try self.export(first, "proactive/preview") }
-        for button in Array(first.buttons.dropFirst()) + [first.choices[0]] {
+        for button in Array(first.buttons.dropFirst()) + [first.buttons[0]] {
             try pageKey(48, in:window)
             try expect(window.firstResponder === button, "示例 Tab 焦点没有依次到达所有可见按键")
         }
-        try pageKey(36, in:window)
-        let reply = try require(app.proactive.view, "示例答语未出现")
-        try expect(reply.choices.isEmpty && reply.line.text == first.line.reply && reply.manual &&
-                   window.firstResponder === reply.nextButton, "示例肯定未原地换答或焦点丢失")
         var seen = [first.line.style]
-        for _ in 0..<5 {
+        var ids = [first.line.id]
+        for index in 0..<5 {
             let next = try require(app.proactive.view?.nextButton, "缺少换一句")
-            next.performClick(nil)
+            if index == 0 { try pageKey(36, in:window) } else { next.performClick(nil) }
             let changed = try require(app.proactive.view, "换一句失败")
             try checkProactiveView(changed)
             seen.append(changed.line.style)
+            ids.append(changed.line.id)
+            try expect(changed.choices.isEmpty && window.firstResponder === changed.nextButton, "独白含答复或焦点丢失")
         }
-        try expect(seen == [.note,.ears,.cloud,.burst,.night,.mist], "六款示例未正确轮换")
+        try expect(ids == [24,10,3,6,1,33] && seen == [.note,.ears,.cloud,.burst,.night,.mist], "六款示例未正确轮换")
         try pageKey(53, in:window)
         try expect(app.proactive.panel == nil && window.contentView == nil, "Esc 未关闭示例")
         try selectTalk("看看示例", on:app, bar:true)
         let second = try require(app.proactive.view, "菜单栏示例未打开")
-        second.choices[1].performClick(nil)
-        try expect(app.proactive.view == nil, "婉拒示例没有收起")
+        second.closeButton.performClick(nil)
+        try expect(app.proactive.view == nil, "关闭示例没有收起")
         try selectTalk("看看示例", on:app)
         app.proactive.view?.closeButton.performClick(nil)
         let after = e.proactive, afterDB = try version()

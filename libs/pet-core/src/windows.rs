@@ -155,6 +155,10 @@ impl Windows {
         best
     }
 
+    pub fn contains(&self, id: u64) -> bool {
+        self.0.iter().any(|w| w.id == id)
+    }
+
     pub fn follow(
         &self,
         previous: Support,

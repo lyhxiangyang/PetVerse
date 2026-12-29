@@ -25,6 +25,7 @@ struct PromptTest {
     void checkControls() const;
     void save(const fs::path& path, const fs::path& dark = {}) const;
     void menu(Command choice);
+    void directPat();
     HWND child(PromptAction key) const;
     void key(PromptAction action, UINT code);
     void click(PromptAction action);

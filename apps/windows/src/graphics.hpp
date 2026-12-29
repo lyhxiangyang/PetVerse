@@ -1,6 +1,8 @@
 #pragma once
 
 #include "windows.hpp"
+#include <deque>
+#include <tuple>
 
 namespace pv {
 
@@ -63,12 +65,51 @@ public:
     }
 };
 
+// Shared only within one immutable asset set. Keep text, names, condition,
+// IDs, live button states, and input stamps out of these pixel caches.
+template<class Key>
+class PixelCache {
+    struct Entry {
+        Key key;
+        std::vector<Pixel> data;
+    };
+    std::deque<Entry> entries_;
+    size_t used_ = 0;
+    static constexpr size_t limit = 8 * 1024 * 1024 / sizeof(Pixel);
+public:
+    template<class Paint>
+    void draw(Surface& target, const Key& key, Paint paint) {
+        const auto count = static_cast<size_t>(target.width()) * target.height();
+        for (const auto& entry : entries_) {
+            if (entry.key != key) continue;
+            require(entry.data.size() == count, "cached bitmap dimensions");
+            GdiFlush();
+            std::copy_n(entry.data.data(), count, target.pixels());
+            return;
+        }
+        paint();
+        if (count > limit) return;
+        while (used_ + count > limit) {
+            used_ -= entries_.front().data.size();
+            entries_.pop_front();
+        }
+        GdiFlush();
+        entries_.push_back({key, std::vector<Pixel>(target.pixels(), target.pixels() + count)});
+        used_ += count;
+    }
+};
+
 struct Assets {
+    PixelCache<std::tuple<int, unsigned, bool, bool>> sprites;
+    PixelCache<std::tuple<unsigned, unsigned, int, int, bool, int, bool>> balloons;
     Atlas atlas;
     std::unique_ptr<g::Bitmap> portrait;
     HICON icon = nullptr;
-    std::wstring displayName, defaultName, welcome, help;
+    std::wstring displayName, defaultName, welcome, help, compact;
+    std::array<std::wstring, 3> choices{};
+    void loadSpeech(const Core& core);
     unsigned welcomeBubble = 0;
+    bool canPat = false;
     Assets(Core& core, const fs::path& folder);
     ~Assets() {
         if (icon) DestroyIcon(icon);
@@ -83,7 +124,7 @@ inline void quality(g::Graphics& graphics) {
 
 void spark(g::Graphics& graphics, float cx, float cy, float radius, g::Color color);
 void heart(g::Graphics& graphics, float cx, float cy, float radius, g::Color color);
-void drawFeedback(Surface& surface, double phase);
+void drawFeedback(Surface& surface, double phase, int effect);
 void drawPortrait(g::Graphics& graphics, g::Bitmap& portrait, float x, float y, float size);
 
 } // namespace pv

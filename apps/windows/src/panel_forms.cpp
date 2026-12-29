@@ -5,6 +5,8 @@ namespace art {
 
 Form form(View view) {
     switch (view) {
+    case View::Identity: return {430, 460, {371, 18}, {113, 391, 317, 443}, PV_BUBBLE_NIGHT};
+    case View::Another:
     case View::Adoption: return {416, 523, {353, 65}, {62, 437, 354, 493}, PV_BUBBLE_NIGHT};
     case View::Rename: return {416, 280, {352, 35}, {108, 196, 336, 248}, PV_BUBBLE_NOTE};
     case View::Help: return {524, 426, {463, 34}, {311, 350, 475, 397}, PV_BUBBLE_MIST};
@@ -14,7 +16,11 @@ Form form(View view) {
 
 namespace {
 void cover(Path& p, View view) {
-    if (view == View::Adoption) {
+    if (view == View::Identity) {
+        p.rounded(2, 2, 426, 456, 30);
+        return;
+    }
+    if (view == View::Adoption || view == View::Another) {
         p.cursor = {3, 111};
         p.bend(3, 70, 20, 44, 83, 44);
         p.bend(127, -12, 289, -12, 333, 44);
@@ -45,7 +51,7 @@ void cover(Path& p, View view) {
     p.close();
 }
 
-void theatre(g::Graphics& c, g::Bitmap& portrait) {
+void theatre(g::Graphics& c, g::Bitmap& portrait, bool another) {
     Path frame(0, 0);
     cover(frame, View::Adoption);
     c.Clear(color(0xc08048));
@@ -82,9 +88,10 @@ void theatre(g::Graphics& c, g::Bitmap& portrait) {
     glint(c, 65, 213, 5, 0xffda76);
     drawPortrait(c, portrait, 122, 46, 172);
     for (float x : {45.f, 371.f}) glint(c, x, 464, 6, 0xfaca83);
+    if (another) return;
     for (int i = 0; i < 4; ++i) {
         const float x = static_cast<float>(76 + 88 * i);
-        dot(c, x, 375, 16, 16, 0xffffff, 29);
+        dot(c, x, 361, 13, 13, 0xffffff, 29);
     }
 }
 
@@ -180,7 +187,7 @@ HRGN formRegion(View view, Scale scale) {
 }
 
 Tint actionKey(g::Graphics& c, View view, float w, float h, Key key) {
-    const bool stamp = view == View::Rename, adopt = view == View::Adoption;
+    const bool stamp = view == View::Rename, adopt = view == View::Adoption || view == View::Another;
     const auto base = adopt ? 0x945121 : stamp ? 0x174039 : 0x3c3063;
     const auto top = adopt ? 0xffef9d : stamp ? 0x288575 : 0x7868ac;
     const auto bottom = adopt ? 0xffb34b : stamp ? 0x17584e : 0x534183;
@@ -216,7 +223,6 @@ Tint actionKey(g::Graphics& c, View view, float w, float h, Key key) {
 } // namespace art
 
 namespace {
-constexpr std::array<const wchar_t*, 4> gestures{L"单击摸摸", L"双击互动", L"按住拖动", L"右键菜单"};
 void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) {
     g::Pen pen(color, 1.7f);
     pen.SetLineCap(g::LineCapRound, g::LineCapRound, g::DashCapRound);
@@ -260,15 +266,17 @@ void symbol(g::Graphics& graphics, int index, float x, float y, g::Color color) 
 
 void Panel::formArt(g::Graphics& c) {
     using namespace art;
-    const bool adopt = view_ == View::Adoption;
-    if (adopt) theatre(c, *assets_.portrait);
+    const bool adopt = adopting();
+    if (view_ == View::Identity) return identityArt(c);
+    if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
     else book(c, *assets_.portrait);
-    if (adopt || view_ == View::Help) {
+    if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
             const float x = adopt ? static_cast<float>(76 + 88 * i) : centers[i];
-            symbol(c, i, x, adopt ? 375.f : 111.f, color(adopt ? 0xffdf97 : 0x66448c));
+            if (!i && !assets_.canPat) glint(c, x, adopt ? 361.f : 111.f, 7, adopt ? 0xffdf97 : 0x66448c);
+            else symbol(c, i, x, adopt ? 361.f : 111.f, color(adopt ? 0xffdf97 : 0x66448c));
         }
     }
     if (edit_) {
@@ -284,32 +292,36 @@ void Panel::formArt(g::Graphics& c) {
 
 void Panel::formLabels(HDC dc) {
     using art::rgb;
-    const bool adopt = view_ == View::Adoption;
+    if (view_ == View::Identity) return identityLabels(dc);
+    const bool adopt = adopting();
     const auto ink = rgb(adopt ? 0xffecad : 0x3f2b40);
     const auto detail = rgb(adopt ? 0xfff4ec : 0x365e56);
     if (edit_) {
         if (adopt) {
-            label(dc, L"PetVerse", 158, 15, 100, 24, 14, ink, FW_BOLD);
-            label(dc, L"你好呀，我是" + assets_.defaultName, 27, 220, 362, 39, 23, ink,
+            const bool another = view_ == View::Another;
+            label(dc, testing_ && another ? L"模拟领养" : L"PetVerse", 158, 15, 100, 24, 14, ink, FW_BOLD);
+            label(dc, another ? L"再领养一位伙伴" : L"领养" + assets_.displayName, 27, 220, 362, 39, 23, ink,
                   FW_BOLD, DT_CENTER, 15);
         } else label(dc, L"换个昵称", 146, 43, 193, 40, 23, ink, FW_BOLD, DT_LEFT);
         label(dc, L"昵称", fieldLeft() + 2, fieldTop() - 32, 47, 26, 14, ink, FW_SEMIBOLD, DT_LEFT);
-        const auto hint = error_ ? L"请输入 1 到 24 个有效字符，再试一次" :
-                          adopt ? L"选填，留空就叫我「" + assets_.defaultName + L"」" : L"最多 24 个字符";
+        const auto hint = error_ ? error_ :
+                          adopt ? L"选填，默认昵称为「" + assets_.defaultName + L"」" : L"最多 24 个字符";
         label(dc, hint, fieldLeft() + 50, fieldTop() - 32, 332 - fieldLeft(), 26, 13,
               error_ ? rgb(adopt ? 0xffbfcb : 0xa21d44) : detail, FW_NORMAL, DT_RIGHT, 11);
-        if (adopt) {
-            for (int i = 0; i < 4; ++i)
-                label(dc, gestures[i], 32 + 88 * i, 393, 88, 27, 14, detail);
+        if (view_ == View::Another) {
+            label(dc, L"原伙伴与相伴记录都会保留", 26, 355, 364, 32, 17, ink, FW_BOLD);
+            label(dc, L"随时可以从「我的伙伴」切回", 26, 386, 364, 31, 15, detail);
+        } else if (adopt) {
+            textFits_ = label(dc, assets_.compact, 28, 376, 360, 58, 13, detail, FW_NORMAL,
+                              DT_CENTER | DT_WORDBREAK, 11);
         }
     } else {
         label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
         label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
-        constexpr std::array<int, 4> centers{78, 186, 338, 446};
-        for (int i = 0; i < 4; ++i)
-            label(dc, gestures[i], centers[i] - 48, 125, 96, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
+        label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
+        label(dc, L"互动与设置", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         paragraph(dc, assets_.help, 29, 155, 212, 182, 15);
-        label(dc, L"找不到我？", 29, 349, 212, 21, 13, rgb(0x824438), FW_BOLD);
+        label(dc, L"找回伙伴", 29, 349, 212, 21, 13, rgb(0x824438), FW_BOLD);
         label(dc, L"单击任务栏通知区域的头像。", 29, 369, 212, 23, 13, detail);
     }
 }

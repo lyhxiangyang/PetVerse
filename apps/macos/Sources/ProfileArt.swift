@@ -70,13 +70,6 @@ extension ProfileCard {
         arch(5).pen(gold,1.35)
         let side = min(y-38, w*0.5)
         Ink.photo(portrait, in:CGRect(x:c-side/2, y:y-side, width:side, height:side))
-        for (i, info) in Self.gestures.enumerated() {
-            let box = CGRect(x:gestureCenter(i)-14, y:y+211, width:28, height:28)
-            Ink.symbol(info.0, size:17, weight:.medium, in:box, color:NSColor(hex:0x73528A))
-            if i > 0 {
-                Ink.sparkle(CGPoint(x:(gestureCenter(i-1)+gestureCenter(i))/2, y:y+231),3.7,color:gold)
-            }
-        }
     }
 
     func drawTag() {
@@ -124,7 +117,7 @@ extension PetButton {
         let hot = hovered || isHighlighted
         let r = bounds.insetBy(dx:2,dy:3).offsetBy(dx:0,dy:isHighlighted ? 2 : -1)
         switch mode {
-        case .adopt:
+        case .adopt, .adoptAgain:
             let border = NSColor(hex:0xB66A23), ink = NSColor(hex:0x513018)
             if !isHighlighted {
                 NSBezierPath.rounded(r.offsetBy(dx:0,dy:3), r.height/2).paint(border)

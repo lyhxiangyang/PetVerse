@@ -13,21 +13,13 @@ enum PetError: LocalizedError {
 }
 
 enum PetEvent: UInt32 {
-    case pat = 1, walk, sit, stand, pause, resume, size96, size104
+    case walk = 2, sit, stand, pause, resume, size96, size104
     case reduceMotion, normalMotion, openChat, closeChat, recover
     case pointerEnter, pointerLeave, run
 }
 
 enum ReplyKind: UInt32, CaseIterable {
     case greet, cuddle, joke
-
-    var title: String {
-        switch self {
-        case .greet: return "打招呼"
-        case .cuddle: return "撒个娇"
-        case .joke: return "讲笑话"
-        }
-    }
 }
 
 extension PvFrameEx {
@@ -54,6 +46,7 @@ extension PvFrameEx {
 }
 
 struct TouchTicket: Equatable {
+    let epoch: UInt64
     let token: UInt64
     let accepting: Bool
 }
@@ -66,15 +59,21 @@ final class Engine {
     let handle: UnsafeMutableRawPointer
     let art: Artwork
     let persistent: Bool
+    let preview: Bool
+    let speech: FrameworkSpeech
+    private(set) var epoch: UInt64 = 0
+    var menuLabels: [String] { speech.performances }
     let uptime: () -> TimeInterval
     private let calendarClock: CalendarClock
     private(set) var stationarySince: TimeInterval?
     private(set) var hostFlags: UInt32?
     private(set) var savePending = false
+    private(set) var nameStatus = PV_PACK_OK
+    private(set) var preferenceStatus = PV_PACK_OK
     private(set) var frame = PvFrameEx()
 
     enum Storage {
-        case memory
+        case memory, preview
         case file(URL)
     }
 
@@ -90,20 +89,30 @@ final class Engine {
         self.art = art
         let path: String
         switch storage {
-        case .memory:
+        case .memory, .preview:
+            if case .preview = storage { preview = true } else { preview = false }
             persistent = false
             path = ":memory:"
         case .file(let database):
+            preview = false
             persistent = true
             try FileManager.default.createDirectory(at: database.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             path = database.path
         }
-        guard let context = path.withCString({ pv_open_pack($0, art.pack.handle) }) else {
-            throw PetError.unavailableData
+        var context: UnsafeMutableRawPointer?
+        let mode = preview ? PV_OPEN_PREVIEW : PV_OPEN_LOCAL
+        let status = path.withCString { pv_open_pack_ex($0, art.pack.handle, mode, &context) }
+        guard status == PV_PACK_OK, let context else { throw PetError.unavailableData }
+        guard let copy = FrameworkSpeech(handle: context, pack: art.pack) else {
+            pv_close(context)
+            throw PetError.incompatibleCore
         }
         handle = context
-        guard step(0) else { throw PetError.incompatibleCore }
+        speech = copy
+        guard let current = identity else { throw PetError.incompatibleCore }
+        epoch = current.epoch
+        guard step(0), frame.hasPet == (epoch != 0) else { throw PetError.incompatibleCore }
     }
 
     deinit { pv_close(handle) }
@@ -140,7 +149,8 @@ final class Engine {
     func step(_ milliseconds: UInt32) -> Bool {
         var newFrame = PvFrameEx()
         let info = art.pack.info
-        guard pv_step_ex(handle, milliseconds, &newFrame) == PV_PACK_OK,
+        guard pv_step_v2(handle, milliseconds, &newFrame) == PV_PACK_OK,
+              newFrame.reserved == 0, newFrame.hasPet == (newFrame.input_stamp != 0),
               newFrame.x.isFinite, newFrame.y.isFinite, newFrame.size.isFinite,
               !newFrame.hasPet || ((newFrame.size == 96 || newFrame.size == 104) &&
                   newFrame.facing_left <= 1 && newFrame.physical < info.physical_count &&
@@ -171,13 +181,37 @@ final class Engine {
 
     var name: String { readString { pv_name(handle, $0, $1) } }
 
-    func save(name: String, renaming: Bool) -> Bool {
-        guard !name.utf8.contains(0) else { return false }
+    func save(name: String, renaming: Bool, origin: UInt64? = nil) -> Bool {
+        let expected = origin ?? epoch
+        guard matches(expected), renaming == (expected != 0), !name.utf8.contains(0) else { return false }
         settleIdle()
         if !renaming && !sync(hostFlags ?? 0) { return false }
-        let result = name.withCString { renaming ? pv_rename(handle, $0) : pv_adopt(handle, $0) }
-        step(0)
-        return result == 0
+        nameStatus = name.withCString { renaming ? pv_rename(handle, expected, $0) : pv_adopt(handle, $0) }
+        guard nameStatus == PV_PACK_OK, let current = identity, current.epoch != 0 else { return false }
+        epoch = current.epoch
+        return step(0)
+    }
+
+    func switchTo(_ change: CompanionChange, origin: UInt64) -> Bool {
+        guard matches(origin), origin != 0, !preview, hostFlags == 0 else { return false }
+        let result: Int32
+        switch change {
+        case .adopt(let name):
+            guard !name.utf8.contains(0) else { return false }
+            result = name.withCString { pv_adopt_new(handle, origin, art.pack.handle, $0) }
+        case .select(let id):
+            result = id.withCString { pv_select_instance(handle, origin, art.pack.handle, $0) }
+        }
+        guard result == PV_PACK_OK, let current = identity, current.epoch != 0 else { return false }
+        if current.epoch != origin {
+            epoch = current.epoch
+            stationarySince = nil
+            hostFlags = nil
+            nameStatus = PV_PACK_OK
+            preferenceStatus = PV_PACK_OK
+            frame = PvFrameEx()
+        }
+        return true
     }
 
     func bounds(_ rect: CGRect) {
@@ -190,26 +224,35 @@ final class Engine {
     var support: UInt64 { pv_support(handle) }
 
     @discardableResult
-    func perform(_ index: UInt32) -> Bool {
+    func perform(_ index: UInt32, origin: UInt64) -> Bool {
+        guard matches(origin) else { return false }
         settleIdle()
         retrySave()
-        let result = pv_perform(handle, index)
+        let result = pv_perform(handle, origin, index)
         return step(0) && result == PV_PACK_OK
     }
 
     func probe(_ displayed: PvFrameEx, u: Double, v: Double) -> TouchTicket? {
-        guard displayed.has(PV_FLAG_TAPPABLE),
-              !displayed.has(PV_FLAG_INVITING) || displayed.awaitingHighFive else { return nil }
+        guard displayed.has(PV_FLAG_TAPPABLE) else { return nil }
         var visible = displayed
-        let token = pv_probe_touch(handle, &visible, u, v)
-        return token == 0 ? nil : TouchTicket(token: token, accepting: displayed.awaitingHighFive)
+        let token = pv_probe_touch_v2(handle, &visible, u, v)
+        return token == 0 ? nil : TouchTicket(epoch: epoch, token: token, accepting: displayed.awaitingHighFive)
+    }
+
+    func intent(_ displayed: PvFrameEx, accepting: Bool, origin: UInt64) -> TouchTicket? {
+        guard matches(origin) else { return nil }
+        var visible = displayed
+        let token = pv_probe_intent(handle, &visible, accepting ? PV_INTENT_ACCEPT : PV_INTENT_PAT)
+        return token == 0 ? nil : TouchTicket(epoch: origin, token: token, accepting: accepting)
     }
 
     func cancel(_ ticket: TouchTicket) {
+        guard matches(ticket.epoch) else { return }
         pv_cancel_touch(handle, ticket.token)
     }
 
     func commit(_ ticket: TouchTicket) -> Int32 {
+        guard matches(ticket.epoch) else { return PV_STALE_EPOCH }
         settleIdle()
         retrySave()
         let result = pv_commit_touch(handle, ticket.token)
@@ -239,21 +282,28 @@ final class Engine {
 
     func cancelDrag() {
         // Losing capture is not an invitation to attach to the nearest edge.
-        pv_release(handle, 0)
+        pv_cancel_drag(handle)
         step(0)
     }
 
-    func send(_ event: PetEvent) {
+    func send(_ event: PetEvent, origin: UInt64? = nil) {
+        let expected = origin ?? epoch
+        guard matches(expected) else { return }
         settleIdle()
         if event != .pointerEnter && event != .pointerLeave { retrySave() }
-        pv_event(handle, event.rawValue)
+        let status = pv_command(handle, expected, event.rawValue)
+        switch event {
+        case .size96, .size104, .pause, .resume, .reduceMotion, .normalMotion: preferenceStatus = status
+        default: break
+        }
         step(0)
     }
 
-    func reply(_ category: ReplyKind) -> Dialogue? {
+    func reply(_ category: ReplyKind, origin: UInt64) -> Dialogue? {
+        guard matches(origin) else { return nil }
         settleIdle()
         var code: UInt32 = 0
-        let text = readString { pv_reply_ex(handle, category.rawValue, $0, $1, &code) }
+        let text = readString { pv_reply_ex(handle, origin, category.rawValue, $0, $1, &code) }
         guard !text.isEmpty, let style = BubbleStyle(code: code) else { return nil }
         step(0)
         return Dialogue(text: text, style: style)

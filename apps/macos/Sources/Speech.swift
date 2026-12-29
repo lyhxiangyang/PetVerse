@@ -19,7 +19,7 @@ private final class SpeechLabel: NSTextField {
 }
 
 /// Plain text is retained for accessibility. A line break inserted here does
-/// not change the pack response, the reply cursor, or the selected voice.
+/// not change the framework response, the reply cursor, or the selected style.
 final class Speech: NSScrollView {
     private let label = SpeechLabel(wrappingLabelWithString: "")
     var onReaderFocus: ((Bool) -> Void)? { didSet { label.onFocus = onReaderFocus } }

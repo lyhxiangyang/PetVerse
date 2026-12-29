@@ -4,16 +4,17 @@ import SQLite3
 extension SelfTest {
     func testTalkLock(in temp: URL) throws {
         let f = TalkFixture()
-        let file = try legacyFile(in:temp, seed:12)
+        let file = try seededFile(in:temp, seed:12)
         let host = try talkHost(f,file:file)
         defer { host.stop() }
         let e = host.engine
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         try expect(sqlite3_open(file.path,&db) == SQLITE_OK,"无法连接虚构档案")
-        func lock() -> Bool { sqlite3_exec(db,"BEGIN IMMEDIATE",nil,nil,nil) == SQLITE_OK }
+        let writer = TestWriter(file)
+        func lock() -> Bool { writer.lock() }
         func unlock() throws {
-            try expect(sqlite3_exec(db,"ROLLBACK",nil,nil,nil) == SQLITE_OK,"释放合成写锁失败")
+            try expect(writer.unlock(),"释放合成写锁失败")
         }
         func saved() throws -> Int64 {
             var s: OpaquePointer?
@@ -40,7 +41,7 @@ extension SelfTest {
         try expect(host.nextWake == 120 && !e.proactive.maySample && f.idleReads == 0,
                    "持续写忙未退避或产生额外读取")
         try unlock()
-        host.trigger(.pat)
+        try touchBody(host)
         try expect(e.proactive.saved_options == PV_PRO_ON && e.proactive.flags & PV_PRO_DIRTY == 0 &&
                    talkMenu(host)?.item(withTitle:"未保存，未开启") == nil, "主动接触后撤权没有补存或残留错误")
         try selectTalk("参考本机空闲时长",on:host)
@@ -74,7 +75,7 @@ extension SelfTest {
                    f.idleReads == observations && f.gateReads == gates,
                    "低频补存回执时重播、取样或丢失原时刻")
 
-        host.trigger(.pat)
+        try touchBody(host)
         let pat = e.frame.next_ms, reads = f.idleReads
         try expect(lock(), "无法占用关闭写锁")
         try selectTalk("允许主动说话", on:host)
@@ -138,7 +139,7 @@ extension SelfTest {
 
     func testSupportAndMotion(in temp: URL) throws {
         let f = TalkFixture()
-        let app = try talkHost(f,file:legacyFile(in:temp,seed:12))
+        let app = try talkHost(f,file:seededFile(in:temp,seed:12))
         defer { app.stop() }
         let e = app.engine
         try enableTalk(app)
@@ -160,7 +161,7 @@ extension SelfTest {
                    e.proactive.missed == 0, "失撑没有立刻撤去气泡及按键")
 
         let normal = TalkFixture()
-        let host = try talkHost(normal,file:legacyFile(in:temp,seed:12), reduced:false)
+        let host = try talkHost(normal,file:seededFile(in:temp,seed:12), reduced:false)
         defer { host.stop() }
         try enableTalk(host)
         let bubble = try nextTalk(host,normal,within:600_000)
@@ -184,7 +185,7 @@ extension SelfTest {
     }
 
     func compareManual(_ app: DesktopController, in temp: URL, report: inout [String:Any]) throws {
-        let control = try talkHost(TalkFixture(),file:legacyFile(in:temp,seed:12))
+        let control = try talkHost(TalkFixture(),file:seededFile(in:temp,seed:12))
         defer { control.stop() }
         // Exercise all three original reply cursors after a real YES and
         // multiple manual examples, with a fresh untouched pet as control.
@@ -195,8 +196,8 @@ extension SelfTest {
         var matches = 0
         for (a,b) in zip(real.choices,baseline.choices) {
             for _ in 1...4 {
-                a.performClick(nil)
-                b.performClick(nil)
+                try sendButtonAction(a)
+                try sendButtonAction(b)
                 try expect(real.message == baseline.message && real.line.style == baseline.line.style &&
                            app.engine.frame.clip == control.engine.frame.clip, "原有互动的文案、动作或游标被改变")
                 matches += 1

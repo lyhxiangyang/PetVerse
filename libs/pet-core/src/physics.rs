@@ -25,11 +25,14 @@ impl Bounds {
 }
 
 const SPREAD_MS: u64 = 167;
+// Ledge roots and wall intersections are solved independently. Treat
+// sub-picosecond disagreement as equality, before millisecond rounding.
+const CONTACT_EPS_S: f64 = 1e-12;
 /// Round forward to a tick. A fractional display origin can turn an exact
 /// 600 ms crossing into 600.0000000000001 ms after subtracting coordinates.
 pub(crate) fn crossing_ms(seconds: f64) -> u64 {
     if seconds > 0. {
-        (seconds * 1_000. - 1e-9).ceil().max(1.) as u64
+        ((seconds - CONTACT_EPS_S) * 1_000.).ceil().max(1.) as u64
     } else {
         0
     }
@@ -63,6 +66,7 @@ struct Toss {
     spread: f64,
     edge: f64,
     drift: Drift,
+    ceiling: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,20 +187,72 @@ impl Toss {
 pub(crate) struct Flight {
     pub manual: bool,
     pub duration_ms: u64,
+    // Only a gripping wall terminates flight. The first lateral collision
+    // still exists on a ballistic trajectory, even without a grip.
     pub wall: Option<f64>,
+    wall_at: Option<f64>,
     end: f64,
     start: (f64, f64),
     path: Path,
 }
 
 impl Flight {
-    pub fn rising(self) -> bool {
-        matches!(self.path, Path::Toss(t) if t.vy < 0.)
+    pub fn vertical(self) -> f64 {
+        match self.path {
+            Path::Drop { .. } => 0.,
+            Path::Toss(t) => t.vy,
+        }
+    }
+
+    pub fn apex_ms(self) -> u64 {
+        if self.vertical() < 0. {
+            crossing_ms(-self.vertical() / Toss::GRAVITY)
+        } else {
+            u64::MAX
+        }
+    }
+
+    pub fn ceiling(self) -> bool {
+        matches!(self.path, Path::Toss(t) if t.ceiling)
+    }
+
+    pub fn wall_ms(self) -> u64 {
+        self.wall_at.map_or(u64::MAX, crossing_ms)
+    }
+
+    pub fn wall_rising(self) -> bool {
+        self.wall_at
+            .is_some_and(|t| t + CONTACT_EPS_S < -self.vertical() / Toss::GRAVITY)
+    }
+
+    // Use the left derivative at contact, in bodies per second. An
+    // instantaneous release on the floor has no landing impulse.
+    pub fn impact(self) -> (f64, bool) {
+        if self.end == 0. {
+            return (0., false);
+        }
+        match self.path {
+            Path::Drop { glide: true, .. } if self.end > SPREAD_MS as f64 / 1000. => (2.4, true),
+            Path::Drop { .. } => (Toss::GRAVITY * self.end, false),
+            Path::Toss(t) if self.end > t.spread => {
+                let u = ((self.end - t.spread) / Toss::RAMP).min(1.);
+                let speed = t.spread_speed() * (1. - u) + Toss::TERMINAL * u;
+                (speed, true)
+            }
+            Path::Toss(t) => (t.vy + Toss::GRAVITY * self.end, false),
+        }
     }
 
     /// The original horizontal release and straight, feathered descent.
-    pub fn drop(start: (f64, f64), body: f64, height: f64, vx: f64, manual: bool) -> Self {
-        let glide = height > 1.5 * body;
+    pub fn drop(
+        start: (f64, f64),
+        body: f64,
+        height: f64,
+        vx: f64,
+        manual: bool,
+        allow_glide: bool,
+    ) -> Self {
+        let glide = allow_glide && height > 1.5 * body;
         let vx = if vx.is_finite() && vx.abs() >= 4. * body {
             vx.clamp(-8. * body, 8. * body)
         } else {
@@ -208,16 +264,29 @@ impl Flight {
             manual,
             end,
             wall: None,
+            wall_at: None,
             duration_ms: crossing_ms(end),
             path: Path::Drop { body, vx, glide },
         }
     }
 
-    pub fn toss((x, y): (f64, f64), size: f64, area: Bounds, vx: f64, vy: f64) -> Self {
+    #[cfg(test)]
+    pub fn toss(start: (f64, f64), size: f64, area: Bounds, vx: f64, vy: f64) -> Self {
+        Self::project(start, size, area, (vx, vy), true, true)
+    }
+
+    pub fn project(
+        (x, y): (f64, f64),
+        size: f64,
+        area: Bounds,
+        (vx, vy): (f64, f64),
+        allow_glide: bool,
+        allow_grip: bool,
+    ) -> Self {
         let body = body(size);
         let height = (area.floor(size) - y) / body;
         let (vx, vy) = Toss::velocity(vx, vy, body);
-        let drift = if vy < 0. {
+        let drift = if allow_glide && vy < 0. {
             Drift::Glide
         } else {
             let u = vx.abs() / 10.;
@@ -226,8 +295,12 @@ impl Flight {
             }
         };
         // 上方空间不够就降低起跳速度，避免在天花板平移。
-        let vy = vy.max(-(2. * Toss::GRAVITY * (y - area.top) / body).sqrt());
-        let spread = if vy < 0. {
+        let limit = -(2. * Toss::GRAVITY * (y - area.top) / body).sqrt();
+        let ceiling = vy <= limit && limit < 0.;
+        let vy = vy.max(limit);
+        let spread = if !allow_glide {
+            f64::INFINITY
+        } else if vy < 0. {
             -vy / Toss::GRAVITY
         } else if height > 1.5 {
             SPREAD_MS as f64 / 1_000.
@@ -240,25 +313,39 @@ impl Flight {
             vy,
             spread,
             drift,
+            ceiling,
             edge: if vx < 0. { area.left } else { area.end(size) },
         };
-        let mut end = toss.descent(height).unwrap_or_default();
-        let mut wall = None;
-        if let Some(t) = toss.wall_time(x, end).filter(|&t| t < end) {
-            // 下降时若连一步的余高都没有，就沿边保持原来的垂直速度直到落地。
-            if vy + Toss::GRAVITY * t < 0. || height - toss.dy(t) >= 0.5 {
-                wall = Some(toss.edge);
-                end = t;
-            }
-        }
-        Self {
+        let end = toss.descent(height).unwrap_or_default();
+        let wall_at = toss
+            .wall_time(x, end)
+            .filter(|&t| t > 0. && t + CONTACT_EPS_S < end);
+        let mut flight = Self {
             start: (x, y),
             manual: true,
             end,
-            wall,
+            wall: None,
+            wall_at,
             duration_ms: crossing_ms(end),
             path: Path::Toss(toss),
-        }
+        };
+        flight.grip(0, allow_grip, area.floor(size));
+        flight
+    }
+
+    // Pausing or opening chat can withdraw permission before contact.
+    // Keep the original floor time so this never has to relaunch the pet.
+    pub fn grip(&mut self, age: u64, enabled: bool, floor: f64) {
+        let (Path::Toss(toss), Some(t)) = (self.path, self.wall_at) else {
+            return;
+        };
+        let height = (floor - self.start.1) / toss.body - toss.dy(t);
+        self.wall = (enabled && self.wall_ms() > age && height >= 0.5).then_some(toss.edge);
+        self.duration_ms = crossing_ms(self.stop());
+    }
+
+    fn stop(self) -> f64 {
+        self.wall.and(self.wall_at).unwrap_or(self.end)
     }
 
     pub fn glide_at(self) -> u64 {
@@ -285,11 +372,12 @@ impl Flight {
             Path::Toss(toss) => toss.descent(height / toss.body)?,
         };
         // 先按真实交点排序，再量化到毫秒。同一毫秒内撞墙之后的窗沿不能抢先。
-        (t >= 0. && t <= self.end).then_some(t)
+        let stop = self.stop();
+        (t >= 0. && t <= stop + CONTACT_EPS_S).then_some(t.min(stop))
     }
 
     pub fn position(self, ms: u64) -> (f64, f64) {
-        self.at((ms as f64 / 1_000.).min(self.end))
+        self.at((ms as f64 / 1_000.).min(self.stop()))
     }
 
     pub fn at(self, seconds: f64) -> (f64, f64) {

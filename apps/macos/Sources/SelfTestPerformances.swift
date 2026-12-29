@@ -28,7 +28,7 @@ extension SelfTest {
         try tick()
         try expect(engine.frame.has(PV_FLAG_HOVER_GREETING), "等待 200 毫秒后未抬头")
         var changed = false
-        for _ in 0..<12 where engine.frame.action != 21 {
+        for _ in 0..<12 where !engine.frame.has(PV_FLAG_INVITING) {
             try tick()
             if app.pet.hitTest(point) == nil {
                 changed = true
@@ -38,15 +38,15 @@ extension SelfTest {
             try expect(app.hoverPoint != nil, "换帧丢失了原有悬停")
         }
         let elapsed = Int(((engine.uptime() - start) * 1000).rounded())
-        try expect(changed && elapsed == 1200 && engine.frame.action == 21, "持续悬停没有准时邀请击掌")
+        try expect(changed && elapsed == 1200 && engine.frame.action == 20, "持续悬停没有准时邀请击掌")
         facts["hover_invite_ms"] = elapsed
         try mouse(.mouseMoved, app, at: clear)
-        try expect(app.hoverPoint == nil && engine.frame.action == 21, "邀请开始后移出错误地取消了举爪")
-        for _ in 0..<32 where engine.frame.action == 21 { try tick() }
+        try expect(app.hoverPoint == nil && engine.frame.action == 20, "邀请开始后移出错误地取消了举爪")
+        for _ in 0..<32 where engine.frame.action == 20 { try tick() }
         try mouse(.mouseMoved, app, at: CGPoint(x: rect.midX, y: rect.midY))
         for _ in 0..<12 {
             try tick()
-            try expect(engine.frame.action != 21, "冷却期间重复邀请击掌")
+            try expect(!engine.frame.has(PV_FLAG_INVITING), "冷却期间重复邀请击掌")
         }
         try mouse(.mouseMoved, app, at: clear)
     }
@@ -70,14 +70,15 @@ extension SelfTest {
         let clear = CGPoint(x: origin.minX + 2, y: origin.minY + 2)
         let titles = ["击掌", "洗脸", "伸懒腰", "打滚", "扇翅膀", "星星喷嚏"]
 
+        let codes = [20, 22, 23, 24, 25, 26]
         func choose(_ code: Int, status: Bool = false) throws {
             let root = NSMenu()
             app.populate(root, inMenuBar: status)
             let entry = try require(root.item(withTitle: "表演"), "缺少表演入口")
             let menu = try require(entry.submenu, "缺少表演子菜单")
             try expect(entry.isEnabled && menu.items.map(\.title) == titles, "表演菜单顺序或状态错误")
-            menu.performActionForItem(at: code - 21)
-            try expect(engine.frame.action == code && pv_pointer_delay(engine.handle) == 0, "表演指令未生效或指针延时非零")
+            menu.performActionForItem(at: try require(codes.firstIndex(of: code), "表演代码错误"))
+            try expect(engine.frame.action == code && !engine.frame.has(PV_FLAG_HOVER_PENDING), "表演指令未生效或指针延时非零")
             try observe(engine.frame)
         }
         func tick() throws {
@@ -87,7 +88,7 @@ extension SelfTest {
         }
         func elapsed(_ start: TimeInterval) -> Int { Int(((time - start) * 1000).rounded()) }
         func raisePaw() throws {
-            try choose(21)
+            try choose(20)
             for _ in 0..<8 where !engine.frame.awaitingHighFive { try tick() }
             try expect(engine.frame.awaitingHighFive && app.pet.awaitingHighFive, "没有进入举爪等待")
         }
@@ -99,15 +100,15 @@ extension SelfTest {
 
         try testHoverInvitation(app, tick: tick)
         app.trigger(.recover)
-        for code in 21...26 {
+        for (index, code) in codes.enumerated() {
             try choose(code)
             let start = time
             var seen: [Int] = []
             try mouse(.mouseMoved, app, at: body)
             try mouse(.mouseMoved, app, at: clear)
-            for _ in 0..<40 where engine.frame.action == code {
+            for _ in 0..<40 where code == 20 ? (20...21).contains(engine.frame.action) : engine.frame.action == code {
                 let frame = engine.frame
-                try expect(frame.rect == origin && frame.paused == 0 && pv_pointer_delay(engine.handle) == 0,
+                try expect(frame.rect == origin && frame.paused == 0 && !engine.frame.has(PV_FLAG_HOVER_PENDING),
                            "表演发生位移、修改暂停设置或观察了指针")
                 try samplePerformance(app)
                 if seen.last != Int(frame.tile) { seen.append(Int(frame.tile)) }
@@ -119,23 +120,23 @@ extension SelfTest {
                     app.settleClick(at: deadline - 0.001)
                     try expect(engine.frame.mood == mood && engine.frame.awaitingHighFive, "松手过早结算击掌")
                     app.settleClick(at: deadline + 0.001)
-                    try expect(engine.frame.tile == 141 && engine.frame.mood > mood &&
+                    try expect(engine.frame.action == 21 && engine.frame.tile == 141 && engine.frame.mood > mood &&
                                app.interaction == nil && !app.pet.awaitingHighFive, "单击未接掌或误触互动")
                 } else {
                     try tick()
                 }
             }
-            let expected = code == 21 ? 917 : (code <= 24 ? 1500 : 1000)
-            let first = 135 + (code - 21) * 12
+            let expected = code == 20 ? 917 : (code <= 24 ? 1500 : 1000)
+            let first = 135 + index * 12
             try expect(seen == Array(first..<(first + 12)) && elapsed(start) == expected &&
                        engine.frame.idle && engine.frame.rect == origin, "表演 \(code) 漏帧、超时或未原地结束")
         }
         try expect(performanceTiles.count == 72, "菜单表演绘制不全")
 
-        try choose(21, status: true)
+        try choose(20, status: true)
         let start = time, mood = engine.frame.mood
         var withdrawn: [Int] = []
-        for _ in 0..<32 where engine.frame.action == 21 {
+        for _ in 0..<32 where engine.frame.action == 20 {
             let tile = Int(engine.frame.tile)
             if withdrawn.last != tile { withdrawn.append(tile) }
             try tick()
@@ -146,13 +147,20 @@ extension SelfTest {
         facts["highfive_withdraw_ms"] = elapsed(start)
 
         // 点在抬爪前，双击期限内才出现举爪，不能把早先的点击补算成击掌。
-        try choose(21)
+        try choose(20)
+        time += 0.320
+        app.advanceFrame()
+        let beforePat = try require(engine.life, "缺少举掌前快照")
         try tap()
+        try expect(app.gesture.pendingTouch?.accepting == false, "抬爪前应取得普通触摸票")
         let early = try require(app.gesture.deadline, "抬爪前的点击没有等待双击")
         for _ in 0..<8 where !engine.frame.awaitingHighFive { try tick() }
         app.settleClick(at: early)
-        try expect(engine.frame.awaitingHighFive && engine.frame.mood == mood &&
-                   app.gesture.deadline == nil, "提前点击误触击掌")
+        let afterPat = try require(engine.life, "缺少提前点击后快照")
+        try expect(engine.frame.event == PV_EVT_TOUCH_PAT && engine.frame.action == 4 &&
+                   afterPat.play_habit == beforePat.play_habit && afterPat.calm_habit == beforePat.calm_habit + 1 &&
+                   afterPat.mood == min(100, beforePat.mood + 5) && app.gesture.deadline == nil,
+                   "抬爪前的普通抚摸未按原意结算或变成击掌")
 
         // The same visible invitation must remain clickable close to 3300 ms.
         try raisePaw()
@@ -184,16 +192,16 @@ extension SelfTest {
         try expect(engine.frame.paused == 1 && app.nextWake == nil, "暂停时切换表演恢复了自主活动")
         app.trigger(.reduceMotion)
         var stills: [Int] = []
-        for code in 21...26 {
+        for code in codes {
             try choose(code, status: true)
             let start = time
             let tile = Int(engine.frame.tile)
             stills.append(tile)
-            for _ in 0..<16 where engine.frame.action == code {
+            for _ in 0..<16 where code == 20 ? (20...21).contains(engine.frame.action) : engine.frame.action == code {
                 try expect(engine.frame.tile == tile && engine.frame.rect == origin, "减弱动效时播放了多张表演图")
                 try tick()
             }
-            let expected = code == 21 ? 2800 : (code <= 24 ? 1500 : 1000)
+            let expected = code == 20 ? 2800 : (code <= 24 ? 1500 : 1000)
             try expect(elapsed(start) == expected && engine.frame.idle && engine.frame.paused == 1 &&
                        engine.frame.reduced == 1 && app.nextWake == nil, "减弱动效下表演超时或未恢复静止")
         }
@@ -202,9 +210,9 @@ extension SelfTest {
         app.trigger(.normalMotion)
         app.trigger(.resume)
 
-        for code in 21...26 {
+        for code in codes {
             app.trigger(.recover)
-            if code == 21 {
+            if code == 20 {
                 try raisePaw()
                 try tap()
             } else {
@@ -212,7 +220,7 @@ extension SelfTest {
                 for _ in 0..<6 { try tick() }
             }
             let end = CGPoint(x: body.x - 40, y: body.y - 90)
-            try mouse(.leftMouseDown, app, at: body, clicks: code == 21 ? 2 : 1)
+            try mouse(.leftMouseDown, app, at: body, clicks: code == 20 ? 2 : 1)
             try mouse(.leftMouseDragged, app, at: end, after: 0.2)
             try expect(app.gesture.dragging && engine.frame.action == 5, "拖动未接管表演 \(code)")
             try mouse(.leftMouseUp, app, at: end, after: 0.1)
@@ -220,5 +228,42 @@ extension SelfTest {
                        "表演中拖动被误判为单击或双击")
         }
         facts["performance_drag_interruptions"] = titles.count
+
+        app.trigger(.recover)
+        try menu("站起来", on: app)
+        let standing = NSMenu()
+        app.populate(standing, inMenuBar: true)
+        try expect(engine.frame.event == PV_EVT_POSE_STAND && standing.item(withTitle: "站起来") == nil &&
+                   standing.item(withTitle: "坐下")?.isEnabled == true, "星月站立后缺少坐下或仍可重复站立")
+        standing.performActionForItem(at: standing.indexOfItem(withTitle: "坐下"))
+        try expect(engine.frame.event == PV_EVT_POSE_BASE, "星月未从站立回到基础姿态")
+
+        // The invitation keeps its input stamp across both edges of the
+        // acceptance window. A stale item must not turn into the other action.
+        for (ms, accepting) in [(416, false), (3299, true)] {
+            try choose(20)
+            time += Double(ms) / 1000
+            app.advanceFrame()
+            let held = NSMenu()
+            app.populate(held, inMenuBar: accepting)
+            let original = app.pet.displayed
+            let label = accepting ? engine.speech.accept : engine.speech.pat
+            try expect(original.awaitingHighFive == accepting && held.item(withTitle: label)?.isEnabled == true,
+                       "举掌边界的菜单选项与实际姿态不符")
+            app.menuWillOpen(held)
+            time += 0.001
+            app.advanceFrame()
+            let current = app.pet.displayed
+            try expect(current.input_stamp == original.input_stamp && current.awaitingHighFive != accepting &&
+                       current.has(accepting ? PV_FLAG_CAN_PAT : PV_FLAG_CAN_ACCEPT), "持有菜单时未跨过举掌边界")
+            held.performActionForItem(at: held.indexOfItem(withTitle: label))
+            app.menuDidClose(held)
+            try expect(engine.frame.event == PV_EVT_INVITE_OFFER && engine.frame.mood == current.mood &&
+                       engine.frame.input_stamp == current.input_stamp && !engine.frame.poseChanged(since: current),
+                       "持有的摸摸和回应击掌选项被互换")
+        }
+        try raisePaw()
+        try menu(engine.speech.accept, on: app)
+        try expect(engine.frame.event == PV_EVT_INVITE_HIT, "当前菜单无法正常回应击掌")
     }
 }

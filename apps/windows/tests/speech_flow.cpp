@@ -83,7 +83,7 @@ void PromptTest::accept() {
             life.reward_left_ms == replied.reward_left_ms && reads == app.testSignals_.reads,
             "answer did not swap tickets, changed focus/reward or sampled again");
     save(folder / L"accept.png");
-    app.promptAction(before.token, Action::Accept);
+    app.promptAction(app.epoch_, before.token, Action::Accept);
     SendMessageW(window, WM_COMMAND, MAKEWPARAM(static_cast<int>(Action::Accept), BN_CLICKED),
                  reinterpret_cast<LPARAM>(oldButton));
     require(app.core_.proactive().token == after.token && app.frame_.clip == action &&
@@ -173,7 +173,7 @@ void PromptTest::interruption() {
     app.testTime_ += 15000;
     app.testCalendar_.unixMs += 15000;
     SendMessageW(app.pet_, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, 0);
-    SendMessageW(app.pet_, WM_TIMER, tickTimer, 0);
+    SendMessageW(app.pet_, WM_TIMER, app.timerId(tickTimer), 0);
     advance(5000);
     proof.hidden = !IsWindow(window) && !IsWindow(button) && !app.prompt_.window() &&
                    !app.timer_.active() && !app.speech_.active() && !app.safety_.active() &&

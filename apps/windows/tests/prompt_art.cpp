@@ -85,13 +85,14 @@ void PromptTest::save(const fs::path& path, const fs::path& dark) const {
     const auto mask = CreateRectRgn(0, 0, 0, 0);
     require(mask && GetWindowRgn(window, mask) != ERROR, "speech mask");
     GdiFlush();
+    const auto pixels = test::coverage(mask, image.width(), image.height());
     int clear = 0, ink = 0;
     const auto body = bounds(window, child(Action::Body));
     const bool lightText = app.prompt_.entry().bubble == PV_BUBBLE_NIGHT;
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x) {
             auto& p = image.pixels()[y * image.width() + x];
-            if (!PtInRegion(mask, x, y)) {
+            if (!pixels[y * image.width() + x]) {
                 ++clear;
                 p = {};
             } else {
@@ -169,8 +170,10 @@ void PromptTest::catalogue() {
     require(positions.good(), "speech geometry");
     test::Dialogue shapes;
     for (const auto theme : exampleOrder) {
-        const auto entry = app.core_.example(theme);
-        require(entry.line_id && entry.bubble == theme, "missing theme example");
+        constexpr unsigned representatives[]{3, 7, 13, 19, 26, 33};
+        const auto number = representatives[theme - 1];
+        const auto entry = app.core_.example(0, number);
+        require(entry.line_id == number && entry.bubble == theme, "missing theme representative");
         const auto name = std::wstring(test::Dialogue::names[theme - 1]);
         render(entry, 192, 104, false);
         shapes.shape(prompt.window());

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn all_slots_are_bounded_little_endian_and_survive_revocation_and_clock_limits() {
     const MAX: i64 = 253_402_300_799_999;
-    let file = Fixture::legacy(2);
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     let mut record = ProactiveRecord {
         line_ms: std::array::from_fn(|n| MAX - 63 + n as i64),
@@ -34,8 +34,8 @@ fn all_slots_are_bounded_little_endian_and_survive_revocation_and_clock_limits()
 }
 
 #[test]
-fn invalid_candidates_cannot_reset_cooldowns_or_create_an_extension() {
-    let file = Fixture::legacy(2);
+fn invalid_candidates_cannot_reset_cooldowns_or_overwrite_any_field() {
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     for options in [2, 4, 6, 8, 10, 12, 14, 16, 17, u32::MAX] {
         let invalid = ProactiveRecord {
@@ -44,7 +44,7 @@ fn invalid_candidates_cannot_reset_cooldowns_or_create_an_extension() {
         };
         assert!(store.save_proactive(&invalid).is_err());
     }
-    assert!(store.db.prepare("SELECT * FROM pet_proactive").is_err());
+    assert_eq!(store.load_proactive().unwrap(), ProactiveRecord::default());
     assert_eq!(store.save_proactive(&recorded(0)).unwrap(), 1);
     let last = recorded(1);
     let mut older = last.clone();
@@ -97,19 +97,21 @@ fn rejected(store: &mut Store, file: &Fixture, case: &str) {
 
 #[track_caller]
 fn reject_extension(sql: &str) {
-    let file = Fixture::legacy(2);
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     let base = store.load_with_life().unwrap();
     assert_eq!(store.save_proactive(&recorded(0)).unwrap(), 1);
-    file.connect().execute_batch(sql).unwrap();
+    file.connect()
+        .execute_batch(&format!("PRAGMA foreign_keys=OFF;{sql}"))
+        .unwrap();
     rejected(&mut store, &file, sql);
     let mut restarted = file.open().unwrap();
     rejected(&mut restarted, &file, sql);
     assert_eq!(restarted.load_with_life().unwrap(), base);
-    assert!(restarted.rename("月兔"));
+    restarted.try_rename("月兔").unwrap();
     let (_, life) = base.unwrap();
     restarted.save_life(76, 8, &life).unwrap();
-    let profile = file.open().unwrap().load().unwrap().unwrap();
+    let profile = file.open().unwrap().load_with_life().unwrap().unwrap().0;
     assert_eq!((profile.name.as_str(), profile.habit), ("月兔", 8));
 }
 
@@ -123,9 +125,9 @@ fn unknown_layouts_or_orphans_only_disable_the_extension() {
          CREATE VIEW PET_PROACTIVE AS SELECT * FROM old",
         "ALTER TABLE pet_proactive RENAME TO old;
          CREATE TABLE pet_proactive AS SELECT * FROM old",
-        "DROP TABLE pet_proactive; CREATE TABLE pet_proactive(pet_id TEXT PRIMARY KEY) STRICT",
+        "DROP TABLE pet_proactive; CREATE TABLE pet_proactive(instance_id TEXT PRIMARY KEY) STRICT",
         "CREATE TRIGGER unexpected AFTER UPDATE ON pet_proactive BEGIN UPDATE pet SET habit=0; END",
-        "UPDATE pet_proactive SET pet_id='43215678-1234-4abc-8def-123456789abc'",
+        "UPDATE pet_proactive SET instance_id='43215678-1234-4abc-8def-123456789abc'",
         "INSERT INTO pet_proactive SELECT '43215678-1234-4abc-8def-123456789abc',
              version,revision,options,last_shown_ms,missed,line_ms,topic_ms,last_night_day
              FROM pet_proactive",
@@ -173,26 +175,28 @@ fn even_bypassed_checks_and_bad_fixed_slots_fail_closed() {
 #[test]
 fn changed_identity_or_file_version_invalidates_an_existing_handle() {
     for sql in [
-        "PRAGMA user_version=3",
+        "PRAGMA user_version=4",
         "DELETE FROM pet",
         "DELETE FROM pet_life",
         "UPDATE pet SET seed=99",
         "UPDATE pet SET adopted_at=5678",
-        "UPDATE pet SET pet_id='43215678-1234-4abc-8def-123456789abc';
-         UPDATE pet_life SET pet_id=(SELECT pet_id FROM pet);
-         UPDATE pet_proactive SET pet_id=(SELECT pet_id FROM pet)",
+        "UPDATE pet SET instance_id='43215678-1234-4abc-8def-123456789abc';
+         UPDATE pet_life SET instance_id=(SELECT instance_id FROM pet);
+         UPDATE pet_proactive SET instance_id=(SELECT instance_id FROM pet)",
     ] {
-        let file = Fixture::legacy(2);
+        let file = Fixture::adopted();
         let mut store = file.open().unwrap();
         store.save_proactive(&recorded(0)).unwrap();
-        file.connect().execute_batch(sql).unwrap();
+        file.connect()
+            .execute_batch(&format!("PRAGMA foreign_keys=OFF;{sql}"))
+            .unwrap();
         rejected(&mut store, &file, sql);
     }
 }
 
 #[test]
 fn revision_exhaustion_cannot_wrap_back_to_a_new_pet() {
-    let file = Fixture::legacy(2);
+    let file = Fixture::adopted();
     let mut store = file.open().unwrap();
     store.save_proactive(&recorded(0)).unwrap();
     file.connect()

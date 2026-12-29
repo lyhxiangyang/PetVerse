@@ -1,13 +1,13 @@
 {
   "name": "petverse",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "engines": {
     "node": "^22.12.0 || ^24.0.0"
   },
   "scripts": {
     "build": "node tools/workspace.mjs build",
-    "test": "node --test tools/tests/check-native-report.test.mjs && node tools/workspace.mjs test",
+    "test": "node --test tools/tests/check-native-report.test.mjs tools/tests/test-star-extension.test.mjs tools/tests/pack-progress.test.mjs && node tools/workspace.mjs test",
     "start": "node tools/workspace.mjs start",
     "build:core": "node tools/workspace.mjs build core",
     "test:core": "node tools/workspace.mjs test core",
