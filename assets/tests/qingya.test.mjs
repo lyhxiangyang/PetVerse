@@ -23,6 +23,19 @@ function draggable(images) {
   return false
 }
 
+test('晴芽图集支持 1 到 256 格，末格落在最后一行且填充计入格数上限', async () => {
+  const { layout } = await import('../tools/qingya/build.mjs')
+  for (let count = 1; count <= 256; count++) {
+    const { columns, rows } = layout(count)
+    assert(Number.isInteger(columns) && columns > 0 && columns * rows <= 256, '布局 ' + count)
+    assert.equal(Math.floor((count - 1) / columns), rows - 1, '末格 ' + count)
+  }
+  for (const [count, columns, rows] of [[1, 1, 1], [123, 12, 11], [251, 16, 16], [256, 16, 16]]) {
+    assert.deepEqual(layout(count), { columns, rows })
+  }
+  for (const count of [-1, 0, 1.5, 257]) assert.throws(() => layout(count), '格数 ' + count)
+})
+
 test('晴芽 1.0.0 独立包', async t => {
   const { m, files, atlas, event, manual, autonomy } = readQingya()
   const image = i => tile(atlas, physical(m, i), m.cell)

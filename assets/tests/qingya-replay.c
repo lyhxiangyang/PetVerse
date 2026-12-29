@@ -99,7 +99,7 @@ static void mirrored_touch(void) {
         const uint64_t ticket = pv_probe_touch_v2(ctx, &f, u, .72);
         assert(ticket && pv_commit_touch(ctx, ticket) >= 0);
         const PvFrameEx response = step(0);
-        assert(response.event == PV_EVT_TOUCH_PART || response.event == PV_EVT_TOUCH_PAT);
+        assert(response.event == PV_EVT_TOUCH_PART);
         if (sign < 0) {
             first = response;
             flip = f.base.facing_left;
@@ -108,6 +108,12 @@ static void mirrored_touch(void) {
             assert(f.base.facing_left != flip && response.clip == first.clip);
             assert(life().reward_left_ms == 4650 && response.base.mood == first.base.mood);
         }
+        command(PV_CMD_SIT);
+        const PvFrameEx seated = step(0);
+        assert(seated.base.facing_left == f.base.facing_left);
+        const uint64_t pat = pv_probe_touch_v2(ctx, &seated, 1.0 - u, .72);
+        assert(pat && pv_commit_touch(ctx, pat) >= 0);
+        assert(step(0).event == PV_EVT_TOUCH_PAT);
     }
     step(4649);
     assert(life().reward_left_ms == 1);
