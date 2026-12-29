@@ -1,3 +1,4 @@
+mod coverage;
 mod lifecycle;
 mod proactive;
 mod single;
