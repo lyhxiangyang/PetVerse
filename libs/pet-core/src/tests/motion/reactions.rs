@@ -364,10 +364,10 @@ fn shipped_short_sequences_preserve_physics_and_resume_the_original_phase() {
     for (target, action, beats) in [
         (DragCatch, 27, &[(50, 32), (60, 30), (50, 28)][..]),
         (DragWait, 28, &[(55, 186), (65, 187), (60, 188)]),
-        (ThrowUp, 29, &[(44, 34), (42, 36), (42, 39), (42, 33)]),
+        (ThrowUp, 29, &[(32, 34), (32, 36)]),
         (LandHard, 30, &[(89, 43), (40, 44), (54, 45)]),
         (LandSoft, 31, &[(75, 44), (108, 45)]),
-        (LedgeLost, 32, &[(60, 190), (60, 192), (47, 34)]),
+        (LedgeLost, 32, &[(40, 190), (40, 192)]),
     ] {
         let mut actual = pet(52);
         let mut control = original_art(52);
@@ -434,7 +434,23 @@ fn shipped_short_sequences_preserve_physics_and_resume_the_original_phase() {
             }
         }
         assert_eq!(event(&actual), event(&control));
-        assert_eq!(actual.frame(), control.frame());
+        if target == ThrowUp {
+            for (age, tile) in [(64, 221), (119, 221), (120, 226)] {
+                let dt = match age {
+                    64 => 0,
+                    119 => 55,
+                    _ => 1,
+                };
+                let a = step(&mut actual, dt);
+                let b = step(&mut control, dt);
+                assert_eq!((a.action, a.tile, b.action), (44, tile, 6));
+                assert_eq!((a.x, a.y, actual.support()), (b.x, b.y, control.support()));
+                assert_eq!(event(&actual), Rise);
+                assert_eq!(event(&control), Rise);
+            }
+        } else {
+            assert_eq!(actual.frame(), control.frame());
+        }
         assert_eq!(actual.record(), control.record());
         assert_eq!(actual.snapshot(false), control.snapshot(false));
         assert_eq!(actual.profile.habit, 0);
@@ -578,7 +594,10 @@ fn loss_of_support_voids_both_tickets_even_on_the_same_ledge_and_pixels() {
         assert_eq!(h.support(), 0);
         assert_ne!(falling.flags & AIRBORNE, 0);
         assert_ne!(old.input_stamp, falling.input_stamp);
-        assert_eq!(falling.event, if blocked { Fall } else { LedgeLost }.code());
+        assert_eq!(
+            falling.event,
+            if blocked { LedgeBlocked } else { LedgeLost }.code()
+        );
         h.windows(&[LEDGE]);
         h.release(400., y, 0., 0.);
         let now = h.step(350);
@@ -747,4 +766,40 @@ fn only_a_natural_timeout_can_withdraw_and_only_a_fresh_offer_can_be_accepted() 
     assert_eq!(h.step(1).event, Front.code());
     assert_eq!(h.step(850).event, Front.code());
     assert_eq!(h.life().play_habit, 1);
+}
+
+#[test]
+fn both_packs_reveal_rise_for_the_remainder_of_its_first_beat() {
+    for (data, tiles) in [
+        (crate::pack::BUNDLED, [34, 36, 221, 226]),
+        (crate::pack::QINGYA, [10, 12, 16, 17]),
+    ] {
+        let h = Replay::with_pack(&TestPack::new(data));
+        h.command(13);
+        h.release(450., 624., 0., -640.);
+        let mut ms = 0;
+        let mut duration = [0; 4];
+        let mut f = h.step(0);
+        while ms < 320 {
+            let i = match ms {
+                0..32 => 0,
+                32..64 => 1,
+                64..120 => 2,
+                _ => 3,
+            };
+            assert_eq!(f.event, if i < 2 { ThrowUp } else { Rise }.code());
+            assert_eq!(f.base.tile, tiles[i]);
+            assert_eq!(f.flags & (TRANSITION | AIRBORNE), AIRBORNE);
+            let t = f64::from(ms) / 1000.;
+            assert!((f.base.y - (624. - 512. * t + 800. * t * t)).abs() < 1e-8);
+            let dt = f.base.next_ms;
+            assert!((1..=16).contains(&dt));
+            duration[i] += dt;
+            ms += dt;
+            f = h.step(dt);
+        }
+        assert_eq!(duration, [32, 32, 56, 200]);
+        assert_eq!((ms, f.event), (320, AirApex.code()));
+        assert!((f.base.y - 542.08).abs() < 1e-8);
+    }
 }

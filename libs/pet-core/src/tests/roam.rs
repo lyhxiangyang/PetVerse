@@ -11,6 +11,9 @@ use crate::{
 use serde_json::{Value, json};
 use std::ptr;
 
+mod clock;
+mod geometry;
+
 const READY: u32 = 1;
 const BUSY: u32 = 2;
 const FRESH: u32 = 3;

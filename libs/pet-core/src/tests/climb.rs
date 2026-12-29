@@ -36,9 +36,9 @@ fn short_walls_keep_the_half_body_threshold_and_tail_priority() {
         let last = step(&mut p, duration - 1);
         assert!(last.action == 13 && last.y < 624. && last.next_ms == 1);
         let land = step(&mut p, 1);
-        assert_eq!((land.action, land.y), (8, 624.));
+        assert_eq!((land.action, land.y), (57, 624.));
         assert_eq!(event(&p), Event::LandClimb);
-        assert_eq!(step(&mut p, 349).action, 8);
+        assert_eq!(step(&mut p, 349).action, 57);
         assert_eq!(step(&mut p, 1).action, 15);
     }
 }
@@ -113,8 +113,13 @@ fn catch(size: u32, right: bool, toss: bool, area: Bounds) -> Pet {
         p.advance(2000);
     }
     let f = p.frame();
-    assert_eq!(event(&p), Event::Climb);
-    assert_eq!((f.action, f.x, f.tile, f.next_ms), (13, edge, 79, 200));
+    if toss {
+        assert_eq!(event(&p), Event::AirWallUp);
+        assert_eq!((f.action, f.x, f.tile, f.next_ms), (53, edge, 186, 80));
+    } else {
+        assert_eq!(event(&p), Event::Climb);
+        assert_eq!((f.action, f.x, f.tile, f.next_ms), (13, edge, 79, 200));
+    }
     assert_ne!(p.display().flags & EDGE, 0);
     p
 }
@@ -146,12 +151,18 @@ fn catches_and_peeks_are_mirrored_and_independent_of_wake_frequency() {
                 assert!(a.base.y >= previous && a.base.y <= floor);
                 trace.push(a);
                 if a.event == Event::LandClimb.code() {
-                    assert_eq!(a.base.action, 8);
+                    assert_eq!(a.base.action, 57);
                     assert_eq!(a.base.y, floor);
                     break;
                 }
-                assert_eq!(a.base.action, 13);
-                assert_eq!(a.event, Event::Climb.code());
+                if toss && trace.len() <= 170 {
+                    assert_eq!((a.base.action, a.event), (53, Event::AirWallUp.code()));
+                    assert_eq!(a.base.tile, if trace.len() <= 80 { 186 } else { 187 });
+                    assert_eq!(a.base.y, previous);
+                } else {
+                    assert_eq!(a.base.action, 13);
+                    assert_eq!(a.event, Event::Climb.code());
+                }
                 assert!(a.base.y < floor && trace.len() < 20_000);
                 previous = a.base.y;
                 left.advance(1);
@@ -202,7 +213,7 @@ fn grab_or_interrupt_any_grip_or_slide_without_restarting_it() {
                 for event in 0..6 {
                     let mut p = catch(size, false, toss, AREA);
                     let before = step(&mut p, t);
-                    assert_eq!(before.action, 13);
+                    assert_eq!(before.action, if toss && t < 170 { 53 } else { 13 });
                     assert!(!p.pat() && !p.perform(0));
                     assert_eq!(p.frame(), before);
                     let mut floor = AREA.floor(f64::from(size));
@@ -243,7 +254,7 @@ fn grab_or_interrupt_any_grip_or_slide_without_restarting_it() {
                     assert_eq!((f.x, f.y), (before.x, before.y));
                     assert_ne!(p.display().flags & AIRBORNE, 0);
                     for _ in 0..400 {
-                        assert!(matches!(f.action, 6 | 7));
+                        assert!(matches!(f.action, 6 | 7), "{size}/{toss}/{t}/{event} {f:?}");
                         let next = step(&mut p, 10);
                         assert_eq!(next.x, before.x);
                         assert!((f.y..=floor).contains(&next.y));

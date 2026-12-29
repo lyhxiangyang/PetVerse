@@ -45,21 +45,12 @@ pub(super) fn original_art(seed: u64) -> Pet {
     let pack = CONTROL.get_or_init(|| {
         let mut v: serde_json::Value = serde_json::from_slice(BUNDLED).unwrap();
         let events = v["events"].as_object_mut().unwrap();
-        for key in [
-            "drag.catch",
-            "drag.wait",
-            "throw.up",
-            "land.place_ledge",
-            "land.catch_ledge",
-            "land.hard",
-            "land.soft",
-            "ledge.lost",
-        ] {
-            assert!(
-                events.remove(key).is_some(),
-                "missing Starmoon binding {key}"
-            );
-        }
+        let count = events.len();
+        events
+            .retain(|key, _| !Event::parse(key).is_some_and(|e| (1101..=1128).contains(&e.code())));
+        assert_eq!(count - events.len(), 28);
+        assert!(events.remove("air.rise").is_some());
+        v["defaults"]["air.rise"] = "fall".into();
         Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap())
     });
     Pet::with_pack(pet(seed).profile, Some(AREA), false, pack.clone())
@@ -74,7 +65,7 @@ fn starmoon_original_sheet_and_clip_order_stay_intact() {
     let p = pet(0);
     assert_eq!(
         (p.pack.info.logical_count, p.pack.info.physical_count),
-        (226, 220)
+        (232, 231)
     );
     let starts = [
         0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103, 111, 119, 127, 135, 141, 147,
@@ -100,7 +91,14 @@ pub(super) fn step(p: &mut Pet, ms: u32) -> PvFrame {
     assert!(ex.clip < p.pack.info.clip_count);
     assert!(f.tile < p.pack.info.logical_count && ex.physical < p.pack.info.physical_count);
     let semantic = Event::from_code(ex.event).expect("unknown frame event");
-    if !matches!(semantic, Event::Manual | Event::Part) {
+    if (1201..=1209).contains(&ex.event) {
+        assert!(
+            p.pack
+                .activities
+                .iter()
+                .any(|a| a.event == semantic && a.clip == ex.clip as usize)
+        );
+    } else if !matches!(semantic, Event::Manual | Event::Part) {
         assert_eq!(p.pack.key(semantic), ex.clip as usize, "{semantic:?}");
     }
     let clip = &p.pack.clips[ex.clip as usize];
@@ -146,7 +144,8 @@ fn repeated_synthetic_throws_have_no_overshoot_or_bounce() {
                         assert_eq!(f.x, 460.);
                     }
                     glide |= f.action == 7;
-                    if f.action == 8 {
+                    if f.action == 58 {
+                        assert_eq!(event(&p), Event::LandGlide);
                         landed = true;
                         assert_eq!(f.y + f.size, AREA.bottom);
                         if speed.abs() >= 4. {
@@ -297,7 +296,8 @@ fn pause_and_chat_block_autonomy_but_keep_manual_motion_and_fall() {
     }
     assert_eq!(event(&p), Event::Walk);
     p.chat(true);
-    let anchor = p.frame();
+    assert_eq!(event(&p), Event::ChatOpen);
+    let anchor = step(&mut p, 740);
     assert!(matches!(event(&p), Event::Front | Event::Rest));
     assert_eq!((anchor.paused, anchor.next_ms), (0, 0));
     for _ in 0..180 {

@@ -103,6 +103,10 @@ fn pause_reduced_motion_and_chat_interrupt_and_suppress_hover() {
                 size: 96,
             });
         }
+        if kind == 2 {
+            assert_eq!(event(&p), Event::ChatOpen);
+            p.advance(740);
+        }
         let still = p.frame();
         assert_eq!((still.action, still.next_ms), (15, 0));
         p.hover(false);
@@ -191,12 +195,12 @@ fn release_thresholds_separate_placement_noise_and_intentional_flicks() {
     release(&mut p, 400., 200., 28., 240.);
     let down = step(&mut p, 100);
     assert!(down.x > 400. && down.y == 232.);
-    assert_eq!(release(&mut p, 0., 0., 240., 0.).action, 6);
+    assert_eq!(release(&mut p, 0., 0., 240., 0.).action, 49);
     assert!(step(&mut p, 250).x > 0.);
     assert_eq!(release(&mut p, 10.01, 10.01, 0., 0.).action, 6);
     assert_eq!(release(&mut p, 5., 614., 0., 0.).action, 31);
     assert_eq!(event(&p), Event::LandSoft);
-    assert_eq!(release(&mut p, 5., 600., 0., 0.).action, 12);
+    assert_eq!(release(&mut p, 5., 600., 0., 0.).action, 47);
     assert_eq!(step(&mut p, 2_000).action, 6);
     assert_eq!(step(&mut p, 180).action, 8);
 }
@@ -340,7 +344,7 @@ fn shallow_angles_share_one_scale_and_braking_or_reversal_replaces_the_old_motio
 fn extreme_finite_axes_and_zero_or_tiny_reach_remain_bounded() {
     for vx in [0., 28., -28., 1e308, -1e308, f64::MAX, -f64::MAX] {
         for vy in [-1e308, 1e308, -28., 0., 28.] {
-            let mut p = pet(41);
+            let mut p = original_art(41);
             let mut f = release(&mut p, 450., 275., vx, vy);
             for _ in 0..650 {
                 if f.action == 8 {
@@ -409,23 +413,23 @@ fn both_walls_catch_the_rising_arc_but_adjacent_or_low_throws_do_not_stick() {
         let airborne = step(&mut p, 252);
         assert_eq!(
             (airborne.action, airborne.facing_left),
-            (6, (!right).into())
+            (44, (!right).into())
         );
         assert!((0.3..0.4).contains(&(airborne.x - edge).abs()));
         let grip = step(&mut p, 1);
         assert_eq!(
             (grip.action, grip.facing_left, grip.x, grip.tile),
-            (13, right.into(), edge, 79)
+            (53, right.into(), edge, 186)
         );
         assert!((grip.y - 321.679_096_456_832).abs() < 1e-9);
-        assert_eq!(grip.next_ms, 200);
+        assert_eq!(grip.next_ms, 80);
         let held = step(&mut p, 199);
         assert_eq!((held.y, held.tile, held.next_ms), (grip.y, 79, 1));
         let sliding = step(&mut p, 51);
         assert!(sliding.y > grip.y && sliding.tile == 80);
         let last = step(&mut p, 2_279);
         assert!(last.y < 624. && last.next_ms == 1 && last.action == 13);
-        assert_eq!(step(&mut p, 1).action, 8);
+        assert_eq!(step(&mut p, 1).action, 57);
         assert_eq!(p.frame().y, 624.);
         for gap in [0., 0.25, 10.] {
             let x = edge - gap * sign;
@@ -433,16 +437,16 @@ fn both_walls_catch_the_rising_arc_but_adjacent_or_low_throws_do_not_stick() {
             assert_eq!(event(&p), Event::ThrowUp);
             assert_eq!(start.action, 29);
             let apex = step(&mut p, 320);
-            assert_eq!((apex.x, apex.action), (x, 7));
+            assert_eq!((apex.x, apex.action), (x, 51));
             assert!((apex.y - 318.08).abs() < 1e-9);
-            assert_eq!(step(&mut p, 2_000).action, 8);
+            assert_eq!(step(&mut p, 2_000).action, 58);
         }
         release(&mut p, edge - sign * 32., 600., vx, 0.);
         let low = step(&mut p, 79);
-        assert_eq!((low.action, low.x), (6, edge));
+        assert_eq!((low.action, low.x), (54, edge));
         assert!((low.y - 604.9928).abs() < 1e-9);
         assert!((step(&mut p, 21).y - 608.).abs() < 1e-9);
-        assert_eq!(step(&mut p, 180).action, 8);
+        assert_eq!(step(&mut p, 180).action, 59);
     }
 }
 
@@ -508,7 +512,7 @@ fn a_glide_beyond_five_bodies_still_grips_then_climbs_down_either_wall() {
             let grip = step(&mut p, 1);
             assert_eq!(
                 (grip.action, grip.x, grip.facing_left),
-                (13, edge, u32::from(sign > 0.))
+                (54, edge, u32::from(sign > 0.))
             );
             assert_eq!(step(&mut p, 199).y, grip.y);
             assert!(step(&mut p, 51).y > grip.y);
@@ -517,7 +521,7 @@ fn a_glide_beyond_five_bodies_still_grips_then_climbs_down_either_wall() {
             let landed = step(&mut p, 1);
             assert_eq!(
                 (landed.action, landed.x, landed.y),
-                (8, edge, area.floor(f64::from(size)))
+                (57, edge, area.floor(f64::from(size)))
             );
         }
     }
@@ -530,7 +534,8 @@ fn a_toss_near_the_top_has_a_single_apex_and_paused_throws_never_grip() {
     assert!(step(&mut p, 99).y > 0.);
     assert_eq!(step(&mut p, 1).y, 0.);
     let glide = step(&mut p, 1);
-    assert!(glide.action == 7 && glide.y > 0.);
+    assert!(glide.action == 52 && glide.y > 0.);
+    assert_eq!(step(&mut p, 164).action, 7);
     p.preferences(Preferences {
         paused: true,
         ..p.profile.prefs
@@ -598,15 +603,15 @@ fn fast_releases_never_bounce_teleport_or_peek_and_only_climb_on_contact() {
 fn a_corner_grips_the_ceiling_before_releasing_into_a_straight_drop() {
     let mut p = pet(1);
     let f = release(&mut p, 5., 10., 0., 0.);
-    assert_eq!((f.action, f.y), (14, 10.));
+    assert_eq!((f.action, f.y), (48, 10.));
     assert!((0.0..10.).contains(&step(&mut p, 60).y));
     assert_eq!(step(&mut p, 65).y, 0.);
     let end = step(&mut p, 3_874);
     assert_eq!((end.action, end.tile, end.x, end.y), (14, 94, 5., 0.));
-    assert_eq!(step(&mut p, 1).action, 6);
+    assert_eq!(step(&mut p, 1).action, 55);
     assert_eq!(step(&mut p, 167).action, 7);
     let f = step(&mut p, 3_200);
-    assert_eq!((f.action, f.x, f.y), (8, 5., 624.));
+    assert_eq!((f.action, f.x, f.y), (58, 5., 624.));
 }
 
 #[test]
@@ -614,7 +619,7 @@ fn peek_and_alternating_paws_are_mirrored_and_pause_on_each_grip() {
     for (x, target, left) in [(10., 0., 0), (894., 904., 1)] {
         let mut p = pet(2);
         let start = release(&mut p, x, 224., 0., 0.);
-        assert_eq!((start.action, start.x, start.facing_left), (12, x, left));
+        assert_eq!((start.action, start.x, start.facing_left), (47, x, left));
         assert_eq!(step(&mut p, 125).x, target);
         assert_eq!(step(&mut p, 1_874).tile, 78);
         let mut f = step(&mut p, 1);
@@ -653,7 +658,7 @@ fn peek_and_alternating_paws_are_mirrored_and_pause_on_each_grip() {
                 assert!((prev.y..=prev.y + 0.4).contains(&f.y));
             }
         }
-        assert_eq!((f.action, f.x, f.y), (8, target, 624.));
+        assert_eq!((f.action, f.x, f.y), (57, target, 624.));
     }
 }
 
@@ -692,7 +697,7 @@ fn same_events_replay_identically_at_different_render_rates() {
     }
     let expected = replay(&[1]);
     for action in [
-        3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 22, 23, 24, 25, 26,
+        3, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 22, 23, 24, 25, 26, 44, 47, 48, 57, 58,
     ] {
         assert!(
             expected.iter().any(|f| f.action == action),
@@ -724,6 +729,14 @@ fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
         assert_eq!(step(&mut p, 3_349).action, 15);
         let mut f = step(&mut p, 1);
         assert!(pool.contains(&event(&p)));
+        use crate::routine::Intent;
+        let plays = [
+            Event::IdlePlay,
+            Event::IdleHop,
+            Event::IdleRoll,
+            Event::IdleWave,
+        ];
+        let mut play = (seed as usize + 1) % plays.len();
         let mut recent = [None; 2];
         let mut previous = None;
         let mut seen = HashSet::new();
@@ -733,8 +746,13 @@ fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
             let action = event(&p);
             assert!(matches!(action, Event::Front | Event::Rest) || pool.contains(&action));
             if pool.contains(&action) && Some(action) != previous {
-                assert!(!recent.contains(&Some(action)));
-                recent = [recent[1], Some(action)];
+                let intent = Intent::from_event(action).unwrap();
+                assert_ne!(recent, [Some(intent); 2]);
+                recent = [recent[1], Some(intent)];
+                if intent == Intent::Play {
+                    assert_eq!(action, plays[play]);
+                    play = (play + 1) % plays.len();
+                }
                 seen.insert(action);
                 gap = 0;
             }
@@ -754,7 +772,7 @@ fn early_idle_is_varied_but_never_moves_or_claims_a_reward() {
 
 #[test]
 fn advertised_wakeups_play_every_idle_tile_and_sleep_between_grips() {
-    let mut p = pet(8);
+    let mut p = original_art(8);
     let mut f = release(&mut p, 904., 200., 0., 0.);
     assert_eq!(f.next_ms, 250);
     f = release(&mut p, 450., 0., 0., 0.);
@@ -858,7 +876,10 @@ fn paused_reduced_and_chat_sessions_cancel_edge_and_idle_timers() {
             assert_eq!(still.x, before.x);
             assert_eq!(step(&mut p, 3_721), still);
             assert_eq!(step(&mut p, u32::MAX), still);
-            assert_eq!(release(&mut p, 0., 0., 0., 0.).action, 6);
+            assert_eq!(
+                release(&mut p, 0., 0., 0., 0.).action,
+                if kind == 1 { 6 } else { 48 }
+            );
             assert_eq!(step(&mut p, 4_500).next_ms, 0);
             if kind == 2 {
                 p.chat(false);
@@ -887,9 +908,9 @@ fn drag_recover_resize_display_and_sleep_discard_stale_paths() {
         (0., 100., 0., 0., 200, 12),
         (904., 100., 0., 0., 2_222, 13),
         (450., 5., 0., 0., 1_200, 14),
-        (450., 624., 640., -640., 300, 6),
+        (450., 624., 640., -640., 300, 44),
         (450., 624., 640., -640., 600, 7),
-        (804., 400., 640., -640., 300, 13),
+        (804., 400., 640., -640., 300, 53),
     ] {
         let scene = || {
             let mut p = pet(5);

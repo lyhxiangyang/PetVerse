@@ -5,6 +5,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+mod variants;
+
 #[test]
 fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
@@ -233,8 +235,9 @@ fn geometry_names_paths_and_numeric_budgets() {
         ("schema", json!(2)),
         ("schema", json!(3)),
         ("schema", json!(4)),
-        ("schema", json!(5.0)),
-        ("schema", json!(6)),
+        ("schema", json!(5)),
+        ("schema", json!(6.0)),
+        ("schema", json!(7)),
         ("script", json!("x")),
         ("atlas", json!("../image.png")),
         ("id", json!("../a")),
