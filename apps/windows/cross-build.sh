@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the Windows GUI and embedded self-test only. The official Rust DLL and
-# starmoon pack must be placed alongside it before running on Windows.
+# Build the Windows GUI and embedded self-test only. Place the official Rust DLL
+# and both bundled packs (starmoon, qingya) beside it before running on Windows.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:-$root/dist/win-cross}"

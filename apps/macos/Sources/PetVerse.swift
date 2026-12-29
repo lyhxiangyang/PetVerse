@@ -21,6 +21,7 @@ final class SmokeProbe {
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let smoke: SmokeProbe?
     private let preview: Artwork?
+    private var local: LocalLaunch?
     private var desktop: DesktopController?
     private var expiry: Timer?
 
@@ -31,19 +32,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let art = try preview ?? Artwork.bundled()
-            let storage: Engine.Storage
-            if smoke != nil || preview != nil {
-                storage = preview != nil ? .preview : .memory
-            } else {
+            if smoke == nil && preview == nil {
+                guard let root = Bundle.main.resourceURL else { throw PetError.pack("无法打开内置角色。") }
                 let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                            appropriateFor: nil, create: true)
-                storage = .file(directory.appendingPathComponent("PetVerse/profiles-v3.sqlite3"))
+                                                            appropriateFor: nil, create: false)
+                let file = directory.appendingPathComponent("PetVerse/profiles-0.10.sqlite3")
+                let launch = LocalLaunch(file: file, root: root)
+                local = launch
+                launch.start()
+                return
             }
-            let engine = try Engine(art: art, storage: storage)
-            if smoke != nil || preview != nil {
-                guard engine.save(name: "", renaming: false) else { throw PetError.unavailableData }
-            }
+            let engine = try PetVerse.temporaryEngine(preview: preview)
             if smoke != nil {
                 let timer = Timer(timeInterval: 50, target: self, selector: #selector(endSmoke),
                                   userInfo: nil, repeats: false)
@@ -68,12 +67,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard let desktop else { return false }
-        if desktop.engine.frame.hasPet {
-            desktop.trigger(.recover)
-        } else {
-            desktop.showProfile(.adopt)
-        }
+        local?.reopen()
+        desktop?.trigger(.recover)
         return false
     }
 
@@ -83,6 +78,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         if let desktop { smoke?.report(desktop.panel) }
         expiry?.invalidate()
         expiry = nil
+        local?.stop()
+        local = nil
         desktop?.stop()
         desktop = nil
     }
@@ -90,6 +87,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 enum PetVerse {
+    // The CLI selects this route before resolving any user profile path.
+    @MainActor static func temporaryEngine(preview: Artwork?,
+                                           clock: @escaping Engine.CalendarClock = Engine.currentClock) throws -> Engine {
+        let art = try preview ?? Artwork.bundled()
+        let engine = try Engine(art: art, storage: preview == nil ? .memory : .preview, calendarClock: clock)
+        guard engine.save(name: "", renaming: false) else { throw PetError.unavailableData }
+        return engine
+    }
+
     @MainActor static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
         PackStage.mark(.application)

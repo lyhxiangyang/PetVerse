@@ -345,7 +345,7 @@ impl Session {
     fn proactive_set(&mut self, options: u32) -> Result<(), i32> {
         let p = self.pet.as_mut().ok_or(REJECTED)?;
         let talk = &mut self.proactive;
-        if !talk.available || self.preview || self.host.exited() {
+        if !talk.available || self.store.is_preview() || self.host.exited() {
             return Err(REJECTED);
         }
         let old = talk.record.options;

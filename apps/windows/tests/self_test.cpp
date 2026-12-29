@@ -1,4 +1,5 @@
 #include "../src/app.hpp"
+#include "../src/welcome.hpp"
 #include "../src/panel_art.hpp"
 #include "motion.hpp"
 #include "life.hpp"
@@ -70,9 +71,8 @@ void savePng(Surface& surface, const fs::path& path, bool sprite) {
     if (sprite) require(soft > 15 && clear > w * h / 10, "pet transparency missing");
 }
 
-void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = {},
-               const fs::path& light = {}) {
-    const auto window = panel.window();
+void saveWindow(HWND window, const fs::path& path, const fs::path& dark = {},
+                const fs::path& light = {}) {
     require(window && !IsWindowVisible(window), "test popup must be hidden");
     RECT size{};
     GetClientRect(window, &size);
@@ -114,6 +114,11 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
         }
         savePng(board, variant, false);
     }
+}
+
+void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = {},
+               const fs::path& light = {}) {
+    saveWindow(panel.window(), path, dark, light);
 }
 
 unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
@@ -1751,12 +1756,15 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 
 #include "companion_flow.hpp"
 #include "menu_flow.hpp"
+#include "adoption_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
+    AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
+    adoption.run();
     const auto companions = SelfTest::companions(core, assets, profiles.root, output, evidence);
     const auto menuFile = profiles.root / L"菜单.sqlite3";
     test::fixedProfile(core, menuFile);
@@ -1875,6 +1883,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     evidence.dialogue.report(report);
     speech.report(report);
     companions.report(report);
+    adoption.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore

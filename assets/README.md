@@ -1,10 +1,10 @@
 # 离线制作角色包
 
-一个包只要三个文件。用 UTF-8 编写 `manifest.json`，把动作画在 `atlas.png`，头像存为 `portrait.png`。0.9 使用 schema 4。[星月](starmoon/) 是唯一内置角色，下面的纯色方块用来学习和测试。
+一个包只要三个文件。用 UTF-8 编写 `manifest.json`，把动作画在 `atlas.png`，头像存为 `portrait.png`。0.10 使用 schema 4，内置[星月](starmoon/) 0.9.0 和[晴芽](qingya/) 1.0.0。下面的纯色方块用来学习和测试。
 
 ## 晴芽的人型扩展包
 
-[晴芽](qingya/) 用 16 张[原画表](qingya-source/prompts.md)编排了 33 个动作。只需把 `qingya` 目录交给 0.9 客户端的 `--character-pack` 入口。[查看试玩步骤](../docs/qingya.md)。
+[晴芽](qingya/) 用 16 张[原画表](qingya-source/prompts.md)编排了 33 个动作。从 0.10 起可以在第一次打开时直接领养。单独用 `--character-pack` 打开 `qingya` 目录仍是临时预览。[查看试玩步骤](../docs/qingya.md)。
 
 制作时在仓库根目录用 Node.js 运行以下命令，会从本地原画重写 `assets/qingya/` 下的三个文件。第二条命令需要下文所述的 Python 和本机核心库。
 
@@ -54,7 +54,7 @@ node assets/tools/author.mjs check my-zones my-variant
 
 **同一角色改版**时保留原 `packId`，只修改内容和三段数字版号 `version`。即使只重新排版，清单原始字节的摘要也会改变。**另做一个角色**时用 `new` 或 `clone`，两者都会生成小写、带连字符的随机 UUIDv4。查重只覆盖明确列出的目录，建议把会同时使用的包一起检查。正式库只接受随应用编入并验证的包。
 
-每次领养由核心单独生成 `instance_id`。同包同名的两次领养也拥有不同身份。个体昵称、性格种子、养成、授权和冷却只在本机档案中维护。制作工具不打开档案。包内的 `displayName` 和 `defaultName` 分别是展示名称和初次领养的默认名。
+每次领养由核心单独生成 `instance_id`。一份正式档案只领养一位。不同本机档案里同包同名的伙伴也有不同身份。个体昵称、性格种子、养成、授权和冷却只在本机档案中维护。制作工具不打开档案。包内的 `displayName` 和 `defaultName` 分别是展示名称和初次领养的默认名。
 
 ## 给色块加动作和分区
 

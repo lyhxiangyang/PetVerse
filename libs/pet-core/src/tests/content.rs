@@ -458,7 +458,7 @@ fn an_unbound_part_occludes_overlaps_and_does_not_issue_a_ticket() {
         assert_eq!(pack.touch(set, true, 0.4, x), None);
     }
     assert_eq!(pack.touch(u32::MAX, false, 0.43, 0.42), None);
-    let mut s = crate::Session::with_pack(":memory:", pack, true).unwrap();
+    let mut s = crate::Session::with_pack(":memory:", pack, crate::store::Mode::Preview).unwrap();
     s.pet = Some(p);
     let f = s.step(0);
     assert_ne!(f.flags & TAPPABLE, 0);

@@ -154,6 +154,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func start(recover: Bool = false) {
+        if engine.mode == PV_OPEN_SINGLE { inactiveSession = signals.session() == PV_PRO_BLOCKED }
         if !offscreen {
             if smoke?.active != true { menuBar = installStatusItem() }
             appHidden = NSApp.isHidden
@@ -202,7 +203,7 @@ final class DesktopController: NSObject, PetInput {
         guard let next, !dormant else { return }
         cancelGesture()
         engine.bounds(desktop.flip(next.usable))
-        if !engine.frame.hasPet && profile == nil { showProfile(.adopt) }
+        if !engine.frame.hasPet && engine.mode != PV_OPEN_SINGLE && profile == nil { showProfile(.adopt) }
         if engine.frame.hasPet && (recover || (previous != nil && previous != next.id)) {
             engine.send(.recover)
         }
@@ -776,7 +777,7 @@ final class DesktopController: NSObject, PetInput {
 
     @discardableResult
     func changeCompanion(_ change: CompanionChange, origin: UInt64) -> Bool {
-        guard accepts(origin), !dormant, engine.persistent, let display else { return false }
+        guard engine.allowsMultiple, accepts(origin), !dormant, let display else { return false }
         if case .select(let id) = change, engine.identity?.instanceID == id { return true }
         // Settle the old clock before the atomic store transaction. A failed
         // switch leaves that same session, its controls and its grants intact.
@@ -825,7 +826,8 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func showProfile(_ mode: ProfileCard.Mode) {
-        guard !dormant, mode != .adoptAgain || (engine.persistent && engine.epoch != 0) else { return }
+        guard !dormant, mode != .adoptAgain || (engine.allowsMultiple && engine.epoch != 0),
+              mode != .adopt || (engine.mode != PV_OPEN_SINGLE && !engine.frame.hasPet) else { return }
         dismissIdentity()
         proactive.dismiss()
         if let profile, profile.view.mode == mode {

@@ -177,7 +177,7 @@ void App::sync(bool find, Visibility target) {
     if (enteringPreview) tray(true);
     if (panel_.view() == View::Chat) panel_.updateStatus(statusLine(core_.life()));
     panel_.position(screen_, origin_, sprite_.width());
-    if (!frame_.adopted && !panel_.window()) show(epoch_, View::Adoption);
+    if (core_.multi() && !frame_.adopted && !panel_.window()) show(epoch_, View::Adoption);
     else if (before.hidden() && !testing_ && panel_.window())
         ShowWindow(panel_.window(), SW_SHOWNOACTIVATE);
     if (speechEnabled_) {

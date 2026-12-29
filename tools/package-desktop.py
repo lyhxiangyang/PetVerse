@@ -12,6 +12,12 @@ import zipfile
 
 from milestone import filename, guard
 
+# These manifests bind the pack IDs, versions and both image digests.
+BUILTIN_MANIFESTS = {
+    "starmoon": "5a804712c129705618d839ef7f6ea8e3b1db237746ac7f0a2ea50339f19f97b4",
+    "qingya": "3f9ea85bbd93c47c099bbd34bdbc362a0e694971724d941ab610451a10d84ede",
+}
+
 
 def output(*args):
     return subprocess.check_output(args, encoding="utf-8").strip()
@@ -83,6 +89,36 @@ def write_notices(root, target):
     (notices / "Rust-crates.txt").write_text("\n\n---------\n\n".join(sorted(texts)) + "\n", encoding="utf-8")
 
 
+def copy_builtin_packs(source, destination, assets=Path("assets")):
+    def plain_directory(path):
+        return path.is_dir() and not path.is_symlink() and not (hasattr(path, "is_junction") and path.is_junction())
+
+    for root in (source, assets):
+        if not plain_directory(root) or not set(BUILTIN_MANIFESTS).issubset(entry.name for entry in root.iterdir()):
+            raise ValueError(f"Missing built-in pack under {root}")
+    files = {"manifest.json", "atlas.png", "portrait.png"}
+    for pack, digest in BUILTIN_MANIFESTS.items():
+        built, reference = source / pack, assets / pack
+        for folder in (built, reference):
+            if not plain_directory(folder) or {entry.name for entry in folder.iterdir()} != files:
+                raise ValueError(f"Unexpected pack layout: {folder}")
+            for name in files:
+                path = folder / name
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError(f"Invalid pack file: {path}")
+        manifest = (reference / "manifest.json").read_bytes()
+        if hashlib.sha256(manifest).hexdigest() != digest:
+            raise ValueError(f"Unexpected manifest: {pack}")
+        expected = {"manifest.json": digest, **json.loads(manifest)["sha256"]}
+        output_dir = destination / pack
+        output_dir.mkdir()
+        for name in sorted(files):
+            data = (built / name).read_bytes()
+            if data != (reference / name).read_bytes() or hashlib.sha256(data).hexdigest() != expected[name]:
+                raise ValueError(f"Unexpected asset: {pack}/{name}")
+            (output_dir / name).write_bytes(data)
+
+
 def stage(root, mac, target):
     write_notices(root, target)
     if mac:
@@ -92,18 +128,11 @@ def stage(root, mac, target):
         for name in ("Contents/Info.plist", "Contents/MacOS/PetVerse", "Contents/Resources/PetVerse.icns"):
             (app / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src / name, app / name)
-        src_assets = src / "Contents/Resources/starmoon"
-        assets = resources / "starmoon"
+        copy_builtin_packs(src / "Contents/Resources", resources)
     else:
         for name in ("PetVerse.exe", "pet_core.dll"):
             shutil.copy(Path("dist/win") / name, root / name)
-        src_assets = Path("dist/win/starmoon")
-        assets = root / "starmoon"
-    assets.mkdir()
-    for name in ("manifest.json", "atlas.png", "portrait.png"):
-        if (src_assets / name).read_bytes() != (Path("assets/starmoon") / name).read_bytes():
-            raise ValueError(f"Unexpected asset: {name}")
-        shutil.copyfile(src_assets / name, assets / name)
+        copy_builtin_packs(Path("dist/win"), root)
     if mac:
         legal = resources / "Legal"
         legal.mkdir()

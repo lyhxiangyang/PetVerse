@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="docs/images/starmoon.png" width="116" alt="星月龙猫被摸头后眯起眼睛，翘起星星尾巴">
+  <img src="assets/starmoon/portrait.png" height="118" alt="头顶一对月牙角的星月龙猫">
+  <img src="assets/qingya/portrait.png" height="118" alt="穿黄雨衣、拎着青伞的晴芽">
 </p>
 
-<h1 align="center">PetVerse · 星月龙猫</h1>
+<h1 align="center">PetVerse · 宠物宇宙</h1>
 
 <p align="center">
-  <strong>借我一小块桌面，陪你一起看月亮吧。</strong><br>
-  忙的时候，它在窗沿晒月亮。闲下来，摸摸它的小爪子，或者把它轻轻抛向空中。离线可玩，无需账号或 API Key。
+  <strong>今天，想让谁来陪你？</strong><br>
+  星月会在窗沿探头，晴芽喜欢穿着红雨靴踩水花。离线就能玩，无需账号或 API Key。
 </p>
 
 <p align="center">
-  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载试玩版</strong></a>　·　
+  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载 v0.6.0（仅星月）</strong></a>　·　
   <a href="docs/qingya.md">认识晴芽</a>　·　
   <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
@@ -19,9 +20,22 @@
 
 > **个人免费试玩官方原版。** 未经书面许可禁止二次开发、改版分发及素材复用，商业使用须事先签约并付费。公开仓库未授予开源许可。
 
-## 同一只星月，三种落地方式
+## 第一次见面
 
-> [正式下载](https://github.com/lyhxiangyang/PetVerse/releases/latest)目前为 **v0.6.0**。以下介绍 **0.9.0 开发预览**，包括角色包、多伙伴、性格养成和主动交流。正式发布暂缓。
+**0.10.0 开发版已内置星月龙猫和晴芽。** [公开下载](https://github.com/lyhxiangyang/PetVerse/releases/latest)仍是 v0.6.0，只有星月。
+
+<p align="center">
+  <img src="docs/images/adoption/welcome.png" width="408" alt="Mac 初次打开时并排展示星月与晴芽，两张卡都没有预选，确认按钮不可用">
+  <img src="docs/images/adoption/qingya.png" width="408" alt="Windows 选中晴芽后，雨天卡片显示对勾，按钮显示领养晴芽">
+</p>
+
+1. 点击星月或晴芽的卡片。确认前可以随时改选，也可以关掉窗口，下次再选。
+2. 填一个昵称，或留空沿用「星月」「晴芽」。改选时，自己填的名字会保留。
+3. 看清按钮上的名字，点 **领养星月** 或 **领养晴芽**。每份本机档案只能领养一位，确认后可以改名，**暂时不能更换伙伴**。
+
+退出再打开，同一位伙伴会回来，昵称、性格、互动习惯和偏好都在。0.10 使用独立的本机档案，首次打开会让你重新选择，不导入旧版研发档案。上图分别来自 Mac 和 Wine 下的 Windows x64 程序自测，使用虚构档案。
+
+## 同一只星月，三种落地方式
 
 同样往右上方一甩，左边的星月展开翅膀，碰到墙就抓住。中间的星月会滑翔，碰墙后顺势滑下。右边的角色包只做了一张待机画面，也能跟手、落地、双击聊天。
 
@@ -29,7 +43,7 @@
 
 三张画面用同一份星月原画，取自 macOS 与 Windows 核心逐帧一致的模拟回放。两种客户端共用一个事件表。**框架决定在哪里、何时触发，角色包决定怎样演。** 可以从一个待机动作开始，缺少的可选能力直接跳过，必要的物理过程照常完成。也可以为某个事件指定默认动作。
 
-[从一个动作开始做角色包](docs/character-packs.md) · [查看 73 个事件码](libs/contracts/PACK.md#公开事件) · [本次新增的 28 种场景](libs/contracts/POINTER.md#28-项场景与中断)
+[从一个动作开始做角色包](docs/character-packs.md) · [查看 73 个事件码](libs/contracts/PACK.md#公开事件) · [28 种短反应场景](libs/contracts/POINTER.md#28-项场景与中断)
 
 ## 晴芽的雨天邮局
 
@@ -39,24 +53,21 @@
   <img src="docs/images/qingya.gif" width="880" alt="晴芽抬眼接住雨滴、撑伞听雨、双手递出一封信，再穿红雨靴跳进水里">
 </p>
 
-这是同一位伙伴的四段动作。**晴芽 1.0.0** 是供 **PetVerse 0.9.0 开发版**临时试玩的人型扩展包。星月仍是唯一内置角色，当前正式下载版不含晴芽。外部包预览退出后清空本次状态。
+晴芽有 33 段动作。把她斜向上轻轻一甩，留够高度，看她在空中撑开青伞。和星月一样，正常领养的晴芽能保存本机状态。开发者通过 `--character-pack` 加载的副本仅供临时预览，退出就会清空。
 
 [打开晴芽的试玩说明和滑翔演示](docs/qingya.md) · [查看三文件扩展包](assets/qingya/) · [查看逐帧原画](assets/qingya-source/prompts.md)
 
 ## 我的伙伴
 
-右键星月，打开 **我的伙伴 → 查看身份卡**。角色包编号由同款伙伴共享。每次领养都有新的伙伴编号。哪怕两只都叫星月，它们的性格、心情、习惯、大小与主动交流开关也各自独立。
+右键伙伴，选择 **查看身份卡**。一个编号代表角色包，另一个编号只属于你领养的这位伙伴。给晴芽改名，伙伴编号不会变。个体资料只在本机保存，没有云同步。
 
 <p align="center">
-  <img src="docs/images/companions/identity.png" width="356" alt="Mac 身份卡分别展示这次领养的伙伴编号和同一角色包共享的编号，均为模拟值">
-  <img src="docs/images/companions/new.png" width="308" alt="Windows 模拟领养面板，确认后创建新伙伴，原伙伴仍可切回">
+  <img src="docs/images/companions/identity.png" width="356" alt="身份卡分别展示这次领养的伙伴编号和角色包编号，均为模拟值">
 </p>
 
-选择「再领养…」（Windows 为「再领养一位…」）试试第二份档案。菜单里的勾标出当前伙伴，点击另一行就能换回来。每次显示一位，重开应用接着上次的伙伴。上图来自 Mac 原生程序和 Windows x64 在 Wine 11 下的程序自测。
-
-星月是当前唯一内置角色。外部包可用开发者入口临时预览。个体数据只存本机，未启用云同步。**0.9 使用新的本地库，首次启动从领养开始，旧版档案不迁入。**
-
 ## 星月先开口
+
+两位伙伴的主动交流默认都关闭。晴芽可以说独白、试读六款示例。星月还会发出带动作的邀请，下面以星月为例。
 
 **右键星月 → 设置 → 主动交流 → 看看示例**。试试「换一句」，翻看六种造型。手动示例都是独白，不用等待或授权，不记次数。下图左边是试读，右边是收到正式邀请后选择「告诉我」的短答。
 
@@ -234,17 +245,13 @@
 
 动图使用星月的动作帧和本地核心算出的轨迹。背景、指针、标注和窗口是演示场景。
 
-## 第一次见面
+## 和星月打个招呼
 
-给它取个名字，或留空叫它「星月」。平时它只占桌面一小角，身边没有常驻按钮。想听它说话，就双击它。
+平时桌面上只留伙伴，身边没有常驻按钮。双击打开本地互动，想听个笑话，就点「讲笑话」。
 
 <p align="center">
-  <img src="docs/images/adoption-dark.png" width="258" alt="macOS 星空拱窗里，星月坐在月牙和星星之间，可以填昵称或直接领养">
-  　
   <img src="docs/images/interaction.png" width="403" alt="星月头顶的漫画气泡展示相伴天数、性格和近况，它正在讲月牙的笑话">
 </p>
-
-<p align="center"><sub>macOS 试玩版原生程序导出 · 领养与本地互动</sub></p>
 
 | 想做什么 | 试试这个动作 |
 | --- | --- |
@@ -267,11 +274,9 @@
 </details>
 
 <details>
-<summary>看看 Windows 上的初见、打招呼、改名和手势图鉴</summary>
+<summary>看看 Windows 上的打招呼、改名和手势图鉴</summary>
 
 <p align="center">
-  <img src="docs/images/windows-adoption.png" width="248" alt="Windows 领养卡中给宠物取名为小星团">
-  　
   <img src="docs/images/windows-chat.png" width="340" alt="Windows 互动气泡显示相伴天数、性格和问候，昵称只出现在状态区">
 </p>
 
@@ -280,15 +285,15 @@
   <img src="docs/images/windows-help.png" width="425" alt="Windows 的手势图鉴，右下角可以合上书页">
 </p>
 
-这四张图来自 Windows x64 客户端在 Wine 11 下的自测，昵称均为虚构示例。
+这三张图来自 Windows x64 客户端在 Wine 11 下的自测，昵称均为虚构示例。
 
 </details>
 
 ## 星月的 32 段动作和 8 张过渡姿势
 
-![星月 32 段动画的首帧，最后六列是本次新增的短反应](docs/images/actions.png)
+![星月 32 段动画的首帧，最后六列是短反应](docs/images/actions.png)
 
-浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。点击图片可放大。本次新编排了接住、久拖、上抛、重落地、轻放和失去窗沿六段反应，复用原有画面。207 个逻辑动作格加 8 个过渡格，去掉重复画面后共用 209 个物理格。更多手势与边界情况见[桌面试玩清单](docs/desktop-playtest.md)。
+浅色一排为默认的 96 × 96 逻辑点，深色一排为可选的 104 × 104。点击图片可放大。其中有接住、久拖、上抛、重落地、轻放和失去窗沿六段反应，复用原有画面。207 个逻辑动作格加 8 个过渡格，去掉重复画面后共用 209 个物理格。更多手势与边界情况见[桌面试玩清单](docs/desktop-playtest.md)。
 
 ### 给星月增添新反应
 
@@ -305,9 +310,11 @@
 
 在[正式发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)核对版本、验证范围和 `SHA256SUMS`。系统可能限制运行，请保留系统安全设置。平时提交只做检查，达到重要里程碑并通过双端验收后才提供新版下载。
 
-**找不到星月了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
+使用 0.10 开发版时，Windows 请把 `starmoon/` 和 `qingya/` 两个目录都留在程序旁边。macOS 将两包保存在应用内。
 
-**星月能看到什么？** 客户端在本机处理星月自身的鼠标事件，拖动时短暂使用松手前的位置来计算速度。窗沿和全屏判断使用窗口几何、前后顺序与系统状态通知。它不截屏，不后台追踪鼠标，不保存窗口标题或操作历史，也不上传档案。圆角、透明窗口、无边框全屏以及系统漏发的显示状态通知都可能影响判断。找不到可用窗沿时，星月仍可在桌面底边活动。
+**找不到伙伴了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
+
+**伙伴能看到什么？** 客户端在本机处理伙伴自身的鼠标事件，拖动时短暂使用松手前的位置来计算速度。窗沿和全屏判断使用窗口几何、前后顺序与系统状态通知。它不截屏，不后台追踪鼠标，不保存窗口标题或操作历史，也不上传档案。圆角、透明窗口、无边框全屏以及系统漏发的显示状态通知都可能影响判断。找不到可用窗沿时，伙伴仍可在桌面底边活动。
 
 开发预览中，双击的 12 句本地预设回应与主动交流的 36 句互不占用。习惯记录的是互动偏好，不读取聊天内容。成长外形、自主跨屏、模型自由对话和用户长期记忆仍在规划中。下载前请核对正式发布页的版本号。
 
@@ -329,7 +336,7 @@
 | 平台 | 本机工具 | 构建产物 |
 | --- | --- | --- |
 | macOS 14+，Apple Silicon | Xcode 或命令行工具，含 Swift、Clang | `dist/mac/PetVerse.app`，本地临时签名 |
-| Windows x64 | Visual Studio 2022 C++ 桌面开发工具、Windows SDK、PowerShell 7、MSVC x64 Rust 工具链，在 x64 开发者终端执行 | `dist/win/PetVerse.exe`，保留同目录的 `pet_core.dll` 和 `starmoon/` |
+| Windows x64 | Visual Studio 2022 C++ 桌面开发工具、Windows SDK、PowerShell 7、MSVC x64 Rust 工具链，在 x64 开发者终端执行 | `dist/win/PetVerse.exe`，保留同目录的 `pet_core.dll`、`starmoon/` 和 `qingya/` |
 
 ```sh
 npm ci
@@ -352,12 +359,12 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 
 `cargo build --locked --release -p pet_core` 生成 `target/release/libpet_core.a` 或 `target/release/pet_core.dll`。macOS 静态链接带上 `-liconv`，最低部署版本由 `.cargo/config.toml` 设为 14.0。SQLite 随核心编译，无需单独安装。档案由原生端提供本地路径，保存唯一身份、领养时间、随机种子、昵称、心情、习惯及暂停、尺寸、减弱动效设置。改名保留原身份。
 
-每次领养在 `profiles-v3.sqlite3` 创建独立记录。`pet_life` 保存个体状态，`pet_proactive` 保存开关、最近显示时间、未回应次数和去重记录。手动试读不更改这些值。详见[本地个体和离线结算](libs/contracts/LIFE.md)、[主动记录](libs/pet-core/src/store/PROACTIVE.md)。
+正式领养在 `profiles-0.10.sqlite3` 保存一位伙伴。`pet_life` 保存个体状态，`pet_proactive` 保存开关、最近显示时间、未回应次数和去重记录。手动试读不更改这些值。详见[本地个体和离线结算](libs/contracts/LIFE.md)、[主动记录](libs/pet-core/src/store/PROACTIVE.md)。
 
-共享核心提供 40 个导出函数，接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主按松手前 48 毫秒的指针位置差计算双轴速度，短甩用实际有效跨度。向右、向下为正，停稳 50 毫秒传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。
+共享核心提供 42 个导出函数，接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主按松手前 48 毫秒的指针位置差计算双轴速度，短甩用实际有效跨度。向右、向下为正，停稳 50 毫秒传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。
 
-程序用 `pv_pack_create` 编译 schema 4 清单，核验图片后由 `pv_open_pack_ex` 打开会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
+正常启动用 `pv_local_identity` 只读查询。首次打开时显示两位伙伴的肖像，确认后才加载所选图集。`pv_pack_create` 编译 schema 4 清单，`pv_pack_is_bundled` 校验内置清单，宿主再核对目录、包编号和图片摘要。`pv_open_pack_ex` 以 `PV_OPEN_SINGLE` 打开正式会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
 
-`npm run test:core` 运行 Rust 测试及 C11、C++17 联库检查。构建核心后可用 `node --test assets/tests/author-core.test.mjs` 运行真实制包回归。双端自测从同一份星月素材生成挥爪与单帧对照，另用几何色块核对图格、基线与动作时钟。测试包不随应用分发。
+`npm run test:core` 运行 Rust 测试及 C11、C++17 联库检查。构建核心后可用 `node --test assets/tests/author-core.test.mjs` 运行真实制包回归。双端自测在临时目录分别领养星月和晴芽，验证重启、偏好与禁止切换。从同一份星月素材生成挥爪与单帧对照，另用几何色块核对图格、基线与动作时钟。测试包不随应用分发。
 
 </details>

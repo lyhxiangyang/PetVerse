@@ -99,18 +99,24 @@ public:
     }
 };
 
-struct Assets {
+// The chooser needs two verified portraits, but no atlas or session.
+struct Portrait {
+    std::unique_ptr<g::Bitmap> portrait;
+    std::wstring displayName, defaultName;
+    void load(Core& core, const fs::path& folder, const char* expectedId, Atlas* tiles = nullptr);
+};
+
+struct Assets : Portrait {
     PixelCache<std::tuple<int, unsigned, bool, bool>> sprites;
     PixelCache<std::tuple<unsigned, unsigned, int, int, bool, int, bool>> balloons;
     Atlas atlas;
-    std::unique_ptr<g::Bitmap> portrait;
     HICON icon = nullptr;
-    std::wstring displayName, defaultName, welcome, help, compact;
+    std::wstring welcome, help, compact;
     std::array<std::wstring, 3> choices{};
     void loadSpeech(const Core& core);
     unsigned welcomeBubble = 0;
     bool canPat = false;
-    Assets(Core& core, const fs::path& folder);
+    Assets(Core& core, const fs::path& folder, const char* expectedId = nullptr);
     ~Assets() {
         if (icon) DestroyIcon(icon);
     }

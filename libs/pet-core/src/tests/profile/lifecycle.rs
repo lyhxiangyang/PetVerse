@@ -141,8 +141,12 @@ fn framework_replies_survive_restart_without_affecting_the_life_stream() {
         }
         let pack = crate::pack::bundled().unwrap();
         let saved = files.each_ref().map(|file| {
-            let (_, loaded) =
-                crate::store::Store::open(file.0.to_str().unwrap(), pack.stamp(), false).unwrap();
+            let (_, loaded) = crate::store::Store::open(
+                file.0.to_str().unwrap(),
+                pack.stamp(),
+                crate::store::Mode::Local,
+            )
+            .unwrap();
             let snapshot = loaded.unwrap();
             (snapshot.profile, snapshot.life)
         });

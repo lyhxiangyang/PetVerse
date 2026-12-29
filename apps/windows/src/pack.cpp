@@ -155,7 +155,7 @@ void Core::configure(const fs::path& file) {
             "invalid pack result");
 }
 
-Assets::Assets(Core& core, const fs::path& folder) {
+void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, Atlas* tiles) {
     std::error_code ec;
     auto root = fs::absolute(folder, ec).lexically_normal();
     require(!ec && !root.empty(), "invalid local pack path");
@@ -166,12 +166,14 @@ Assets::Assets(Core& core, const fs::path& folder) {
     const auto directory = openLocal(root, true);
     loadFile("manifest.json", [&] {
         core.configure(root / L"manifest.json");
+        if (expectedId)
+            require(core.bundled() && utf8(core.text(PV_TEXT_ID)) == expectedId, "unexpected bundled pack");
     });
     const auto& info = core.info();
-    loadFile("atlas.png", [&] {
+    if (tiles) loadFile("atlas.png", [&] {
         decode(root / L"atlas.png", info.atlas_sha256, &info,
                [&](const g::Rect&, const Pixel* pixels, std::ptrdiff_t stride) {
-                   atlas.decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
+                   tiles->decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
                });
     });
     loadFile("portrait.png", [&] {
@@ -195,6 +197,10 @@ Assets::Assets(Core& core, const fs::path& folder) {
 
     displayName = core.text(PV_TEXT_DISPLAY_NAME);
     defaultName = core.text(PV_TEXT_DEFAULT_NAME);
+}
+
+Assets::Assets(Core& core, const fs::path& folder, const char* expectedId) {
+    load(core, folder, expectedId, &atlas);
     g::Bitmap badge(48, 48, PixelFormat32bppPARGB);
     {
         g::Graphics graphics(&badge);

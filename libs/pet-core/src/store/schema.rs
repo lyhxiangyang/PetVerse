@@ -5,9 +5,19 @@ use std::{fs, path::Path, time::Duration};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use uuid::Uuid;
 
-use super::{InstanceId, PackId, StoreError, ensure, life, proactive};
+use super::{InstanceId, Mode, PackId, StoreError, ensure, life, proactive};
 
 const VERSION: i64 = 3;
+
+// Both formats share the v3 tables. Publish the mode marker atomically with
+// the schema so a racing LOCAL client cannot claim a new SINGLE database.
+fn application_id(mode: Mode) -> i32 {
+    if mode == Mode::Single {
+        i32::from_be_bytes(*b"PV10")
+    } else {
+        0
+    }
+}
 
 // A single primary key covers both namespaces. The composite FKs prove the
 // kind of every reference without triggers or a uniqueness race across tables.
@@ -74,32 +84,30 @@ fn configure(db: &Connection) -> Result<()> {
     ensure(db.pragma_query_value(None, "foreign_keys", |r| r.get(0))?)
 }
 
-fn initialize(db: &mut Connection) -> Result<()> {
+fn initialize(db: &mut Connection, mode: Mode) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     for (_, ddl, _) in CORE.into_iter().chain([SPEECH]) {
         tx.execute_batch(ddl)?;
     }
     tx.execute_batch("INSERT INTO app_state VALUES(1,NULL,0)")?;
     tx.pragma_update(None, "user_version", VERSION)?;
+    tx.pragma_update(None, "application_id", application_id(mode))?;
     tx.commit()
 }
 
 // Never request URI interpretation or CREATE on an existing profile.
-fn connect(path: &Path) -> Result<Connection> {
-    let db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+fn connect(path: &Path, access: OpenFlags) -> Result<Connection> {
+    let db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     configure(&db)?;
     Ok(db)
 }
 
-fn publish(path: &Path) -> Result<(), StoreError> {
+fn publish(path: &Path, mode: Mode) -> Result<(), StoreError> {
     let tmp = path.with_file_name(format!(".petverse-{}.tmp", Uuid::new_v4()));
     fs::File::create_new(&tmp).map_err(|_| StoreError::Storage)?;
     let result = (|| {
-        let mut db = connect(&tmp)?;
-        initialize(&mut db)?;
+        let mut db = connect(&tmp, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        initialize(&mut db, mode)?;
         db.close().map_err(|(_, e)| e)?;
         // A concurrent initializer may win. A hard link publishes the
         // complete closed file atomically and cannot overwrite the winner.
@@ -113,14 +121,10 @@ fn publish(path: &Path) -> Result<(), StoreError> {
     result
 }
 
-pub(super) fn open(path: &str) -> Result<Connection, StoreError> {
-    if path == ":memory:" {
-        let mut db = Connection::open_in_memory()?;
-        configure(&db)?;
-        initialize(&mut db)?;
-        return Ok(db);
-    }
+fn profile_path(path: &str) -> Result<(&Path, bool), StoreError> {
     if path.trim().is_empty()
+        || path == ":memory:"
+        || path.ends_with(std::path::is_separator)
         || path.contains('\0')
         || path
             .get(..5)
@@ -132,12 +136,38 @@ pub(super) fn open(path: &str) -> Result<Connection, StoreError> {
     if path.file_name().is_none() {
         return Err(StoreError::Invalid);
     }
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path)?,
-        Ok(m) if m.is_file() => (),
+    let exists = match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Ok(m) if m.is_file() && m.len() == 0 => return Err(StoreError::Corrupt),
+        Ok(m) if m.is_file() => true,
         _ => return Err(StoreError::Storage),
+    };
+    Ok((path, exists))
+}
+
+pub(super) fn probe(path: &str) -> Result<Option<Connection>, StoreError> {
+    let (path, exists) = profile_path(path)?;
+    if !exists {
+        return Ok(None);
     }
-    let db = connect(path)?;
+    Ok(Some(connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?))
+}
+
+pub(super) fn open(path: &str, mode: Mode) -> Result<Connection, StoreError> {
+    if path == ":memory:" && mode != Mode::Single {
+        let mut db = Connection::open_in_memory()?;
+        configure(&db)?;
+        initialize(&mut db, mode)?;
+        return Ok(db);
+    }
+    if mode == Mode::Preview {
+        return Err(StoreError::Invalid);
+    }
+    let (path, exists) = profile_path(path)?;
+    if !exists {
+        publish(path, mode)?;
+    }
+    let db = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     if db.is_readonly("main")? {
         return Err(StoreError::Storage);
     }
@@ -206,9 +236,10 @@ fn keys_match(db: &Connection, table: &str) -> Result<bool> {
 // particular a view, a trigger, or a second unique key on pack_id would
 // defeat the per-instance write contract. A broken speech extension remains
 // isolated from manual profile operations.
-pub(super) fn inspect(db: &Connection) -> Result<bool, StoreError> {
+pub(super) fn inspect(db: &Connection, mode: Mode) -> Result<bool, StoreError> {
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version != VERSION {
+    let marker: i32 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
+    if version != VERSION || marker != application_id(mode) {
         return Err(StoreError::Version);
     }
     let mut seen = [false; CORE.len()];
@@ -248,6 +279,13 @@ pub(super) fn inspect(db: &Connection) -> Result<bool, StoreError> {
     }
     if !seen.into_iter().all(|v| v) {
         return Err(StoreError::Corrupt);
+    }
+    if mode == Mode::Single
+        && db
+            .prepare("SELECT 1 FROM pet LIMIT 1 OFFSET 1")?
+            .exists([])?
+    {
+        return Err(StoreError::Conflict);
     }
     Ok(valid_speech
         && speech_seen

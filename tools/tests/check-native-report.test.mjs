@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
-import { checkDefault, checkGrid, checkProactiveImages, proactiveLines } from '../check-native-report.mjs';
+import {
+  checkAdoptionImages, checkDefault, checkGrid, checkProactiveImages, proactiveLines,
+} from '../check-native-report.mjs';
 import { bindings } from '../native-pack.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const framework = read('libs/pet-core/src/speech/zh-CN.json');
 const star = read('assets/starmoon/manifest.json');
+const qingya = read('assets/qingya/manifest.json');
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 const commonLife = {
@@ -39,8 +42,14 @@ const companions = {
   state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
   framework_speech: true,
 };
+const adoption = {
+  mode: 3, packs: [star.packId, qingya.packId],
+  initial_empty: true, cancel_clean: true, can_repick: true, keyboard: true,
+  default_names: true, custom_names: true, reopened: true, preferences: true, single_only: true,
+  wrong_pack_rejected: true, preview_isolated: true, silent_start: true,
+};
 const common = {
-  companions, native_store: true,
+  companions, adoption, native_store: true,
   bubbles, proactive, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
@@ -161,6 +170,24 @@ for (const key of proactivePngs.keys()) {
 }
 const companionImages = ['identity', 'new', 'effects/heart', 'effects/spark'];
 
+// Two synthetic cards with fixed gutters, a selection fill and transparent margins.
+function adoptionImage(selected, width = 384, height = 384) {
+  const image = surface(width, height);
+  for (let y = 8; y < height - 8; y++) {
+    for (let x = 8; x < width - 8; x++) {
+      const card = x < width / 2 ? 'starmoon' : 'qingya';
+      const inside = y >= 64 && y < 240 && x >= 24 && x < width - 24 && Math.abs(x - width / 2) >= 8;
+      const color = inside ? (selected === card ? 0x305a54ff : 0xbaadfaff) : 0xfff9efff;
+      image.data.writeUInt32BE(color, 4 * (y * width + x));
+    }
+  }
+  return image;
+}
+const adoptionPngs = {
+  welcome: encode(adoptionImage(null)), starmoon: encode(adoptionImage('starmoon')),
+  qingya: encode(adoptionImage('qingya')), compact: encode(adoptionImage('qingya', 288)),
+};
+
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -174,6 +201,9 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'companions', 'effects'), { recursive: true });
   const companionFile = name => join(dir, 'companions', name + '.png');
   companionImages.forEach((name, i) => writeFileSync(companionFile(name), bubblePngs[i]));
+  mkdirSync(join(dir, 'adoption'));
+  const adoptionFile = name => join(dir, 'adoption', name + '.png');
+  for (const [key, bytes] of Object.entries(adoptionPngs)) writeFileSync(adoptionFile(key), bytes);
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -189,19 +219,21 @@ function fixture(t, mac) {
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, geometry };
+  return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, geometry };
 }
 
-test('星月与根包、锁文件均为 0.9.0', () => {
+test('宿主和锁文件为 0.10.0，星月与晴芽各自保留原包版本', () => {
+  assert.equal(star.version, '0.9.0');
+  assert.equal(qingya.version, '1.0.0');
   const lock = read('package-lock.json');
-  for (const item of [star, read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.9.0');
+  for (const item of [read('package.json'), lock, lock.packages['']]) {
+    assert.equal(item.version, '0.10.0');
   }
 });
 
 test('真实清单必须分开包身份、动作、框架语料与本机权限', () => {
-  const packs = [star, ...['a', 'b'].map(stage => read(`assets/tests/fixtures/grid-${stage}.json`))];
-  assert.equal(new Set(packs.map(m => m.packId)).size, 3);
+  const packs = [star, qingya, ...['a', 'b'].map(stage => read(`assets/tests/fixtures/grid-${stage}.json`))];
+  assert.equal(new Set(packs.map(m => m.packId)).size, 4);
   for (const pack of packs) {
     bindings(pack);
     for (const packId of [undefined, 'test.grid', pack.packId.toUpperCase(), '6030aed3-ceea-304d-92da-93ac68652895',
@@ -334,6 +366,93 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
 }
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 正式领养须在顶层报告单伙伴模式与十二项布尔真值，拒绝缺项和额外资料', t => {
+    const { check } = fixture(t, mac);
+    for (const invalid of [undefined, null, false, true, 3, 'true', []]) {
+      assert.throws(() => check({ adoption: invalid }), /adoption object/);
+    }
+    assert.throws(() => check({ adoption: undefined, single: { adoption } }), /adoption object/);
+    assert.throws(() => check({ adoption: {} }), /adoption\.mode/);
+    for (const [key, value] of Object.entries(adoption)) {
+      if (key === 'packs') continue;
+      const invalid = value === true ? [false, 0, 1, 'true', [], {}] : [true, 1, 2, 3.1, 4, '3'];
+      for (const wrong of [undefined, null, ...invalid]) {
+        assert.throws(() => check({ adoption: { ...adoption, [key]: wrong } }), new RegExp('adoption\\.' + key));
+      }
+    }
+    assert.throws(() => check({ adoption: { ...adoption, instance_id: 'synthetic' } }), /unexpected adoption data/);
+  });
+
+  test(name + ' 正式领养仅接受星月、晴芽两个有序包编号，拒绝重复、调换与冒名', t => {
+    const { check } = fixture(t, mac);
+    const ids = adoption.packs;
+    const reject = packs => assert.throws(() => check({ adoption: { ...adoption, packs } }), /adoption\.packs/);
+    for (const wrong of [undefined, null, true, ids.join(','), { ...ids }, [], ids.slice(1),
+      ids.toReversed(), [...ids, ids[0]]]) reject(wrong);
+    const gridId = read('assets/tests/fixtures/grid-a.json').packId;
+    for (const [i, id] of ids.entries()) {
+      for (const wrong of [null, 1, [id], ids[1 - i], id.toUpperCase(), gridId, 'fake']) reject(ids.with(i, wrong));
+    }
+  });
+
+  test(name + ' 初遇四图逐张解码，拒绝缺失、损坏、过小、透明、纯色和多余图片', t => {
+    const { check, dir, adoptionFile, png } = fixture(t, mac);
+    const verify = () => checkAdoptionImages(join(dir, 'adoption'));
+    for (const [key, original] of Object.entries(adoptionPngs)) {
+      const file = adoptionFile(key), pattern = new RegExp(key + '\\.png');
+      rmSync(file);
+      assert.throws(check, pattern);
+      mkdirSync(file);
+      assert.throws(verify, /missing regular adoption image/);
+      rmSync(file, { recursive: true });
+      const blank = surface(key === 'compact' ? 288 : 384, 384), transparent = encode(blank);
+      blank.data.fill(255);
+      const damaged = Buffer.from(original);
+      damaged[damaged.length - 1] ^= 1;
+      for (const [bytes, reason] of [[Buffer.alloc(0), 'signature'], [damaged, 'CRC'], [png, 'dimensions'],
+        [transparent, 'missing visible window'], [encode(blank), 'flat window interior']]) {
+        writeFileSync(file, bytes);
+        assert.throws(verify, new RegExp(key + '\\.png.*' + reason));
+      }
+      writeFileSync(file, original);
+    }
+    writeFileSync(adoptionFile('dark'), adoptionPngs.welcome);
+    assert.throws(() => check({ native_store: false }), /unexpected adoption images/);
+  });
+
+  test(name + ' 初遇常规三态尺寸一致、画面两两不同，窄窗不能复用常规图', t => {
+    const { check, adoptionFile } = fixture(t, mac);
+    writeFileSync(adoptionFile('starmoon'), adoptionPngs.welcome);
+    writeFileSync(adoptionFile('qingya'), adoptionPngs.welcome);
+    assert.throws(check, /starmoon\.png too similar to welcome\.png/);
+    writeFileSync(adoptionFile('starmoon'), adoptionPngs.starmoon);
+    writeFileSync(adoptionFile('qingya'), adoptionPngs.qingya);
+    for (const [key, source] of [['starmoon', 'welcome'], ['qingya', 'welcome'], ['qingya', 'starmoon']]) {
+      writeFileSync(adoptionFile(key), adoptionPngs[source]);
+      assert.throws(check, new RegExp(key + '\\.png too similar to ' + source + '\\.png'));
+      writeFileSync(adoptionFile(key), adoptionPngs[key]);
+    }
+    const copy = adoptionImage(null);
+    for (let i = 0; i < copy.data.length; i += 4) {
+      if (!copy.data[i + 3]) copy.data.writeUInt32BE(0xffffff00, i);
+    }
+    for (let y = 96; y < 112; y++) {
+      copy.data.fill(255, 4 * (y * copy.width + 96), 4 * (y * copy.width + 112));
+    }
+    writeFileSync(adoptionFile('starmoon'), encode(copy, { filtered: true }));
+    assert.throws(check, /starmoon\.png too similar to welcome\.png/);
+    writeFileSync(adoptionFile('starmoon'), adoptionPngs.starmoon);
+    for (const [width, height] of [[383, 384], [384, 383]]) {
+      writeFileSync(adoptionFile('qingya'), encode(adoptionImage('qingya', width, height)));
+      assert.throws(check, /qingya\.png.*dimensions/);
+    }
+    writeFileSync(adoptionFile('qingya'), adoptionPngs.qingya);
+    for (const bytes of [adoptionPngs.qingya, encode(adoptionImage('qingya', 320, 320))]) {
+      writeFileSync(adoptionFile('compact'), bytes);
+      assert.throws(check, /compact\.png.*narrow/);
+    }
+  });
+
   test(name + ' 双伙伴每一项都须实测，拒绝缺项、旧版、串档、私有内容和类型冒充', t => {
     const { check } = fixture(t, mac);
     for (const invalid of [undefined, null, 1, true, 'true', []]) {

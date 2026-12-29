@@ -3,7 +3,7 @@
 use super::*;
 use crate::pack::{PvPackInfo, Touch};
 use crate::session::error_code;
-use crate::store::InstanceId;
+use crate::store::{Identity, InstanceId, Mode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 type PackHandle = *mut Arc<Pack>;
@@ -14,6 +14,7 @@ pub(super) const STORAGE: i32 = -9;
 pub(super) const STALE: i32 = -14;
 pub(super) const LOCAL: u32 = 1;
 pub(super) const PREVIEW: u32 = 2;
+pub(super) const SINGLE: u32 = 3;
 const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
@@ -65,6 +66,13 @@ pub(super) unsafe extern "C" fn pv_pack_create(
             }
             Err(pack::Error(code, msg)) => fail(code, msg),
         }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_pack_is_bundled(pack: *const Arc<Pack>) -> u32 {
+    guard(0, || {
+        u32::from(unsafe { pack.as_ref() }.is_some_and(|p| pack::is_bundled(p.stamp())))
     })
 }
 
@@ -137,10 +145,13 @@ pub(super) unsafe extern "C" fn pv_open_pack_ex(
         let (Some(path), Some(pack)) = (unsafe { input(path) }, unsafe { pack.as_ref() }) else {
             return INVALID;
         };
-        if !matches!(mode, LOCAL | PREVIEW) {
-            return INVALID;
-        }
-        match Session::with_pack(path, pack.clone(), mode == PREVIEW) {
+        let mode = match mode {
+            LOCAL => Mode::Local,
+            PREVIEW => Mode::Preview,
+            SINGLE => Mode::Single,
+            _ => return INVALID,
+        };
+        match Session::with_pack(path, pack.clone(), mode) {
             Ok(session) => {
                 unsafe { out.write(Box::into_raw(Box::new(session)).cast()) };
                 0
@@ -151,7 +162,7 @@ pub(super) unsafe extern "C" fn pv_open_pack_ex(
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PvIdentity {
     pub epoch: u64,
     pub pack_id: [u8; 37],
@@ -190,6 +201,39 @@ fn field<const N: usize>(s: &str) -> [u8; N] {
     bytes
 }
 
+impl From<Identity> for PvIdentity {
+    fn from(id: Identity) -> Self {
+        Self {
+            epoch: id.epoch,
+            pack_id: field(id.pack_id.as_str()),
+            instance_id: id.instance_id.map_or([0; 37], |i| field(i.as_str())),
+            reserved: [0; 6],
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn pv_local_identity(
+    path: *const c_char,
+    out: *mut PvIdentity,
+) -> i32 {
+    if out.is_null() {
+        return INVALID;
+    }
+    unsafe { out.write(PvIdentity::default()) };
+    guard(INTERNAL, || {
+        let Some(path) = (unsafe { input(path) }) else {
+            return INVALID;
+        };
+        match Store::local_identity(path) {
+            Ok(Some(id)) => unsafe { out.write(id.into()) },
+            Ok(None) => (),
+            Err(error) => return error_code(error),
+        }
+        0
+    })
+}
+
 #[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn pv_identity(ctx: Handle, out: *mut PvIdentity) -> i32 {
     if out.is_null() {
@@ -200,14 +244,7 @@ pub(super) unsafe extern "C" fn pv_identity(ctx: Handle, out: *mut PvIdentity) -
         return INVALID;
     }
     with_session(ctx, INTERNAL, |s| {
-        let id = s.store.identity();
-        let value = PvIdentity {
-            epoch: id.epoch,
-            pack_id: field(id.pack_id.as_str()),
-            instance_id: id.instance_id.map_or([0; 37], |i| field(i.as_str())),
-            reserved: [0; 6],
-        };
-        unsafe { out.write(value) };
+        unsafe { out.write(s.store.identity().into()) };
         0
     })
 }

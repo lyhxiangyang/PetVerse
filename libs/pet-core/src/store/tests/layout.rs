@@ -54,7 +54,7 @@ fn whitespace_between_tokens_is_accepted_for_every_table_and_write_path() {
     assert_local_open(&file, 0);
     let bundle = pack::bundled().unwrap();
     let current = bundle.stamp();
-    let (mut store, _) = Store::open(file.path(), current, false).unwrap();
+    let (mut store, _) = Store::open(file.path(), current, Mode::Local).unwrap();
     let pet = first(&mut store, Some((START, 0)));
     let a = store.identity().instance_id.unwrap();
     store.try_rename("空白").unwrap();
@@ -69,7 +69,7 @@ fn whitespace_between_tokens_is_accepted_for_every_table_and_write_path() {
     switch(&mut store, current, Change::New("同包"), START).unwrap();
     drop(store);
     assert_local_open(&file, 0);
-    let (mut reopened, _) = Store::open(file.path(), current, false).unwrap();
+    let (mut reopened, _) = Store::open(file.path(), current, Mode::Local).unwrap();
     let selected = switch(&mut reopened, current, Change::Select(a), START)
         .unwrap()
         .unwrap();

@@ -54,6 +54,8 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
+        try test.testAdoption(in: temp)
+        // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try test.testCompanions(in: temp)
         try test.testProactive(in: temp)
         try test.testManifest(in: temp)

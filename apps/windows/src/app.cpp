@@ -45,6 +45,8 @@ void App::start() {
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
     visibility_.fullscreen = !visibility_.noScreen && fullscreen();
+    awaitingDesktop_ = testing_ ? !testSignals_.unlocked : !inputDesktopActive();
+    visibility_.locked = awaitingDesktop_;
     core_.sync(calendar(), visibility_.mask());
     if (!visibility_.noScreen) core_.bounds(screen_);
     if (preview_ && !visibility_.hidden()) adoptPreview();
@@ -73,12 +75,15 @@ void App::start() {
             pet_, &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
         shellNotifications(true);
         foregroundNotifications(true);
+        // A desktop change before registration (or a secure desktop with
+        // no WTS transition) must not strand a hidden cold start.
+        if (awaitingDesktop_) SetTimer(pet_, startupTimer, 1000, nullptr);
     }
     step();
     updateSpeech(true);
     schedule();
     if (frame_.adopted) tray(true);
-    else if (!visibility_.hidden()) show(epoch_, View::Adoption);
+    else if (core_.multi() && !visibility_.hidden()) show(epoch_, View::Adoption);
     check();
 }
 
@@ -531,6 +536,8 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch)) return;
+    if (!core_.multi() && (code == Command::Another || code == Command::ConfirmAnother ||
+                           code == Command::Adopt)) return;
     if (id(code) >= id(Command::Speak) && id(code) <= id(Command::Examples)) {
         if (code != Command::Examples) settleBoundary();
         changeSpeech(epoch, code);
@@ -676,7 +683,8 @@ HMENU App::menu() const {
         require(AppendMenuW(list, MF_STRING | MF_GRAYED, 0, notice) != FALSE, "preference notice");
     if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
     else item(list, Command::Pause, L"暂停自主活动(&A)");
-    if (!preview_) {
+    if (!preview_ && core_.multi()) {
+        // LOCAL's multiple companions are exercised only by the isolated legacy regression.
         Menu companions(CreatePopupMenu(), DestroyMenu);
         require(!!companions, "companion menu");
         const auto people = companions.get();
@@ -696,6 +704,9 @@ HMENU App::menu() const {
         const auto pos = GetMenuItemCount(list);
         submenu(companions, L"我的伙伴(&M)");
         if (visibility_.hidden()) EnableMenuItem(list, static_cast<UINT>(pos), MF_BYPOSITION | MF_GRAYED);
+    } else if (!preview_) {
+        item(list, Command::Identity, L"查看身份卡…(&I)");
+        if (visibility_.hidden()) EnableMenuItem(list, id(Command::Identity), MF_BYCOMMAND | MF_GRAYED);
     }
     item(list, Command::Rename, L"修改昵称…(&N)");
     item(settings, Command::Small, L"标准大小（96 点）");
@@ -720,7 +731,7 @@ HMENU App::menu() const {
 
 void App::beginMenu() {
     menuEpoch_ = epoch_;
-    if (!preview_) roster_ = core_.companions();
+    if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
     cancel();
     interruptReunion();
@@ -733,6 +744,9 @@ void App::beginMenu() {
 
 bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
     if (!current(epoch)) return false;
+    if (!core_.multi() && (choice >= companionBase || choice == static_cast<unsigned>(id(Command::Another)) ||
+                           choice == static_cast<unsigned>(id(Command::ConfirmAnother)) ||
+                           choice == static_cast<unsigned>(id(Command::Adopt)))) return false;
     if (choice == static_cast<unsigned>(id(Command::Pat)) ||
         choice == static_cast<unsigned>(id(Command::Accept))) {
         if (inMenu_ || visibility_.hidden() || gesture_.held() ||
@@ -913,6 +927,14 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             command(static_cast<Epoch>(lp), static_cast<Command>(wp));
         return 0;
     case WM_TIMER:
+        if (wp == startupTimer) {
+            if (awaitingDesktop_ && (testing_ ? testSignals_.unlocked : inputDesktopActive())) {
+                awaitingDesktop_ = false;
+                if (!testing_) KillTimer(window, startupTimer);
+                setSource(&Visibility::locked, false);
+            }
+            return 0;
+        }
         if (wp == timerId(displayTimer)) {
             if (!testing_) KillTimer(window, timerId(displayTimer));
             refreshVisibility();
@@ -952,8 +974,11 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (current(wp)) displayHint(true);
         return 0;
     case WM_WTSSESSION_CHANGE:
-        if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK)
+        if (wp == WTS_SESSION_LOCK || wp == WTS_SESSION_UNLOCK) {
+            if (awaitingDesktop_ && !testing_) KillTimer(window, startupTimer);
+            awaitingDesktop_ = false;
             setSource(&Visibility::locked, wp == WTS_SESSION_LOCK);
+        }
         return 0;
     case WM_POWERBROADCAST:
         if (wp == PBT_APMSUSPEND) setSource(&Visibility::asleep, true);

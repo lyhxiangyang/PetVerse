@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "welcome.hpp"
 #include <cwchar>
 #include <fstream>
 
@@ -30,7 +31,7 @@ fs::path localProfile() {
     const fs::path path = fs::path(folder) / L"PetVerse";
     CoTaskMemFree(folder);
     fs::create_directories(path);
-    return path / L"profiles-v3.sqlite3";
+    return path / L"profiles-0.10.sqlite3";
 }
 
 void diagnostic(const std::string& message) {
@@ -57,22 +58,25 @@ int launch(bool testing, const fs::path& pack, fs::path& output) {
         instance.reset(mutex);
         if (existing) {
             auto pet = FindWindowW(petClass, L"PetVerse");
+            if (!pet) pet = FindWindowW(welcomeClass, nullptr);
             if (pet) PostMessageW(pet, restoreMessage, 0, 0);
             return 0;
         }
     }
     Runtime runtime;
     const auto dir = executableDir();
-    Core core(dir / L"pet_core.dll");
-    Assets assets(core, pack.empty() ? dir / L"starmoon" : pack);
     if (testing) {
+        Core core(dir / L"pet_core.dll");
+        Assets assets(core, pack.empty() ? dir / L"starmoon" : pack);
         if (pack.empty()) selfTest(core, assets, output);
         else selfTestPack(core, assets, output);
         return 0;
     }
-    if (pack.empty()) core.open(localProfile());
-    else core.open(L":memory:", PV_OPEN_PREVIEW);
-    App app(core, assets, false, !pack.empty());
+    // An explicit pack path is always a preview, including either installed
+    // directory. Never obtain the profile path on that branch.
+    auto pet = pack.empty() ? Welcome(dir, localProfile()).run() : openPreview(pack);
+    if (!pet) return 0;
+    App app(pet->core, pet->assets, false, !pack.empty());
     app.start();
     return app.run();
 }
@@ -117,7 +121,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         } else if (!preview) {
             const auto message = L"PetVerse 暂时无法启动或继续运行。请检查组件、角色包和本地档案目录。\n\n" +
                                  pv::wide(reason.data(), static_cast<int>(reason.size()));
-            MessageBoxW(nullptr, message.c_str(), L"PetVerse", MB_OK | MB_ICONERROR);
+            const auto screen = pv::screenNear({0, 0});
+            if (screen && pv::inputDesktopActive() && !pv::foregroundWindow(*screen).fullscreen(screen->bounds))
+                MessageBoxW(nullptr, message.c_str(), L"PetVerse", MB_OK | MB_ICONERROR);
         }
         return 1;
     }

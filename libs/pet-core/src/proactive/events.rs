@@ -5,7 +5,7 @@ impl Session {
         let pressed = self.pending_touch();
         let talk = &mut self.proactive;
         let p = self.pet.as_mut().ok_or(REJECTED)?;
-        if self.preview || self.host.exited() || !talk.available {
+        if self.store.is_preview() || self.host.exited() || !talk.available {
             return Err(REJECTED);
         }
         if i.op == ENV {

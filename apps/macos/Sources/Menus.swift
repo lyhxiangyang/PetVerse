@@ -67,9 +67,9 @@ extension DesktopController: NSMenuDelegate {
             }
             (parent ?? menu).addItem(entry)
         }
-        if !state.hasPet {
+        if !state.hasPet && engine.mode != PV_OPEN_SINGLE {
             item("领养" + art.pack.text(PV_TEXT_DISPLAY_NAME) + "…", .adopt, symbol: "moon.stars")
-        } else {
+        } else if state.hasPet {
             if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right", enabled: !dormant)
             if state.awaitingHighFive || art.pack.supports(PV_EVT_TOUCH_PAT) {
@@ -109,7 +109,9 @@ extension DesktopController: NSMenuDelegate {
             } else {
                 item("恢复自主活动", .event(.resume), symbol: "play.circle")
             }
-            if engine.persistent {
+            if engine.mode == PV_OPEN_SINGLE {
+                item("查看身份卡…", .identity, symbol: "person.text.rectangle", enabled: !dormant)
+            } else if engine.allowsMultiple {
                 let branch = NSMenuItem(title: "我的伙伴", action: nil, keyEquivalent: "")
                 branch.image = NSImage(systemSymbolName: "moon.stars", accessibilityDescription: nil)
                 let people = NSMenu(title: branch.title)
@@ -201,6 +203,11 @@ extension DesktopController: NSMenuDelegate {
     @objc private func menuChoice(_ sender: NSMenuItem) {
         guard sender.isEnabled, let selected = sender.representedObject as? Selection,
               accepts(selected.origin) else { return }
+        switch selected.command {
+        case .adoptAgain, .select: guard engine.allowsMultiple else { return }
+        case .adopt: guard engine.mode != PV_OPEN_SINGLE else { return }
+        default: break
+        }
         let origin = selected.origin
         if case .touch(let displayed) = selected.command {
             // A menu can stay open across frames. Never reinterpret a pat as
