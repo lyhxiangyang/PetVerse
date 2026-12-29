@@ -99,8 +99,13 @@ fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool) {
     let life = h.life();
     let f = h.frame();
     assert_eq!(
-        (life.days, life.quiet_left_ms, f.event, f.base.facing_left),
-        (366, 0, 1000, left.into())
+        (
+            life.days,
+            life.quiet_left_ms,
+            f.event,
+            h.book.faces_left(f.base.facing_left)
+        ),
+        (366, 0, 1000, left)
     );
     let prepared = send(h, 2, 2);
     assert_eq!(

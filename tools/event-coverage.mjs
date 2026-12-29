@@ -24,12 +24,17 @@ for (const [, key, code] of header.matchAll(/^#define PV_EVT_(\w+)\s+(\d+)u/gm))
   assert(!wire.has(+code));
   wire.set(+code, name);
 }
-assert.equal(wire.size, 88);
+assert.equal(wire.size, 98);
+const roam = id => id >= 1601 && id <= 1606;
+const ledge = new Set([1701, 1702, 1703, 1704, 1705, 1706, 1711, 1712, 1713, 1714]);
+assert.deepEqual(new Set([...wire.keys()].filter(id => id >= 1700)), ledge);
 const lines = JSON.parse(read('libs/pet-core/src/speech/zh-CN.json')).proactive.lines;
 const invites = lines.filter(l => l.invite);
 assert.equal(lines.length, 36);
 assert.equal(invites.length, 16);
 const physical = (m, logical) => m.cellMap ? m.cellMap[logical] : logical;
+// JSONL keeps the raw ABI flip. Compare semantic directions in the index.
+const facing = (m, flip) => flip ^ Number(m.facing === 'left');
 const transition = 0x800;
 const packs = ['starmoon', 'qingya'];
 
@@ -41,6 +46,9 @@ function atlas(pack) {
   const m = JSON.parse(raw);
   assert.equal(m.schema, 6);
   assert.equal(m.cell, 256);
+  assert(['right', 'left'].includes(m.facing));
+  assert.deepEqual([m.version, m.columns, m.rows, m.actions.length], pack === 'starmoon'
+    ? ['0.12.0', 11, 23, 80] : ['1.3.0', 14, 15, 92]);
   assert.deepEqual(m.defaults, {});
   const png = read(dir + 'atlas.png');
   assert.equal(sha(png), m.sha256['atlas.png']);
@@ -48,7 +56,7 @@ function atlas(pack) {
   const image = decode(png);
   assert.deepEqual([image.width, image.height], [m.columns * m.cell, m.rows * m.cell]);
   const distinct = new Set();
-  const count = pack === 'starmoon' ? 226 : 175;
+  const count = pack === 'starmoon' ? 253 : 202;
   for (let i = 0; i < m.rows * m.columns; i++) {
     const pixels = tile(image, i).data;
     const flipped = Buffer.alloc(pixels.length);
@@ -81,10 +89,13 @@ function atlas(pack) {
     const point = x => Math.floor((x + 0.5) * 256 / size);
     function compare(mirror) {
       let changed = 0;
+      let inkA = 0, inkB = 0;
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         const i = offset(a, point(x), point(y));
         const j = offset(b, point(mirror ? size - 1 - x : x), point(y));
         const aa = data[i + 3], ab = data[j + 3];
+        if (aa) inkA++;
+        if (ab) inkB++;
         let black = 0, white = 0;
         for (let k = 0; k < 3; k++) {
           const d = (data[i + k] * aa - data[j + k] * ab) / 255;
@@ -93,6 +104,7 @@ function atlas(pack) {
         }
         if (Math.min(black, white) >= 12) changed++;
       }
+      assert(inkA && inkB, 'empty at ' + size + ' in ' + a + '/' + b);
       return changed;
     }
     const result = Math.min(compare(false), compare(true));
@@ -101,6 +113,18 @@ function atlas(pack) {
   }
   for (const action of m.actions) {
     for (const t of action.frames) assert(physical(m, t) < count, 'blank or missing logical tile ' + t);
+  }
+  for (const [i, event] of [...ledge].entries()) {
+    const name = wire.get(event);
+    const action = m.actions.at(i - ledge.size);
+    assert.equal(m.events[name], name);
+    assert.equal(action.id, name);
+    assert.equal(action.mirror ?? 'follow', 'follow');
+    assert(!action.zones && !action.loop);
+    const [a, b] = action.frames.map(t => physical(m, t));
+    assert.notEqual(a, b);
+    assert(action.ms[0] >= 40 && action.ms[0] <= 100 && action.ms[1] >= 40);
+    for (const size of [96, 104]) assert(change(size, a, b) > 0, name + ' first pair');
   }
   console.log(pack, sha(png), count, 'visible unique cells');
   return { pack, m, count, manifest: sha(raw), alpha, change };
@@ -190,6 +214,262 @@ function invitation(trial, row) {
   assert(trial.inputs.some(i => i.op === 'stale_yes' && i.data === -7));
 }
 
+// Check rendered samples against the first two *specific* physical cells,
+// the clip timeline and the actual flip. A stitched or late fragment fails.
+function verifyLedgeFrames(m, { trial, clock }, row, cells) {
+  const { event, frames, start, end, param } = row;
+  const action = m.actions[row.index];
+  const beats = action.ms;
+  const slack = clock === 'next' ? 0 : 16;
+  const contact = event === 1714 ? trial.rows.find(r => r.event === 1713).start + 490 : start;
+  assert(start >= contact && start <= contact + slack);
+  assert.equal(Boolean(facing(m, frames[0].left)), param.left);
+  assert.deepEqual(cells, row.pair);
+  assert.deepEqual(cells, action.frames.slice(0, 2).map(t => physical(m, t)));
+  const duration = event === 1713 ? 490 : beats.reduce((a, b) => a + b);
+  const minimum = event === 1714 ? 183 : duration; // a landing may join the next pose
+  assert(end >= contact + minimum && end <= contact + duration + slack);
+  for (const f of frames) {
+    assert.equal(f.zones, 0);
+    assert.equal(f.flags & 0x500008, event === 1713 ? 0x400008 : 0);
+    assert.equal(f.support, event === 1713 || event === 1706 ? 'none' : event === 1714 ? 'B' : 'A');
+    if (event !== 1713) assert.deepEqual([f.x, f.y], [frames[0].x, frames[0].y]);
+    let age = f.at - contact, i = 0;
+    while (i + 1 < beats.length && age >= beats[i]) age -= beats[i++];
+    assert.equal(f.tile, action.frames[i], 'clip beat at ' + f.at);
+    if (clock === '60hz') {
+      const phase = f.at % 50;
+      const next = phase < 16 ? 16 : phase < 33 ? 33 : 50;
+      assert(f.ms <= next - phase, 'skipped display tick');
+    }
+  }
+}
+
+const near = (a, b) => assert(Math.abs(a - b) < 1e-7, a + ' != ' + b);
+const wide = ['A', 100, 360, 900, 600];
+
+function verifySides({ trial, size }, sample, settled, left) {
+  const both = trial.scene === 'balance';
+  const rows = trial.rows.slice(1);
+  const body = size * 5 / 6;
+  assert.deepEqual(rows.map(r => r.event), both ? [1703] : [1701, 1702]);
+  assert.equal(sample.length, 16);
+  for (const { at, data } of sample) {
+    const dt = at - settled;
+    const tight = dt >= 600 && dt < 1800;
+    const front = ['B', 0, 300, (left ? tight : both) ? 500 - 0.65 * body : 300, 600];
+    const base = [...wide];
+    if (left ? both : tight) base[3] = 500 + 0.65 * body;
+    assert.deepEqual(data.windows, [front, base], 'front blocker / right edge');
+    near(data.x + size / 2, 500);
+  }
+  // Each confirmation requires two full 200 ms intervals. A step or
+  // repeated sample at the same instant cannot close the 300 ms gate.
+  for (const row of rows) {
+    assert.equal(row.start, settled + (row.event === 1702 ? 2200 : 1000));
+    assert.equal(sample.find(i => i.at === row.start).data.event, row.event);
+  }
+  assert.notEqual(rows[0].frames[0].left, trial.rows[0].frames[0].left);
+}
+
+function verifyStay({ trial, size, clock }, calls, sample, settled, left) {
+  const { scene, fixture, inputs } = trial;
+  const auto = scene === 'fly' || scene === 'hop';
+  const corner = scene === 'nest';
+  const row = trial.rows.at(-1);
+  const { param, start, life, frames } = row;
+  const origin = inputs.find(i => i.op === 'settled');
+  const finish = inputs.find(i => i.op === 'visit_end');
+  const slack = clock === 'next' ? 0 : 16;
+  assert(origin && finish);
+  assert.deepEqual([origin.at, param.settled, finish.at], [settled, settled, settled + 18000]);
+  assert.equal(origin.data.quiet, auto ? 0 : 300000);
+  assert.equal(life.quiet_ms, auto ? 0 : 300000 - (start - settled));
+  assert.equal(finish.data.quiet, auto ? 0 : 282000);
+  const gate = 7000 + 15 * (100 - life.curiosity) + 5 * (100 - life.activity);
+  assert.equal(param.gate, gate);
+  assert(start >= settled + gate - slack && start <= settled + 16000);
+  const acts = finish.data.events;
+  assert(acts.some(([t, e]) => e >= 1201 && e <= 1209 && Math.abs(t - settled - 3000) <= slack));
+  assert.deepEqual(acts.filter(([,e]) => ledge.has(e)), [[start, row.event]]);
+  assert(!acts.some(([t, e]) => t >= row.end && t + slack < row.end + 2000 && (e < 1000 || e > 1002)));
+  if (corner) {
+    assert.equal(row.event, 1706);
+    assert.equal(frames[0].x, left ? 1000 - size - 5 : 5);
+    assert.equal(frames[0].y, 720 - size);
+    assert(!inputs.some(i => i.op === 'windows'));
+    assert.deepEqual(calls.map(i => i.data.op), [2, 10]);
+    const verify = calls.at(-1);
+    assert.deepEqual([verify.at, verify.data.from, verify.data.phase, verify.data.windows], [start, 5, 0, []]);
+    return;
+  }
+  const target = auto ? inputs.find(i => i.op === 'roam_scene' && i.data.op === 3).data.windows[0] : wide;
+  const middle = (target[1] + target[3]) / 2;
+  assert(target[3] - target[1] >= 1.6 * (size * 5 / 6));
+  assert.equal(left, frames[0].x + size / 2 > middle);
+  assert.equal(row.event, scene === 'nap' ? 1705 : 1704);
+  assert.equal(sample.find(i => i.at === start)?.data.event, row.event);
+  for (const { data } of sample) assert.deepEqual(data.windows, [target]);
+  assert.equal(sample.filter(i => i.at < finish.at).length, 92);
+  if (auto) {
+    const away = inputs.find(i => i.op === 'departure');
+    assert(away && away.at >= settled + 35000 && away.at <= settled + 85000);
+    assert.equal(away.data.support, 'none');
+    assert.equal(away.data.flags & 0x500008, 8);
+  } else {
+    assert.equal(sample.length, 92);
+    const reopen = inputs.find(i => i.op === 'reopen');
+    assert(reopen && reopen.at === finish.at);
+    assert.equal(reopen.data.quiet, finish.data.quiet);
+    assert.equal(calls.at(-1).data.op, 2);
+  }
+  if (scene === 'nap') {
+    const history = inputs.find(i => i.op === 'activity');
+    assert(history && history.data.events.some(([,e]) => e === 1004));
+    assert.deepEqual([fixture.seed, history.at, history.data.mind], [20, 116000, 2]);
+    assert(history.data.energy <= 24 && life.energy <= 55 && life.mind === 2);
+  } else {
+    assert(life.energy >= 75 && life.mind !== 2);
+    if (!auto) {
+      assert.equal(fixture.seed, 4);
+      const sync = inputs.filter(i => i.op === 'life_sync' && i.at === 0);
+      assert.deepEqual(sync.map(i => i.data[1]), [0, 1, 0]);
+      assert.equal(sync[2].data[0] - sync[1].data[0], 1500000);
+      assert.equal(origin.data.energy, 83);
+    }
+  }
+}
+
+function verifyCross({ trial, size, clock }, calls, settled, left) {
+  const [, point, ready, air, land] = trial.rows;
+  const bank = (id, x) => [id, x, 174, x + 200, 600];
+  const rows = [bank('A', left ? 700 : 100), bank('B', left ? 468 : 332)];
+  assert.deepEqual(trial.rows.map(r => r.event), [1116, 1711, 1712, 1713, 1714]);
+  for (const i of calls.slice(1)) assert.deepEqual(i.data.windows, rows);
+  assert.equal(point.start, settled + 1000);
+  assert(point.end <= ready.start);
+  const actions = calls.filter(i => i.data.op >= 7 && i.data.op <= 10);
+  assert.deepEqual(actions.map(({data:d}) => [d.op, d.from, d.phase]), [
+    [7, 0, 1], [left ? 8 : 9, 1, 2], [10, 3, 4]
+  ]);
+  const [open, pick, verify] = actions;
+  assert.equal(open.data.directions, left ? 1 : 2);
+  assert.deepEqual([open.at, pick.at, ready.start], Array(3).fill(settled + 1800));
+  const menu = trial.inputs.filter(i => i.at === open.at);
+  assert.deepEqual(menu.map(i => [i.op, i.data.op ?? i.data]), [
+    ['roam_scene', 2], ['play_reset', 0], ['ledge', 7], ['ledge', left ? 8 : 9], ['roam_scene', 1]
+  ]);
+  assert.equal(verify.at, air.start);
+  assert.equal(ready.end, air.start);
+  assert.equal(verify.data.contact_ms, 490);
+  const body = size * 5 / 6;
+  const from = left ? 752 : 248;
+  const to = left ? rows[1][3] - 0.59 * body : rows[1][1] + 0.59 * body;
+  near(ready.frames[0].x + size / 2, from);
+  near(land.frames[0].x + size / 2, to);
+  assert.equal(air.end, land.start);
+  const end = trial.inputs.find(i => i.op === 'landed');
+  assert(end);
+  assert.deepEqual([end.at, end.data.quiet, end.data.support], [air.start + 490 + 350, 300000, 'B']);
+  // Analytic equal-height arc. Reconstruct every sample-before-step request
+  // from the recorded positive intervals, including the last contact step.
+  const refresh = [];
+  let fresh = air.start;
+  for (const f of air.frames) {
+    const t = (f.at - air.start) / 1000;
+    near(f.x + size / 2, from + (to - from) * t / (Math.sqrt(24) / 10));
+    near(f.y, ready.frames[0].y + body * (10 * t * t - Math.sqrt(24) * t));
+    assert(f.next_ms <= 16);
+    const contact = air.start + 490 - f.at;
+    if (f.at + f.ms - fresh >= 80 || (contact > 0 && f.ms >= contact)) {
+      refresh.push([f.at, 4, 4, contact]);
+      fresh = f.at;
+    }
+  }
+  assert.deepEqual(calls.filter(i => i.data.op === 11).map(({at, data:d}) =>
+    [at, d.from, d.phase, d.contact_ms]), refresh);
+  assert(Math.abs(air.end - air.start - 490) <= (clock === 'next' ? 0 : 16));
+}
+
+// One trial per causal chain. A row with the right clip but the wrong
+// inputs, support geometry, visit, or menu state is not evidence.
+function verifyTrace(m, record) {
+  const { trial, size } = record;
+  const { scene, inputs, rows } = trial;
+  const claims = rows.filter(r => ledge.has(r.event));
+  const calls = inputs.filter(i => i.op === 'ledge');
+  if (!claims.length && !calls.length) return;
+  assert(claims.length && calls.length);
+  const left = claims[0].param.left;
+  const auto = scene === 'fly' || scene === 'hop';
+  const corner = scene === 'nest';
+  const jump = scene === 'cross';
+  const landing = rows.find(r => r.event === (auto ? 1117 : corner ? 1121 : 1116));
+  assert(landing);
+  const settled = landing.start + 350;
+  const foot = size * m.baseline / m.cell;
+  const top = landing.frames[0].y + foot;
+  assert.equal(calls[0].data.op, 2);
+  assert(calls[0].at <= landing.start);
+  assert(inputs.some(i => i.op === 'roam_scene' && i.data.op === 1 && i.at <= landing.start));
+  if (!auto) {
+    const release = inputs.findLast(i => i.op === 'release_2d');
+    assert(release);
+    assert.deepEqual([release.at, release.data], [landing.start, [0, 0]]);
+    const lastDrag = inputs.findLast(i => i.op === 'drag');
+    assert(lastDrag);
+    assert.deepEqual(lastDrag.data, [landing.frames[0].x, landing.frames[0].y + (corner ? 0 : 3)]);
+  }
+  for (const row of claims) {
+    assert.equal(row.param.left, left);
+    if (row.event !== 1713) near(row.frames[0].y + foot, top);
+    if (!auto && ![1713, 1714].includes(row.event)) near(row.frames[0].x, landing.frames[0].x);
+    if (row.event !== 1714) {
+      const trigger = calls.find(i => i.at === row.start && i.data.event === row.event);
+      assert(trigger, 'no fresh trigger for ' + row.name);
+      assert.equal(trigger.data.support, row.frames[0].support);
+    }
+  }
+  for (const {data: d} of calls) {
+    assert.equal(d.rc, 0);
+    assert.equal(d.ticket, d.op >= 8);
+    assert.equal(d.changed, d.op >= 7 && d.op <= 10);
+    assert([2,5,7,8,9,10,11].includes(d.op));
+    if (d.op === 2) assert.deepEqual([d.phase, d.windows], [0, []]);
+    if (!jump) assert([2,5].includes(d.op) || corner && d.op === 10);
+  }
+  const sample = calls.filter(i => i.data.op === 5);
+  for (const [n, {at, data:d}] of sample.entries()) {
+    const onTarget = jump && at >= rows.at(-1).start;
+    // OPEN/PICK take the place of the next regular sample at +1800.
+    const expectedAt = onTarget ? rows.at(-1).start + 200 * (n - 13)
+      : jump && n >= 11 ? rows[2].start + 200 * (n - 10)
+      : landing.start + (n < 2 ? 200 * n : 350 + 200 * (n - 2));
+    assert.equal(at, expectedAt, 'support sample time');
+    if (d.support === 'none') {
+      assert(auto && n === sample.length - 1 && d.flags & 8);
+      continue;
+    }
+    assert.equal(d.support, onTarget ? 'B' : 'A');
+    const bank = d.windows.find(w => w[0] === d.support);
+    assert(bank);
+    near(d.y + foot, bank[2]);
+    near(bank[2], top);
+    assert(d.x + size / 12 >= bank[1] && d.x + 11 * size / 12 <= bank[3]);
+    if (!auto && !onTarget) near(d.x, landing.frames[0].x);
+  }
+  if (jump) {
+    assert.equal(sample.length, 15);
+    verifyCross(record, calls, settled, left);
+  } else if (scene === 'side' || scene === 'balance') {
+    verifySides(record, sample, settled, left);
+  } else {
+    assert(auto || corner || scene === 'fish' || scene === 'nap');
+    assert.equal(claims.length, 1);
+    verifyStay(record, calls, sample, settled, left);
+  }
+}
+
 function verifyRow(book, record, row) {
   const { m } = book;
   const { trial, size, clock } = record;
@@ -222,9 +502,9 @@ function verifyRow(book, record, row) {
     assert(f.physical < book.count);
     assert(['none', 'A', 'B'].includes(f.support));
     assert(f.x >= 0 && f.x <= 1000 - size && f.y >= 0 && f.y <= 720 - size);
-    if (event >= 1601) {
+    if (roam(event)) {
       assert.equal(f.support, 'none');
-      assert.equal(f.flags & 0x100008, [1601, 1604].includes(event) ? 0 : 0x100008);
+      assert.equal(f.flags & 0x500008, [1601, 1604].includes(event) ? 0 : 0x100008);
     }
     if (event >= 1501 && event <= 1505 || event === 1116 || event === 1117) assert.equal(f.support, 'A');
     if (!second && f.physical !== first.physical) second = f;
@@ -248,10 +528,10 @@ function verifyRow(book, record, row) {
     assert.equal(play.data, param.menu);
   }
   if (event >= 1401 && event <= 1412) invitation(trial, row);
-  if (event >= 1601) {
+  if (roam(event)) {
     const fresh = trial.inputs.filter(i => i.op === 'roam_scene' && i.data.op === 3);
     assert.deepEqual(fresh.slice(0, 3).map(i => i.at), param.due);
-    assert.equal(Boolean(first.left), param.left);
+    assert.equal(Boolean(facing(m, first.left)), param.left);
     const slack = clock === 'next' ? 0 : 17;
     for (const [i, delay] of [[1, 350], [2, 620]]) {
       const gap = param.due[i] - param.due[i - 1];
@@ -265,7 +545,9 @@ function verifyRow(book, record, row) {
     assert(fresh.length > 3 && fresh.every(i => i.data.rc === 0));
     for (const input of fresh) assert.deepEqual(input.data.windows, fresh[0].data.windows);
   }
-  return { event, left: first.left, cells: [first.physical, second.physical], changed };
+  const cells = [first.physical, second.physical];
+  if (ledge.has(event)) verifyLedgeFrames(m, record, row, cells);
+  return { event, left: facing(m, first.left), cells, changed };
 }
 
 function expected(m) {
@@ -287,24 +569,26 @@ function expected(m) {
   return wanted;
 }
 
-function key(row) {
+function key(row, left) {
   const { event, param } = row;
   let tag = '';
   if (event === 1014) tag = param.zone + '/' + param.rect;
   if (event === 1016) tag = param.via;
   if (event === 1018) tag = param.menu;
   if (event >= 1401 && event <= 1412) tag = param.line;
-  return [event, row.frames[0].left, tag].join('/');
+  return [event, left, tag].join('/');
 }
 
 function check(book, records, size, clock) {
   const seen = new Set();
   const rows = [];
   const codes = new Set();
+  const visits = [];
+  let oldRows = 0;
   for (const [line, record] of records.entries()) {
     assert.deepEqual([record.format, record.pack, record.size, record.clock, record.manifest, record.atlas],
       [1, book.pack, size, clock, book.manifest, book.m.sha256['atlas.png']]);
-    assert.equal(record.core, '0.12.0');
+    assert.equal(record.core, '0.13.0');
     const { inputs, rows: cases } = record.trial;
     assert(inputs.length && cases.length);
     let at = 0;
@@ -312,11 +596,24 @@ function check(book, records, size, clock) {
       assert(Number.isSafeInteger(input.at) && input.at >= at);
       at = input.at;
     }
+    try {
+      verifyTrace(book.m, record);
+      const { scene } = record.trial;
+      const witness = cases.find(r => ledge.has(r.event));
+      if (witness) visits.push([scene, witness.param.left]);
+      if (!witness || scene === 'fly' || scene === 'hop') {
+        oldRows += cases.filter(r => !ledge.has(r.event)).length;
+      }
+    } catch (e) {
+      e.message = [book.pack, size, clock, line + 1, record.trial.scene, e.message].join(' ');
+      throw e;
+    }
     for (const [index, row] of cases.entries()) {
       try {
         const result = verifyRow(book, record, row);
-        rows.push({ line: line + 1, index, ...result });
-        seen.add(key(row));
+        const item = key(row, result.left);
+        rows.push({ line: line + 1, index, item, ...result });
+        seen.add(item);
         codes.add(row.event);
       } catch (e) {
         e.message = [book.pack, size, clock, line + 1, row.name, e.message].join(' ');
@@ -326,38 +623,77 @@ function check(book, records, size, clock) {
   }
   assert.deepEqual(codes, new Set(wire.keys()));
   assert.deepEqual(seen, expected(book.m));
-  return { required: seen.size, events: codes.size, rows };
+  const prior = book.pack === 'starmoon' ? 209 : 215;
+  const directions = new Set(rows.map(r => r.event + '/' + r.left)).size;
+  assert.equal(directions, 193);
+  assert.equal(seen.size, prior + 20);
+  assert(oldRows >= prior + 36);
+  const scenes = ['fly', 'hop', 'side', 'balance', 'fish', 'nap', 'nest', 'cross'];
+  assert.deepEqual(visits.sort(), scenes.flatMap(s => [[s, true], [s, false]]).sort());
+  return { required: seen.size, events: codes.size, directions, oldRows, rows };
 }
 
 // Reject in-memory mutations of real output. Never edit the source records.
 function negatives(book, records) {
   const record = records[0];
-  const original = record.trial.rows[0];
-  const reject = mutate => {
-    const row = structuredClone(original);
-    mutate(row);
-    assert.throws(() => verifyRow(book, record, row), assert.AssertionError);
+  const names = [];
+  const reject = (name, run) => {
+    assert.throws(run, assert.AssertionError, name);
+    names.push(name);
   };
-  reject(r => { r.frames[0].flags |= transition; });
-  reject(r => { r.frames[0].ms = 0; });
-  reject(r => { r.frames[0].physical++; });
-  reject(r => { r.clip = 'pose.base'; });
-  reject(r => {
+  const frame = (name, mutate) => {
+    const row = structuredClone(record.trial.rows[0]);
+    mutate(row);
+    reject(name, () => verifyRow(book, record, row));
+  };
+  frame('transition', r => { r.frames[0].flags |= transition; });
+  frame('zero-time', r => { r.frames[0].ms = 0; });
+  frame('physical-alias', r => { r.frames[0].physical++; });
+  frame('wrong-clip', r => { r.clip = 'pose.base'; });
+  frame('single-cell', r => {
     for (const f of r.frames) {
       f.tile = r.frames[0].tile;
       f.physical = r.frames[0].physical;
     }
   });
-  const corrupt = (scene, mutate) => {
-    const copy = structuredClone(records.find(r => r.trial.scene === scene));
-    mutate(copy);
-    assert.throws(() => check(book, [copy, ...records], record.size, record.clock), assert.AssertionError);
+  const corrupt = (name, scene, mutate) => {
+    const i = records.findIndex(r => r.trial.scene === scene);
+    assert(i >= 0);
+    const copy = structuredClone(records[i]);
+    mutate(copy.trial, copy);
+    reject(name, () => check(book, records.with(i, copy), record.size, record.clock));
   };
-  corrupt('entry', r => { r.pack = packs.find(p => p !== r.pack); });
-  corrupt('B35', r => { r.trial.inputs.find(i => i.data?.idle === 1).data.idle = 2; });
-  corrupt('B07', r => { r.trial.inputs.find(i => i.data?.op === 6).data.ticket_changed = false; });
-  corrupt('touch', r => { r.trial.inputs.find(i => i.op === 'probe_commit').data.point = [0, 0]; });
-  assert.throws(() => check(book, records.slice(1), record.size, record.clock), assert.AssertionError);
+  corrupt('wrong-pack', 'entry', (_, r) => { r.pack = packs.find(p => p !== r.pack); });
+  corrupt('idle-pulse', 'B35', t => { t.inputs.find(i => i.data?.idle === 1).data.idle = 2; });
+  corrupt('stale-yes', 'B07', t => { t.inputs.find(i => i.data?.op === 6).data.ticket_changed = false; });
+  corrupt('transparent-touch', 'touch', t => { t.inputs.find(i => i.op === 'probe_commit').data.point = [0, 0]; });
+  reject('missing-entry', () => check(book, records.slice(1), record.size, record.clock));
+
+  const row = (t, e) => t.rows.find(r => r.event === e);
+  const call = (t, op) => t.inputs.find(i => i.op === 'ledge' && i.data.op === op);
+  corrupt('lost-blocker', 'side', t => {
+    t.inputs.find(i => i.at === row(t, 1701).start && i.op === 'ledge').data.windows.shift();
+  });
+  corrupt('invented-reveal', 'side', t => { row(t, 1702).start--; });
+  corrupt('missing-sample', 'balance', t => { t.inputs.splice(t.inputs.indexOf(call(t, 5)), 1); });
+  corrupt('reversed-facing', 'balance', t => { for (const f of row(t, 1703).frames) f.left ^= 1; });
+  corrupt('late-pair', 'fish', t => { row(t, 1704).pair.reverse(); });
+  corrupt('spliced-frames', 'fish', t => { row(t, 1704).frames[1].at++; });
+  corrupt('changed-protection', 'fish', t => { row(t, 1704).life.quiet_ms++; });
+  corrupt('missing-rest', 'fish', t => { t.inputs.find(i => i.op === 'life_sync' && i.data[1] === 1).data[1] = 0; });
+  corrupt('wrong-energy', 'nap', t => { row(t, 1705).life.energy = 100; });
+  corrupt('changed-seed', 'nap', t => { t.fixture.seed++; });
+  corrupt('early-gate', 'nap', t => { row(t, 1705).param.gate--; });
+  corrupt('corner-poll', 'nest', t => { call(t, 10).data.windows.push(wide); });
+  corrupt('lost-departure', 'fly', t => { t.inputs.pop(); });
+  corrupt('wrong-direction', 'cross', t => { call(t, 7).data.directions ^= 3; });
+  corrupt('reused-ticket', 'cross', t => { call(t, 10).data.changed = false; });
+  corrupt('changed-target', 'cross', t => { call(t, 10).data.windows[1][1]++; });
+  corrupt('missing-air-refresh', 'cross', t => { t.inputs.splice(t.inputs.indexOf(call(t, 11)), 1); });
+  corrupt('wrong-arc', 'cross', t => { row(t, 1713).frames[2].y++; });
+  corrupt('roam-instead-of-cross', 'cross', t => { row(t, 1713).frames[0].flags ^= 0x500000; });
+  corrupt('wrong-bank', 'cross', t => { row(t, 1714).frames[0].support = 'A'; });
+  return names;
 }
 
 function main([cmd, path, ...more]) {
@@ -383,17 +719,20 @@ function main([cmd, path, ...more]) {
       const raw = readFileSync(join(out, name));
       const records = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
       const result = check(book, records, size, clock);
-      if (size === 96 && clock === 'next') negatives(book, records);
-      report[name] = { sha256: sha(raw), ...result };
+      const rejected = negatives(book, records);
+      report[name] = { sha256: sha(raw), ...result, rejected };
       console.log(name, result.events, 'events,', result.required, 'required cases,', result.rows.length,
-        'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)));
+        'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)),
+        'controls rejected', rejected.length);
     }
   }
   if (cmd === 'atlas') return;
   const index = join(out, 'index.json');
   if (cmd !== 'verify') writeFileSync(index, JSON.stringify(report) + '\n', { flag: 'wx' });
   else assert.deepEqual(JSON.parse(readFileSync(index)), report);
-  console.log('Checked both clocks, both sizes, both packs and 10 negative controls per pack.');
+  const total = Object.values(report).reduce((sum, r) => sum + r.required, 0);
+  assert.equal(total, 1856);
+  console.log('Checked both clocks, both sizes, both packs and', total, 'required cases.');
 }
 
 main(process.argv.slice(2));

@@ -113,8 +113,34 @@ impl<'a> Host<'a> {
         json!({"scene":self.scene,"fixture":self.initial,"inputs":self.inputs,"rows":self.rows})
     }
 
+    // Reopen the same settled identity without touching the saved database.
+    pub fn restart(&mut self) {
+        self.sync(0);
+        let owner = identity(self.ctx);
+        let before = self.life();
+        self.sync(8);
+        unsafe { pv_close(self.ctx) };
+        self.ctx = std::ptr::null_mut();
+        let path = CString::new(self.file.0.to_str().unwrap()).unwrap();
+        self.ctx = self.book.pack.open(&path, SINGLE).unwrap();
+        assert_eq!(identity(self.ctx).instance_id, owner.instance_id);
+        self.sync(0);
+        assert_eq!(self.life(), before);
+        self.bounds(1000.);
+        assert_eq!(self.frame().base.size, self.size);
+        assert_eq!(self.support(), 0);
+        self.note(
+            "reopen",
+            json!({"quiet":before.quiet_left_ms,"energy":before.energy}),
+        );
+    }
+
     pub fn body(&self) -> f64 {
         self.size * 5. / 6.
+    }
+    pub fn foot(&self) -> f64 {
+        let m = &self.book.source;
+        self.size * m["baseline"].as_f64().unwrap() / m["cell"].as_f64().unwrap()
     }
     pub fn floor(&self) -> f64 {
         720. - self.size
@@ -201,7 +227,7 @@ impl<'a> Host<'a> {
             0.,
         );
         self.advance(800);
-        assert_eq!(self.frame().base.facing_left, u32::from(left));
+        assert_eq!(self.book.faces_left(self.frame().base.facing_left), left);
         assert_ne!(self.frame().flags & flags::IDLE, 0);
     }
 
@@ -292,6 +318,7 @@ pub(super) fn alias(id: u64) -> &'static str {
         0 => "none",
         1 => "A",
         2 => "B",
+        3 => "C",
         _ => panic!("unexpected support"),
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pet::ledge::pv_ledge_pair;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -34,6 +35,11 @@ const GROUPS: &[(u32, &str)] = &[
         1601,
         "roam.fly.ready roam.fly.up roam.fly.down roam.hop.ready roam.hop.up roam.hop.down",
     ),
+    (
+        1701,
+        "ledge.hide ledge.reveal ledge.balance ledge.fish ledge.nap corner.nest",
+    ),
+    (1711, "cross.point cross.ready cross.air cross.land"),
 ];
 
 pub(super) struct Book {
@@ -68,17 +74,18 @@ impl Book {
         // RGB under zero alpha. No PNG dependency in the Rust crate.
         let (atlas, cells) = match name {
             "starmoon" => (
-                "17db77994f5977ebbee41d31f070e1f467ba9c39e691c8289e249441e888b3ba",
-                226,
+                "d72913829f10eb2a6942ed828664784bbcdff6549c0b9558e3f61f82fe9c6be2",
+                253,
             ),
             "qingya" => (
-                "b6481b543a81e619fc845718ee8b2238116f16d57cd58880228b213bc207e5dc",
-                175,
+                "6cf7498a99b47f61bee522a4cd4918815cfeef0a091302b6c395b3301487f96e",
+                202,
             ),
             _ => unreachable!(),
         };
         assert_eq!(source["sha256"]["atlas.png"], atlas);
         assert_eq!(source["schema"], 6);
+        assert!(matches!(source["facing"].as_str(), Some("left" | "right")));
         assert_eq!(source["defaults"], json!({}));
         let pack = TestPack::new(bytes);
         assert_eq!(unsafe { api::pv_pack_is_bundled(pack.0) }, 1);
@@ -95,7 +102,7 @@ impl Book {
                 assert_eq!(direct, 1, "{name} {key} must have a direct binding");
             }
         }
-        assert_eq!(names.len(), 88);
+        assert_eq!(names.len(), 98);
         Self {
             name,
             source,
@@ -104,6 +111,12 @@ impl Book {
             names,
             cells,
         }
+    }
+
+    // PvFrame.facing_left is the final image flip, not the travel direction.
+    pub fn faces_left(&self, flip: u32) -> bool {
+        assert!(flip <= 1);
+        (flip == 1) != (self.source["facing"] == "left")
     }
 
     pub fn text(&self, field: u32, index: u32) -> String {
@@ -166,10 +179,25 @@ impl Host<'_> {
         let m = &self.book.source;
         let action = &m["actions"][f.clip as usize];
         assert_eq!(action["id"], clip);
+        let mut pair = [0; 2];
+        if code >= 1701 {
+            assert_eq!(expected, &clip);
+            assert_eq!(self.book.faces_left(f.base.facing_left), param["left"]);
+            assert_eq!(
+                unsafe { pv_ledge_pair(self.book.pack.0, code, pair.as_mut_ptr()) },
+                0
+            );
+            assert_ne!(pair[0], pair[1]);
+            assert_eq!(pair[0], f.physical);
+            assert_eq!(action["frames"][0], f.base.tile);
+        }
         let mut frames = Vec::new();
         let mut different = 0;
         let mut until = run[0].at;
-        for s in run.iter().take_while(|s| valid(s)) {
+        for s in run
+            .iter()
+            .take_while(|s| valid(s) && s.frame.input_stamp == f.input_stamp)
+        {
             let b = s.frame.base;
             assert_eq!(s.at, until);
             assert_eq!(s.frame.clip, f.clip);
@@ -193,10 +221,33 @@ impl Host<'_> {
             assert_eq!(cell, u64::from(s.frame.physical));
             assert!(s.frame.physical < self.book.cells);
             assert_eq!(b.facing_left, f.base.facing_left, "{name}");
+            if code >= 1701 {
+                assert_eq!(s.frame.zone_set, 0);
+                assert_eq!(
+                    s.support,
+                    match code {
+                        1706 | 1713 => 0,
+                        1714 => 2,
+                        _ => 1,
+                    }
+                );
+                let air = flags::CROSS_AIR | flags::AIRBORNE;
+                assert_eq!(
+                    s.frame.flags & (air | flags::ROAM_AIR),
+                    if code == 1713 { air } else { 0 }
+                );
+            }
             assert_ne!(b.next_ms, 0);
             assert!(s.dt <= if self.display { 17 } else { b.next_ms });
             if different == 0 && s.frame.physical != f.physical {
                 different = s.at - run[0].at;
+                if code >= 1701 {
+                    assert_eq!(pair[1], s.frame.physical);
+                    assert_eq!(action["frames"][1], b.tile);
+                    let first_ms = action["ms"][0].as_u64().unwrap() as u32;
+                    let slack = if self.display { 17 } else { 0 };
+                    assert!(first_ms.abs_diff(different) <= slack, "{name} first cell");
+                }
             }
             assert!(s.dt > 0);
             until += s.dt;
@@ -239,11 +290,15 @@ impl Host<'_> {
             .expect("capture starts at an observed boundary");
         // A first-ever adoption intentionally has no caller-selected
         // personality. Its random mind is irrelevant to the entry drop.
-        self.rows.push(
-            json!({"event":code,"name":name,"param":param,"clip":clip,"index":f.clip,
+        let mut row = json!({"event":code,"name":name,"param":param,"clip":clip,"index":f.clip,
             "life":{"days":life.days,"energy":life.energy,"mood":life.mood,"mind":(code!=1115).then_some(life.mind),
             "flags":life.flags,"quiet_ms":life.quiet_left_ms,"reward_ms":life.reward_left_ms},
-            "start":run[0].at,"end":until,"different_ms":different,"frames":frames}),
-        );
+            "start":run[0].at,"end":until,"different_ms":different,"frames":frames});
+        if code >= 1701 {
+            row["pair"] = json!(pair);
+            row["life"]["activity"] = json!(life.activity);
+            row["life"]["curiosity"] = json!(life.curiosity);
+        }
+        self.rows.push(row);
     }
 }

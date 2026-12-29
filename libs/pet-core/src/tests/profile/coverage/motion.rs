@@ -76,7 +76,7 @@ fn edges(h: &mut Host, right: bool) {
         let f = h.frame();
         if t <= 2000 {
             assert_ne!(f.flags & flags::EDGE, 0);
-            assert_eq!(f.base.facing_left, u32::from(right));
+            assert_eq!(h.book.faces_left(f.base.facing_left), right);
             if t >= 125 {
                 assert_eq!(f.base.x, if right { h.end() } else { 0. });
             }
@@ -112,7 +112,7 @@ fn edges(h: &mut Host, right: bool) {
 fn perch(h: &mut Host) {
     h.drag(400., 240.);
     h.windows(&[A]);
-    let foot = h.size * 250. / 256.;
+    let foot = h.foot();
     h.release(400., A.top - foot + 3., 0., 0.);
     assert_eq!(h.support(), 1);
     assert_eq!(h.frame().base.y, A.top - foot);
@@ -166,7 +166,7 @@ fn ride(h: &mut Host, code: u32, dx: f64, dy: f64) {
     let x = h.frame().base.x;
     h.windows(&[moved]);
     assert_eq!(h.frame().base.x, x + dx);
-    assert_eq!(h.frame().base.y, moved.top - h.size * 250. / 256.);
+    assert_eq!(h.frame().base.y, moved.top - h.foot());
     h.watch(319, &[code]);
     h.windows(&[moved]);
     assert_ne!(h.frame().event, 1505);

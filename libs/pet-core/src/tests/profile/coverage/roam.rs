@@ -6,7 +6,7 @@ use crate::{
     pv_roam_scene,
 };
 
-fn scene(h: &mut Host, op: u32, windows: &[PvWindow]) {
+pub(super) fn scene(h: &mut Host, op: u32, windows: &[PvWindow]) {
     let data = if windows.is_empty() {
         std::ptr::null()
     } else {
@@ -34,6 +34,7 @@ fn journey(h: &mut Host, hop: bool, left: bool) {
     };
     let mut fresh = 0;
     let mut takeoff = None;
+    ledge::enable(h);
     scene(h, 1, &[]);
     while h.support() == 0 {
         assert!(
@@ -86,18 +87,17 @@ fn journey(h: &mut Host, hop: bool, left: bool) {
     assert_eq!((f.event, h.support()), (1117, 1));
     assert_eq!(f.flags & (ROAM_AIR | flags::AIRBORNE), 0);
     assert_eq!(f.base.x < takeoff.unwrap(), left);
-    assert!((f.base.y + h.size * 250. / 256. - target.top).abs() < 1e-7);
+    assert!((f.base.y + h.foot() - target.top).abs() < 1e-7);
     for event in ready..=ready + 2 {
         h.claim(0, event, json!({"due":samples,"target":"A","left":left}));
         assert!(
             h.samples
                 .iter()
                 .filter(|s| s.frame.event == event)
-                .all(|s| s.frame.base.facing_left == u32::from(left))
+                .all(|s| h.book.faces_left(s.frame.base.facing_left) == left)
         );
     }
-    h.watch(350, &[1117]);
-    assert_eq!((h.support(), h.life().quiet_left_ms), (1, 0));
+    ledge::after_lift(h, target, left);
 }
 
 // A DUE flag alone must never count as an autonomous performance.

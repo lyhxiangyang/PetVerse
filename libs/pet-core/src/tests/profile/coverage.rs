@@ -2,6 +2,7 @@
 //! adopted synthetic database is fixed. From open to close this host can
 //! see exactly what a C client can see. No scheduler or event injection.
 mod host;
+mod ledge;
 mod motion;
 mod roam;
 mod speech;
@@ -43,7 +44,8 @@ impl Suite<'_> {
             for row in trial["rows"].as_array().unwrap() {
                 let code = row["event"].as_u64().unwrap() as u32;
                 seen.insert(code);
-                let left = row["frames"][0]["left"].as_u64().unwrap();
+                let flip = row["frames"][0]["left"].as_u64().unwrap() as u32;
+                let left = self.book.faces_left(flip);
                 directions.insert((code, left));
                 let p = &row["param"];
                 let item = match code {
@@ -60,10 +62,10 @@ impl Suite<'_> {
         for &code in &seen {
             // First entry always faces inward from the right. Horizontal
             // rides face the named side. Every other event needs both.
-            for left in 0..=1 {
+            for left in [true, false] {
                 let expected = match code {
-                    1115 | 1501 => left == 1,
-                    1502 => left == 0,
+                    1115 | 1501 => left,
+                    1502 => !left,
                     _ => true,
                 };
                 assert_eq!(
@@ -76,14 +78,14 @@ impl Suite<'_> {
         // Both sides for every rectangle, menu entry, announcement
         // and hover/menu offer. The independent PNG checker recomputes
         // the entire key set from the header and source manifests.
-        assert_eq!(
-            details.len(),
-            if self.book.name == "starmoon" {
-                209
-            } else {
-                215
-            }
-        );
+        let old = if self.book.name == "starmoon" {
+            209
+        } else {
+            215
+        };
+        assert_eq!(directions.len(), 193);
+        assert_eq!(details.iter().filter(|(id, ..)| *id < 1700).count(), old);
+        assert_eq!(details.len(), old + 20);
         let clock = if self.display { "60hz" } else { "next" };
         let name = format!("{}-{}-{clock}", self.book.name, self.size);
         if let Some(dir) = std::env::var_os("PV_EVENT_COVERAGE") {
@@ -125,6 +127,7 @@ fn replay(name: &'static str, bytes: &[u8]) {
             touch::run(&mut suite);
             speech::run(&mut suite);
             roam::run(&mut suite);
+            ledge::run(&mut suite);
             suite.finish();
         }
     }

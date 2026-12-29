@@ -50,7 +50,7 @@ fn pose(h: &mut Host, code: u32, left: bool) {
     loop {
         let f = h.frame();
         if f.event == code && f.flags & flags::TRANSITION == 0 {
-            assert_eq!(f.base.facing_left, u32::from(left));
+            assert_eq!(h.book.faces_left(f.base.facing_left), left);
             assert_ne!(f.zone_set, 0);
             return;
         }
