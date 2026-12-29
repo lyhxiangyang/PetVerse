@@ -209,14 +209,22 @@ extension SelfTest {
         report["can_run"] = still.has(PV_FLAG_CAN_RUN)
         var started: [String] = []
         var moved = false
-        for _ in 0..<250 {
+        func advancePassive() throws {
             let before = passive.engine.frame
             try expect(passive.engine.step(100), "自主回放停止")
             let after = passive.engine.frame
-            moved = moved || after.x != still.x
+            moved = moved || after.rect != still.rect
             if before.idle && !after.idle { started.append(pack.text(PV_TEXT_CLIP_ID, after.clip)) }
         }
+        for _ in 0..<250 { try advancePassive() }
         report["autonomous_starts"] = started
+        // A second draw may repeat. Keep the same pet and cadence through
+        // the actual third start, with a hard limit of 60 s from adoption.
+        for _ in 250..<600 {
+            if started.count >= 3 { break }
+            try advancePassive()
+        }
+        report["autonomous_coverage"] = started
         report["autonomous_moved"] = moved
 
         // Exercise the same sleep and wake path even for old/minimal packs.

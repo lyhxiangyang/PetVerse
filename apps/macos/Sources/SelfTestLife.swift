@@ -56,8 +56,8 @@ extension SelfTest {
         try testReunionMenu(in: temp)
         try testInterruptions(in: temp, report: &report)
         try testLifeStorage(in: temp, report: &report)
-        // Reached only after v3 ownership, native locks, rollback and corrupt-file rejection.
-        facts["native_store"] = (report["user_version"] as? Int32) == 3 && report["wake_write_retried"] as? Bool == true
+        // Reached only after v4 ownership, native locks, rollback and corrupt-file rejection.
+        facts["native_store"] = (report["user_version"] as? Int32) == 4 && report["wake_write_retried"] as? Bool == true
         try testStatus(in: temp, report: &report)
         facts["life"] = report
     }
@@ -370,7 +370,12 @@ extension SelfTest {
                 app.trigger(pause ? .resume : .normalMotion)
             case "chat":
                 app.showInteraction()
-                try expect(app.nextWake == nil && app.interaction != nil, "主动互动没有立即打断重逢")
+                try expect(engine.frame.event == PV_EVT_CHAT_OPEN && engine.life?.flags == 0 &&
+                           app.interaction != nil, "主动互动没有立即打断重逢")
+                clock.advance(740)
+                app.advanceFrame()
+                try expect(app.nextWake == nil && engine.frame.idle && app.interaction != nil,
+                           "互动开场后没有停表")
                 app.closeInteraction()
             case "menu":
                 app.trackMenu(true)

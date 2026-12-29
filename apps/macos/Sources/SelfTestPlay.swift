@@ -210,16 +210,16 @@ extension SelfTest {
         var sizes = Set<Int>()
         var events = Set<UInt32>()
         let ranges: [ClosedRange<UInt32>] = [1000...1020, 1101...1128, 1201...1209, 1301...1303,
-                                            1401...1412, 1501...1506, 1511...1513]
+                                            1401...1412, 1501...1506, 1511...1513, 1601...1606]
         for role in Builtin.allCases {
             let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
             let pack = suite.art.pack
             let id = try require(Builtin(rawValue: pack.text(PV_TEXT_ID)), "内置角色身份丢失")
-            try expect(role == id && pack.info.clip_count == (role == .starmoon ? 43 : 46), "内置角色动作数不符")
+            try expect(role == id && pack.info.clip_count == (role == .starmoon ? 70 : 82), "内置角色动作数不符")
             packs.append(id.directory)
             for event in ranges.joined() {
                 var kind = UInt32.max
-                try expect(pv_pack_capability(pack.handle, event, &kind) == PV_PACK_OK && kind <= PV_CAP_SAFE_POSE,
+                try expect(pv_pack_capability(pack.handle, event, &kind) == PV_PACK_OK && kind == PV_CAP_DIRECT,
                            "事件 \(event) 不可查询")
                 events.insert(event)
             }
@@ -234,7 +234,7 @@ extension SelfTest {
             }
             includeAssertions(from: suite)
         }
-        try expect(events.count == 82 && runs.count == 4 && pv_echo_api_version() == 1, "互动矩阵未跑全")
+        try expect(events.count == 88 && runs.count == 4 && pv_echo_api_version() == 1, "互动矩阵未跑全")
         var images = Set<Data>()
         for role in ["star", "qingya"] {
             for moment in ["input", "replay"] {

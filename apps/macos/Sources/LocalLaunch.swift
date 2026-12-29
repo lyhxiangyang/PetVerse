@@ -4,12 +4,13 @@ import AppKit
 /// already verified session to the desktop, without reopening it or replaying chat.
 @MainActor
 final class LocalLaunch: NSObject {
-    static let profileName = "profiles-0.11.sqlite3"
+    static let profileName = "profiles-0.12.sqlite3"
     private let root: URL
     private let file: URL
     private let fixedDisplay: Desktop?
     private let signals: ProactiveSignals
     private let snapshot: (CGRect) -> WindowSnapshot.Result
+    private let testScene: RoamScene.Query?
     private let uptime: () -> TimeInterval
     private let calendarClock: Engine.CalendarClock
     private let quit: () -> Void
@@ -35,6 +36,7 @@ final class LocalLaunch: NSObject {
 
     init(file: URL, root: URL, fixedDisplay: Desktop?, signals: ProactiveSignals,
          snapshot: @escaping (CGRect) -> WindowSnapshot.Result,
+         testScene: RoamScene.Query? = nil,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          calendarClock: @escaping Engine.CalendarClock = Engine.currentClock,
          quit: @escaping () -> Void) {
@@ -43,6 +45,7 @@ final class LocalLaunch: NSObject {
         self.fixedDisplay = fixedDisplay
         self.signals = signals
         self.snapshot = snapshot
+        self.testScene = testScene
         self.uptime = uptime
         self.calendarClock = calendarClock
         self.quit = quit
@@ -75,7 +78,8 @@ final class LocalLaunch: NSObject {
     }
 
     private func activate(_ engine: Engine) {
-        let app = DesktopController(engine: engine, testDesktop: fixedDisplay, testSignals: signals, testSnapshot: snapshot)
+        let app = DesktopController(engine: engine, testDesktop: fixedDisplay, testSignals: signals,
+                                    testSnapshot: snapshot, testScene: testScene)
         desktop = app
         retireChooser()
         app.start()

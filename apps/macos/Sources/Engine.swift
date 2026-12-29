@@ -120,7 +120,7 @@ final class Engine {
         guard status == PV_PACK_OK, let context else {
             throw mode == PV_OPEN_SINGLE ? PetError.profile(status) : PetError.unavailableData
         }
-        guard let copy = FrameworkSpeech(handle: context, pack: art.pack) else {
+        guard let copy = FrameworkSpeech(handle: context, pack: art.pack, mode: openingMode) else {
             pv_close(context)
             throw PetError.incompatibleCore
         }

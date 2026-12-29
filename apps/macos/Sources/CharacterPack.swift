@@ -49,7 +49,7 @@ final class CharacterPack {
 
     static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
-              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 3, PV_PACK_SCHEMA == 5,
+              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 4, PV_PACK_SCHEMA == 6,
               pv_echo_api_version() == PV_ECHO_API_VERSION, PV_ECHO_API_VERSION == 1,
               MemoryLayout<PvEchoState>.size == 24, MemoryLayout<PvEchoState>.stride == 24,
               MemoryLayout<PvEchoState>.offset(of: \.token) == 0,
@@ -98,8 +98,9 @@ final class CharacterPack {
         info = layout
         if let role {
             guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue,
-                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.10.0" : "1.1.0"),
-                  Self.playEvents.allSatisfy(supports) else {
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.11.0" : "1.2.0"),
+                  Self.bundledEvents.count == 88,
+                  Self.bundledEvents.allSatisfy({ capability($0) == PV_CAP_DIRECT }) else {
                 throw PetError.pack("内置角色与版本不符，请检查应用资源。")
             }
         }
@@ -123,6 +124,11 @@ final class CharacterPack {
         let kind = capability(event)
         return kind == PV_CAP_DIRECT || kind == PV_CAP_DEFAULT
     }
+
+    static let bundledEvents: [UInt32] = [
+        1000...1020, 1101...1128, 1201...1209, 1301...1303,
+        1401...1412, 1501...1506, 1511...1513, 1601...1606
+    ].flatMap { Array($0) }
 
     static let echoEvents = [PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD]
     static let playEvents = [

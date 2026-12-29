@@ -157,26 +157,27 @@ extension SelfTest {
             if let reduced = action["reduced"] as? Int { referenced.insert(reduced) }
         }
         let physical = Set(fixtureCells)
-        // The original turn art at 213 and 214 now also appears in a
-        // landing clip. Check both uses without renumbering older frames.
-        let actionTiles = Set(0..<207).union(213..<226)
+        // Both ready clips reuse 211...214. Keep the independent eight
+        // transition frames even where their art also belongs to a clip.
+        let actionTiles = Set(0..<207).union(211..<232)
         try expect(referenced == actionTiles && Set(path) == Set(Self.transitionTiles) &&
-                   physical == Set(UInt32(0)..<220) && fixtureCells.count == 226 && actions.count == 43 &&
-                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == physical.count &&
+                   physical == Set(UInt32(0)..<226) && fixtureCells.count == 232 && actions.count == 70 &&
+                   art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 11 * 21 &&
+                   Set((0..<art.pack.info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }) == physical &&
                    art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
         facts["atlas_frames"] = referenced.count
         facts["transition_tiles"] = path.count
         facts["physical_tiles"] = physical.count
         var errors: [(String, Any)] = [
-            ("schema", 2), ("schema", 3), ("schema", 4), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
+            ("schema", 2), ("schema", 3), ("schema", 4), ("schema", 5), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
             ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
-            ("cellMap", [220]), ("cellMap", [-1]), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", ["path": [226]]),
+            ("cellMap", [226]), ("cellMap", [-1]), ("cellMap", NSNull()),
+            ("transitions", NSNull()), ("transitions", ["path": [232]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
             ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for (key, bad) in [("id", "" as Any), ("frames", [226]), ("frames", []), ("fps", 0),
-                           ("reduced", 226), ("legacyAction", 20), ("zones", "unknown")] {
+        for (key, bad) in [("id", "" as Any), ("frames", [232]), ("frames", []), ("fps", 0),
+                           ("reduced", 232), ("legacyAction", 20), ("zones", "unknown")] {
             var changed = actions
             changed[0][key] = bad
             errors.append(("actions", changed))
@@ -199,29 +200,16 @@ extension SelfTest {
     }
 
     func testSprites() throws {
-        try expect(art.sprite(physical: 220, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
-                   art.sprite(physical: 219, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
+        try expect(art.sprite(physical: 231, pixels: 96) == nil && art.sprite(physical: .max, pixels: 96) == nil &&
+                   art.sprite(physical: 225, pixels: 513) == nil, "越界物理格或异常缩放未被拒绝")
         for tile in [46, 146, 158, 170, 182, 194] {
             let first = tile == 46 ? 0 : 95
             let sprite = try require(fixtureSprite(first, pixels: 192), "缺少复用格")
             try expect(fixtureSprite(tile, pixels: 192) === sprite, "收势 \(tile) 没有复用原图和命中数据")
         }
-        // Each strip keeps the original 96/104 pt pair at 2x. Wrapping
-        // avoids a 10,148 px single row, beyond the native PNG read limit.
-        let columns = Int(art.pack.info.columns)
-        let strips = (fixtureFirstFrames.count + columns - 1) / columns
-        let sheet = try bitmap(CGSize(width: columns * 118, height: strips * 240))
-        try expect(sheet.pixelsWide <= 8192 && sheet.pixelsHigh <= 8192 &&
-                   sheet.pixelsWide * sheet.pixelsHigh <= 16_777_216, "动作预览超出 PNG 尺寸预算")
-        let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
-        let cg = graphics.cgContext
+        try actionSheet("actions")
         var checked = Set<Int>()
-        for (row, size) in [96, 104].enumerated() {
-            func originY(_ strip: Int) -> Int { (strips - 1 - strip) * 240 + (1 - row) * 120 }
-            cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
-            for strip in 0..<strips {
-                cg.fill(CGRect(x: 0, y: originY(strip), width: columns * 118, height: 120))
-            }
+        for size in [96, 104] {
             for scale in [1, 2] {
                 for tile in fixtureCells.indices {
                     let sprite = try require(fixtureSprite(tile, pixels: size * scale), "缺少图块 \(tile)")
@@ -252,16 +240,59 @@ extension SelfTest {
                     checked.insert(tile)
                 }
             }
+        }
+        try expect(checked == Set(fixtureCells.indices), "星月清单没有逐格核对")
+        facts["sizes_pt"] = [96, 104]
+        facts["render_scales"] = [1, 2]
+    }
+
+    func testQingyaSheet() throws {
+        let root = try require(Bundle.main.resourceURL, "缺少晴芽图集资源目录")
+        let data = try Data(contentsOf: root.appendingPathComponent("qingya/manifest.json"))
+        let manifest = try require(JSONSerialization.jsonObject(with: data) as? [String: Any], "缺少晴芽清单")
+        let actions = try require(manifest["actions"] as? [[String: Any]], "缺少晴芽动作")
+        let transitions = try require(manifest["transitions"] as? [String: Any], "缺少晴芽过渡")
+        let path = try require(transitions["path"] as? [Int], "缺少晴芽过渡路径")
+        var tiles = Set<Int>()
+        for action in actions {
+            let frames = try require(action["frames"] as? [Int], "缺少晴芽动作格")
+            fixtureFirstFrames.append(try require(frames.first, "晴芽动作缺少首格"))
+            tiles.formUnion(frames)
+            if let reduced = action["reduced"] as? Int { tiles.insert(reduced) }
+        }
+        let info = art.pack.info
+        let used = (0..<info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }
+        try expect(actions.count == 82 && info.clip_count == 82 && info.columns == 14 && info.rows == 13 &&
+                   manifest["cellMap"] == nil && used == Array(0..<175) &&
+                   tiles == Set(0..<175).subtracting([96]) && tiles.union(path) == Set(0..<175),
+                   "晴芽动作、过渡或空格数量错误")
+        fixtureCells = used
+        try actionSheet("actions-qingya")
+    }
+
+    private func actionSheet(_ name: String) throws {
+        // Each strip keeps the original 96/104 pt pair at 2x. Wrapping
+        // keeps both official action sheets within the PNG side limit.
+        let columns = Int(art.pack.info.columns)
+        let strips = (fixtureFirstFrames.count + columns - 1) / columns
+        let sheet = try bitmap(CGSize(width: columns * 118, height: strips * 240))
+        try expect(sheet.pixelsWide <= 8192 && sheet.pixelsHigh <= 8192 &&
+                   sheet.pixelsWide * sheet.pixelsHigh <= 16_777_216, "动作预览超出 PNG 尺寸预算")
+        let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
+        let cg = graphics.cgContext
+        for (row, size) in [96, 104].enumerated() {
+            func originY(_ strip: Int) -> Int { (strips - 1 - strip) * 240 + (1 - row) * 120 }
+            cg.setFillColor(NSColor(hex: row == 0 ? 0xFFFCF6 : 0x282037).cgColor)
+            for strip in 0..<strips {
+                cg.fill(CGRect(x: 0, y: originY(strip), width: columns * 118, height: 120))
+            }
             for (index, first) in fixtureFirstFrames.enumerated() {
                 let sprite = try require(fixtureSprite(first, pixels: size * 2), "动作预览帧缺失")
                 let x = index % columns * 118 + (118 - size) / 2
                 cg.draw(sprite.image, in: CGRect(x: x, y: originY(index / columns) + 8, width: size, height: size))
             }
         }
-        try write(sheet, "actions")
-        try expect(checked == Set(fixtureCells.indices), "星月清单没有逐格核对")
-        facts["sizes_pt"] = [96, 104]
-        facts["render_scales"] = [1, 2]
+        try write(sheet, name)
     }
 
     /// A guard window above both test panels bounds the hit query. All three are

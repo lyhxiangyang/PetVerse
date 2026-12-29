@@ -7,7 +7,8 @@ extension SelfTest {
         e.bounds(bounds)
         try expect(e.save(name: "", renaming: false), "短动作测试领养失败")
         let world = Desktop(top: 720, displays: [.init(id: 1, frame: bounds, usable: bounds)])
-        let app = DesktopController(engine: e, testDesktop: world)
+        var rows: [PvWindow] = []
+        let app = DesktopController(engine: e, testDesktop: world, testWindows: { _ in rows })
         defer { app.stop() }
         app.start(recover: true)
         func verify(_ code: UInt32, _ event: UInt32, _ frames: [UInt32], _ ms: [UInt32]) throws {
@@ -33,7 +34,7 @@ extension SelfTest {
         e.step(1)
         try verify(28, PV_EVT_DRAG_WAIT, [186,187,188], [55,65,60])
         e.release(velocity: CGPoint(x:0, y:-640))
-        try verify(29, PV_EVT_THROW_UP, [34,36,39,33], [44,42,42,42])
+        try verify(29, PV_EVT_THROW_UP, [34,36], [32,32])
         e.drag(to: CGPoint(x:400, y:574))
         e.release(velocity: .zero)
         for _ in 0..<250 where e.frame.flying { e.step(1) }
@@ -48,8 +49,24 @@ extension SelfTest {
         e.step(350)
         try expect(e.support == ledge.id, "未在自有窗沿落稳")
         e.windows([])
-        try verify(32, PV_EVT_LEDGE_LOST, [190,192,34], [60,60,47])
+        try verify(32, PV_EVT_LEDGE_LOST, [190,192], [40,40])
         try expect(e.frame.flying && e.support == 0, "失撑动作改变了物理状态")
+        e.drag(to: CGPoint(x: 400, y: 8))
+        e.release(velocity: CGPoint(x: 0, y: -640))
+        e.step(100)
+        try verify(52, PV_EVT_AIR_CEILING, [230, 30], [85, 80])
+
+        rows = [ledge]
+        e.drag(to: CGPoint(x: 400, y: ledge.top - art.pack.foot(96) + 3))
+        e.windows(rows)
+        e.release(velocity: .zero)
+        e.step(350)
+        rows.insert(PvWindow(id: 21, left: 0, top: 300, right: 440, bottom: 600), at: 0)
+        e.windows(rows)
+        try expect(e.support == ledge.id && e.frame.x == 432, "遮挡纠偏越界")
+        try verify(61, PV_EVT_LEDGE_ADJUST, [217, 45], [85, 95])
+        e.drag(to: CGPoint(x: 400, y: 260))
+        try verify(46, PV_EVT_DRAG_LIFT, [32, 25], [70, 90])
     }
 
     func testVelocity() throws {
@@ -140,7 +157,7 @@ extension SelfTest {
             try mouse(.leftMouseDown, app, at: grip)
             try mouse(.leftMouseDragged, app, at: start, after: 0.25)
             try mouse(.leftMouseUp, app, at: end, after: duration)
-            let correctCue = vy == 0 ? engine.frame.action == 6 :
+            let correctCue = vy == 0 ? (engine.frame.action == 49 && engine.frame.event == PV_EVT_THROW_LEVEL) :
                 engine.frame.action == 29 && engine.frame.event == PV_EVT_THROW_UP
             try expect(engine.frame.flying && correctCue &&
                        abs(engine.frame.x - x) < 0.01 && abs(engine.frame.y - y) < 0.01,
@@ -160,14 +177,14 @@ extension SelfTest {
         for speed in speeds {
             try toss(x: 400, y: 624, sign: 1, speed: speed)
             let launch = time
-            for _ in 0..<600 where engine.frame.flying && engine.frame.action != 7 { try tick(limit: 0.002) }
+            for _ in 0..<600 where engine.frame.flying && engine.frame.event != PV_EVT_AIR_APEX { try tick(limit: 0.002) }
             let apex = engine.frame
             let rise = 624 - apex.y
-            try expect(apex.action == 7 && rise > (rises.last ?? 0) && rise < 200, "斜甩升高没有随速度递增")
+            try expect(apex.action == 51 && rise > (rises.last ?? 0) && rise < 200, "斜甩升高没有随速度递增")
             for _ in 0..<800 where engine.frame.flying { try tick(limit: 0.002) }
             let reach = engine.frame.x - 400
             let ms = Int(((time - launch) * 1000).rounded())
-            try expect(engine.frame.action == 8 && engine.frame.y == 624 && reach > (reaches.last ?? 0) &&
+            try expect(engine.frame.action == 58 && engine.frame.event == PV_EVT_LAND_GLIDE && engine.frame.y == 624 && reach > (reaches.last ?? 0) &&
                        ms > (flights.last ?? 0), "滑翔距离和滞空时间没有随速度递增")
             if speed == 640 {
                 try expect(abs(apex.x - 524.05356) < 1 && abs(apex.y - 542.08) < 0.1 &&
@@ -192,11 +209,11 @@ extension SelfTest {
         var shallowReaches: [Double] = []
         for (vx, vy, distance) in [(240.0, -115.0, 32.29094), (1800, -300, 88.65793)] {
             try toss(x: 400, y: 624, sign: 1, speed: vx, vy: vy)
-            for _ in 0..<100 where engine.frame.flying && engine.frame.action != 7 { try tick(limit: 0.002) }
-            try expect(engine.frame.action == 7 && abs(engine.frame.y - 620) < 0.2,
+            for _ in 0..<100 where engine.frame.flying && engine.frame.event != PV_EVT_AIR_APEX { try tick(limit: 0.002) }
+            try expect(engine.frame.action == 51 && abs(engine.frame.y - 620) < 0.2,
                        "小角度斜甩没有保留垂直速度")
             for _ in 0..<100 where engine.frame.flying { try tick() }
-            try expect(engine.frame.action == 8 && abs(engine.frame.x - 400 - distance) < 0.1,
+            try expect(engine.frame.action == 58 && abs(engine.frame.x - 400 - distance) < 0.1,
                        "小角度斜甩横向距离错误")
             shallowReaches.append(engine.frame.x - 400)
         }
@@ -213,7 +230,7 @@ extension SelfTest {
                 try tick()
                 try expect(engine.frame.x == 1200, "纯竖抛发生横漂")
             }
-            try expect(engine.frame.action == 8, "竖抛没有落地")
+            try expect(engine.frame.action == 58, "竖抛没有落地")
             for right in [true, false] {
                 let sign: CGFloat = right ? 1 : -1
                 let wall = right ? area.maxX - size : 0
@@ -225,7 +242,7 @@ extension SelfTest {
                     xs.append(engine.frame.x)
                 }
                 let duration = xs.count - 1
-                try expect(engine.frame.action == 8 && duration == (size == 96 ? 3011 : 2760), "斜甩落地时刻错误")
+                try expect(engine.frame.action == 58 && duration == (size == 96 ? 3011 : 2760), "斜甩落地时刻错误")
                 let total = abs(xs[duration] - xs[0])
                 let tail = abs(xs[duration] - xs[duration - 400])
                 let quarter = abs(xs[duration] - xs[duration * 3 / 4]) / total
@@ -250,12 +267,15 @@ extension SelfTest {
                 let start = time
                 for _ in 0..<300 where engine.frame.flying { try tick(limit: 0.001) }
                 let elapsed = Int(((time - start) * 1000).rounded())
-                try expect(engine.frame.action == 13 && engine.frame.x == wall && engine.frame.y < 400 &&
+                try expect(engine.frame.action == 53 && engine.frame.event == PV_EVT_AIR_WALL_UP && engine.frame.has(PV_FLAG_EDGE) &&
+                           engine.frame.x == wall && engine.frame.y < 400 &&
                            app.pet.facingLeft == right && elapsed == (size == 96 ? 253 : 242),
                            "空中撞墙没有及时转身抓住侧沿")
                 contacts.append(elapsed)
                 let startY = engine.frame.y
                 var held = false, stepped = false
+                for _ in 0..<30 where engine.frame.event == PV_EVT_AIR_WALL_UP { try tick() }
+                try expect(engine.frame.action == 13 && engine.frame.x == wall, "撞墙反应后未接续爬降")
                 for _ in 0..<500 where engine.frame.action == 13 {
                     let y = engine.frame.y
                     try tick()
@@ -263,13 +283,13 @@ extension SelfTest {
                     held = held || engine.frame.y == y
                     stepped = stepped || engine.frame.y > startY + 20
                 }
-                try expect(held && stepped && engine.frame.action == 8 && engine.frame.y == floor,
+                try expect(held && stepped && engine.frame.action == 57 && engine.frame.event == PV_EVT_LAND_CLIMB && engine.frame.y == floor,
                            "撞墙后没有抓稳、逐级爬降并落地")
 
                 // 余高不足时没有爬降空间，不能为了探头再向上瞬移。
                 try toss(x: wall - sign * 20, y: floor - 20, sign: sign, vy: 0)
                 for _ in 0..<80 where engine.frame.flying { try tick() }
-                try expect(engine.frame.action == 8 && engine.frame.y == floor && abs(engine.frame.x - wall) < 1,
+                try expect(engine.frame.action == 59 && engine.frame.event == PV_EVT_LAND_THROW && engine.frame.y == floor && abs(engine.frame.x - wall) < 1,
                            "接近地面时撞墙没有直接落稳")
 
                 // 同一条长斜甩，先确认展翅后撞墙，再于下降段插入可见窗沿截停。
@@ -279,7 +299,8 @@ extension SelfTest {
                 try expect(engine.frame.action == 7, "撞墙前没有展翅")
                 for _ in 0..<600 where engine.frame.flying { try tick(limit: 0.001) }
                 let contact = Int(((time - launch) * 1000).rounded())
-                try expect(engine.frame.action == 13 && engine.frame.x == wall && app.pet.facingLeft == right &&
+                try expect(engine.frame.action == 54 && engine.frame.event == PV_EVT_AIR_WALL_DOWN && engine.frame.has(PV_FLAG_EDGE) &&
+                           engine.frame.x == wall && app.pet.facingLeft == right &&
                            contact == (size == 96 ? 780 : 719),
                            "慢滑碰边时机或动作错误，\(size) 点第 \(contact) 毫秒动作 \(engine.frame.action)")
                 descendingContacts.append(contact)

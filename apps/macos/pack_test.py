@@ -18,6 +18,27 @@ def check(condition, message):
         raise AssertionError(message)
 
 
+def check_autonomy(starts, coverage, upgraded):
+    check(isinstance(starts, list) and len(starts) == 2, "25 秒自主起始次数")
+    check(isinstance(coverage, list) and len(coverage) == 3 and coverage[:2] == starts, "自主连续第三次")
+    check(all(isinstance(clip, str) for clip in coverage)
+          and set(coverage) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
+
+
+def check_autonomy_rejections():
+    for starts, coverage, upgraded in (
+        (["tap", "tap"], ["tap", "tap", "tap"], True),
+        (["flash", "tap"], ["tap", "flash", "tap"], True),
+        (["tap", "tap"], ["tap", "tap", "unknown"], False),
+        (["tap", "flash"], ["tap", "flash", "unknown"], True),
+    ):
+        try:
+            check_autonomy(starts, coverage, upgraded)
+        except AssertionError:
+            continue
+        raise AssertionError("非法自主覆盖通过")
+
+
 def check_replay(output, manifest, upgraded):
     result = json.loads((output / "report.json").read_bytes())
     check(result["passed"] is True and result["id"] == manifest["packId"] and result["default_name"] == "校验", "领养")
@@ -39,7 +60,7 @@ def check_replay(output, manifest, upgraded):
     check(result["welcome_text"] == speech["welcome"] and result["greet_reply"] == speech["replies"]["greet"][0]["text"]
           and result["greet_clip"] == clip, "框架欢迎和首句回复")
     check((result["welcome_bubble"], result["greet_bubble"]) == (1, 1), "框架首句气泡")
-    check(len(result["autonomous_starts"]) == 2 and set(result["autonomous_starts"]) == ({"tap", "flash"} if upgraded else {"tap"}), "自主池")
+    check_autonomy(result["autonomous_starts"], result["autonomous_coverage"], upgraded)
     check(result["reunion_clip"] == "" and result["reunion_day"] == 1, "未绑定重逢仍然表演")
     check(result["zone_flipped"] and not result["turned_zone_flipped"], "反向释放")
     check(result["menu_next_ms"][-2] == 1 and result["menu_next_ms"][1 if not upgraded else 3] == 1,
@@ -108,12 +129,13 @@ def check_loader(binary, packs):
                 stream.truncate(32 * 1024 * 1024 + 1)
             run()
             shutil.copyfile(source / file.name, file)
-        manifest.write_bytes(b'{"schema":5,' + manifest.read_bytes()[1:])
+        manifest.write_bytes(b'{"schema":6,' + manifest.read_bytes()[1:])
         run()
         shutil.copyfile(source / manifest.name, manifest)
         raw = json.loads(manifest.read_bytes())
-        manifest.write_text(json.dumps({**raw, "schema": 4}))
-        run()
+        for schema in (4, 5):
+            manifest.write_text(json.dumps({**raw, "schema": schema}))
+            run()
         for bad in ("cloud", "Cloud", "path/to/a/font", 1, None):
             manifest.write_text(json.dumps({**raw, "welcomeBubble": bad}))
             run()
@@ -211,6 +233,7 @@ if __name__ == "__main__":
     speech = json.loads(speech_path.read_bytes())
     fixtures = [json.loads((packs / key / "manifest.json").read_bytes()) for key in ("a", "b")]
     check(fixtures[0]["packId"] != fixtures[1]["packId"], "两套校验包使用相同包编号")
+    check_autonomy_rejections()
     check_replay(evidence / "a", fixtures[0], False)
     check_replay(evidence / "b", fixtures[1], True)
     check_loader(binary, packs)

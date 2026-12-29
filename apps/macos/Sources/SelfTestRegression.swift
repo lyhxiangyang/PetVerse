@@ -46,7 +46,7 @@ final class TestWriter {
 }
 
 extension SelfTest {
-    /// Set up a disposable v3 database through the actual adoption API.
+    /// Set up a disposable v4 database through the actual adoption API.
     /// Fix the test clock and seed only after the core's handle has closed.
     func seededFile(in temp: URL, seed: Int64, habit: Int = 0, mood: Int = 65) throws -> URL {
         let file = temp.appendingPathComponent("合成档案-\(UUID()).sqlite3")
@@ -100,14 +100,14 @@ extension SelfTest {
         try expect(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, "合成档无法独立打开")
         let sql = """
             SELECT count(*) FROM pet WHERE adopted_at=1700000000 AND seed=-123 AND habit=0 AND trait_version=1
-                AND (SELECT user_version FROM pragma_user_version)=3
+                AND (SELECT user_version FROM pragma_user_version)=4
             """
         var statement: OpaquePointer?
         try expect(sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK &&
                    sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 1,
                    "改写了原始身份、时间或种子")
         sqlite3_finalize(statement)
-        for version in [1, 2, 4] {
+        for version in [1, 2, 3, 5] {
             try expect(sqlite3_exec(db, "PRAGMA user_version=\(version)", nil, nil, nil) == SQLITE_OK, "版本夹具失败")
             let before = try Data(contentsOf: file)
             do {
@@ -139,6 +139,7 @@ extension SelfTest {
                 engine.step(350)
                 let position = engine.frame.rect, mood = engine.frame.mood
                 var history: [UInt32] = []
+                var recent: [UInt32] = [], playOrder: [UInt32] = []
                 var t = 0, prior = 0, wakes = 0, firstWalk = 0, index = 0
                 while t < 1_200_000 {
                     let before = engine.frame
@@ -165,7 +166,16 @@ extension SelfTest {
                     }
                     if firstWalk == 0 && [3, 18].contains(frame.action) { firstWalk = t }
                     if programs.contains(frame.action) && before.action != frame.action {
-                        try expect(!history.suffix(2).contains(frame.action), "自主表演重复最近两次动作")
+                        let play: [UInt32] = [10, 19, 24, 25]
+                        let intent = play.contains(frame.action) ? play[0] : frame.action
+                        try expect(recent.suffix(2) != [intent, intent], "同一自主意图连中三次")
+                        recent.append(intent)
+                        if intent == play[0] {
+                            if let last = playOrder.last, let i = play.firstIndex(of: last) {
+                                try expect(frame.action == play[(i + 1) % play.count], "玩耍变体没有按事件轮换")
+                            }
+                            playOrder.append(frame.action)
+                        }
                         if prior > 0 && pass == 0 && t <= 300_000 && (seed == 1 || size == 104) {
                             intervals.append(t - prior)
                         }

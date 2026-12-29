@@ -24,6 +24,14 @@ extension SelfTest {
         try expect(owned.map(\.id) == [1], "自测夹具混入其他应用的窗口")
         let full = WindowSnapshot.select((1...270).map { row($0) }, in: area) { _ in true }
         try expect(full.count == 256 && full.last?.id == 256, "窗口采样未保留最前面的 256 项")
+        var errors = 0
+        let filtered = WindowSnapshot.select([row(0, layer: 1), row(0, pid: 0, alpha: 0),
+            row(0, frame: rect.offsetBy(dx: 1500, dy: 0)), row(9), row(0)], in: area,
+            onFailure: { errors += 1 }, isRegular: { _ in true })
+        try expect(filtered.map(\.id) == [9] && errors == 1 &&
+                   !WindowSnapshot.Result(windows: full, reliable: true).complete &&
+                   !WindowSnapshot.Result(windows: filtered + filtered, reliable: true).complete &&
+                   WindowSnapshot.Result(windows: [], reliable: true).complete, "无关窗、未知遮挡或截断判断错误")
     }
 
     /// Only --self-test-windows orders these fixtures. Their backing stores are
@@ -43,9 +51,41 @@ extension SelfTest {
         return panel
     }
 
+    /// Reuse the same bounded source before testing manual drops. In the
+    /// native route it can only contain the two owned, transparent fixtures.
+    private func testWindowVisit(in temp: URL, desktop: Desktop, target: PvWindow,
+                                 read: @escaping (CGRect) -> [PvWindow]) throws {
+        let clock = Clock()
+        let file = temp.appendingPathComponent("window-visit.sqlite3")
+        let engine = try Engine(art: art, storage: .single(file), uptime: { clock.uptime },
+                                calendarClock: clock.calendar)
+        engine.bounds(desktop.flip(desktop.displays[0].usable))
+        try expect(engine.save(name: "", renaming: false), "承托回放无法领养")
+        var reads = 0
+        let app = DesktopController(engine: engine, testDesktop: desktop, testScene: { area in
+            reads += 1
+            let rows = read(area)
+            return .init(windows: rows, reliable: rows.count == 1 && rows[0].id == target.id)
+        })
+        app.start()
+        defer { app.stop() }
+        let start = clock.unixMS
+        var lift = false
+        while clock.unixMS - start < 60_000 && engine.support == 0 {
+            let gap = try require(app.nextWake, "自有窗回放停表")
+            clock.advance(Int((gap * 1000).rounded()))
+            app.advanceFrame()
+            lift = lift || engine.frame.has(PV_FLAG_ROAM_AIR)
+        }
+        try expect(lift && engine.support == target.id && clock.unixMS - start <= 60_000 &&
+                   (3...60).contains(reads) && abs(engine.frame.y + art.pack.foot(engine.frame.size) - target.top) < 0.01 &&
+                   !app.panel.isVisible && !NSApp.isActive, "自有窗没有按时自主接住或采样过密")
+        _ = try capturePose(app)
+    }
+
     /// Run the same release, clock and support logic with simulated geometry
     /// or with WindowServer geometry restricted to two owned window IDs.
-    func testWindows(native: Bool) throws {
+    func testWindows(native: Bool, in temp: URL) throws {
         let desktop = native ? Desktop(top: 720, displays: [
             .init(id: 1, frame: CGRect(x: 0, y: 0, width: 960, height: 720),
                   usable: CGRect(x: 0, y: 0, width: 960, height: 720))
@@ -119,6 +159,8 @@ extension SelfTest {
         let first = try require(sample(area).first, "未采集到承托夹具")
         try expect(first.id == baseID && first.right > first.left && !NSApp.isActive, "夹具层级或焦点错误")
 
+        try testWindowVisit(in: temp, desktop: desktop, target: first, read: sample)
+
         var clock: TimeInterval = 10
         var reads = 0, ticks = 0
         let engine = try makeEngine(storage: .memory, uptime: { clock })
@@ -158,9 +200,10 @@ extension SelfTest {
             let y = gentle ? ledge.top - contact + 4 + start.height / 2 : ledge.top - 160
             let point = CGPoint(x: (ledge.left + ledge.right) / 2, y: y)
             let before = reads
+            let fromLedge = engine.support != 0
             try mouse(.leftMouseDown, app, at: CGPoint(x: start.midX, y: start.midY))
             try mouse(.leftMouseDragged, app, at: point, after: 0.2)
-            try expect(engine.frame.action == 5 && reads == before, "拖拽期间错误采样")
+            try expect(engine.frame.action == (fromLedge ? 46 : 5) && reads == before, "拖拽期间错误采样")
             if appearingDuringFlight { simulated = [] }
             try mouse(.leftMouseUp, app, at: point, after: 0.1)
             try expect(reads == before + 1, "松手前没有刷新窗口")
@@ -244,6 +287,9 @@ extension SelfTest {
         try record("run")
         app.trigger(.stand)
         app.showInteraction()
+        try expect(engine.frame.event == PV_EVT_CHAT_OPEN && engine.frame.action == 63, "开启互动没有回应")
+        _ = try capturePose(app)
+        try settle()
         let prior = engine.frame.rect
         let moved = original.offsetBy(dx: 32, dy: 22)
         arrange(moved)

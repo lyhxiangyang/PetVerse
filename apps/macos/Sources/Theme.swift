@@ -144,6 +144,15 @@ final class PetButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     @objc private func invoke() { actionHandler?() }
 
+    // An automatic invitation never becomes the key panel. Dispatch the
+    // same action as a click, guarded by the current view and its ticket.
+    override func accessibilityPerformPress() -> Bool {
+        guard case .invitation = style else { return super.accessibilityPerformPress() }
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, window != nil, actionHandler != nil,
+              let action else { return false }
+        return sendAction(action, to: target)
+    }
+
     override func setAccessibilityFocused(_ focused: Bool) {
         super.setAccessibilityFocused(focused)
         onReaderFocus?(focused)

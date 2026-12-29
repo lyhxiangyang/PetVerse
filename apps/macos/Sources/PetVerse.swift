@@ -89,9 +89,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 enum PetVerse {
     // The CLI selects this route before resolving any user profile path.
     @MainActor static func temporaryEngine(preview: Artwork?,
+                                           uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                                            clock: @escaping Engine.CalendarClock = Engine.currentClock) throws -> Engine {
         let art = try preview ?? Artwork.bundled()
-        let engine = try Engine(art: art, storage: preview == nil ? .memory : .preview, calendarClock: clock)
+        let engine = try Engine(art: art, storage: preview == nil ? .memory : .preview,
+                                uptime: uptime, calendarClock: clock)
         guard engine.save(name: "", renaming: false) else { throw PetError.unavailableData }
         return engine
     }
