@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { readRegular } from '../assets/tools/pack-info.mjs';
 import { alpha, directory, ends, physical, readQingya, touch } from '../assets/tests/qingya.mjs';
-import { checkPreview, fields, samples, speech } from './native-pack.mjs';
+import { checkBuiltinPlay, checkPreview, fields, samples, speech } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
 // A join covers the opening beats without delaying the underlying action clock.
@@ -57,6 +57,7 @@ function replay({ m, event }, action, pat, manual, reduced) {
 
 export function checkQingyaReport(report, mac, pack = readQingya()) {
   const { m, atlas, event, manual } = pack;
+  checkBuiltinPlay(m);
   checkPreview(report, m, '晴芽 ');
   const base = event('pose.base'), last = manual.at(-1);
   const first = tile(atlas, physical(m, base.frames[0]), m.cell);
@@ -127,10 +128,10 @@ export function testQingya(exe, run = spawnSync) {
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
-  console.log('PASS  晴芽菜单、实体触摸、减弱动效、透明角与内存预览权限。');
+  return 'PASS  晴芽菜单、实体触摸、减弱动效、透明角与内存预览权限。';
 }
 
 if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
   assert.equal(process.argv.length, 3, 'Usage: node tools/test-qingya.mjs <PetVerse executable>');
-  testQingya(resolve(process.argv[2]));
+  console.log(testQingya(resolve(process.argv[2])));
 }

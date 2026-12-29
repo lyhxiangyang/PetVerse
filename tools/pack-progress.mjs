@@ -13,7 +13,7 @@ const stages = new Set(`
 `.trim().split(/\s+/).map(name => `PV_PACK ${name}`));
 
 const runs = new Set(['original', 'wave', 'minimal', 'welcome', 'style', 'replies', 'proactive',
-  'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash', 'qingya']);
+  'permissions', 'autonomy', 'reward', 'temperament', 'instance', 'hash', 'schema4', 'partialEcho', 'shortSwing', 'qingya']);
 
 export function checkPackExit(result, stage, out, started, expected = 0) {
   if (!result.error && !result.signal && result.status === expected) return;

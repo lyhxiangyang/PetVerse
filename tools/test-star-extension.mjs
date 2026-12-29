@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
+import { bindings, checkBuiltinPlay, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 import { testQingya } from './test-qingya.mjs';
 
@@ -48,9 +48,13 @@ function minimal(m) {
   };
 }
 
-// Exercise the actual loader for every independent mutation of the good minimal
-// pack. Do not reject these in JavaScript before the host has seen them.
-function invalidPacks(m) {
+// Mutate a single field of an accepted control and exercise the actual loader.
+// Do not reject these in JavaScript before the host has seen them.
+function invalidPacks(m, original) {
+  const partialEcho = structuredClone(original);
+  delete partialEcho.events['echo.third'];
+  const shortSwing = structuredClone(original);
+  shortSwing.actions.find(a => a.id === 'drag.swing').ms = [75, 40, 65, 119]; // 299 ms
   return {
     welcome: { ...m, welcome: '替换欢迎' },
     style: { ...m, welcomeBubble: 'night' },
@@ -62,15 +66,18 @@ function invalidPacks(m) {
     temperament: { ...m, temperament: { calm: 1, play: 2 } },
     instance: { ...m, instance_id: starId },
     hash: { ...m, sha256: { ...m.sha256, 'atlas.png': '0'.repeat(64) } },
+    schema4: { ...m, schema: 4 },
+    partialEcho, shortSwing,
   };
 }
 
 export function starCases() {
   const original = read(join(source, 'manifest.json'));
   assert.equal(original.packId, starId);
+  checkBuiltinPlay(original);
   assert.equal(bindings(original).manual.length, 6);
   const single = minimal(original);
-  return { valid: { original, wave: extend(original), minimal: single }, invalid: invalidPacks(single) };
+  return { valid: { original, wave: extend(original), minimal: single }, invalid: invalidPacks(single, original) };
 }
 
 // Also usable on unchanged native replay reports supplied for independent review.
@@ -153,6 +160,6 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   assert.equal(process.argv.length, 3, 'Usage: node tools/test-star-extension.mjs <PetVerse executable>');
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
-    '原包、扩展与单帧包共用框架欢迎和问候，拒绝注入及错配图集，程序与图片摘要不变。');
-  testQingya(resolve(process.argv[2]));
+    '原包、扩展与单帧包共用框架欢迎和问候，拒绝旧格式、缺拍、过短摇摆、注入及错配图集，程序与图片摘要不变。');
+  console.log(testQingya(resolve(process.argv[2])));
 }

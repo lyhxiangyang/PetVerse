@@ -15,7 +15,7 @@ const pat = [206, 18, 18, 18, 18, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21];
 const wave = [134, 134, 134, 134, 134, 136, 136, 136, 137, 138, 138, 139, 139, 139, 139];
 const menu = ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷嚏'];
 const common = {
-  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 19, baseline: 250,
+  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 20, baseline: 250,
   welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
   alpha_hit: true, corner_passthrough: true, samples_ms: samples, ledge_error_pt: 0,
   proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 1,
@@ -38,8 +38,11 @@ const reports = {
 test('星月只追加片段、部位、事件绑定和表演，不更换身份、素材、话术或时钟', () => {
   const { valid } = starCases();
   assert.deepEqual(valid.original, star);
+  assert.equal(star.schema, 5);
+  assert.equal(star.version, '0.10.0');
+  assert.equal(star.actions.length, 43);
   const extended = structuredClone(valid.wave);
-  assert.equal(extended.actions.length, 33);
+  assert.equal(extended.actions.length, 44);
   const action = extended.actions.pop();
   assert.equal(action.id, 'h.wave');
   assert.equal(action.reduced, 140);
@@ -105,11 +108,11 @@ function fakeHost(t, intercept) {
   }
 }
 
-test('每个负例只改动已通过的单姿态包中的一项，并独立交给宿主拒绝', t => {
+test('每个负例只改动已通过的单姿态包或原包中的一项，并独立交给宿主拒绝', t => {
   const changes = {
     welcome: 'welcome', style: 'welcomeBubble', replies: 'replies', proactive: 'proactive',
     permissions: 'permissions', autonomy: 'autonomy', reward: 'actions', temperament: 'temperament',
-    instance: 'instance_id', hash: 'sha256',
+    instance: 'instance_id', hash: 'sha256', schema4: 'schema',
   };
   const runs = [];
   let minimal;
@@ -123,11 +126,27 @@ test('每个负例只改动已通过的单姿态包中的一项，并独立交�
       assert.notDeepEqual(m[key], minimal[key]);
       assert.deepEqual(m, { ...minimal, [key]: m[key] });
     }
+    if (stage === 'schema4') assert.equal(m.schema, 4);
+    if (stage === 'partialEcho') {
+      const expected = structuredClone(star);
+      delete expected.events['echo.third'];
+      assert.deepEqual(m, expected);
+    }
+    if (stage === 'shortSwing') {
+      const swing = m.actions.find(a => a.id === 'drag.swing');
+      assert.equal(swing.ms.reduce((a, b) => a + b), 299);
+      swing.ms = [145, 75, 155, 85];
+      assert.deepEqual(m, star);
+    }
   });
-  assert.deepEqual(runs, ['original', 'wave', 'minimal', ...Object.keys(changes)]);
+  assert.deepEqual(runs, ['original', 'wave', 'minimal', ...Object.keys(changes), 'partialEcho', 'shortSwing']);
 });
 
 test('坏包必须明确拒绝，成功、崩溃、超时或仍产报告都不通过', t => {
+  for (const invalid of ['schema4', 'partialEcho', 'shortSwing']) {
+    assert.throws(() => fakeHost(t, ({ stage }) => stage === invalid && { status: 0 }),
+      new RegExp(invalid + ' --self-test-pack'));
+  }
   for (const result of [{ status: 0 }, { status: 2 }, { status: 1, signal: 'SIGABRT' },
     { status: 1, error: { code: 'ETIMEDOUT' } }]) {
     assert.throws(() => fakeHost(t, ({ stage }) => stage === 'welcome' && result), /welcome --self-test-pack/);

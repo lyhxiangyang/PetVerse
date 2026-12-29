@@ -1,14 +1,14 @@
 // Synthetic evidence only. Never read or patch the reports produced by a native run.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
 import {
-  checkAdoptionImages, checkDefault, checkGrid, checkProactiveImages, proactiveLines,
+  checkAdoptionImages, checkDefault, checkGrid, checkPlayImages, checkProactiveImages, proactiveLines,
 } from '../check-native-report.mjs';
-import { bindings } from '../native-pack.mjs';
+import { bindings, checkBuiltinPlay } from '../native-pack.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const framework = read('libs/pet-core/src/speech/zh-CN.json');
@@ -38,7 +38,7 @@ const proactive = {
   durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
 };
 const companions = {
-  schema: 4, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
+  schema: 5, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
   state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
   framework_speech: true,
 };
@@ -48,9 +48,14 @@ const adoption = {
   default_names: true, custom_names: true, reopened: true, preferences: true, single_only: true,
   wrong_pack_rejected: true, preview_isolated: true, silent_start: true,
 };
+const play = {
+  api: 1, events: 82, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  ride: true, brake: true, catch: true, place: true, swing: true, release: true,
+  echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
+};
 const common = {
-  companions, adoption, native_store: true,
-  bubbles, proactive, physical_tiles: 209, transition_tiles: 8, transition_seen: range(207, 215),
+  companions, adoption, play, native_store: true,
+  bubbles, proactive, physical_tiles: 220, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
@@ -67,8 +72,8 @@ const macReport = {
     reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
     display_sleep_reunions: [false, false, true],
   },
-  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 33),
-  atlas_frames: 207, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
+  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 44),
+  atlas_frames: 220, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
   performance_reduced_tiles: [140, 153, 165, 177, 189, 201], performance_drag_interruptions: 6,
   autonomous_performances: [22, 23, 24, 25, 26], unique_replies_per_button: [4, 4, 4],
   hover_invite_ms: 1200, highfive_withdraw_ms: 3717, passive_elapsed_ms: 360000, window_source: 'synthetic',
@@ -80,11 +85,11 @@ const macReport = {
   windowserver_body_hits: 1, windowserver_clear_passes: 1,
 };
 const winReport = {
-  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 32,
+  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 43,
   life: {
     ...commonLife, locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
   },
-  tiles: 207, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
+  tiles: 220, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
   zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
   autonomousShows: 15, firstFloorActivityMs: 3000, flightSamples: 1, flightTicks: 4, glideSpeed: 176,
   throws: speeds.map((speed, i) => ({ speed, travel: travel[i], rise: rise[i], duration: duration[i] })),
@@ -188,6 +193,23 @@ const adoptionPngs = {
   qingya: encode(adoptionImage('qingya')), compact: encode(adoptionImage('qingya', 288)),
 };
 
+// Synthetic theme and state changes independent of the native drawing code.
+function playImage(index, width = 288, height = 144) {
+  const image = surface(width, height);
+  const color = index < 2 ? 0xffeefaff : 0xbde6dfff;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width, v = (y + 0.5) / height;
+      if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) continue;
+      const ink = Math.abs(v - 0.5) < 0.25 && Math.abs(u - (index % 2 ? 0.6 : 0.4)) < 0.1;
+      image.data.writeUInt32BE(ink ? 0x3b224fff : color, 4 * (y * width + x));
+    }
+  }
+  return image;
+}
+const playNames = ['star-input', 'star-replay', 'qingya-input', 'qingya-replay'];
+const playPngs = playNames.map((_, i) => encode(playImage(i)));
+
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -204,6 +226,9 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'adoption'));
   const adoptionFile = name => join(dir, 'adoption', name + '.png');
   for (const [key, bytes] of Object.entries(adoptionPngs)) writeFileSync(adoptionFile(key), bytes);
+  mkdirSync(join(dir, 'play'));
+  const playFile = name => join(dir, 'play', name + '.png');
+  playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -215,19 +240,73 @@ function fixture(t, mac) {
   const geometry = join(dir, 'proactive', mac ? 'geometry.json' : 'layout.json');
   writeFileSync(geometry, JSON.stringify({ scale: 2, lines: layouts }));
   const check = (changes = {}) => {
-    writeFileSync(file, JSON.stringify({ ...(mac ? macReport : winReport), ...changes }));
+    const bytes = JSON.stringify({ ...(mac ? macReport : winReport), ...changes });
+    writeFileSync(file, bytes);
+    if (!mac) writeFileSync(join(dir, 'results.json'), bytes);
     checkDefault(file, mac);
   };
   check();
-  return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, geometry };
+  return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.10.0，星月与晴芽各自保留原包版本', () => {
-  assert.equal(star.version, '0.9.0');
-  assert.equal(qingya.version, '1.0.0');
+test('宿主和锁文件为 0.11.0，星月与晴芽分别为 0.10.0 和 1.1.0', () => {
+  assert.equal(star.version, '0.10.0');
+  assert.equal(qingya.version, '1.1.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.10.0');
+    assert.equal(item.version, '0.11.0');
+  }
+});
+
+test('C 头保留 ABI 2，Pack API 3，Echo API 1，82 个非零事件与 45 个入口', () => {
+  const header = readFileSync('libs/contracts/pet_core.h', 'utf8');
+  const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(\d+)u\b/gm)]
+    .map(([, name, code]) => [name, Number(code)]));
+  assert.equal(macros.PV_ABI_VERSION, 2);
+  assert.equal(macros.PV_PACK_API_VERSION, 3);
+  assert.equal(macros.PV_PACK_SCHEMA, 5);
+  assert.equal(macros.PV_ECHO_API_VERSION, play.api);
+  const events = Object.keys(macros).filter(name => name.startsWith('PV_EVT_') && name !== 'PV_EVT_NONE');
+  assert.equal(events.length, play.events);
+  assert.equal(new Set(events.map(key => macros[key])).size, play.events);
+  assert.equal(macros.PV_EVT_NONE, 0);
+  assert.ok(events.every(key => macros[key] !== 0));
+  const names = ['RIDE_LEFT', 'RIDE_RIGHT', 'RIDE_UP', 'RIDE_DOWN', 'RIDE_STOP', 'DRAG_SWING',
+    'ECHO_FIRST', 'ECHO_SECOND', 'ECHO_THIRD'];
+  assert.deepEqual(names.map(key => macros['PV_EVT_' + key]), [1501, 1502, 1503, 1504, 1505, 1506, 1511, 1512, 1513]);
+  const api = new Set([...header.matchAll(/^\w+\s+(pv_\w+)\(/gm)].map(match => match[1]));
+  assert.equal(api.size, 45);
+  for (const key of ['pv_echo_api_version', 'pv_echo', 'pv_play_reset']) assert.ok(api.has(key), key);
+});
+
+test('两包新动作须按原顺序直绑完整，还原落点、摆动和回演收势', () => {
+  for (const [pack, start] of [[star, 32], [qingya, 33]]) {
+    checkBuiltinPlay(pack);
+    for (let i = start; i < pack.actions.length; i++) {
+      const action = pack.actions[i];
+      const events = { ...pack.events, [action.id]: undefined };
+      assert.throws(() => checkBuiltinPlay({ ...pack, events }), /direct binding/);
+      for (const bad of [{ id: 'alias' }, { ms: [180] }, { loop: true }, { frames: [0] }, { reduced: 999 }]) {
+        const actions = pack.actions.with(i, { ...action, ...bad });
+        assert.throws(() => checkBuiltinPlay({ ...pack, actions }), new RegExp(action.id));
+      }
+    }
+  }
+});
+
+test('外包可省乘窗、摆动和整组三拍，显式默认也参与三拍成组检查', () => {
+  const events = { ...star.events };
+  for (const id of ['ride.left', 'ride.right', 'ride.up', 'ride.down', 'ride.stop', 'drag.swing']) delete events[id];
+  const echo = ['echo.first', 'echo.second', 'echo.third'];
+  for (const id of echo) delete events[id];
+  bindings({ ...star, events });
+  for (const key of echo) {
+    const defaults = { [key]: key };
+    assert.throws(() => bindings({ ...star, events, defaults }), /incomplete echo/);
+    const direct = { ...star.events };
+    delete direct[key];
+    assert.throws(() => bindings({ ...star, events: direct }), /incomplete echo/);
+    assert.equal(bindings({ ...star, events: direct, defaults }).event(key).id, key);
   }
 });
 
@@ -236,6 +315,7 @@ test('真实清单必须分开包身份、动作、框架语料与本机权限',
   assert.equal(new Set(packs.map(m => m.packId)).size, 4);
   for (const pack of packs) {
     bindings(pack);
+    for (const schema of [undefined, 3, 4, 6, '5', true]) assert.throws(() => bindings({ ...pack, schema }), /schema/);
     for (const packId of [undefined, 'test.grid', pack.packId.toUpperCase(), '6030aed3-ceea-304d-92da-93ac68652895',
       '6030aed3-ceea-404d-12da-93ac68652895']) assert.throws(() => bindings({ ...pack, packId }));
     for (const field of ['id', 'welcome', 'welcomeBubble', 'replies', 'proactive', 'help', 'autonomy',
@@ -365,7 +445,121 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
   });
 }
 
+test('鼓面四图只允许指定文件和 extra 子目录，尺寸边界含端点', t => {
+  const { dir, playFile } = fixture(t, true);
+  const folder = join(dir, 'play');
+  const verify = () => checkPlayImages(folder);
+  mkdirSync(join(folder, 'extra'));
+  writeFileSync(join(folder, 'extra', 'dark.png'), playPngs[0]);
+  const file = playFile(playNames[0]);
+  writeFileSync(file, Buffer.alloc(8 * 1024 * 1024 + 1));
+  assert.throws(verify, /oversized play image/);
+  for (const [w, h] of [[210, 104], [1280, 1024]]) {
+    writeFileSync(file, encode(playImage(0, w, h)));
+    verify();
+  }
+  for (const [w, h] of [[209, 144], [288, 103], [1281, 144], [288, 1025]]) {
+    writeFileSync(file, encode(playImage(0, w, h)));
+    assert.throws(verify, /star-input\.png.*play dimensions/);
+  }
+  writeFileSync(file, playPngs[0]);
+  for (const extra of ['duplicate.PNG', 'unused.json']) {
+    writeFileSync(join(folder, extra), playPngs[0]);
+    assert.throws(verify, /unexpected play files/);
+    rmSync(join(folder, extra));
+  }
+  rmSync(join(folder, 'extra'), { recursive: true });
+  writeFileSync(join(folder, 'extra'), playPngs[0]);
+  assert.throws(verify, /invalid play extra/);
+});
+
+test('鼓面实绘不得通过目录或文件链接替代', t => {
+  const { dir, playFile } = fixture(t, false);
+  const folder = join(dir, 'play');
+  const verify = () => checkPlayImages(folder);
+  // Windows junctions don't require the file symlink privilege.
+  if (process.platform !== 'win32') {
+    const file = playFile(playNames[0]), saved = join(dir, 'saved.png');
+    renameSync(file, saved);
+    symlinkSync(saved, file);
+    assert.throws(verify, /missing regular play image/);
+    unlinkSync(file);
+    renameSync(saved, file);
+  }
+  symlinkSync(join(dir, 'adoption'), join(folder, 'extra'), 'junction');
+  assert.throws(verify, /invalid play extra/);
+  unlinkSync(join(folder, 'extra'));
+  renameSync(folder, join(dir, 'other'));
+  symlinkSync(join(dir, 'other'), folder, 'junction');
+  assert.throws(verify, /play directory/);
+});
+
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 主报告须精确记录 play 版本、事件数、两档大小、两个包和十一项实测', t => {
+    const { check } = fixture(t, mac);
+    for (const invalid of [undefined, null, false, true, 1, 'true', []]) {
+      assert.throws(() => check({ play: invalid }), /play object/);
+    }
+    assert.throws(() => check({ play: undefined, nested: { play } }), /play object/);
+    assert.throws(() => check({ play: { ...play, extra: true } }), /unexpected play data/);
+    for (const [key, value] of Object.entries(play)) {
+      const invalid = Array.isArray(value) ?
+        [{ ...value }, value.join(','), value.toReversed(), value.slice(1), [...value, value[0]],
+          value.with(1, value[0]), value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
+        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 73, value + 1, String(value)];
+      for (const wrong of [undefined, null, ...invalid]) {
+        assert.throws(() => check({ play: { ...play, [key]: wrong } }), new RegExp('play\\.' + key));
+      }
+    }
+  });
+
+  test(name + ' 主报告保留八个实际过渡格，拒绝旧 32 段和缺失复用格', t => {
+    const { check } = fixture(t, mac);
+    const key = mac ? 'atlas_frames' : 'tiles';
+    for (const actions of mac ? [range(1, 33), range(1, 44).with(31, 33)] : [32, 44, '43']) {
+      assert.throws(() => check({ actions }), /actions/);
+    }
+    for (const bad of [207, 218, 226, '220']) assert.throws(() => check({ [key]: bad }), new RegExp(key));
+    for (const bad of [209, 226, '220']) assert.throws(() => check({ physical_tiles: bad }), /physical_tiles/);
+    for (const bad of [range(207, 213), range(207, 226), range(207, 215).toReversed()]) {
+      assert.throws(() => check({ transition_seen: bad }), /transition_seen/);
+    }
+  });
+
+  test(name + ' 逐张解码鼓面，拦截缺图、坏图、透明、空白、挪用和几乎重复的实绘', t => {
+    const { dir, check, playFile } = fixture(t, mac);
+    const verify = () => checkPlayImages(join(dir, 'play'));
+    const blank = surface(288, 144), transparent = encode(blank);
+    blank.data.fill(255);
+    const flat = encode(blank);
+    for (const [i, name] of playNames.entries()) {
+      const file = playFile(name), pattern = new RegExp(name + '\\.png');
+      rmSync(file);
+      assert.throws(() => check({ native_store: false }), pattern);
+      mkdirSync(file);
+      assert.throws(verify, /missing regular play image/);
+      rmSync(file, { recursive: true });
+      const broken = Buffer.from(playPngs[i]);
+      broken[broken.length - 1] ^= 1;
+      for (const data of [Buffer.alloc(0), broken, playPngs[i].subarray(0, 33), transparent, flat]) {
+        writeFileSync(file, data);
+        assert.throws(verify, pattern);
+      }
+      for (let j = 0; j < i; ++j) {
+        writeFileSync(file, playPngs[j]);
+        assert.throws(verify, new RegExp(name + '\\.png too similar to ' + playNames[j]));
+      }
+      writeFileSync(file, playPngs[i]);
+    }
+    const copy = playImage(0, 576, 288);
+    for (let i = 0; i < copy.data.length; i += 4) {
+      if (!copy.data[i + 3]) copy.data.writeUInt32BE(0x12345600, i);
+    }
+    copy.data.writeUInt32BE(0x000000ff, 4 * (120 * copy.width + 144));
+    writeFileSync(playFile('star-replay'), encode(copy, { filtered: true }));
+    assert.throws(check, /star-replay\.png too similar to star-input/);
+  });
+
   test(name + ' 正式领养须在顶层报告单伙伴模式与十二项布尔真值，拒绝缺项和额外资料', t => {
     const { check } = fixture(t, mac);
     for (const invalid of [undefined, null, false, true, 3, 'true', []]) {
@@ -466,7 +660,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     }
     assert.throws(() => check({ companions: { ...companions, instance_id: 'synthetic' } }), /companions data/);
     assert.throws(() => check({ actions: mac ? range(1, 27) : 26 }), /actions/);
-    assert.throws(() => check({ actions: mac ? range(1, 33).with(19, 21) : '32' }), /actions/);
+    assert.throws(() => check({ actions: mac ? range(1, 44).with(19, 21) : '43' }), /actions/);
   });
 
   test(name + ' 身份、再领养、心形、闪星分别实绘，不可缺失、损坏、留白或重复', t => {
@@ -753,6 +947,17 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   });
 }
 
+test('macOS 的 43 段动作总览仍须遵守 PNG 单边 8192 像素上限', t => {
+  const { check, dir } = fixture(t, true);
+  for (const width of [8192, 8193, 10148]) {
+    const sheet = surface(width, 2);
+    sheet.data.writeUInt32BE(0xff8844ff, 4);
+    writeFileSync(join(dir, 'actions.png'), encode(sheet));
+    if (width === 8192) check();
+    else assert.throws(check, /actions\.png.*PNG dimensions outside budget/);
+  }
+});
+
 test('macOS 逐项验证 18 种解锁情形，严格区分布尔值、数字和字符串', t => {
   const { check } = fixture(t, true);
   const scenarios = macReport.life.unlock_reunions;
@@ -808,4 +1013,14 @@ test('Windows 不接受旧 ABI、降级的演出计数或不匹配的面板和�
   writeFileSync(join(dir, 'extra.png'), png);
   assert.throws(check, /root PNG count/);
   assert.throws(() => check({ native_store: false }), /root PNG count/);
+});
+
+test('Windows 主报告两种文件名必须同时存在且逐字节一致', t => {
+  const { dir } = fixture(t, false);
+  const report = join(dir, 'report.json'), results = join(dir, 'results.json');
+  checkDefault(results, false);
+  writeFileSync(results, JSON.stringify({ ...winReport, play: { ...play, echo: false } }));
+  for (const file of [report, results]) assert.throws(() => checkDefault(file, false), /must match/);
+  rmSync(results);
+  assert.throws(() => checkDefault(report, false), /results\.json/);
 });

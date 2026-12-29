@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, globSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
-import { bindings, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
+import { bindings, checkBuiltinPlay, checkPreview, fields, read, samples, speech, starId } from './native-pack.mjs';
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
@@ -49,9 +49,10 @@ function pack(file) {
 
 function starmoon() {
   const { m, event, manual, autonomy, used, actionFrames, transitions } = pack('assets/starmoon/manifest.json');
+  checkBuiltinPlay(m);
   fields(m, {
-    packId: starId, version: '0.9.0', displayName: '星月龙猫', defaultName: '星月',
-    cell: 256, columns: 11, rows: 19, baseline: 250, facing: 'right', hit: 'alpha',
+    packId: starId, displayName: '星月龙猫', defaultName: '星月',
+    cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   });
   assert.deepEqual(['reunion.calm', 'reunion.play'].map(key => event(key).id), ['idle.yawn', 'h.flutter']);
   assert.deepEqual(replyGroups.map(group => event('chat.' + group).id), ['touch.pat', 'touch.pat', 'touch.swat']);
@@ -82,14 +83,16 @@ function starmoon() {
     ['land.soft', 'land.light', [44, 45], [75, 108], 46],
     ['ledge.lost', 'slip', [190, 192, 34], [60, 60, 47], 190],
   ];
-  assert.equal(codes.length, 26 + extra.length);
+  assert.equal(codes.length, 26 + extra.length + 11);
   for (const [i, [key, id, frames, ms, reduced]] of extra.entries()) {
     assert.equal(code(event(key)), 27 + i, key);
     fields(event(key), { id, frames, ms, reduced, loop: false }, key + '.');
   }
-  assert.deepEqual(actionFrames, range(0, 207));
+  // Place reuses 213 and 214. These two also remain required in the
+  // independently observed transition path, not just the action inventory.
+  assert.deepEqual(actionFrames, [...range(0, 207), ...range(213, 226)]);
   assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
-  assert.deepEqual(used, range(0, 209));
+  assert.deepEqual(used, range(0, 220));
   const expected = range(0, used.length);
   expected.splice(46, 0, 0);
   for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
@@ -295,7 +298,7 @@ function checkPreviews(directory, names, compare = false) {
 function checkCompanions(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a companions object');
   const required = {
-    schema: 4, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
+    schema: 5, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
     state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
     framework_speech: true,
   };
@@ -306,11 +309,13 @@ function checkCompanions(actual) {
 // SINGLE is the normal app route. LOCAL's independent menu_switch test is still required.
 function checkAdoption(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected an adoption object');
-  const qingya = read('assets/qingya/manifest.json');
+  const { m: qingya, used } = pack('assets/qingya/manifest.json');
+  checkBuiltinPlay(qingya);
   fields(qingya, {
-    schema: 4, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.0.0',
-    displayName: '晴芽', defaultName: '晴芽',
+    packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', displayName: '晴芽', defaultName: '晴芽',
+    cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   }, 'qingya.');
+  assert.deepEqual(used, range(0, 135), 'qingya used tiles');
   const required = {
     mode: 3, packs: [starId, qingya.packId],
     initial_empty: true, cancel_clean: true, can_repick: true, keyboard: true,
@@ -319,6 +324,17 @@ function checkAdoption(actual) {
   };
   fields(actual, required, 'adoption.');
   assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected adoption data');
+}
+
+export function checkPlay(actual) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a play object');
+  const required = {
+    api: 1, events: 82, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    ride: true, brake: true, catch: true, place: true, swing: true, release: true,
+    echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
+  };
+  fields(actual, required, 'play.');
+  assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected play data');
 }
 
 // Compare at the same relative positions across DPI settings. Discard RGB
@@ -440,6 +456,30 @@ export function checkAdoptionImages(directory) {
   assert.equal(files.length, seen.size, 'unexpected adoption images');
 }
 
+export function checkPlayImages(directory) {
+  assert.ok(lstatSync(directory).isDirectory(), 'expected a play directory without a link');
+  const files = new Set(readdirSync(directory));
+  const seen = new Map();
+  for (const name of ['star-input', 'star-replay', 'qingya-input', 'qingya-replay']) {
+    const file = join(directory, name + '.png');
+    const stat = files.delete(name + '.png') && lstatSync(file);
+    assert.ok(stat && stat.isFile(), file + ': missing regular play image');
+    assert.ok(stat.size <= 8 * 1024 * 1024, file + ': oversized play image');
+    const { data, width, height } = readPreview(file, (w, h) => {
+      assert.ok(w >= 210 && w <= 1280 && h >= 104 && h <= 1024, 'unexpected play dimensions');
+    });
+    const { pixels, count, squares, sum } = samplePixels(data, width, height);
+    assert.ok(count >= columns * rows * 0.5, file + ': missing visible panel');
+    assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, file + ': flat panel interior');
+    // Compare across characters as well as across phases. Ignore metadata,
+    // invisible RGB and tiny edits to a copy of the same control.
+    for (const [other, previous] of seen) distinct(file, pixels, other, previous, false, 0.01);
+    seen.set(name, pixels);
+  }
+  if (files.delete('extra')) assert.ok(lstatSync(join(directory, 'extra')).isDirectory(), 'invalid play extra');
+  assert.equal(files.size, 0, 'unexpected play files');
+}
+
 // Both native catalogues record the measured controls in logical units.
 // Check the bounds and the ink inside each control against the decoded bitmap.
 function checkControls(file, { width, height, data }, layout, scale, asking) {
@@ -529,6 +569,12 @@ export function checkProactiveImages(directory, mac, lines = starmoon().proactiv
 export function checkDefault(file, mac) {
   const s = starmoon();
   const directory = dirname(file);
+  if (!mac) {
+    // Windows retains report.json for existing consumers alongside results.json.
+    const peer = join(directory, basename(file) === 'report.json' ? 'results.json' : 'report.json');
+    assert.ok(lstatSync(peer).isFile() && readFileSync(file).equals(readFileSync(peer)),
+      'Windows report.json and results.json must match');
+  }
   const r = readReport(file);
   fields(r, {
     physical_tiles: s.used.length, transition_tiles: s.transitions.length, transition_seen: s.transitions,
@@ -536,6 +582,7 @@ export function checkDefault(file, mac) {
   });
   checkCompanions(r.companions);
   checkAdoption(r.adoption);
+  checkPlay(r.play);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -577,6 +624,7 @@ export function checkDefault(file, mac) {
   checkPreviews(join(directory, 'companions'), ['identity', 'new', 'effects/heart', 'effects/spark'], true);
   checkProactiveImages(join(directory, 'proactive'), mac, s.proactive, manual);
   checkAdoptionImages(join(directory, 'adoption'));
+  checkPlayImages(join(directory, 'play'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

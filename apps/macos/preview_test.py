@@ -29,10 +29,21 @@ def _sha256(data: bytes) -> str:
 
 def make_assets_dir(root: Path, *, version: str | None = None) -> Path:
     assets = root / "assets"
-    if version in (None, "0.9.0"):
-        packs = ("starmoon", "qingya") if version is None else ("starmoon",)
-        for pack in packs:
+    if version is None:
+        for pack in ("starmoon", "qingya"):
             shutil.copytree(REPO / "assets" / pack, assets / pack)
+        return assets
+    if version in ("0.9.0", "0.10.0"):
+        # Opaque, synthetic build 11 and 12 layouts. The latter was the
+        # first to include both characters. Never look up an installed copy.
+        packs = ("starmoon", "qingya") if version == "0.10.0" else ("starmoon",)
+        for name in packs:
+            directory = assets / name
+            directory.mkdir(parents=True)
+            meta = {"schema": 4, "version": "0.9.0" if name == "starmoon" else "1.0.0"}
+            (directory / "manifest.json").write_text(json.dumps(meta))
+            for filename in ("atlas.png", "portrait.png"):
+                (directory / filename).write_bytes(f"synthetic {version} {name} {filename}".encode())
         return assets
     assets_dir = assets / "starmoon"
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -59,8 +70,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.10.0",
-    bundle_version: str = "12",
+    short_version: str = "0.11.0",
+    bundle_version: str = "13",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -92,14 +103,26 @@ def make_app_bundle(
     return app
 
 
-def png_fixture(value: int, width: int = 2) -> bytes:
-    """A one-row grayscale PNG for the mocked native process."""
+def png_fixture(value: int, width: int = 320, height: int = 360, *,
+                solid: bytes | None = None, level: int = 6) -> bytes:
+    """A synthetic RGBA control with a movable contrasting marker."""
     def chunk(tag: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
-    header = struct.pack(">IIBBBBB", width, 1, 8, 0, 0, 0, 0)
-    pixels = zlib.compress(b"\0" + bytes([value]) * width)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    background = solid or b"\xdb\xef\xf5\xff"
+    row = b"\0" + background * width
+    left, span = value * width // 64, width // 8
+    marker = b"\0" + background * left + (solid or b"\x25\x17\x38\xff") * span + background * (width - left - span)
+    pixels = zlib.compress(row * (height // 4) + marker * (height // 2) + row * (height - height // 4 - height // 2), level)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+
+
+PLAY = {
+    "api": 1, "events": 82, "sizes": [96, 104], "packs": ["starmoon", "qingya"],
+    "ride": True, "brake": True, "catch": True, "place": True, "swing": True, "release": True,
+    "echo": True, "keyboard": True, "cancel": True, "reduced": True, "stale": True,
+}
 
 
 class MockVerifiers:
@@ -145,11 +168,16 @@ class PreviewInstallerTests(unittest.TestCase):
         self.current_file.write_bytes(b"SYNTHETIC-COMPANIONS")
         self.single_file = self.save_dir / "profiles-0.10.sqlite3"
         self.single_file.write_bytes(b"SYNTHETIC-SINGLE")
+        self.new_file = self.save_dir / "profiles-0.11.sqlite3"
+        self.new_file.write_bytes(b"SYNTHETIC-PV11")
+        self.save_times = {path: path.stat().st_mtime_ns for path in self.save_dir.iterdir()}
 
     def tearDown(self) -> None:
         self.assertEqual(_sha256(self.save_file.read_bytes()), self.save_digest)
         self.assertEqual(self.current_file.read_bytes(), b"SYNTHETIC-COMPANIONS")
         self.assertEqual(self.single_file.read_bytes(), b"SYNTHETIC-SINGLE")
+        self.assertEqual(self.new_file.read_bytes(), b"SYNTHETIC-PV11")
+        self.assertEqual({path: path.stat().st_mtime_ns for path in self.save_dir.iterdir()}, self.save_times)
 
     def seed_managed(self, current: Path, previous: Path | None = None) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -201,7 +229,7 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_release_matches_bundle_plist(self) -> None:
         info = plistlib.loads(Path(__file__).with_name("Info.plist").read_bytes())
-        self.assertEqual(preview.CURRENT, ("0.10.0", "12"))
+        self.assertEqual(preview.CURRENT, ("0.11.0", "13"))
         self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), preview.CURRENT)
         self.assertEqual(info["CFBundleIdentifier"], preview.BUNDLE_ID)
 
@@ -209,7 +237,7 @@ class PreviewInstallerTests(unittest.TestCase):
         src = make_app_bundle(self.root / "manual", self.assets_dir)
         rec = MockVerifiers()
         meta = preview.validate_source(src, rec.build())
-        self.assertEqual((meta.bundle_id, meta.short_version, meta.bundle_version), ("app.petverse.starmoon", "0.10.0", "12"))
+        self.assertEqual((meta.bundle_id, meta.short_version, meta.bundle_version), ("app.petverse.starmoon", "0.11.0", "13"))
         self.assertEqual(rec.sig_calls, [src])
         self.assertEqual(rec.self_test_calls, [src])
         with patch.object(preview, "install_preview") as install, patch("builtins.print"):
@@ -278,7 +306,7 @@ class PreviewInstallerTests(unittest.TestCase):
         old_art = make_assets_dir(self.root / "old", version="0.3.0")
         v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
         v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="12", binary_bytes=b"#!/bin/sh\necho v3\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="13", binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
@@ -318,8 +346,8 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(preview.bundle_digest(preserved), v2_digest)
         self.assertEqual(preview.bundle_digest(up.backup_path), v1_digest)
 
-    def test_upgrade_legacy_builds_through_build_11_rotates_only_managed_backup(self) -> None:
-        current = make_app_bundle(self.root / "v12", self.assets_dir)
+    def test_upgrade_legacy_builds_through_build_12_rotates_only_managed_backup(self) -> None:
+        current = make_app_bundle(self.root / "v13", self.assets_dir)
         rec = MockVerifiers()
 
         def install(dry_run: bool = False) -> preview.InstallResult:
@@ -330,7 +358,7 @@ class PreviewInstallerTests(unittest.TestCase):
         before_profile = self.save_file.stat().st_mtime_ns
         earlier = None
         for build, version in enumerate(("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.6.0",
-                                         "0.7.0", "0.7.0", "0.8.0", "0.9.0"), 1):
+                                         "0.7.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0"), 1):
             with self.subTest(version=version, build=build):
                 old = make_app_bundle(self.root / f"v{build}", make_assets_dir(self.root / version, version=version),
                                       short_version=version, bundle_version=str(build))
@@ -351,7 +379,7 @@ class PreviewInstallerTests(unittest.TestCase):
                 after = state.read_bytes()
                 self.assertEqual(json.loads(after)["previous"]["short_version"], version)
                 self.assertEqual(json.loads(after)["previous"]["bundle_version"], str(build))
-                self.assertEqual(json.loads(after)["current"]["bundle_version"], "12")
+                self.assertEqual(json.loads(after)["current"]["bundle_version"], "13")
                 self.assertEqual(install().status, "up_to_date")
                 self.assertEqual(state.read_bytes(), after)
                 self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(current))
@@ -365,12 +393,12 @@ class PreviewInstallerTests(unittest.TestCase):
                 earlier = old
 
     def test_reject_unknown_or_changed_managed_app_and_backup(self) -> None:
-        current = make_app_bundle(self.root / "v12", self.assets_dir)
+        current = make_app_bundle(self.root / "v13", self.assets_dir)
         rec = MockVerifiers()
         for case in ("unknown", "newer", "state", "changed", "foreign-backup", "bad-schema", "bad-json"):
             with self.subTest(case=case):
                 old = make_app_bundle(self.root / case, self.assets_dir,
-                                      short_version="0.11.0" if case == "newer" else "0.5.0",
+                                      short_version="0.12.0" if case == "newer" else "0.5.0",
                                       bundle_version="5" if case == "unknown" else "6")
                 self.seed_managed(old)
                 state = self.state_dir / "state.json"
@@ -399,14 +427,19 @@ class PreviewInstallerTests(unittest.TestCase):
                 shutil.rmtree(self.state_dir)
 
     def test_refuse_rotating_wrong_identity_or_version_even_if_backup_digest_matches(self) -> None:
-        current = make_app_bundle(self.root / "v12", self.assets_dir)
-        old = make_app_bundle(self.root / "v11", make_assets_dir(self.root / "v11", version="0.9.0"),
-                              short_version="0.9.0", bundle_version="11")
-        assets = make_assets_dir(self.root / "v10", version="0.8.0")
+        current = make_app_bundle(self.root / "v13", self.assets_dir)
+        for version, build, prior in [("0.9.0", 11, "0.8.0"), ("0.10.0", 12, "0.9.0")]:
+            parent = self.root / f"v{build}"
+            old = make_app_bundle(parent, make_assets_dir(parent, version=version),
+                                  short_version=version, bundle_version=str(build))
+            self.check_invalid_backup(current, old, prior, build - 1)
+
+    def check_invalid_backup(self, current: Path, old: Path, prior: str, build: int) -> None:
+        assets = make_assets_dir(old.parent / "prior", version=prior)
         for case in ("wrong-id", "wrong-build", "wrong-record"):
-            with self.subTest(case=case):
-                previous = make_app_bundle(self.root / case, assets, short_version="0.8.0",
-                                           bundle_version="11" if case == "wrong-build" else "10",
+            with self.subTest(case=case, backup=build):
+                previous = make_app_bundle(old.parent / case, assets, short_version=prior,
+                                           bundle_version=str(build + 1 if case == "wrong-build" else build),
                                            bundle_id="org.example.other" if case == "wrong-id" else preview.BUNDLE_ID)
                 self.seed_managed(old, previous)
                 state = self.state_dir / "state.json"
@@ -424,12 +457,17 @@ class PreviewInstallerTests(unittest.TestCase):
                 shutil.rmtree(self.target)
                 shutil.rmtree(self.state_dir)
 
-    def test_never_replace_foreign_or_unsigned_build_11_even_with_matching_record(self) -> None:
-        current = make_app_bundle(self.root / "v12", self.assets_dir)
-        assets = make_assets_dir(self.root / "v11", version="0.9.0")
+    def test_never_replace_foreign_or_unsigned_build_11_or_12_even_with_matching_record(self) -> None:
+        current = make_app_bundle(self.root / "v13", self.assets_dir)
+        for version, build in [("0.9.0", "11"), ("0.10.0", "12")]:
+            self.check_invalid_current(current, version, build)
+
+    def check_invalid_current(self, current: Path, version: str, build: str) -> None:
+        parent = self.root / f"v{build}"
+        assets = make_assets_dir(parent, version=version)
         for case in ("foreign-id", "wrong-executable", "non-executable", "bad-signature"):
-            with self.subTest(case=case):
-                old = make_app_bundle(self.root / case, assets, short_version="0.9.0", bundle_version="11",
+            with self.subTest(case=case, build=build):
+                old = make_app_bundle(parent / case, assets, short_version=version, bundle_version=build,
                                       executable=case != "non-executable",
                                       bundle_id="org.example.other" if case == "foreign-id" else preview.BUNDLE_ID)
                 if case == "wrong-executable":
@@ -586,7 +624,8 @@ class PreviewInstallerTests(unittest.TestCase):
         src = make_app_bundle(self.root / "mismatch", self.assets_dir)
         path = src / "Contents" / "Resources" / "starmoon" / "manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
-        for key, value in (("schema", 2), ("schema", 3), ("schema", 4.0), ("packId", "other"),
+        for key, value in (("schema", 2), ("schema", 3), ("schema", 4), ("schema", 4.0), ("schema", 5.0),
+                           ("packId", "other"),
                            ("version", "0.6.0"), ("rows", 29), ("id", "other"), ("replies", {}),
                            ("columns", 8), ("baseline", 249), ("events", {}), ("sha256", {})):
             with self.subTest(key=key):
@@ -596,7 +635,8 @@ class PreviewInstallerTests(unittest.TestCase):
                     preview.validate_source(src, rec.build(), self.assets_dir)
                 self.assertFalse(rec.self_test_calls)
         for version, build in [("0.7.0", "9"), ("0.7.0", "8"), ("0.7.0", "7"), ("0.6.0", "7"), ("0.5.0", "6"), ("0.8.0", "9"),
-                               ("0.8.0", "10"), ("0.9.0", "10"), ("0.9.0", "11"), ("0.10.0", "11"), ("0.10.0", "13")]:
+                               ("0.8.0", "10"), ("0.9.0", "10"), ("0.9.0", "11"), ("0.10.0", "11"), ("0.10.0", "12"),
+                               ("0.10.0", "13"), ("0.11.0", "12"), ("0.11.0", "14")]:
             wrong = make_app_bundle(self.root / f"{version}-{build}", self.assets_dir, short_version=version, bundle_version=build)
             with self.assertRaises(preview.PreviewError):
                 preview.validate_source(wrong, rec.build(), self.assets_dir)
@@ -614,8 +654,10 @@ class PreviewInstallerTests(unittest.TestCase):
             source = self.assets_dir / pack / "manifest.json"
             original = source.read_bytes()
             manifest = json.loads(original)
-            for key, value in (("schema", 3), ("schema", 4.0), ("packId", "other"), ("cell", 256.0),
-                               ("version", "0.8.0"), ("version", "0.10.0"), ("defaultName", "other"),
+            for key, value in (("schema", 3), ("schema", 4), ("schema", 4.0), ("schema", 5.0),
+                               ("packId", "other"), ("cell", 256.0),
+                               ("version", "0.8.0"), ("version", "0.9.0" if pack == "starmoon" else "1.0.0"),
+                               ("defaultName", "other"),
                                ("columns", 8), ("rows", 10), ("baseline", 249), ("id", "other"), ("welcome", ""),
                                ("replies", {}), ("proactive", {}), ("choices", []), ("help", ""), ("offerHint", "")):
                 with self.subTest(pack=pack, field=key, value=value):
@@ -655,19 +697,42 @@ class PreviewInstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(preview.PreviewError, "退出码 2"):
                 preview.default_run_self_test(src)
 
+    def test_play_report_requires_exact_fields_order_and_types(self) -> None:
+        preview._validate_play(PLAY)
+        for key, value in PLAY.items():
+            if isinstance(value, list):
+                wrong = [value[::-1], value[:1], [value[0]] * 2, value + [value[0]], str(value)]
+                wrong.append([96.0, 104.0] if key == "sizes" else ["star", "qingya"])
+            elif type(value) is int:
+                wrong = [True, 0, str(value), float(value), 73, value + 1]
+            else:
+                wrong = [False, 1, "true", [], {}]
+            for invalid in [{k: v for k, v in PLAY.items() if k != key},
+                            *({**PLAY, key: item} for item in [None, *wrong])]:
+                with self.subTest(key=key, invalid=invalid), self.assertRaisesRegex(preview.PreviewError, "play." + key):
+                    preview._validate_play(invalid)
+        with self.assertRaisesRegex(preview.PreviewError, "play"):
+            preview._validate_play({**PLAY, "extra": True})
+
+    def test_unavailable_image_verifier_fails_closed(self) -> None:
+        for problem in (FileNotFoundError(), preview.subprocess.TimeoutExpired("node", 30)):
+            with patch.object(preview.subprocess, "run", side_effect=problem), self.assertRaisesRegex(
+                    preview.PreviewError, "Node.js"):
+                preview._validate_images(self.root, {})
+
     def test_require_all_transitions_in_native_report(self) -> None:
-        src = make_app_bundle(self.root / "v12", self.assets_dir)
-        good = {"result": "passed", "actions": list(range(1, 33)),
+        src = make_app_bundle(self.root / "v13", self.assets_dir)
+        good = {"result": "passed", "actions": list(range(1, 44)),
                 "adoption": {"mode": 3, "packs": ["fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
                                                   "75e07656-3743-44e9-9d76-f0a1153be1d3"],
                              "initial_empty": True, "cancel_clean": True, "can_repick": True, "keyboard": True,
                              "default_names": True, "custom_names": True, "reopened": True, "preferences": True,
                              "single_only": True, "wrong_pack_rejected": True, "preview_isolated": True, "silent_start": True},
-                "companions": {"schema": 4, "store_version": 3, "distinct_instances": True, "same_pack": True,
+                "companions": {"schema": 5, "store_version": 3, "distinct_instances": True, "same_pack": True,
                                "reopened_active": True, "state_isolated": True, "stale_input_rejected": True,
                                "preview_isolated": True, "menu_switch": True, "framework_speech": True},
-                "native_store": True,
-                "atlas_frames": 207, "physical_tiles": 209,
+                "native_store": True, "play": PLAY,
+                "atlas_frames": 220, "physical_tiles": 220,
                 "bubbles": {"welcome": 1, "replies": [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]],
                             "buttons_stable": True, "long_text_fits": True},
                 "proactive": {"variants": 6, "lines": 36, "invitations": 16, "default_off": True,
@@ -687,11 +752,22 @@ class PreviewInstallerTests(unittest.TestCase):
                 "glide_tail_pt": [35.72, 35.72, 38.63, 38.63], "glide_last_quarter": [0.134, 0.134, 0.132, 0.132]}
 
         evidence = {"welcome.png": png_fixture(10), "starmoon.png": png_fixture(20),
-                    "qingya.png": png_fixture(30), "compact.png": png_fixture(30, width=1)}
+                    "qingya.png": png_fixture(30), "compact.png": png_fixture(40, width=256)}
+        panels = {name: png_fixture(i * 10, 240, 144) for i, name in enumerate(
+            ("star-input.png", "star-replay.png", "qingya-input.png", "qingya-replay.png"), 1)}
+        run_checker = preview.subprocess.run
 
-        def check(report: dict, pictures: dict | None = evidence) -> None:
+        def check(report: dict, pictures: dict | None = evidence, play: dict | None = panels) -> None:
             def run(command, **kwargs):
                 out = Path(command[-1])
+                if command[0] == "node":
+                    # Only the repository checker is real. Never execute a bundle.
+                    self.assertEqual(command[1], str(REPO / "tools/check-preview-images.mjs"))
+                    self.assertEqual(kwargs["cwd"], out.parent)
+                    self.assertEqual(kwargs["env"]["HOME"], str(out.parent))
+                    self.assertNotIn("NODE_OPTIONS", kwargs["env"])
+                    self.assertEqual(kwargs["timeout"], 30)
+                    return run_checker(command, **kwargs)
                 self.assertEqual(command[:2], [str(src / "Contents/MacOS/PetVerse"), "--self-test"])
                 self.assertEqual(kwargs["env"]["HOME"], str(out.parent))
                 self.assertEqual(kwargs["env"]["TMPDIR"], str(out.parent))
@@ -704,18 +780,39 @@ class PreviewInstallerTests(unittest.TestCase):
                     folder.mkdir()
                     for name, data in pictures.items():
                         (folder / name).write_bytes(data)
+                if play is not None:
+                    folder = out / "play"
+                    folder.mkdir()
+                    for name, data in play.items():
+                        (folder / name).write_bytes(data)
                 return preview.subprocess.CompletedProcess(command, 0)
 
             with patch.object(preview.subprocess, "run", side_effect=run):
                 preview.default_run_self_test(src)
 
         check(good)
-        for name in ("native_store", "companions", "adoption"):
+        for name in ("native_store", "companions", "adoption", "play"):
             with self.assertRaisesRegex(preview.PreviewError, name):
                 check({k: v for k, v in good.items() if k != name})
             for bad in (1, False, None, "true"):
                 with self.assertRaisesRegex(preview.PreviewError, name):
                     check({**good, name: bad})
+        with self.assertRaisesRegex(preview.PreviewError, "play.echo"):
+            check({**good, "play": {**PLAY, "echo": False}})
+        for name in panels:
+            with self.subTest(image=name), self.assertRaisesRegex(preview.PreviewError, "play"):
+                check(good, play={key: data for key, data in panels.items() if key != name})
+        damaged = bytearray(panels["star-input.png"])
+        damaged[-1] ^= 1
+        for image in (b"", b"not a PNG", damaged, damaged[:33], png_fixture(10, 209, 144), png_fixture(10, 1281, 144),
+                      png_fixture(10, 240, 103), png_fixture(10, 240, 1025), png_fixture(10, 240, 144, solid=bytes(4)),
+                      png_fixture(10, 240, 144, solid=b"\xff" * 4), panels["star-replay.png"],
+                      png_fixture(30, 240, 144, level=0), png_fixture(40, 480, 288)):
+            with self.assertRaisesRegex(preview.PreviewError, "play"):
+                check(good, play={**panels, "star-input.png": image})
+        for invalid in (None, {}, {**panels, "extra.png": panels["star-input.png"]}):
+            with self.assertRaisesRegex(preview.PreviewError, "play"):
+                check(good, play=invalid)
         adoption = good["adoption"]
         packs = adoption["packs"]
         for key in adoption:
@@ -745,6 +842,8 @@ class PreviewInstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(preview.PreviewError, "adoption"):
                 check(good, invalid)
         companions = good["companions"]
+        with self.assertRaisesRegex(preview.PreviewError, "companions.schema"):
+            check({**good, "companions": {**companions, "schema": 4}})
         for key, expected in companions.items():
             with self.subTest(key=key):
                 for invalid in [{k: v for k, v in companions.items() if k != key},
@@ -785,7 +884,9 @@ class PreviewInstallerTests(unittest.TestCase):
                         check({**good, "life": invalid})
         for key, value in (("atlas_frames", 223), ("physical_tiles", 232), ("transition_tiles", 16),
                            ("actions", list(range(1, 27))), ("actions", [*range(1, 20), *range(21, 27)]),
-                           ("actions", [True, *range(2, 33)]), ("transition_tiles", 8.0), ("transition_seen", good["transition_seen"][:-1]),
+                           ("actions", list(range(1, 33))), ("actions", [True, *range(2, 44)]),
+                           ("atlas_frames", 207), ("atlas_frames", 218), ("physical_tiles", 209),
+                           ("transition_tiles", 8.0), ("transition_seen", good["transition_seen"][:-1]),
                            ("transition_seen", [207] * 8), ("transition_seen", good["transition_seen"][::-1])):
             with self.subTest(key=key), self.assertRaisesRegex(preview.PreviewError, "实际播放"):
                 check({**good, key: value})
