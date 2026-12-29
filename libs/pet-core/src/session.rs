@@ -1,7 +1,7 @@
 //! A store transaction selects the only active snapshot. No animation,
 //! window, clock deadline or pending input belongs to a pack.
 use super::*;
-use crate::store::{Snapshot, StoreError};
+use crate::store::{Mode, Snapshot, StoreError};
 
 pub(super) fn error_code(error: StoreError) -> i32 {
     match error {
@@ -20,21 +20,13 @@ pub(super) fn error_code(error: StoreError) -> i32 {
 impl Session {
     #[cfg(test)]
     pub(super) fn open(path: &str) -> Option<Self> {
-        Self::with_pack(path, pack::bundled()?, false).ok()
+        Self::with_pack(path, pack::bundled()?, Mode::Local).ok()
     }
 
-    pub(super) fn with_pack(path: &str, pack: Arc<Pack>, preview: bool) -> Result<Self, i32> {
-        if path.trim().is_empty() || (preview && path != ":memory:") {
-            return Err(INVALID);
-        }
-        // Check before SQLite sees the path, including when it doesn't exist.
-        if !preview && pack.stamp() != pack::bundled().ok_or(INTERNAL)?.stamp() {
-            return Err(-12);
-        }
-        let (store, snapshot) = Store::open(path, pack.stamp(), preview).map_err(error_code)?;
+    pub(super) fn with_pack(path: &str, pack: Arc<Pack>, mode: Mode) -> Result<Self, i32> {
+        let (store, snapshot) = Store::open(path, pack.stamp(), mode).map_err(error_code)?;
         let mut s = Self {
             epoch: store.identity().epoch,
-            preview,
             store,
             pet: None,
             area: None,
@@ -62,8 +54,11 @@ impl Session {
             &mut self.pending_windows,
             Windows::new(self.pack.info),
         ));
-        self.proactive =
-            proactive::Proactive::from_snapshot(snapshot.proactive, Some(&pet), self.preview);
+        self.proactive = proactive::Proactive::from_snapshot(
+            snapshot.proactive,
+            Some(&pet),
+            self.store.is_preview(),
+        );
         self.pet = Some(pet);
         self.epoch = self.store.identity().epoch;
         self.tickets = [None; 2];
@@ -75,7 +70,9 @@ impl Session {
         if self.host.silent() || first != self.pet.is_none() {
             return REJECTED;
         }
-        if !first && (self.preview || self.host.clock.is_none()) {
+        // A disabled operation must not flush consent, accrue time or
+        // invalidate a pending gesture, even when selecting the same ID.
+        if !self.store.allows_change(first, self.host.clock.is_some()) {
             return REJECTED;
         }
         if pack.stamp() != self.pack.stamp() {

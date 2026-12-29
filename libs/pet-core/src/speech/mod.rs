@@ -109,7 +109,7 @@ fn guide(s: &Session, compact: bool) -> String {
             text.push_str(fragment);
         }
     }
-    text.push_str(if s.preview {
+    text.push_str(if s.store.is_preview() {
         &fragments.preview
     } else {
         &fragments.settings

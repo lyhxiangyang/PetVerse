@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
@@ -303,6 +303,24 @@ function checkCompanions(actual) {
   assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected companions data');
 }
 
+// SINGLE is the normal app route. LOCAL's independent menu_switch test is still required.
+function checkAdoption(actual) {
+  assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected an adoption object');
+  const qingya = read('assets/qingya/manifest.json');
+  fields(qingya, {
+    schema: 4, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.0.0',
+    displayName: '晴芽', defaultName: '晴芽',
+  }, 'qingya.');
+  const required = {
+    mode: 3, packs: [starId, qingya.packId],
+    initial_empty: true, cancel_clean: true, can_repick: true, keyboard: true,
+    default_names: true, custom_names: true, reopened: true, preferences: true, single_only: true,
+    wrong_pack_rejected: true, preview_isolated: true, silent_start: true,
+  };
+  fields(actual, required, 'adoption.');
+  assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected adoption data');
+}
+
 // Compare at the same relative positions across DPI settings. Discard RGB
 // outside the silhouette so transparent padding cannot make copies distinct.
 const columns = 96, rows = 64;
@@ -347,10 +365,10 @@ function sampleBubble(file, { lines = false, proactive = false }) {
 
 // Lines can share a theme, in which case only the text may differ. A recolor
 // or a few changed pixels cannot stand in for a separate theme.
-function distinct(file, pixels, other, previous, differentThemes = false) {
+function distinct(file, pixels, other, previous, differentThemes = false, minFraction = 0.001) {
   const total = pixels.length / 4;
   const minOutline = differentThemes ? total * 0.005 : 0;
-  const minChanges = total * (differentThemes ? 0.02 : 0.001);
+  const minChanges = total * (differentThemes ? 0.02 : minFraction);
   let outline = 0, changed = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     if (!!pixels[i + 3] !== !!previous[i + 3]) {
@@ -392,6 +410,34 @@ function checkBubbles(directory, actual, expected) {
 function pngNames(directory) {
   return new Set(readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isFile() && /\.png$/i.test(entry.name)).map(entry => entry.name));
+}
+
+// Compare the decoded views at matching relative positions, independent of the host DPI.
+export function checkAdoptionImages(directory) {
+  assert.ok(lstatSync(directory).isDirectory(), 'expected an adoption directory without a link');
+  const files = readdirSync(directory).filter(name => /\.png$/i.test(name));
+  const seen = new Map();
+  let regular;
+  for (const name of ['welcome', 'starmoon', 'qingya', 'compact']) {
+    const file = join(directory, name + '.png');
+    assert.ok(files.includes(name + '.png') && lstatSync(file).isFile(), `${file}: missing regular adoption image`);
+    const { data, width, height } = readPreview(file, (w, h) => {
+      assert.ok(w >= 240 && h >= 300 && w <= 2 * h && h <= 2 * w, 'unexpected adoption dimensions');
+    });
+    regular ??= [width, height];
+    if (name === 'compact') {
+      assert.ok(width < regular[0] && width / height < regular[0] / regular[1], `${file}: expected a narrower layout`);
+    } else {
+      assert.deepEqual([width, height], regular, `${file}: inconsistent adoption dimensions`);
+    }
+    const { pixels, count, squares, sum } = samplePixels(data, width, height);
+    assert.ok(count >= columns * rows * 0.75, `${file}: missing visible window`);
+    assert.ok(squares / count - (sum / count) ** 2 >= 10 ** 2, `${file}: flat window interior`);
+    // A card and the confirmation button change together. Ignore tiny edits to a copy.
+    for (const [other, previous] of seen) distinct(file, pixels, other, previous, false, 0.01);
+    seen.set(name, pixels);
+  }
+  assert.equal(files.length, seen.size, 'unexpected adoption images');
 }
 
 // Both native catalogues record the measured controls in logical units.
@@ -489,6 +535,7 @@ export function checkDefault(file, mac) {
     pointer_delay_ms: 0, hover_gate_ms: 200,
   });
   checkCompanions(r.companions);
+  checkAdoption(r.adoption);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -529,6 +576,7 @@ export function checkDefault(file, mac) {
   if (!mac) assert.equal(pngNames(directory).size, r.pngs, 'Windows root PNG count');
   checkPreviews(join(directory, 'companions'), ['identity', 'new', 'effects/heart', 'effects/spark'], true);
   checkProactiveImages(join(directory, 'proactive'), mac, s.proactive, manual);
+  checkAdoptionImages(join(directory, 'adoption'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

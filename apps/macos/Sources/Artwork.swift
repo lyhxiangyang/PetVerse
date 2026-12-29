@@ -44,14 +44,28 @@ final class Artwork {
     private var cacheOrder: [UInt32] = []
     private var pixelSide = 0
 
-    init(directory: URL) throws {
+    private static func portrait(_ pack: CharacterPack, in directory: PackDirectory) throws -> NSImage {
+        let photo = try pack.image(in: directory, atlas: false)
+        guard visible(photo) else { throw PetError.pack("portrait.png 缺少可见头像。") }
+        return NSImage(cgImage: photo, size: NSSize(width: photo.width, height: photo.height))
+    }
+
+    /// The chooser needs two portraits but never two atlases or sessions.
+    static func portraits(in root: URL) throws -> [AdoptionPortrait] {
+        try Builtin.allCases.map { role in
+            let directory = try PackDirectory(root.appendingPathComponent(role.directory))
+            let pack = try CharacterPack(directory, requiring: role)
+            return AdoptionPortrait(role: role, name: pack.text(PV_TEXT_DISPLAY_NAME),
+                                    nickname: pack.text(PV_TEXT_DEFAULT_NAME), image: try portrait(pack, in: directory))
+        }
+    }
+
+    init(directory: URL, requiring role: Builtin? = nil) throws {
         let directory = try PackDirectory(directory)
-        let pack = try CharacterPack(directory)
+        let pack = try CharacterPack(directory, requiring: role)
         self.pack = pack
         atlas = try pack.image(in: directory, atlas: true)
-        let photo = try pack.image(in: directory, atlas: false)
-        guard Self.visible(photo) else { throw PetError.pack("portrait.png 缺少可见头像。") }
-        portrait = NSImage(cgImage: photo, size: NSSize(width: photo.width, height: photo.height))
+        portrait = try Self.portrait(pack, in: directory)
         for p in 0..<pack.info.physical_count where pv_pack_uses_tile(pack.handle, p) != 0 {
             guard let image = crop(p), Self.visible(image) else {
                 throw PetError.pack("atlas.png 第 \(p) 格缺少可见主体。")
@@ -71,9 +85,9 @@ final class Artwork {
         return stride(from: 1, to: pixels.count, by: 2).contains { pixels[$0] >= 8 }
     }
 
-    static func bundled() throws -> Artwork {
-        guard let root = Bundle.main.resourceURL else { throw PetError.pack("无法打开内置角色。") }
-        return try Artwork(directory: root.appendingPathComponent("starmoon"))
+    static func bundled(_ role: Builtin = .starmoon, in root: URL? = Bundle.main.resourceURL) throws -> Artwork {
+        guard let root else { throw PetError.pack("无法打开内置角色。") }
+        return try Artwork(directory: root.appendingPathComponent(role.directory), requiring: role)
     }
 
     private func crop(_ physical: UInt32) -> CGImage? {

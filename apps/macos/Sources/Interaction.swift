@@ -39,6 +39,7 @@ class ActionPanel: NSPanel {
         guard event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
             return super.performKeyEquivalent(with: event)
         }
+        if let adoption = contentView as? AdoptionView, adoption.handle(event, in: self) { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            let scroll = (contentView as? ProfileCard)?.guide ?? (contentView as? InteractionView)?.speech,
            scroll.navigate(event.keyCode) { return true }

@@ -107,7 +107,12 @@ fn character_previews_never_inherit_or_revoke_an_individuals_permissions() {
     let h = Host::ready(&db, &invitations(), T, 7);
     h.show();
     drop(h);
-    for bytes in [crate::tests::GRID_A, crate::tests::GRID_B, pack::BUNDLED] {
+    for bytes in [
+        crate::tests::GRID_A,
+        crate::tests::GRID_B,
+        pack::BUNDLED,
+        pack::QINGYA,
+    ] {
         let mut h = Host {
             ctx: crate::tests::preview(bytes),
             at: T,

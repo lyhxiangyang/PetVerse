@@ -9,16 +9,16 @@ fi
 
 header=libs/contracts/pet_core.h
 library=target/release/libpet_core.a
-assets=assets/starmoon
+assets=assets
 # Explicit opt-in for local integration while dependencies are in separate worktrees.
 if [[ -n "${PV_EXCHANGE:-}" ]]; then
   header="$PV_EXCHANGE/pet_core.h"
   library="$PV_EXCHANGE/libpet_core.a"
-  assets="$PV_EXCHANGE/starmoon"
+  assets="$PV_EXCHANGE"
 fi
-for input in "$header" "$library" "$assets/manifest.json" "$assets/atlas.png" "$assets/portrait.png"; do
+for input in "$header" "$library" "$assets"/{starmoon,qingya}/{manifest.json,atlas.png,portrait.png}; do
   if [[ ! -s "$input" ]]; then
-    echo "缺少 $input，请先构建 core 并核对 assets/starmoon。" >&2
+    echo "缺少 $input，请先构建 core 并核对内置角色资源。" >&2
     exit 1
   fi
 done
@@ -29,11 +29,12 @@ scratch="$(mktemp -d "$output/.build.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 bundle="$scratch/PetVerse.app"
 resources="$bundle/Contents/Resources"
-mkdir -p "$resources/starmoon" "$bundle/Contents/MacOS"
+mkdir -p "$resources"/{starmoon,qingya} "$bundle/Contents/MacOS"
 cp apps/macos/Info.plist "$bundle/Contents/Info.plist"
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-for file in atlas.png manifest.json portrait.png; do
-  /usr/bin/ditto --norsrc --noextattr --noacl "$assets/$file" "$resources/starmoon/$file"
+for file in {starmoon,qingya}/{atlas.png,manifest.json,portrait.png}; do
+  /usr/bin/ditto --norsrc --noextattr --noacl "$assets/$file" "$resources/$file"
+  /usr/bin/cmp "$assets/$file" "$resources/$file"
 done
 
 # Omit debug paths to static library objects before signing the executable.

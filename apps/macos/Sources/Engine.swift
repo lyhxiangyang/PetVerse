@@ -1,12 +1,19 @@
 import Foundation
 
 enum PetError: LocalizedError {
-    case incompatibleCore, unavailableData, pack(String), test(String)
+    case incompatibleCore, unavailableData, pack(String), test(String), profile(Int32)
 
     var errorDescription: String? {
         switch self {
         case .incompatibleCore: return "程序和动作引擎的版本不一致，请重新构建 PetVerse。"
         case .unavailableData: return "无法打开本地存档。请检查磁盘空间和写入权限后再试。"
+        case .profile(PV_STORE_BUSY): return "档案正忙，请稍后再试。"
+        case .profile(PV_STORE_CORRUPT): return "档案损坏，已保留原文件。"
+        case .profile(PV_STORE_VERSION): return "档案版本不兼容，已保留原文件。"
+        case .profile(PV_PACK_MISMATCH): return "角色与档案不符，请重新打开应用。"
+        case .profile(PV_PACK_CONFLICT): return "档案存在冲突，请检查伙伴或角色版本。"
+        case .profile(PV_STALE_EPOCH): return "档案已更改，请重新打开应用。"
+        case .profile: return "无法读写档案，请检查磁盘和权限。"
         case .pack(let reason), .test(let reason): return reason
         }
     }
@@ -59,7 +66,9 @@ final class Engine {
     let handle: UnsafeMutableRawPointer
     let art: Artwork
     let persistent: Bool
-    let preview: Bool
+    let mode: UInt32
+    var preview: Bool { mode == PV_OPEN_PREVIEW }
+    var allowsMultiple: Bool { persistent && mode == PV_OPEN_LOCAL }
     let speech: FrameworkSpeech
     private(set) var epoch: UInt64 = 0
     var menuLabels: [String] { speech.performances }
@@ -74,36 +83,43 @@ final class Engine {
 
     enum Storage {
         case memory, preview
-        case file(URL)
+        case file(URL) // LOCAL fixture for the original multi-instance regressions
+        case single(URL)
+    }
+
+    nonisolated static func currentClock() -> (Int64, Int32) {
+        let date = Date()
+        return (Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
+                Int32(TimeZone.current.secondsFromGMT(for: date) / 60))
     }
 
     init(art: Artwork, storage: Storage,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         calendarClock: @escaping CalendarClock = {
-             let date = Date()
-             return (Int64((date.timeIntervalSince1970 * 1000).rounded(.down)),
-                     Int32(TimeZone.current.secondsFromGMT(for: date) / 60))
-         }) throws {
+         calendarClock: @escaping CalendarClock = Engine.currentClock) throws {
         self.uptime = uptime
         self.calendarClock = calendarClock
         self.art = art
         let path: String
         switch storage {
         case .memory, .preview:
-            if case .preview = storage { preview = true } else { preview = false }
+            if case .preview = storage { mode = PV_OPEN_PREVIEW } else { mode = PV_OPEN_LOCAL }
             persistent = false
             path = ":memory:"
-        case .file(let database):
-            preview = false
+        case .file(let database), .single(let database):
+            if case .single = storage { mode = PV_OPEN_SINGLE } else { mode = PV_OPEN_LOCAL }
             persistent = true
-            try FileManager.default.createDirectory(at: database.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
+            do {
+                try FileManager.default.createDirectory(at: database.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+            } catch { throw PetError.profile(PV_LIFE_STORAGE) }
             path = database.path
         }
         var context: UnsafeMutableRawPointer?
-        let mode = preview ? PV_OPEN_PREVIEW : PV_OPEN_LOCAL
-        let status = path.withCString { pv_open_pack_ex($0, art.pack.handle, mode, &context) }
-        guard status == PV_PACK_OK, let context else { throw PetError.unavailableData }
+        let openingMode = mode
+        let status = path.withCString { pv_open_pack_ex($0, art.pack.handle, openingMode, &context) }
+        guard status == PV_PACK_OK, let context else {
+            throw mode == PV_OPEN_SINGLE ? PetError.profile(status) : PetError.unavailableData
+        }
         guard let copy = FrameworkSpeech(handle: context, pack: art.pack) else {
             pv_close(context)
             throw PetError.incompatibleCore
@@ -193,7 +209,7 @@ final class Engine {
     }
 
     func switchTo(_ change: CompanionChange, origin: UInt64) -> Bool {
-        guard matches(origin), origin != 0, !preview, hostFlags == 0 else { return false }
+        guard allowsMultiple, matches(origin), origin != 0, hostFlags == 0 else { return false }
         let result: Int32
         switch change {
         case .adopt(let name):

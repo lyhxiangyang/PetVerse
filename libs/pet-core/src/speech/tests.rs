@@ -93,8 +93,8 @@ fn every_visible_string_is_plain_short_and_independent_of_species_and_names() {
         assert!(!text.is_empty() && text.chars().count() <= limit, "{text}");
         assert!(!text.contains(['{', '}', '\n', '\r', '\0']));
         for word in [
-            "龙猫", "星月", "耳", "爪", "尾巴", "胡须", "翅", "绒毛", "鼻", "肚", "眼睛", "下巴",
-            "脸",
+            "龙猫", "星月", "晴芽", "耳", "爪", "尾巴", "胡须", "翅", "绒毛", "鼻", "肚", "眼睛",
+            "下巴", "脸",
         ] {
             assert!(!text.contains(word), "{text}");
         }

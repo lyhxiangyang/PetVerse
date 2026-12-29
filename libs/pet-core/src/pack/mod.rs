@@ -4,15 +4,34 @@ mod compile;
 mod json;
 mod motion;
 use crate::action::{Binding, Capability, Clip, Event, Key, OfferTiming};
-use crate::store::PackStamp;
+use crate::store::{PackId, PackStamp};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) const BUNDLED: &[u8] = include_bytes!("../../../../assets/starmoon/manifest.json");
+pub(crate) const QINGYA: &[u8] = include_bytes!("../../../../assets/qingya/manifest.json");
+
+// LOCAL and its original test fixtures deliberately keep the starmoon pack.
 pub(crate) fn bundled() -> Option<Arc<Pack>> {
     static VALUE: OnceLock<Option<Arc<Pack>>> = OnceLock::new();
     VALUE
         .get_or_init(|| Pack::parse(BUNDLED).ok().map(Arc::new))
         .clone()
+}
+
+// Only the manifest is compiled in. No caller-supplied path or display name
+// participates in authorization. Keep just the second pack's stamp here.
+pub(crate) fn bundled_stamp(id: PackId) -> Option<PackStamp> {
+    static SECOND: OnceLock<Option<PackStamp>> = OnceLock::new();
+    if let Some(star) = bundled().filter(|p| p.stamp.pack_id == id) {
+        return Some(star.stamp);
+    }
+    SECOND
+        .get_or_init(|| Pack::parse(QINGYA).ok().map(|p| p.stamp))
+        .filter(|stamp| stamp.pack_id == id)
+}
+
+pub(crate) fn is_bundled(stamp: &PackStamp) -> bool {
+    bundled_stamp(stamp.pack_id) == Some(*stamp)
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -87,6 +87,15 @@ struct Monitor {
 WindowSnapshot desktopWindows(const Monitor& screen);
 Foreground foregroundWindow(const Monitor& screen);
 
+// Lock notifications describe transitions. A process may start on an
+// already inactive desktop, before it has a window to receive them.
+inline bool inputDesktopActive() {
+    BOOL input = FALSE;
+    DWORD length = 0;
+    return GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_IO,
+                                     &input, sizeof(input), &length) && input;
+}
+
 inline Area pixelsOf(RECT rect) {
     return {static_cast<int>(rect.left), static_cast<int>(rect.top),
             static_cast<int>(rect.right), static_cast<int>(rect.bottom)};
@@ -156,12 +165,14 @@ class Core {
 
     // Use the official declarations for calling convention and parameter types.
     decltype(&pv_pack_create) create_ = bind<decltype(&pv_pack_create)>("pv_pack_create");
+    decltype(&pv_pack_is_bundled) bundled_ = bind<decltype(&pv_pack_is_bundled)>("pv_pack_is_bundled");
     decltype(&pv_pack_close) freePack_ = bind<decltype(&pv_pack_close)>("pv_pack_close");
     decltype(&pv_pack_uses_tile) used_ = bind<decltype(&pv_pack_uses_tile)>("pv_pack_uses_tile");
     decltype(&pv_pack_text) text_ = bind<decltype(&pv_pack_text)>("pv_pack_text");
     decltype(&pv_pack_capability) ability_ = bind<decltype(&pv_pack_capability)>("pv_pack_capability");
     decltype(&pv_open_pack_ex) open_ = bind<decltype(&pv_open_pack_ex)>("pv_open_pack_ex");
     decltype(&pv_identity) who_ = bind<decltype(&pv_identity)>("pv_identity");
+    decltype(&pv_local_identity) probeIdentity_ = bind<decltype(&pv_local_identity)>("pv_local_identity");
     decltype(&pv_list_instances) list_ = bind<decltype(&pv_list_instances)>("pv_list_instances");
     decltype(&pv_adopt_new) another_ = bind<decltype(&pv_adopt_new)>("pv_adopt_new");
     decltype(&pv_select_instance) select_ = bind<decltype(&pv_select_instance)>("pv_select_instance");
@@ -194,6 +205,7 @@ class Core {
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     void* session_ = nullptr;
+    unsigned mode_ = 0;
     bool transient_ = true;
 
     static HMODULE load(const fs::path& path) {
@@ -217,6 +229,12 @@ public:
         if (pack_) freePack_(pack_);
     }
     void configure(const fs::path& file);
+    bool bundled() const { return bundled_(pack_) == 1; }
+    int localIdentity(const fs::path& file, PvIdentity& value) const {
+        return probeIdentity_(utf8(file.wstring()).c_str(), &value);
+    }
+    bool multi() const { return mode_ == PV_OPEN_LOCAL; }
+    unsigned mode() const { return mode_; }
     const PvPackInfo& info() const { return info_; }
     bool used(unsigned index) const { return used_(pack_, index) != 0; }
     std::wstring text(unsigned field, unsigned index = 0) const {
@@ -227,11 +245,14 @@ public:
     }
     void close() {
         if (session_) close_(std::exchange(session_, nullptr));
+        mode_ = 0;
     }
     int openStatus(const fs::path& file, unsigned mode = PV_OPEN_LOCAL) {
         close();
         transient_ = file == L":memory:";
-        return open_(utf8(file.wstring()).c_str(), pack_, mode, &session_);
+        const auto status = open_(utf8(file.wstring()).c_str(), pack_, mode, &session_);
+        if (status == PV_PACK_OK && session_) mode_ = mode;
+        return status;
     }
     bool transient() const { return transient_; }
     void open(const fs::path& file, unsigned mode = PV_OPEN_LOCAL) {

@@ -5,15 +5,19 @@ if (-not $IsWindows) { throw 'Windows x64 is required. For cross-compilation use
 
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $include = Join-Path $root 'libs/contracts'
-$assets = Join-Path $root 'assets/starmoon'
+$assets = Join-Path $root 'assets'
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 $dll = Join-Path $target 'release/pet_core.dll'
 if ($env:PV_EXCHANGE) {
     $include = (Resolve-Path -LiteralPath $env:PV_EXCHANGE).Path
-    $assets = Join-Path $include 'starmoon'
+    $assets = $include
     if (Test-Path -LiteralPath "$include/pet_core.dll") { $dll = Join-Path $include 'pet_core.dll' }
 }
-foreach ($file in @("$include/pet_core.h", $dll, "$assets/manifest.json", "$assets/portrait.png", "$assets/atlas.png")) {
+$packs = 'starmoon', 'qingya'
+$media = foreach ($pack in $packs) {
+    foreach ($name in 'manifest.json', 'atlas.png', 'portrait.png') { "$pack/$name" }
+}
+foreach ($file in @("$include/pet_core.h", $dll) + @($media | ForEach-Object { "$assets/$_" })) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing build input: $file" }
 }
 # Also work from a regular PowerShell prompt on a Windows build agent. Import
@@ -39,14 +43,14 @@ $obj = Join-Path $root 'dist/obj/windows'
 $out = Join-Path $root 'dist/win'
 $resource = Join-Path $obj 'PetVerse.res'
 $exe = Join-Path $out 'PetVerse.exe'
-New-Item -ItemType Directory -Force -Path $obj, $out, "$out/starmoon" | Out-Null
+New-Item -ItemType Directory -Force -Path $obj, $out, "$out/starmoon", "$out/qingya" | Out-Null
 $sources = (Get-ChildItem -LiteralPath "$PSScriptRoot/src", "$PSScriptRoot/tests" -Filter '*.cpp' -File).FullName
 # cl.exe emits one .obj per basename in the current directory.
 if (@($sources | Group-Object { [IO.Path]::GetFileNameWithoutExtension($_) } |
         Where-Object { $_.Count -gt 1 }).Count) { throw 'Duplicate Windows object basename.' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    & node.exe "$PSScriptRoot/icon.mjs" "$assets/portrait.png" "$obj/PetVerse.ico"
+    & node.exe "$PSScriptRoot/icon.mjs" "$assets/starmoon/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
     & node.exe --experimental-sqlite "$PSScriptRoot/tests/profile.mjs" $obj
     if ($LASTEXITCODE) { throw 'Could not create the v3 self-test database.' }
@@ -64,7 +68,11 @@ try {
     Pop-Location
 }
 Copy-Item -LiteralPath $dll -Destination "$out/pet_core.dll" -Force
-foreach ($name in 'manifest.json', 'atlas.png', 'portrait.png') {
-    Copy-Item -LiteralPath "$assets/$name" -Destination "$out/starmoon" -Force
+foreach ($name in $media) {
+    Copy-Item -LiteralPath "$assets/$name" -Destination "$out/$name" -Force
+    if ((Get-FileHash -LiteralPath "$out/$name" -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath "$assets/$name" -Algorithm SHA256).Hash) {
+        throw "Mismatched build asset: $name"
+    }
 }
 Write-Host "Built $exe"

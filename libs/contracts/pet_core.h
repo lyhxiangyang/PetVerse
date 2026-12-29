@@ -223,8 +223,10 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_FLAG_CAN_PAT           0x00040000u
 
 typedef struct PvPack PvPack;  /* immutable, opaque */
+/* Mutually exclusive modes, never combine as flags. */
 #define PV_OPEN_LOCAL          1u
 #define PV_OPEN_PREVIEW        2u
+#define PV_OPEN_SINGLE         3u
 #define PV_ID_CAPACITY        37u
 #define PV_NAME_CAPACITY      97u
 #define PV_INSTANCE_ACTIVE     1u
@@ -280,6 +282,10 @@ uint32_t pv_pack_api_version(void);
 int32_t pv_pack_create(const uint8_t *json, uint32_t json_len,
                        PvPack **out, PvPackInfo *info,
                        char *error_utf8, uint32_t error_capacity);
+/* 1 for either exact built-in manifest (ID, version and original bytes).
+ * NULL or other definitions return 0. This grants no storage permission.
+ * Always route external packs to PREVIEW, even for byte-identical copies. */
+uint32_t pv_pack_is_bundled(const PvPack *pack);
 /* A physical cell is used if any action frame, reduced frame or transition
  * path references it. Only used cells require visible art. NULL/outside => 0. */
 uint32_t pv_pack_uses_tile(const PvPack *pack, uint32_t physical);
@@ -291,14 +297,27 @@ uint32_t pv_pack_text(const PvPack *pack, uint32_t field, uint32_t index,
 
 int32_t pv_pack_capability(const PvPack *pack, uint32_t event, uint32_t *kind);
 
-/* LOCAL accepts only the compiled-in manifest, with a literal database
- * path or :memory:. PREVIEW accepts any valid pack but only :memory:, never
- * sends proactive messages or samples. The session retains a shared pack
- * reference. Retain a live pack handle for future adopt/select calls.
- * On error *out is NULL. Supply life_sync before adoption, a
- * switch or a new adoption. Never use HOST_EXIT to switch instances. */
+/* Read-only probe of a SINGLE file. Never creates a profile. A missing
+ * file or valid empty profile returns OK and all zeroes. On failure the
+ * output is also cleared: check status before offering adoption. Never
+ * probe a local profile from preview. Use a literal path, no URI or :memory:. */
+int32_t pv_local_identity(const char *path, PvIdentity *out);
+
+/* SINGLE is the product mode. It accepts either bundled pack and a file
+ * path. Open only after explicit choice or to restore the probed identity.
+ * Verify the requested PV_TEXT_ID and both PNGs before opening. Check
+ * pv_identity again before life_sync. Reject a changed binding. The first
+ * pv_adopt requires an awake clock. New and select (even current) return
+ * PV_PACK_REJECTED for a valid request at the current epoch.
+ * LOCAL preserves the original multi-instance tests with the original
+ * starmoon manifest, a separate file or :memory:. LOCAL and SINGLE files
+ * have distinct application IDs and cannot be interchanged.
+ * PREVIEW accepts any valid pack but only :memory:, never sends proactive
+ * messages or samples. The session retains a shared pack reference.
+ * On error *out is NULL. Keep a live pack handle for LOCAL adopt/select.
+ * Supply life_sync before adoption or switch. Never send EXIT to switch. */
 int32_t pv_open_pack_ex(const char *path, const PvPack *pack, uint32_t mode, void **out);
-/* Before adoption the instance_id is empty and epoch zero. */
+/* Before adoption pack_id is already set, instance_id empty and epoch zero. */
 int32_t pv_identity(void *ctx, PvIdentity *out);
 /* Read a fresh snapshot ordered by adoption time then ID. NULL,0 queries
  * the count. On BUFFER_TOO_SMALL only *count changes to the needed size. */

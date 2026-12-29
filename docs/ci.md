@@ -4,11 +4,11 @@
 
 分支推送（包括合并到 `master`）在 `macos-15` 和 `windows-2025` 上分别执行 `npm ci`、`npm run build` 和 `npm test`，并检查各自的原生自测报告。Windows 使用 x64 VS 开发者环境。两个平台均使用 Node.js 24 和 Rust 1.86.0。
 
-0.9 的原生报告要通过 [同一份校验器](../tools/check-native-report.mjs)。它会检查本机档案、多伙伴切换、双编号、触摸效果和主动交流，以及两套临时包的动作回放。`native_store` 必须为布尔值 `true`，缺少系统 SQLite 的兼容层只能帮助定位问题。
+0.10 的原生报告要通过[同一份校验器](../tools/check-native-report.mjs)。`adoption` 检查空档、改选、取消、两位伙伴各自领养与重启、偏好、禁止切换、错包拒绝和预览隔离。两端同时提供未选、选星月、选晴芽和紧凑布局的实绘。原有 `companions` 是独立测试库的多实例回归，不代表正式菜单可以换人。双编号、触摸效果、主动交流与两套临时包回放也须通过。`native_store` 必须为布尔值 `true`，缺少系统 SQLite 的兼容层只能帮助定位问题。
 
 公开 PR 的合并预览和标签只做素材检查与离线策略测试，避免同一次提交在 push 和 PR 两边重复编译。删除引用及内部预留分支 `petverse-release-reservation` 不运行原生检查。PR 或标签检查不能替代 `master` 最新提交的双端验收。
 
-素材检查的入口 `atlas.test.mjs` 一并加载图格、制包工具、框架语料和晴芽的离线重建测试。两端原生检查在星月扩展回放后用同一可执行文件[加载晴芽](../tools/test-qingya.mjs)，另运行一组需要本机动态库、Python 3 和 C 编译器的制包实测。要在本地复验，构建核心后运行 `node --test assets/tests/author-core.test.mjs`。
+素材检查的入口 `atlas.test.mjs` 一并加载图格、制包工具、框架语料和晴芽的离线重建测试。两端原生检查在星月扩展回放后用同一可执行文件按外部预览方式[加载晴芽](../tools/test-qingya.mjs)，另运行一组需要本机动态库、Python 3 和 C 编译器的制包实测。要在本地复验，构建核心后运行 `node --test assets/tests/author-core.test.mjs`。
 
 ## 唯一分发入口
 
@@ -30,7 +30,7 @@ python3 tools/milestone.py start "$VERSION" "$SHA"
 
 工具在派发前核对在途任务、历史记录和现有产物，然后首次原子创建固定预留分支，后续只允许以旧记录为父提交[快进更新](https://docs.github.com/en/rest/git/refs#update-a-reference)。并发请求只有一个能取得预留。取得后再次检查，再将 GitHub [派发回执](https://docs.github.com/en/rest/actions/workflows?apiVersion=2026-03-10#create-a-workflow-dispatch-event)中的运行 ID 绑定到预留。回执缺失时不会猜测运行 ID 或自动重试。
 
-里程碑流程只响应 `workflow_dispatch`。准入、每个平台构建前和打包前都核验当前授权、首轮运行 ID 与主线 SHA。固定并发组禁止取消进行中的批次，平台矩阵每次只运行一个任务。两个候选 ZIP 均包含版本、平台、完整提交 SHA、项目许可和第三方声明。macOS 应用在写入许可后临时重签。两端都要通过解压自测和上传摘要比对。候选件在 Actions 中保留 14 天，公开仓库的产物不要放入私人资料。
+里程碑流程只响应 `workflow_dispatch`。准入、每个平台构建前和打包前都核验当前授权、首轮运行 ID 与主线 SHA。固定并发组禁止取消进行中的批次，平台矩阵每次只运行一个任务。两个候选 ZIP 均包含版本、平台、完整提交 SHA、项目许可、第三方声明和两个内置包各自的清单、图集与肖像。macOS 应用在写入许可后临时重签。两端都要通过解压自测和上传摘要比对。候选件在 Actions 中保留 14 天，公开仓库的产物不要放入私人资料。
 
 ## 验包与关闭预留
 

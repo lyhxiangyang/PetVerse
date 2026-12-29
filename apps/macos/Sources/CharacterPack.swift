@@ -47,7 +47,7 @@ final class CharacterPack {
     let handle: OpaquePointer
     let info: PvPackInfo
 
-    init(_ directory: PackDirectory) throws {
+    static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, pv_pack_api_version() == PV_PACK_API_VERSION,
               pv_proactive_api_version() == PV_PROACTIVE_API_VERSION,
               MemoryLayout<PvProactiveInput>.size == 32, MemoryLayout<PvProactiveState>.size == 56,
@@ -67,6 +67,10 @@ final class CharacterPack {
               MemoryLayout<PvInstanceRow>.offset(of: \.nickname) == 86 else {
             throw PetError.incompatibleCore
         }
+    }
+
+    init(_ directory: PackDirectory, requiring role: Builtin? = nil) throws {
+        try Self.checkABI()
         let json = try directory.read("manifest.json", limit: PV_PACK_MAX_JSON)
         var message = [CChar](repeating: 0, count: Int(PV_PACK_ERROR_CAPACITY))
         var compiled: OpaquePointer?
@@ -84,6 +88,11 @@ final class CharacterPack {
         }
         handle = compiled
         info = layout
+        if let role {
+            guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue else {
+                throw PetError.pack("内置角色与版本不符，请检查应用资源。")
+            }
+        }
     }
 
     deinit { pv_pack_close(handle) }

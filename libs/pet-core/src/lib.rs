@@ -61,7 +61,6 @@ struct PvFrameEx {
 
 struct Session {
     epoch: u64,
-    preview: bool,
     pack: Arc<Pack>,
     tickets: [Option<Ticket>; 2],
     store: Store,

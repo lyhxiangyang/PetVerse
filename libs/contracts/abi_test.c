@@ -1476,14 +1476,17 @@ static void test_instances(const char *path) {
     pv_pack_close(foreign);
 }
 
+#include "single_test.h"
+
 int main(int argc, char **argv) {
-    assert(argc == 2 && argv[1] && argv[1][0]);
+    assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
     PvPackInfo info;
     bundle = load_manifest("assets/starmoon/manifest.json", &info);
     assert(info.clip_count == 32 && info.menu_count == 6);
     assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
     assert(PV_PACK_API_VERSION == 2 && PV_PACK_SCHEMA == 4);
     test_instances(argv[1]);
+    test_single_profiles(argv[1], argv[2], argv[3]);
     char buf[512];
     char tiny[7] = "xxxxxx";
     void *s;

@@ -14,14 +14,15 @@ function run(cmd, args, env = process.env) {
   execFileSync(cmd, args, { env, stdio: 'inherit' });
 }
 
-// Allocate a fresh synthetic profile per language. A failed assertion must
-// never leave a test database for the next executable to pick up.
+// Each language gets an independent LOCAL regression and two SINGLE files.
+// A failed assertion must never leave state for the next executable.
 function exercise(env) {
   // Keep argv ASCII even under a non-ASCII Windows user or checkout path.
   mkdirSync('target', { recursive: true });
   const scratch = mkdtempSync(join('target', 'abi-profiles-'));
   try {
-    run(exe, [join(scratch, 'synthetic.sqlite3')], env);
+    const profiles = ['local', 'starmoon', 'qingya'].map(name => join(scratch, name + '.sqlite3'));
+    run(exe, profiles, env);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -22,14 +22,14 @@ fn simultaneous_initializers_observe_the_same_complete_database() {
     let ready = std::sync::Barrier::new(2);
     let open = || {
         ready.wait();
-        schema::open(file.path()).unwrap()
+        schema::open(file.path(), Mode::Fixture).unwrap()
     };
     let (left, right) = std::thread::scope(|scope| {
         let other = scope.spawn(open);
         (open(), other.join().unwrap())
     });
     for db in [&left, &right] {
-        assert!(schema::inspect(db).unwrap());
+        assert!(schema::inspect(db, Mode::Fixture).unwrap());
         assert_eq!(Active::read(db).unwrap(), Active { id: None, epoch: 0 });
     }
     let mut s = file.open().unwrap();
@@ -536,7 +536,7 @@ fn pack_registration_detects_same_version_conflicts_and_only_promotes_trusted_up
         assert!(std::fs::read(&file.0).unwrap() == bytes);
     }
     let next = PackStamp::new(ID, "1.10.0", [8; 32]).unwrap();
-    assert!(Store::open(file.path(), &next, false).is_err());
+    assert!(Store::open(file.path(), &next, Mode::Local).is_err());
     let before = std::fs::read(&file.0).unwrap();
     let reader = file.connect();
     reader.execute_batch("BEGIN; SELECT * FROM pack").unwrap();
@@ -575,12 +575,12 @@ fn pack_registration_detects_same_version_conflicts_and_only_promotes_trusted_up
 fn preview_cannot_observe_or_alter_a_local_profile_or_grant_permissions() {
     let file = Fixture::new();
     let pack = *crate::pack::bundled().unwrap().stamp();
-    assert!(Store::open(file.path(), &pack, true).is_err());
-    assert!(Store::open("file::memory:?cache=shared", &pack, true).is_err());
-    assert!(Store::open("file::memory:?cache=shared", &pack, false).is_err());
-    assert!(Store::open(file.path(), &other(), false).is_err());
+    assert!(Store::open(file.path(), &pack, Mode::Preview).is_err());
+    assert!(Store::open("file::memory:?cache=shared", &pack, Mode::Preview).is_err());
+    assert!(Store::open("file::memory:?cache=shared", &pack, Mode::Local).is_err());
+    assert!(Store::open(file.path(), &other(), Mode::Local).is_err());
     assert!(!file.0.exists());
-    let (mut local, _) = Store::open(file.path(), &pack, false).unwrap();
+    let (mut local, _) = Store::open(file.path(), &pack, Mode::Local).unwrap();
     first(&mut local, Some((START, 480)));
     local
         .save_proactive(&ProactiveRecord {
@@ -592,9 +592,9 @@ fn preview_cannot_observe_or_alter_a_local_profile_or_grant_permissions() {
     let mut forged = pack;
     forged.version = [999999, 0, 0];
     forged.manifest_sha256 = [9; 32];
-    assert!(Store::open(file.path(), &forged, false).is_err());
-    let (mut one, _) = Store::open(":memory:", &pack, true).unwrap();
-    let (mut two, _) = Store::open(":memory:", &pack, true).unwrap();
+    assert!(Store::open(file.path(), &forged, Mode::Local).is_err());
+    let (mut one, _) = Store::open(":memory:", &pack, Mode::Preview).unwrap();
+    let (mut two, _) = Store::open(":memory:", &pack, Mode::Preview).unwrap();
     first(&mut one, None);
     first(&mut two, None);
     assert_ne!(one.identity(), two.identity());

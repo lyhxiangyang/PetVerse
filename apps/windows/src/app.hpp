@@ -18,10 +18,12 @@ constexpr UINT_PTR tickTimer = 1;
 constexpr UINT_PTR clickTimer = 2;
 constexpr UINT_PTR effectTimer = 3;
 constexpr UINT_PTR displayTimer = 4;
+constexpr UINT_PTR startupTimer = 0x10000;
 constexpr Time effectDuration = 490;
 
 class App {
     friend struct SelfTest;
+    friend struct AdoptionTest;
     friend struct PackReplay;
     friend struct PromptTest;
     friend class Prompt;
@@ -55,6 +57,7 @@ class App {
     Surface sparkle_;
     Monitor screen_{};
     Visibility visibility_{};
+    bool awaitingDesktop_ = false;
     HPOWERNOTIFY displayNotification_ = nullptr;
     bool sessionNotification_ = false;
     bool shellNotification_ = false;

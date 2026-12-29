@@ -1,6 +1,7 @@
 mod companions;
 mod layout;
 mod proactive;
+mod single;
 
 use super::*;
 use std::path::PathBuf;

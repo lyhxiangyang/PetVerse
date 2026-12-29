@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.9.0' -or $version.ProductVersion -ne '0.9.0' -or
-    $version.FilePrivatePart -ne 11 -or $version.ProductPrivatePart -ne 11) {
+if ($version.FileVersion -ne '0.10.0' -or $version.ProductVersion -ne '0.10.0' -or
+    $version.FilePrivatePart -ne 12 -or $version.ProductPrivatePart -ne 12) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -74,6 +74,21 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.panels -ne 5 -or $report.autonomousShows -lt 15 -or $report.autonomy_replay_samples -ne 9600 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
+$adoption = $report.adoption
+$checks = 'initial_empty', 'cancel_clean', 'can_repick', 'keyboard', 'default_names', 'custom_names',
+          'reopened', 'preferences', 'single_only', 'wrong_pack_rejected', 'preview_isolated', 'silent_start'
+if ($adoption -isnot [pscustomobject] -or $adoption.mode -isnot [long] -or $adoption.mode -ne 3 -or
+    $adoption.packs -isnot [array] -or $adoption.packs.Count -ne 2 -or
+    $adoption.packs[0] -isnot [string] -or $adoption.packs[1] -isnot [string] -or
+    $adoption.packs[0] -cne 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05' -or
+    $adoption.packs[1] -cne '75e07656-3743-44e9-9d76-f0a1153be1d3' -or
+    @($adoption.PSObject.Properties).Count -ne ($checks.Count + 2)) {
+    throw 'Unexpected SINGLE mode, adoption fields or pack order.'
+}
+foreach ($field in $checks) {
+    if ($adoption.$field -isnot [bool] -or -not $adoption.$field) { throw "Missing adoption check $field." }
+}
+# Legacy LOCAL regression only. The product menu is checked above by single_only.
 $partners = $report.companions
 if ($partners.schema -isnot [long] -or $partners.schema -ne 4 -or
     $partners.store_version -isnot [long] -or $partners.store_version -ne 3) {
@@ -147,6 +162,15 @@ foreach ($style in 'cloud', 'ears', 'night', 'note', 'burst', 'mist') {
         Assert-PanelImage "proactive/scales/$style-$dpi" (320 * $dpi / 96) ($height * $dpi / 96)
     }
 }
+if (@(Get-ChildItem -LiteralPath "$output/adoption" -Filter '*.png' -File).Count -ne 4) {
+    throw 'Unexpected adoption preview count.'
+}
+$cards = foreach ($state in 'welcome', 'starmoon', 'qingya') {
+    Assert-PanelImage "adoption/$state" 1000 960
+    (Get-FileHash -LiteralPath "$output/adoption/$state.png" -Algorithm SHA256).Hash
+}
+if (@($cards | Sort-Object -Unique).Count -ne 3) { throw 'Repeated adoption view.' }
+Assert-PanelImage 'adoption/compact' 636 812
 Assert-PanelImage 'proactive/accept' 320 136
 Assert-PanelImage 'proactive/preview' 320 206
 Assert-PanelImage 'companions/identity' 860 920

@@ -1,11 +1,11 @@
-# PetVerse 0.9 宿主输入、帧调度与物理契约
+# PetVerse 0.10 宿主输入、帧调度与物理契约
 
-本契约适用 0.9.0 构建 11。以 [pet_core.h](pet_core.h) 为跨语言入口，开库前核对 `pv_version() == 2`、`pv_pack_api_version() == 2`、`pv_life_api_version() == 1`、`pv_proactive_api_version() == 2` 和完整符号表。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 88 字节，`PvLifeSnapshot` 为 48 字节。字符串用带尾零的 UTF-8。调用方拥有参数缓冲。逐会话串行调用，句柄各关闭一次。
+本契约适用 0.10.0 构建 12。以 [pet_core.h](pet_core.h) 为跨语言入口，探查前核对 `pv_version() == 2`、`pv_pack_api_version() == 2`、`pv_life_api_version() == 1`、`pv_proactive_api_version() == 2` 和全部 42 个符号。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 88 字节，`PvLifeSnapshot` 为 48 字节。字符串用带尾零的 UTF-8。调用方拥有参数缓冲。逐会话串行调用，句柄各关闭一次。
 
 ## 从包到帧
 
-1. 按[角色包](PACK.md)把原始清单字节及长度交给 `pv_pack_create`。用返回的几何信息、摘要和 `pv_pack_uses_tile` 核验同一批图像字节与所有引用的物理格。正式档使用随附包与 `PV_OPEN_LOCAL`。外包只能以 `PV_OPEN_PREVIEW`、`:memory:` 调用 `pv_open_pack_ex`。预览允许手动示例，禁用授权、系统采样与主动投递。
-2. 首次领养前用 `pv_life_sync` 注入时钟，之后通过 `pv_identity` 获取当前 `epoch`。未领养时为 0。每次领养生成独立稳定的实例 ID，同包和同名不合并。菜单、手势、定时器和异步回调捕获发起时的会话与代次。更名、切换、命令、点播、设置主动权限和回复都要传入相应代次。成功切换后撤销旧 UI、凭据、双击、计时、主动轮次与支撑，刷新身份、偏好和几何。切回只按[生命时钟](LIFE.md)结算一次离开期，不触发重逢。
+1. 正式档先用 `pv_local_identity` 探查，再按[角色包](PACK.md)检查选定包的内置定义、ID、几何、图片摘要和所有引用物理格，以 `PV_OPEN_SINGLE` 调用 `pv_open_pack_ex`。外包跳过探查，只用 `PV_OPEN_PREVIEW`、`:memory:`。预览允许手动示例，禁用授权、系统采样与主动投递。
+2. 开库后先用 `pv_identity` 核对双 ID 与 `epoch`，首次领养前用 `pv_life_sync` 注入清醒时钟，成功后重新获取身份。菜单、手势、定时器和异步回调捕获发起时的会话与代次。更名、命令、点播、设置主动权限和回复都要传入相应代次。切换只在 [LOCAL 隔离回归](LIFE.md#local-隔离回归)中可用。
 3. 通过 `pv_step_v2(ctx, ms, &frame)` 获取完整帧，保留原帧供按下时复核。未领养时 `base.adopted=0`，`physical` 与 `clip` 为 `PV_PACK_NONE`，`event`、`base.action`、`flags`、`zone_set` 和 `input_stamp` 均为 0。命令执行后取零步获取首拍。即使物理格没变，也要更新语义、方向、点击区、菜单与下一截止。
 
 | 字段或入口 | 约定 |
@@ -120,12 +120,12 @@
 
 新事件覆盖见 [pet/events.rs](../pet-core/src/pet/events.rs) 及[中断与同刻交点](../pet-core/src/pet/events/boundaries.rs)。合成包为 28 项分别分配双帧与倒序物理映射，比较直绑、显式替代、缺项和三种步长。两档尺寸、两个方向均覆盖滑翔、抓墙、探头、挂顶的 16 种组合。
 
-在仓库根目录运行。测试使用合成窗口、内存档和独立虚构数据库。C11 和 C++17 均通过正式头文件调用同一库，分别加载默认包和两份几何网格清单。静态和动态库须配套此版本的头文件及素材。
+在仓库根目录运行。测试使用合成窗口、内存档和独立虚构数据库。C11 和 C++17 均通过正式头文件调用同一库，分别加载星月、晴芽和两份几何网格清单。每种语言各用一份 LOCAL 及两份 SINGLE 临时档。静态和动态库须配套此版本的头文件及素材。
 
 ```sh
 cargo fmt --all -- --check
 cargo test --offline --locked -p pet_core
-cargo clippy --locked --all-targets -- -D warnings
-cargo build --release --locked -p pet_core
+cargo clippy --offline --locked --all-targets -- -D warnings
+cargo build --offline --release --locked -p pet_core
 node tools/abi.mjs
 ```

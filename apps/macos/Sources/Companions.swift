@@ -32,7 +32,22 @@ private func string<T>(_ bytes: T) -> String? {
 extension Engine {
     var identity: CompanionIdentity? {
         var raw = PvIdentity()
-        guard pv_identity(handle, &raw) == PV_PACK_OK,
+        guard pv_identity(handle, &raw) == PV_PACK_OK else { return nil }
+        return Self.decodeIdentity(raw)
+    }
+
+    static func localIdentity(_ file: URL) throws -> CompanionIdentity? {
+        try CharacterPack.checkABI()
+        var raw = PvIdentity()
+        let status = file.path.withCString { pv_local_identity($0, &raw) }
+        guard status == PV_PACK_OK else { throw PetError.profile(status) }
+        if withUnsafeBytes(of: raw, { $0.allSatisfy { $0 == 0 } }) { return nil }
+        guard let id = decodeIdentity(raw), id.epoch != 0 else { throw PetError.incompatibleCore }
+        return id
+    }
+
+    private static func decodeIdentity(_ raw: PvIdentity) -> CompanionIdentity? {
+        guard withUnsafeBytes(of: raw.reserved, { $0.allSatisfy { $0 == 0 } }),
               let pack = string(raw.pack_id), CompanionIdentity.validID(pack),
               let instance = string(raw.instance_id), pack != instance,
               raw.epoch == 0 ? instance.isEmpty : CompanionIdentity.validID(instance) else { return nil }
@@ -43,7 +58,7 @@ extension Engine {
     func matches(_ origin: UInt64) -> Bool { epoch == origin }
 
     func companions() -> [CompanionRow]? {
-        guard !preview, let current = identity, matches(current.epoch) else { return nil }
+        guard allowsMultiple, let current = identity, matches(current.epoch) else { return nil }
         var count: UInt32 = 0
         guard pv_list_instances(handle, nil, 0, &count) == PV_PACK_OK else { return nil }
         let capacity = count

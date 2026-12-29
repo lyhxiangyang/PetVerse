@@ -1,5 +1,6 @@
 mod lifecycle;
 mod proactive;
+mod single;
 
 use super::{GRID_A, GRID_B, TestPack, command, epoch, identity, open_local, preview, step, tap};
 use crate::{life::pv_life_sync, store::nickname, *};
