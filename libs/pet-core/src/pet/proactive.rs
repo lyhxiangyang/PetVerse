@@ -11,6 +11,7 @@ impl Pet {
             || self.chat
             || self.echo.is_some()
             || self.hovering
+            || self.roam.surveying()
             || matches!(self.mode, Mode::Held)
     }
 

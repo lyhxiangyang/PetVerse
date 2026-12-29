@@ -40,6 +40,20 @@ void pv_bounds(void *ctx, double left, double top, double right, double bottom);
  * free flight and on the desktop. Refresh ledges before advancing flight.
  * At rest on a window, y + size * baseline / cell is the contact line. */
 void pv_windows(void *ctx, const PvWindow *windows, uint32_t count);
+/* Opt in only on an eligible desktop. PREVIEW must never read real windows.
+ * READY/BUSY set host availability, initially busy. Settle prior time first.
+ * Pass NULL,0 except for FRESH. It carries 0..255 complete, distinct rows.
+ * After a ground step with SCENE_DUE, reply synchronously once (expires at
+ * 150 ms), then step(0). Report FAILED for unreliable or >100 ms captures.
+ * In ROAM_AIR, send instead of pv_windows BEFORE stepping if the end of
+ * this step is >=80 ms from the previous pre-step sample. Send FAILED for
+ * steps >150 ms. Ordinary support uses pv_windows after stepping; skip
+ * unreliable refreshes entirely. An empty reliable sample means no windows. */
+#define PV_ROAM_READY   1u
+#define PV_ROAM_BUSY    2u
+#define PV_ROAM_FRESH   3u
+#define PV_ROAM_FAILED  4u
+int32_t pv_roam_scene(void *ctx, uint64_t epoch, uint32_t op, const PvWindow *windows, uint32_t count);
 uint64_t pv_support(void *ctx);
 /* First real drag establishes the hold. Advance elapsed awake time exactly
  * once BEFORE each further sample (including the final release position),
@@ -78,8 +92,8 @@ void pv_release_2d(void *ctx, double vx, double vy);
 #define PV_CMD_RUN         16u
 int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 
-#define PV_PACK_API_VERSION       3u
-#define PV_PACK_SCHEMA            5u
+#define PV_PACK_API_VERSION       4u
+#define PV_PACK_SCHEMA            6u
 #define PV_PACK_MAX_JSON          1048576u
 #define PV_PACK_MAX_PNG           33554432u  /* each file */
 #define PV_PACK_MAX_DIMENSION     8192u      /* each atlas side */
@@ -211,6 +225,12 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_EVT_ECHO_FIRST                    1511u
 #define PV_EVT_ECHO_SECOND                   1512u
 #define PV_EVT_ECHO_THIRD                    1513u
+#define PV_EVT_ROAM_FLY_READY                1601u
+#define PV_EVT_ROAM_FLY_UP                   1602u
+#define PV_EVT_ROAM_FLY_DOWN                 1603u
+#define PV_EVT_ROAM_HOP_READY                1604u
+#define PV_EVT_ROAM_HOP_UP                   1605u
+#define PV_EVT_ROAM_HOP_DOWN                 1606u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -233,6 +253,8 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_FLAG_CAN_STAND         0x00010000u
 #define PV_FLAG_CAN_SIT           0x00020000u
 #define PV_FLAG_CAN_PAT           0x00040000u
+#define PV_FLAG_SCENE_DUE         0x00080000u  /* schedule only, no change to a press */
+#define PV_FLAG_ROAM_AIR          0x00100000u  /* subset of AIRBORNE */
 
 typedef struct PvPack PvPack;  /* immutable, opaque */
 /* Mutually exclusive modes, never combine as flags. */

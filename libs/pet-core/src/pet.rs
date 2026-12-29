@@ -9,9 +9,11 @@ mod life;
 mod motion;
 mod play;
 mod proactive;
+mod roam;
 
 use crate::action::{Event, Invitation, Join, Key};
 use crate::pack::Pack;
+use crate::physics::roam::{Lift, Route};
 use crate::physics::{Bounds, Climb, Flight, Trip, body};
 use crate::routine::{Decision, Routine};
 use crate::store::{LifeRecord, Preferences, Profile};
@@ -66,6 +68,8 @@ enum Mode {
     PatReturn,
     Held,
     Air(Flight, Option<Contact>, Cause),
+    Prepare(Event),
+    Roam(Route, u64),
     Land(Event),
     Show(Event, Key, Origin),
     Hover {
@@ -97,6 +101,7 @@ pub(crate) struct Pet {
     pub(super) now: u64,
     pub(super) since: u64,
     routine: Routine,
+    roam: roam::Roam,
     last_accrual: u64,
     pub last_decision: u64,
     pub silent: bool,
@@ -136,6 +141,7 @@ impl Pet {
         pack: Arc<Pack>,
     ) -> Self {
         let mut pet = Self {
+            roam: roam::Roam::new(crate::routine::Temperament::from_seed(profile.seed).curiosity),
             routine: Routine::restore(profile.seed, life, pack.clone()),
             profile,
             replies: [0; 3],
@@ -207,11 +213,21 @@ impl Pet {
     }
 
     pub fn windows(&mut self, snapshot: &[PvWindow]) {
+        if self.roaming_air() || self.roam.surveying() {
+            return;
+        }
         // A replan that ends a trip cannot itself count as idle motion.
         let prior = self.support.filter(|_| matches!(self.mode, Mode::Still(_)));
         let x = self.x;
         self.update_windows(snapshot);
         self.sample_ride(prior, x);
+        if prior.is_some()
+            && self.roam.enabled
+            && self.roam.remaining == 0
+            && Windows::reliable(snapshot)
+        {
+            self.depart_if_due();
+        }
     }
 
     // A live ticket still follows or loses support without reacting.
@@ -262,12 +278,19 @@ impl Pet {
             }
         } else if let Mode::Air(flight, _, cause) = self.mode {
             let age = self.now - self.since;
-            let hit = self.windows.catch(flight, age, self.area, self.size());
+            let hit = match cause {
+                Cause::Depart(id) => {
+                    self.windows
+                        .catch_except(flight, age, self.area, self.size(), id)
+                }
+                _ => self.windows.catch(flight, age, self.area, self.size()),
+            };
             self.mode = Mode::Air(flight, hit, cause);
         }
     }
 
     fn lose_support(&mut self, event: Option<Event>) {
+        self.leave_window(self.support());
         self.interrupt();
         self.support = None;
         self.clamp();
@@ -312,7 +335,13 @@ impl Pet {
     fn event(mode: Mode, age: u64) -> Event {
         use Event::*;
         match mode {
-            Mode::Show(event, ..) => event,
+            Mode::Show(event, ..) | Mode::Prepare(event) => event,
+            Mode::Roam(route, _) => match (route.goal.lift, age < route.apex_ms()) {
+                (Lift::Fly, true) => RoamFlyUp,
+                (Lift::Fly, false) => RoamFlyDown,
+                (Lift::Hop, true) => RoamHopUp,
+                (Lift::Hop, false) => RoamHopDown,
+            },
             Mode::Still(event) | Mode::Travel { action: event, .. } => event,
             Mode::Land(event) => event,
             Mode::Held => Hold,
@@ -443,6 +472,7 @@ impl Pet {
         self.clamp();
         match self.mode {
             Mode::Held => (),
+            Mode::Roam(..) => self.stop_lift(true),
             Mode::Air(f, ..) => self.drop(0., f.manual, Cause::Reset),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
             _ => {
@@ -478,6 +508,10 @@ impl Pet {
 
     pub fn recover(&mut self) {
         self.interrupt();
+        if self.roaming_air() {
+            self.windows.update(&[]);
+            self.reset_attempt();
+        }
         self.support = None;
         self.x = self.area.left + (self.end() - self.area.left) * 0.82;
         self.y = self.floor();
@@ -491,6 +525,7 @@ impl Pet {
 
     fn sync_autonomy(&mut self) {
         self.interrupt();
+        self.stop_lift(true);
         if let Mode::Air(mut f, _, cause) = self.mode {
             f.grip(self.now - self.since, self.can_grip(), self.floor());
             self.mode = Mode::Air(f, None, cause);
@@ -693,7 +728,11 @@ impl Pet {
 
     fn deadline(&self) -> u64 {
         match self.mode {
-            Mode::Still(_) if self.speaking || self.echo.is_some() => u64::MAX,
+            Mode::Prepare(_) => u64::MAX,
+            Mode::Roam(route, _) => self.since + route.duration_ms(),
+            Mode::Still(_) if self.speaking || self.echo.is_some() || self.roam.surveying() => {
+                u64::MAX
+            }
             Mode::Still(_) if self.autonomous() => self
                 .reunion_at
                 .filter(|_| self.area.valid())
@@ -729,21 +768,34 @@ impl Pet {
             return;
         }
         let target = self.now + u64::from(elapsed_ms);
+        if elapsed_ms > 150 {
+            self.stop_lift(true);
+        }
         while self.now < target {
+            if matches!(self.mode, Mode::Roam(_, expires) if expires <= self.now) {
+                self.stop_lift(true);
+                continue;
+            }
+            let survey = self.roam_deadline();
             let boundary = self.deadline();
             let reaction = self.reaction_at();
             let next = target
                 .min(boundary)
+                .min(survey)
                 .min(self.hover_deadline())
                 .min(self.play_deadline())
                 .min(reaction);
+            self.charge_roam(next - self.now);
             self.now = next;
             self.advance_play();
             if self.cue.is_some_and(|c| c.end <= next) {
                 self.cue = None;
             }
-            if next == boundary || next == self.hover_deadline() {
+            if next == boundary || next == self.hover_deadline() || next == survey {
                 self.accrue();
+            }
+            if next == survey && !self.roaming_air() {
+                self.advance_survey();
             }
             let age = self.now - self.since;
             let attach = |from: f64, to: f64| {
@@ -751,6 +803,12 @@ impl Pet {
                 to + (from - to) * (1. - u).powi(2)
             };
             match self.mode {
+                Mode::Roam(route, _) => {
+                    (self.x, self.y) = route.position(age);
+                    if next == boundary {
+                        self.arrive(route);
+                    }
+                }
                 Mode::Air(f, hit, cause) => {
                     (self.x, self.y) = f.position(age);
                     self.clamp();
@@ -812,7 +870,11 @@ impl Pet {
                     self.rest()
                 }
                 Mode::Land(_) if next == boundary => self.settle(),
-                Mode::Still(_) if next == boundary && next != self.hover_deadline() => {
+                Mode::Still(_)
+                    if next == boundary
+                        && next != self.hover_deadline()
+                        && !self.roam.surveying() =>
+                {
                     self.decide()
                 }
                 _ => (),

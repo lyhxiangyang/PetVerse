@@ -57,7 +57,7 @@ const SCENES: [(&str, Event, Event); 28] = [
 
 fn minimal() -> Value {
     json!({
-        "schema":5, "packId":"816e7f32-bae4-4841-9941-26e321a2c455",
+        "schema":6, "packId":"816e7f32-bae4-4841-9941-26e321a2c455",
         "version":"1.0.0", "displayName":"方块", "defaultName":"测试",
         "cell":128, "baseline":112, "rows":8, "columns":12,
         "sha256":{"atlas.png":"00".repeat(32),"portrait.png":"11".repeat(32)},
@@ -390,7 +390,7 @@ fn every_new_reaction_has_a_real_source_and_distinct_frame_pair() {
         }
     }
     assert_eq!(seen.len(), 28);
-    assert_eq!(Event::COUNT, 82);
+    assert_eq!(Event::COUNT, 88);
     for e in Event::ALL {
         assert_eq!(Event::from_code(e.code()), Some(e));
     }

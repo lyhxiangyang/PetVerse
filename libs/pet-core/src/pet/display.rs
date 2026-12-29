@@ -40,12 +40,16 @@ impl Pet {
             Mode::Still(_) => IDLE,
             Mode::Held => HELD,
             Mode::Air(..) => AIRBORNE,
+            Mode::Roam(..) => AIRBORNE | ROAM_AIR,
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => EDGE,
             Mode::Pat | Mode::PatReturn => PAT,
             Mode::Hover { .. } => HOVER_GREETING,
             Mode::HighFive(Invitation::Offer) => INVITING,
             _ => 0,
         };
+        if self.roam.requested() {
+            flags |= SCENE_DUE;
+        }
         if self.hover_eligible() {
             flags |= HOVER_ELIGIBLE;
         }
@@ -98,6 +102,7 @@ impl Pet {
             && !self.has_motion(event);
         let mut next = self
             .deadline()
+            .min(self.roam_deadline())
             .min(self.hover_deadline())
             .min(self.reaction_at())
             .min(self.play_deadline())
@@ -109,6 +114,15 @@ impl Pet {
             Mode::PatReturn => {
                 still = true;
                 next = next.min(42);
+            }
+            Mode::Roam(route, _) => {
+                next = next.min(16);
+                let apex = route.apex_ms();
+                if age < apex {
+                    next = next.min(apex - age);
+                } else {
+                    clock -= apex;
+                }
             }
             Mode::Air(f, ..) => {
                 next = next.min(16);

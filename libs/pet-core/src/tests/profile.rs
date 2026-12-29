@@ -187,7 +187,7 @@ fn old_foreign_and_malformed_databases_are_untouched() {
                       INSERT INTO pet VALUES(1,'inert');",
     )
     .unwrap();
-    for version in [0, 1, 2, 3, 99] {
+    for version in [0, 1, 2, 3, 4, 5, 99] {
         db.pragma_update(None, "user_version", version).unwrap();
         assert!(file.open().is_null());
         assert_eq!(
@@ -219,7 +219,7 @@ fn out_of_range_values_do_not_cross_the_abi() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        3
+        4
     );
     db.execute("UPDATE pet SET mood=0", []).unwrap();
     let ctx = file.open();

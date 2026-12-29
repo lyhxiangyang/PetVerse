@@ -1,6 +1,8 @@
 //! Geometry in logical points. Window order is z order, independent of the
 //! order in which the feet cross their top edges.
+mod roam;
 use crate::physics::{Bounds, Flight, body, crossing_ms};
+pub(crate) use roam::Survey;
 
 pub(crate) const MAX_WINDOWS: usize = 256;
 // 104 点的半个身位是循环小数。同一实际边界经中心、宽度或边距换算
@@ -68,6 +70,14 @@ impl Windows {
         self.1 * size
     }
 
+    pub fn reliable(rows: &[PvWindow]) -> bool {
+        rows.len() < MAX_WINDOWS
+            && rows
+                .iter()
+                .enumerate()
+                .all(|(i, row)| row.valid() && !rows[..i].iter().any(|prior| prior.id == row.id))
+    }
+
     pub fn update(&mut self, snapshot: &[PvWindow]) -> bool {
         let snapshot = &snapshot[..snapshot.len().min(MAX_WINDOWS)];
         if self.0 == snapshot {
@@ -90,10 +100,33 @@ impl Windows {
         target: f64,
         reach: f64,
     ) -> Option<Support> {
+        let mut best = None;
+        let mut distance = reach;
+        self.spans(index, area, size, (target, reach), 0., |lane| {
+            let delta = (lane.nearest(target) - target).abs();
+            if delta <= distance {
+                distance = delta;
+                best = Some(lane);
+            }
+        });
+        best
+    }
+
+    // The ordinary catch has no extra headroom requirement. A survey
+    // projects foreground blockers to the peak of its intended trajectory.
+    fn spans(
+        &self,
+        index: usize,
+        area: Bounds,
+        size: f64,
+        (target, reach): (f64, f64),
+        above: f64,
+        mut visit: impl FnMut(Support),
+    ) {
         let window = self.0[index];
         let y = window.top - self.foot(size);
         if area.right - area.left < size || y < area.top || y + size > area.bottom {
-            return None;
+            return;
         }
         // The entire body must fit on one exposed segment. The transparent
         // margins can overhang a window, but the frame stays on screen.
@@ -108,7 +141,7 @@ impl Windows {
         let mut left = area.left.max(snap(window.left - inset));
         let right = area.end(size).min(snap(window.right - (size - inset)));
         if left > right + EDGE_EPS || left > target + reach || right < target - reach {
-            return None;
+            return;
         }
 
         // Project nearer windows across the whole band from head to feet,
@@ -116,20 +149,18 @@ impl Windows {
         // from left to right, retaining the closest gap on either side.
         let mut blocked = Vec::new();
         for w in &self.0[..index] {
-            if w.top <= window.top && w.bottom > y {
+            if w.top <= window.top && w.bottom > y - above {
                 let start = snap(w.left - (size - inset));
                 let end = snap(w.right - inset);
                 if end > left && start < right {
                     if start < target - reach && end > target + reach {
-                        return None;
+                        return;
                     }
                     blocked.push((start, end));
                 }
             }
         }
         blocked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let mut best = None;
-        let mut distance = reach;
         for (start, end) in blocked.into_iter().chain([(right, right)]) {
             if left <= start + EDGE_EPS {
                 let (min, max) = if left > start {
@@ -144,15 +175,10 @@ impl Windows {
                     right: max,
                     y,
                 };
-                let delta = (lane.nearest(target) - target).abs();
-                if delta <= distance {
-                    distance = delta;
-                    best = Some(lane);
-                }
+                visit(lane);
             }
             left = left.max(end);
         }
-        best
     }
 
     pub fn contains(&self, id: u64) -> bool {
@@ -189,13 +215,38 @@ impl Windows {
     }
 
     pub fn catch(&self, flight: Flight, age: u64, area: Bounds, size: f64) -> Option<Contact> {
+        self.catch_except(flight, age, area, size, 0)
+    }
+
+    pub fn catch_except(
+        &self,
+        flight: Flight,
+        age: u64,
+        area: Bounds,
+        size: f64,
+        skip: u64,
+    ) -> Option<Contact> {
+        self.first_contact(age, area, size, skip, |y| {
+            let t = flight.descent(y)?;
+            Some((t, flight.at(t).0))
+        })
+    }
+
+    fn first_contact(
+        &self,
+        age: u64,
+        area: Bounds,
+        size: f64,
+        skip: u64,
+        crossing: impl Fn(f64) -> Option<(f64, f64)>,
+    ) -> Option<Contact> {
         let mut first = None;
         let mut top = f64::INFINITY;
         for (i, window) in self.0.iter().enumerate() {
-            if window.top >= top {
+            if window.id == skip || window.top >= top {
                 continue;
             }
-            let Some(t) = flight.descent(window.top - self.foot(size)) else {
+            let Some((t, x)) = crossing(window.top - self.foot(size)) else {
                 continue;
             };
             // Only a future crossing counts. A surface moved out from under
@@ -204,7 +255,7 @@ impl Windows {
             if ms <= age {
                 continue;
             }
-            let x = flight.at(t).0.clamp(area.left, area.end(size));
+            let x = x.clamp(area.left, area.end(size));
             if let Some(support) = self.open_span(i, area, size, x, 0.) {
                 top = window.top;
                 first = Some(Contact { support, x, ms });

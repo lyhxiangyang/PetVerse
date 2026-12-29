@@ -118,6 +118,12 @@ events! {
     EchoFirst = 1511 => "echo.first",
     EchoSecond = 1512 => "echo.second",
     EchoThird = 1513 => "echo.third",
+    RoamFlyReady = 1601 => "roam.fly.ready",
+    RoamFlyUp = 1602 => "roam.fly.up",
+    RoamFlyDown = 1603 => "roam.fly.down",
+    RoamHopReady = 1604 => "roam.hop.ready",
+    RoamHopUp = 1605 => "roam.hop.up",
+    RoamHopDown = 1606 => "roam.hop.down",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

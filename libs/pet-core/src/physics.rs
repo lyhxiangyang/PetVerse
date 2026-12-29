@@ -1,3 +1,5 @@
+pub(crate) mod roam;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Bounds {
     pub left: f64,
@@ -268,6 +270,17 @@ impl Flight {
             duration_ms: crossing_ms(end),
             path: Path::Drop { body, vx, glide },
         }
+    }
+
+    // Ease outwards by at most a quarter body. Unlike a release, this is
+    // not subject to the user's minimum throw speed or a wall grip.
+    pub fn depart(start: (f64, f64), body: f64, height: f64, room: f64, glide: bool) -> Self {
+        let mut flight = Self::drop(start, body, height, 0., false, glide);
+        if let Path::Drop { vx, .. } = &mut flight.path {
+            // The integral of the 250 ms linear slowdown is 1/8 second.
+            *vx = (8. * room).clamp(-2. * body, 2. * body);
+        }
+        flight
     }
 
     #[cfg(test)]

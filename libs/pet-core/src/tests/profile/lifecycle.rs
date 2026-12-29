@@ -347,12 +347,14 @@ fn first_play_count(ctx: Handle) -> usize {
             );
             p.advance(3000);
             let key = p.display().clip as usize;
-            pack.activities
-                .iter()
-                .find(|it| it.clip == key)
-                .unwrap()
-                .category
-                == crate::pack::Category::Play
+            matches!(
+                pack.activities
+                    .iter()
+                    .find(|it| it.clip == key)
+                    .unwrap()
+                    .event,
+                Event::IdlePlay | Event::IdleHop | Event::IdleRoll | Event::IdleWave
+            )
         })
         .count()
 }

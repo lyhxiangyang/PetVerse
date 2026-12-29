@@ -91,6 +91,7 @@ impl Pet {
         self.hovering = false;
         self.silent = silent;
         if silent {
+            self.stop_lift(true);
             match self.mode {
                 Mode::Held | Mode::Hang(_) | Mode::Peek(_) | Mode::Climb(_) => {
                     self.drop(0., true, Cause::Reset)
@@ -109,6 +110,7 @@ impl Pet {
     pub fn can_reunite(&self) -> bool {
         self.autonomous()
             && self.echo.is_none()
+            && !self.roam.surveying()
             && (self.has_motion(Event::ReunionCalm) || self.has_motion(Event::ReunionPlay))
             && self.now >= self.routine.quiet_until
             && (!self.hovering || (self.pending.is_some() && self.hover_deadline() > self.now))

@@ -42,7 +42,7 @@ fn layout(m: &Object) -> Result<(PvPackInfo, Vec<u32>)> {
     };
     let sha = obj(required(m, "sha256")?, &["atlas.png", "portrait.png"])?;
     let info = PvPackInfo {
-        schema: 5,
+        schema: 6,
         cell,
         columns,
         rows,
@@ -124,7 +124,8 @@ fn geometry<'a>(groups: &'a Object, parts: &mut motion::Names<'a>) -> Result<Vec
 fn part_entry(event: Event) -> bool {
     use Event::*;
     match event {
-        Hold | Fall | Rise | Glide | Peek | Climb | Hang => false,
+        Hold | Fall | Rise | Glide | Peek | Climb | Hang | RoamFlyUp | RoamFlyDown | RoamHopUp
+        | RoamHopDown => false,
         // High fives and motion cues clear the displayed zone set.
         Offer | Hit | DragCatch | DragUnhook | DragLift | DragWait | PlaceSide | PlaceTop
         | ThrowUp | ThrowLevel | ThrowDown | AirApex | AirCeiling | AirWallUp | AirWallDown
@@ -133,13 +134,13 @@ fn part_entry(event: Event) -> bool {
         // ChatOpen only runs during chat. Parts and menu items need their
         // own parameters and are traversed separately below.
         ChatOpen | Part | Manual => false,
-        Front | Rest | Stand | Walk | Run | Land | LandEntry | LandPlaceLedge | LandCatchLedge
-        | LandClimb | LandHard | LandGlide | LandSoft | LandThrow | Pat | Hover | InviteTimeout
-        | ReunionCalm | ReunionPlay | IdleLook | IdlePlay | IdleRest | IdleHop | IdleTidy
-        | IdleStretch | IdleRoll | IdleWave | IdleSurprise | ChatGreet | ChatAffection
-        | ChatJoke | AnswerCozy | AnswerTidy | AnswerBreeze | AnswerSpark | AnswerLook
-        | AnswerTap | AnswerGaze | AnswerRest | AnswerSurprise | AnswerHop | AnswerRoll
-        | AnswerStretch => true,
+        RoamFlyReady | RoamHopReady | Front | Rest | Stand | Walk | Run | Land | LandEntry
+        | LandPlaceLedge | LandCatchLedge | LandClimb | LandHard | LandGlide | LandSoft
+        | LandThrow | Pat | Hover | InviteTimeout | ReunionCalm | ReunionPlay | IdleLook
+        | IdlePlay | IdleRest | IdleHop | IdleTidy | IdleStretch | IdleRoll | IdleWave
+        | IdleSurprise | ChatGreet | ChatAffection | ChatJoke | AnswerCozy | AnswerTidy
+        | AnswerBreeze | AnswerSpark | AnswerLook | AnswerTap | AnswerGaze | AnswerRest
+        | AnswerSurprise | AnswerHop | AnswerRoll | AnswerStretch => true,
     }
 }
 
@@ -157,6 +158,8 @@ fn part_capability(
         .filter(|&event| part_entry(event))
         .filter_map(|event| compiled.events[event as usize].map(|b| b.clip))
         .collect();
+    // An array's non-primary variants can expose their own part zones.
+    pending.extend(compiled.activities.iter().map(|item| item.clip));
     for item in &compiled.menu {
         if let MenuTarget::Clip(key) = item.target {
             pending.push(key);
@@ -194,7 +197,7 @@ impl Pack {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let v = json::parse(bytes)?;
         check(
-            v.get("schema").and_then(Value::as_u64) == Some(5),
+            v.get("schema").and_then(Value::as_u64) == Some(6),
             Error(-3, "unsupported schema"),
         )?;
         let m = obj(

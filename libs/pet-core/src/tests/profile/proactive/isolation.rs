@@ -62,7 +62,7 @@ fn six_unconditional_previews_and_actual_representative_ids_are_independent() {
     renamed["actions"].as_array_mut().unwrap().reverse();
     for (bytes, expected) in [
         (pack::BUNDLED, 36),
-        (pack::QINGYA, 20),
+        (pack::QINGYA, 36),
         (GRID_A, 20),
         (GRID_B, 20),
         (&serde_json::to_vec(&minimal()).unwrap(), 20),

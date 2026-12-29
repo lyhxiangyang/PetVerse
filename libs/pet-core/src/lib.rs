@@ -74,7 +74,9 @@ struct Session {
 impl Session {
     fn step(&mut self, ms: u32) -> PvFrameEx {
         if ms != 0 {
+            let pressed = self.pending_touch();
             if let Some(pet) = &mut self.pet {
+                pet.roam_press(pressed);
                 pet.advance(ms);
                 if !pet.silent {
                     self.host.checkpoint(pet, &mut self.store);
@@ -318,6 +320,54 @@ unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u3
         } else {
             s.pending_windows.update(snapshot);
         }
+    })
+}
+
+// A ground request has exactly one synchronous answer. In autonomous flight
+// the host sends current geometry before advancing the simulation instead.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn pv_roam_scene(
+    ctx: Handle,
+    epoch: u64,
+    op: u32,
+    windows: *const PvWindow,
+    count: u32,
+) -> i32 {
+    const READY: u32 = 1;
+    const BUSY: u32 = 2;
+    const FRESH: u32 = 3;
+    const FAILED: u32 = 4;
+    with_epoch(ctx, epoch, |s| {
+        if !(READY..=FAILED).contains(&op) || (op != FRESH && (!windows.is_null() || count != 0)) {
+            return INVALID;
+        }
+        let Some(pet) = s.pet.as_mut() else {
+            return REJECTED;
+        };
+        if s.host.exited() {
+            return REJECTED;
+        }
+        if matches!(op, READY | BUSY) {
+            pet.roam_enabled(op == READY);
+            return 0;
+        }
+        if !pet.expects_scene() {
+            return REJECTED;
+        }
+        // Reject malformed buffers before forming a slice. An incomplete
+        // observation must also invalidate the previous predicted contact.
+        let rows = if count == 0 {
+            Some(&[][..])
+        } else if count as usize >= MAX_WINDOWS || windows.is_null() {
+            None
+        } else {
+            // SAFETY: The host supplies count initialized rows for this call.
+            Some(unsafe { std::slice::from_raw_parts(windows, count as usize) })
+                .filter(|rows| Windows::reliable(rows))
+        };
+        pet.scene(if op == FRESH { rows } else { None });
+        s.check_speech();
+        if rows.is_none() { INVALID } else { 0 }
     })
 }
 

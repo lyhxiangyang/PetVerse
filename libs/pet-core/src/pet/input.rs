@@ -10,6 +10,7 @@ impl Pet {
     /// Explicit interruptions invalidate pending input. Normal animation
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
+        self.cancel_survey();
         self.cancel_play();
         self.input_stamp = crate::api::next_token().unwrap_or(0);
         self.cue = None;
@@ -20,10 +21,13 @@ impl Pet {
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
             && self.echo.is_none()
-            && (self.has_motion(Event::Hover) || self.pack.offer.is_some())
+            && (self.has_motion(Event::Hover)
+                || self.pack.offer.is_some()
+                || (self.roam.enabled && self.can_roam()))
             && matches!(
                 self.mode,
                 Mode::Still(_)
+                    | Mode::Prepare(_)
                     | Mode::Show(_, _, Origin::Auto { .. } | Origin::Reunion)
                     | Mode::Travel { manual: false, .. }
             )
@@ -36,6 +40,7 @@ impl Pet {
         // Crossing a visible body is only a candidate. A confirmed
         // dwell in greet(), or an actual press, can interrupt a reunion.
         if inside {
+            self.cancel_survey();
             self.cancel_ride();
         }
         self.hovering = inside;
@@ -105,7 +110,12 @@ impl Pet {
         !self.silent
             && !matches!(
                 self.mode,
-                Mode::Held | Mode::Air(..) | Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_)
+                Mode::Held
+                    | Mode::Air(..)
+                    | Mode::Roam(..)
+                    | Mode::Peek(_)
+                    | Mode::Climb(_)
+                    | Mode::Hang(_)
             )
     }
 
@@ -179,6 +189,7 @@ impl Pet {
             }
             _ => return None,
         };
+        self.cancel_survey();
         self.reunion_at = None;
         self.pending = None;
         self.set_mode(mode);
