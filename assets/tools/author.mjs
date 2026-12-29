@@ -14,8 +14,9 @@ const usage = [
   'node assets/tools/author.mjs clone <源目录> <新目录>  校验后换一个 packId',
   'node assets/tools/author.mjs check <目录> [目录...]   核对清单、图格与重复身份',
   'node assets/tools/author.mjs action <目录> <动作ID>   列出每拍的时刻和裁片位置',
-  '仅支持 schema 6。new 仅需 Node。其余命令需要 Python 3 和本项目的 release 核心库（Pack API 4）。',
+  '仅支持 schema 6。new 仅需 Node。其余命令需要 Python 3 和本项目的 release 核心库（Pack API 4、Ledge API 1）。',
   'roam.fly 和 roam.hop 各自成组直绑。ready 非循环恰好 620 ms，up 循环，down 非循环且不超过 2000 ms。',
+  '窗沿、桌角与跨窗动作需独立直绑，首两拍在 96、104 点下均须可见且有别，不能只做镜像。',
   '首次准备核心库请在项目根目录运行 cargo build --offline --locked --release -p pet_core'
 ].join('\n')
 
@@ -55,9 +56,9 @@ function compile(raw) {
   })
   if (result.error) throw new Error('Python 3 — ' + result.error.code)
   if (result.status !== 0) throw new Error(result.stderr.trim() || 'pet_core 校验失败')
-  const used = JSON.parse(result.stdout)
-  assert(used.length > 0, '没有使用任何图格')
-  return used
+  const refs = JSON.parse(result.stdout)
+  assert(refs.used.length > 0, '没有使用任何图格')
+  return refs
 }
 
 function visible(atlas, cell, columns, index) {
@@ -70,11 +71,59 @@ function visible(atlas, cell, columns, index) {
   return false
 }
 
+// Filter a single tile in premultiplied space, using integer overlap areas
+// so horizontal reversal commutes with downsampling, even for odd cell sizes.
+function raster({ data, width }, cell, index, size) {
+  const columns = width / cell
+  const left = index % columns * cell, top = Math.floor(index / columns) * cell
+  const pixels = new Uint8Array(size * size * 4)
+  const avg = sum => Math.round(sum / (cell * cell))
+  for (let y = 0; y < size; ++y) for (let x = 0; x < size; ++x) {
+    const x0 = x * cell, y0 = y * cell, x1 = x0 + cell, y1 = y0 + cell
+    let r = 0, g = 0, b = 0, a = 0
+    for (let j = Math.floor(y0 / size); j * size < y1; ++j) {
+      const h = Math.min(y1, (j + 1) * size) - Math.max(y0, j * size)
+      for (let i = Math.floor(x0 / size); i * size < x1; ++i) {
+        const p = ((top + j) * width + left + i) * 4
+        const weight = h * (Math.min(x1, (i + 1) * size) - Math.max(x0, i * size))
+        const alpha = data[p + 3]
+        a += weight * alpha
+        r += weight * Math.round(data[p] * alpha / 255)
+        g += weight * Math.round(data[p + 1] * alpha / 255)
+        b += weight * Math.round(data[p + 2] * alpha / 255)
+      }
+    }
+    const p = (y * size + x) * 4
+    if (avg(a) < 8) continue
+    pixels[p] = avg(r)
+    pixels[p + 1] = avg(g)
+    pixels[p + 2] = avg(b)
+    pixels[p + 3] = avg(a)
+  }
+  return pixels
+}
+
+function checkPairs(atlas, cell, pairs) {
+  // Compare channels at source resolution too. Sub-threshold rounding
+  // differences, hidden RGB and a change of facing do not count as motion.
+  const sizes = new Set([96, 104, cell])
+  for (const [event, first, second] of pairs) for (const size of sizes) {
+    const a = raster(atlas, cell, first, size), b = raster(atlas, cell, second, size)
+    const label = 'atlas.png 事件 ' + event + ' 物理格 ' + first + '/' + second + ' 在 ' + size + ' 点下'
+    assert(a.some(Boolean) && b.some(Boolean), label + '有不可见的节拍')
+    assert(a.some((value, i) => Math.abs(value - b[i]) >= 8), label + '首两拍相同或变化过小')
+    assert(a.some((value, i) => {
+      const x = Math.floor(i / 4) % size
+      return Math.abs(value - b[i + 4 * (size - 1 - 2 * x)]) >= 8
+    }), label + '首两拍仅镜像或镜像后变化过小')
+  }
+}
+
 function load(directory) {
   const dir = resolve(directory)
   assert(lstatSync(dir).isDirectory(), '请选择普通目录，不能是链接')
   const raw = readRegular(join(dir, 'manifest.json'), 1)
-  const used = compile(raw)
+  const refs = compile(raw)
   const manifest = JSON.parse(raw)
   const { cell, columns, rows, sha256 } = manifest
   const { info, files, atlas } = inspectImages(dir, cell)
@@ -82,8 +131,9 @@ function load(directory) {
   for (const name of Object.keys(files)) {
     assert(sha256[name] === info.sha256[name], name + ' 摘要不符，请核对配套文件或重算 SHA-256')
   }
-  for (const n of used) assert(visible(atlas, cell, columns, n), 'atlas.png 物理格 ' + n + ' 没有可见像素')
-  return { manifest, raw, files, used }
+  for (const n of refs.used) assert(visible(atlas, cell, columns, n), 'atlas.png 物理格 ' + n + ' 没有可见像素')
+  checkPairs(atlas, cell, refs.pairs)
+  return { manifest, raw, files, refs }
 }
 
 // Only the root packId changes. Access to the validated token preserves escapes, decimal
@@ -103,14 +153,14 @@ function replaceId(raw, id) {
 }
 
 function clone(source, target) {
-  const { files, raw, manifest, used } = load(source)
+  const { files, raw, manifest, refs } = load(source)
   const parent = realpathSync(dirname(resolve(target)))
   const path = relative(realpathSync(source), parent)
   assert(isAbsolute(path) || path === '..' || path.startsWith('..' + sep), '新目录不能位于源包内')
   const packId = randomUUID()
   assert(packId !== manifest.packId, '生成的 packId 与源包重复')
   const updated = replaceId(raw, packId)
-  assert.deepEqual(compile(updated), used, '另存后图格引用变化')
+  assert.deepEqual(compile(updated), refs, '另存后图格引用变化')
   const copy = JSON.parse(updated)
   assert.deepEqual(copy, { ...manifest, packId }, '另存时只能修改 packId')
   return { files, manifest: copy, raw: updated }
@@ -185,13 +235,13 @@ function check(directories) {
     } catch (error) {
       throw new Error('第 ' + (index + 1) + ' 个目录 — ' + (error.syscall ? error.code : error.message))
     }
-    const { manifest, used } = pack
+    const { manifest, refs } = pack
     const { packId, version, actions } = manifest
     if (seen.has(packId)) {
       throw new Error('第 ' + seen.get(packId) + ' 和第 ' + (index + 1) + ' 个目录的 packId 重复，请用 clone 另存')
     }
     seen.set(packId, index + 1)
-    return { packId, version, actions: actions.length, usedTiles: used.length, hints: hints(manifest) }
+    return { packId, version, actions: actions.length, usedTiles: refs.used.length, hints: hints(manifest) }
   })
 }
 

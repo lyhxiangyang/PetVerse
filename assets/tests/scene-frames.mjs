@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { inspectImages } from '../tools/pack-info.mjs'
 import { tile } from '../tools/png.mjs'
 import { bindings } from '../../tools/native-pack.mjs'
 import { ends, physical } from './qingya.mjs'
@@ -11,6 +14,13 @@ const names = {
   1117: 'land.catch_ledge', 1118: 'land.climb', 1123: 'ledge.lost', 1124: 'ledge.blocked', 1126: 'travel.turn',
   1601: 'roam.fly.ready', 1602: 'roam.fly.up', 1603: 'roam.fly.down',
   1604: 'roam.hop.ready', 1605: 'roam.hop.up', 1606: 'roam.hop.down'
+}
+
+export function verified(dir) {
+  const bytes = readFileSync(join(dir, 'manifest.json')), m = JSON.parse(bytes)
+  const { atlas, info } = inspectImages(dir, m.cell)
+  assert.deepEqual(info, { cell: m.cell, columns: m.columns, rows: m.rows, sha256: m.sha256 })
+  return { m, bytes, atlas, check: atlasCheck(m, atlas) }
 }
 
 // Crop the returned physical tile from THIS atlas. A different clip index,

@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { decode, encode } from '../tools/png.mjs'
 import { buildReplay, filenames, read, run, scratch } from './author-helpers.mjs'
 import './author-schema.mjs'
+import './author-ledge.mjs'
 import './scenes.mjs'
+import './ledge.mjs'
 import { writeGrids } from './grid.mjs'
 import { directory as qingya, ends, physical, readQingya } from './qingya.mjs'
 
@@ -35,7 +37,7 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.2.0', 82, 175])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.3.0', 92, 202])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,
@@ -84,8 +86,8 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   const result = run(['check', ...dirs, star])
   assert.equal(new Set(result.map(m => m.packId)).size, 5)
   assert.deepEqual(result.flatMap(m => m.hints), [])
-  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [70, 226]])
-  assert.equal(result.at(-1).version, '0.11.0')
+  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [80, 253]])
+  assert.equal(result.at(-1).version, '0.12.0')
   const moving = run(['action', dirs[1], 'blink'])
   assert.deepEqual(moving, {
     id: 'blink', cell: 128, loop: false, reducedTile: 2,
@@ -122,6 +124,10 @@ test('作者工具按映射裁出星月摇摆与晴芽三拍回弹，保留每�
 })
 
 test('两包末个实画格按新行宽裁片，星月用 cellMap，晴芽保持逻辑号', () => {
+  assert.deepEqual(run(['action', star, 'cross.land']).beats[1],
+    { start: 90, end: 350, logical: 258, tile: 252, x: 2560, y: 5632 })
+  assert.deepEqual(run(['action', qingya, 'cross.land']).beats[1],
+    { start: 90, end: 350, logical: 201, tile: 201, x: 1280, y: 3584 })
   assert.deepEqual(run(['action', star, 'land.glide']).beats[0],
     { start: 0, end: 70, logical: 231, tile: 225, x: 1280, y: 5120 })
   assert.deepEqual(run(['action', qingya, 'answer.gaze']).beats[1],

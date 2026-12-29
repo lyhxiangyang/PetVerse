@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { bindings, checkBuiltinPlay } from '../../tools/native-pack.mjs'
+import { bindings, ledgeKeys } from '../../tools/native-pack.mjs'
+import { checkBuiltinEvents } from '../../tools/builtin-events.mjs'
 import { alpha, ends, physical } from './qingya.mjs'
 
 // Largest common solid square ending at each pixel, in display coordinates.
@@ -36,17 +37,18 @@ function appearance(frame, size) {
 }
 
 // Require a patch of visible change, not a different file or a low RGB bit.
-function different(a, b) {
+function different(a, b, mirrorSize = 0) {
   let changed = 0
   for (let p = 0; p < a.length; p += 3) {
-    const delta = Math.max(Math.abs(a[p] - b[p]), Math.abs(a[p + 1] - b[p + 1]), Math.abs(a[p + 2] - b[p + 2]))
+    const q = mirrorSize ? p + 3 * (mirrorSize - 1 - 2 * (p / 3 % mirrorSize)) : p
+    const delta = Math.max(Math.abs(a[p] - b[q]), Math.abs(a[p + 1] - b[q + 1]), Math.abs(a[p + 2] - b[q + 2]))
     if (delta >= 16 && ++changed >= 12) return true
   }
   return false
 }
 
 export function checkArtwork(m, image) {
-  checkBuiltinPlay(m)
+  checkBuiltinEvents(m)
   const { event, manual, autonomy } = bindings(m)
   const keys = Object.keys(m.events)
   const parts = keys.filter(key => key.startsWith('touch.part.'))
@@ -54,6 +56,13 @@ export function checkArtwork(m, image) {
   assert.equal(new Set([...parts, 'touch.pat'].map(event)).size, 5)
   assert.equal(autonomy.length, 9)
   assert.deepEqual(new Set([...keys.map(event), ...manual]), new Set(m.actions))
+  for (const key of ledgeKeys) {
+    const a = event(key)
+    const images = [...new Set([...a.frames, a.reduced])].map(image)
+    for (const [size, side] of [[96, 22], [104, 24], [256, 60]]) {
+      assert(dragSquare(images, size, side, 255), key + ' 拖区 ' + size)
+    }
+  }
   for (const kind of ['fly', 'hop']) {
     const key = 'roam.' + kind
     const ready = event(key + '.ready'), down = event(key + '.down')
@@ -77,6 +86,11 @@ export function checkArtwork(m, image) {
       for (const backdrop of [0, 1]) {
         const visible = indices.map(i => seen.get(physical(m, i))[backdrop])
         assert(visible.some(frame => different(frame, visible[0])), [a.id, size, '缺少第二张可辨原画'].join(' '))
+        if (ledgeKeys.includes(a.id)) {
+          const [first, second] = a.frames.map(i => seen.get(physical(m, i))[backdrop])
+          assert(different(first, second) && different(first, second, size),
+            [a.id, size, backdrop, '首两拍相同、仅镜像或变化不足'].join(' '))
+        }
       }
     }
   }

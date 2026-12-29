@@ -90,7 +90,7 @@ test('二十句独白不带选项，十六条邀请只绑定十二段真实原�
     assert.equal(new Set(answers.map(event => events[event])).size, 12)
     // 按事件实际绑定排除，即使换了动作名或清单顺序也不能借到位移或接掌。
     const unavailable = new Set(Object.entries({ ...pack.defaults, ...events })
-      .filter(([event]) => /^(?:pose\.|travel\.|drag\.|air\.|edge\.|invite\.|land\b|ride\.|echo\.|roam\.)/.test(event))
+      .filter(([event]) => /^(?:pose|travel|drag|air|edge|invite|land|ride|echo|roam|ledge|corner|cross)\b/.test(event))
       .map(([, id]) => id))
     for (const { id, invite } of invitations) {
       assert.deepEqual(Object.keys(invite).sort(), ['accept', 'event', 'later', 'reply'], id)

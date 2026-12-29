@@ -26,6 +26,7 @@ static PvPack *read_pack(PvPackInfo *info) {
     assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
     assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_echo_api_version() == PV_ECHO_API_VERSION);
     assert(pv_proactive_api_version() == PV_PROACTIVE_API_VERSION);
+    assert(pv_ledge_api_version() == PV_LEDGE_API_VERSION && PV_LEDGE_API_VERSION == 1u);
     assert(!pv_pack_create(data, (uint32_t)len, &pack, info, NULL, 0));
     assert(pack && info->schema == 6 && pv_pack_api_version() == 4);
     return pack;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -55,4 +55,17 @@ export function buildReplay(dir, file) {
       join(release, 'libpet_core.a'), ...flags, '-o', exe])
   }
   return { exe, env }
+}
+
+export function runner(t, name, cwd = scratch(t)) {
+  const { exe, env } = buildReplay(cwd, './' + name + '-replay.c')
+  return (source, ...args) => {
+    const input = Buffer.isBuffer(source) ? source : JSON.stringify(source)
+    const output = execFileSync(exe, args.map(String), { cwd, env, input, timeout: 15000, encoding: 'utf8' })
+    if (!output) return []
+    return output.trim().split(/\r?\n/).map(line => {
+      const [tag, ...values] = line.split(' ')
+      return [tag, ...values.map(Number)]
+    })
+  }
 }

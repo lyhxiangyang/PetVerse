@@ -1,41 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { bindings, speech } from '../../tools/native-pack.mjs'
-import { inspectImages } from '../tools/pack-info.mjs'
 import { tile } from '../tools/png.mjs'
-import { buildReplay, scratch } from './author-helpers.mjs'
+import { runner, scratch } from './author-helpers.mjs'
 import { writeGrids } from './grid.mjs'
 import { alpha, ends, physical, touch } from './qingya.mjs'
-import { atlasCheck, contacts, flight } from './scene-frames.mjs'
+import { atlasCheck, contacts, flight, verified } from './scene-frames.mjs'
 
 const official = ['starmoon', 'qingya'].map(name => fileURLToPath(new URL('../' + name, import.meta.url)))
 const points = [96, 104]
-const raw = dir => readFileSync(join(dir, 'manifest.json'))
-
-function runner(t, name) {
-  const cwd = scratch(t)
-  const { exe, env } = buildReplay(cwd, './' + name + '-replay.c')
-  return (source, ...args) => {
-    const input = Buffer.isBuffer(source) ? source : JSON.stringify(source)
-    const output = execFileSync(exe, args.map(String), { cwd, env, input, timeout: 15000, encoding: 'utf8' })
-    if (!output) return []
-    return output.trim().split(/\r?\n/).map(line => {
-      const [tag, ...values] = line.split(' ')
-      return [tag, ...values.map(Number)]
-    })
-  }
-}
-
-function verified(dir) {
-  const bytes = raw(dir), m = JSON.parse(bytes)
-  const { atlas, info } = inspectImages(dir, m.cell)
-  assert.deepEqual(info, { cell: m.cell, columns: m.columns, rows: m.rows, sha256: m.sha256 })
-  return { m, bytes, atlas, check: atlasCheck(m, atlas) }
-}
 
 function invitations(m) {
   return speech().proactive.lines.map(({ id, invite }) => [
@@ -43,7 +18,7 @@ function invitations(m) {
   ]).sort((a, b) => Number(a[0]) - Number(b[0]))
 }
 
-test('真库逐项查询两包 88 项 DIRECT，删掉应答只过滤相应邀请，原格和相同 ID 不授予能力', t => {
+test('真库逐项查询两包 98 项 DIRECT，删掉应答只过滤相应邀请，原格和相同 ID 不授予能力', t => {
   const run = runner(t, 'input')
   for (const dir of official) {
     const { bytes, m } = verified(dir)

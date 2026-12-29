@@ -10,6 +10,7 @@ import { sheets as originals } from '../tools/qingya/cels.mjs'
 import { checkNewPoses } from './qingya-poses.mjs'
 import { formatManifest } from '../tools/write-images.mjs'
 import { checkArtwork, dragSquare } from './artwork.mjs'
+import { auditLedgeArt } from './ledge-art.mjs'
 import { checkPlay } from './play.mjs'
 import { alpha, ends, physical, readQingya, touch } from './qingya.mjs'
 
@@ -24,13 +25,14 @@ test('晴芽图集支持 1 到 256 格，末格落在最后一行且填充计入
     assert(Number.isInteger(columns) && columns > 0 && columns * rows <= 256, '布局 ' + count)
     assert.equal(Math.floor((count - 1) / columns), rows - 1, '末格 ' + count)
   }
-  for (const [count, columns, rows] of [[1, 1, 1], [123, 12, 11], [135, 12, 12], [175, 14, 13], [251, 16, 16], [256, 16, 16]]) {
+  for (const [count, columns, rows] of [[1, 1, 1], [123, 12, 11], [135, 12, 12], [175, 14, 13],
+    [202, 14, 15], [251, 16, 16], [256, 16, 16]]) {
     assert.deepEqual(layout(count), { columns, rows })
   }
   for (const count of [-1, 0, 1.5, 257]) assert.throws(() => layout(count), '格数 ' + count)
 })
 
-test('晴芽 1.2.0 独立包', async t => {
+test('晴芽 1.3.0 独立包', async t => {
   const { m, files, atlas, event, manual, autonomy } = readQingya()
   const image = i => tile(atlas, physical(m, i), m.cell)
   const base = event('pose.base')
@@ -41,7 +43,7 @@ test('晴芽 1.2.0 独立包', async t => {
     const sheets = [
       'air', 'bud', 'echo', 'glide', 'greet', 'home', 'land', 'middle', 'palm', 'play', 'post', 'rest',
       'ride', 'run', 'splash', 'step', 'turn', 'walk', 'qingya-breeze', 'qingya-hook-high', 'qingya-wall',
-      'qingya-hook', 'qingya-roll', 'qingya-sparks'
+      'qingya-hook', 'qingya-roll', 'qingya-sparks', 'qingya-hide', 'qingya-fishing', 'qingya-bridge'
     ]
     assert.deepEqual(source.filter(name => name !== 'prompts.md').sort(), sheets.map(name => name + '.png').sort())
     const notes = readFileSync(new URL('../qingya-source/prompts.md', import.meta.url), 'utf8')
@@ -127,9 +129,15 @@ test('晴芽 1.2.0 独立包', async t => {
     assert.deepEqual(m.actions[18], { id: 'rise', frames: [16, 17], ms: [120, 130], reduced: 17 })
   })
 
+  await t.test('保留 0.12 全部动作、175 格 RGBA 和头像，核对三张新增原稿和 27 格映射', () => {
+    auditLedgeArt(m, image)
+    assert.equal(createHash('sha256').update(decode(files['portrait.png']).data).digest('hex'),
+      'a7efb36768d5916a9e3e804332d97ed96916cdc0d365a8fecb4b4eb1542265b4')
+  })
+
   await t.test('第 34–46 段直绑抓住、久拎、窗沿、乘窗、摇摆和三拍', () => {
-    assert.equal(m.actions.length, 82)
-    assert.equal(Object.keys(m.events).length, 90)
+    assert.equal(m.actions.length, 92)
+    assert.equal(Object.keys(m.events).length, 100)
     assert.deepEqual(m.defaults, {})
     checkPlay(m, 33, [
       ['drag.catch', [13, 10, 11], [60, 60, 60], 11],
@@ -148,14 +156,14 @@ test('晴芽 1.2.0 独立包', async t => {
     ])
   })
 
-  await t.test('175 张实画无重复，仅指定接触边可贴边，末行剩余七格全空', () => {
+  await t.test('202 张实画无重复，仅指定接触边可贴边，末行剩余八格全空', () => {
     const actionsOnly = new Set(m.actions.flatMap(frames))
-    assert.equal(actionsOnly.size, 174)
+    assert.equal(actionsOnly.size, 201)
     assert.deepEqual(m.transitions.path.filter(i => !actionsOnly.has(i)), [96])
     const logical = [...actionsOnly, ...m.transitions.path]
     const used = new Set(logical.map(i => physical(m, i)))
-    assert.deepEqual(used, new Set(Array.from({ length: 175 }, (_, i) => i)))
-    assert.deepEqual([atlas.width, atlas.height, m.rows * m.columns - used.size], [3584, 3328, 7])
+    assert.deepEqual(used, new Set(Array.from({ length: 202 }, (_, i) => i)))
+    assert.deepEqual([atlas.width, atlas.height, m.rows * m.columns - used.size], [3584, 3840, 8])
     const seen = new Set()
     for (let i = 0; i < m.rows * m.columns; i++) {
       const { data, width } = tile(atlas, i, m.cell)
@@ -181,7 +189,8 @@ test('晴芽 1.2.0 独立包', async t => {
       }
       assert(solid >= .18 * width ** 2, '实体占比 ' + i)
       if (wall || hook) assert(contact > 0, '没有贴边 ' + i)
-      const airborne = (i >= 128 && i <= 130) || (i >= 141 && i <= 154) || [136, 156, 173].includes(i)
+      const airborne = (i >= 128 && i <= 130) || (i >= 141 && i <= 154) ||
+        [136, 156, 173, 197, 198, 199].includes(i)
       if (airborne) assert(last <= 245, '离地 ' + i)
       else if (i >= 123) assert.equal(last, m.baseline, '贴合基线 ' + i)
       seen.add(createHash('sha256').update(data).digest('hex'))
@@ -284,7 +293,7 @@ test('晴芽 1.2.0 独立包', async t => {
     for (const key of Object.keys(bound)) {
       const a = event(key)
       if (key === 'drag.swing') assert.equal(duration(a), 460)
-      else if (/^(drag\.(?!hold)|throw\.|place\.|air\.(apex|ceiling|wall)|ledge\.|travel\.turn)/.test(key)) {
+      else if (/^(drag\.(?!hold)|throw\.|place\.|air\.(apex|ceiling|wall)|ledge\.(lost|blocked|adjust)|travel\.turn)/.test(key)) {
         assert(duration(a) <= 180, key)
       }
       if (/^land($|\.)/.test(key)) assert(duration(a) <= (m.transitions ? 183 : 350), key)

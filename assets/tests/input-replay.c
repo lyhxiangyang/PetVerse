@@ -4,7 +4,7 @@
 static void inspect(uint32_t removed) {
     const uint32_t ranges[][2] = {
         {1000, 1020}, {1101, 1128}, {1201, 1209}, {1301, 1303}, {1401, 1412},
-        {1501, 1506}, {1511, 1513}, {1601, 1606}
+        {1501, 1506}, {1511, 1513}, {1601, 1606}, {1701, 1706}, {1711, 1714}
     };
     uint32_t count = 0;
     assert(!removed || (removed >= PV_EVT_ANSWER_COZY && removed <= PV_EVT_ANSWER_STRETCH));
@@ -17,7 +17,7 @@ static void inspect(uint32_t removed) {
             ++count;
         }
     }
-    assert(count == 88);
+    assert(count == 98);
     for (uint32_t line = 1; line <= 36; ++line) {
         PvProactiveExample e = {0};
         const int32_t result = pv_proactive_preview(ctx, 0, line, &e);
