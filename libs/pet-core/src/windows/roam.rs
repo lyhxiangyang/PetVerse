@@ -109,19 +109,12 @@ impl Windows {
         let Some(i) = self.0.iter().position(|&row| row == goal.window) else {
             return false;
         };
-        // A hop is still travelling sideways at the apex. A narrow
-        // foreground window can cover its head without covering the goal.
-        if goal.lift == Lift::Hop {
-            let left = route.apex_x() + (size - body(size)) / 2.;
-            let right = left + body(size);
-            if self.0[..i].iter().any(|w| {
-                w.top <= route.peak + self.foot(size)
-                    && w.bottom > route.peak
-                    && w.left < right
-                    && w.right > left
-            }) {
-                return false;
-            }
+        // Projection at the goal alone misses very thin walls on ascent.
+        if self.0[..i]
+            .iter()
+            .any(|&w| route.sweeps(w, size, self.foot(size), 0., route.end(), false))
+        {
+            return false;
         }
         let margin = MARGIN * body(size);
         let mut safe = false;

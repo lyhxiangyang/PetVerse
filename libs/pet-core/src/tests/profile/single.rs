@@ -72,11 +72,11 @@ fn only_exact_manifests_are_bundled_and_preview_never_uses_a_file() {
     for (bytes, expected_hash) in [
         (
             pack::BUNDLED,
-            "0f6765a8b8098f99545bf864382d114226ee330651c77045eb2fd5e3c983ae05",
+            "914b82fc70f98e8fa887cdd7839cbabac941298847a773f5b0a99fe632755ede",
         ),
         (
             pack::QINGYA,
-            "1d60ef0b20eb907284aa70fcaddc73fe2d4f9b5abb270be1c47e029158cb8723",
+            "4a40bc670dc08c9097d8581d9454f64703aeade5c9be9d16ced6d899799a2eb3",
         ),
     ] {
         assert_eq!(format!("{:x}", Sha256::digest(bytes)), expected_hash);

@@ -96,13 +96,14 @@ impl Pet {
         }
         if !matches!(self.mode, Mode::Held) {
             let event = match self.mode {
-                Mode::Air(..) | Mode::Roam(..) => Some(Event::DragCatch),
+                Mode::Air(..) | Mode::Roam(..) | Mode::Cross(_) => Some(Event::DragCatch),
                 Mode::Peek(_) | Mode::Hang(_) | Mode::Climb(_) => Some(Event::DragUnhook),
                 _ if self.support.is_some() => Some(Event::DragLift),
                 _ => None,
             };
             self.interrupt();
             self.discard_lift();
+            self.discard_cross();
             self.support = None;
             self.set_mode(Mode::Held);
             if let Some(event) = event {

@@ -32,7 +32,7 @@ struct Check {
 
 pub(super) struct Roam {
     pub(super) enabled: bool,
-    pressed: bool,
+    pub(super) pressed: bool,
     pub(super) remaining: u64,
     check: Option<Check>,
     last: u64,
@@ -70,6 +70,7 @@ impl Pet {
             self.accrue();
             self.roam.enabled = enabled;
             if !enabled {
+                self.pause_scene();
                 self.cancel_survey();
             }
         }
@@ -78,6 +79,7 @@ impl Pet {
     pub fn roam_press(&mut self, pressed: bool) {
         self.roam.pressed = pressed;
         if pressed {
+            self.interrupt_ledge();
             self.cancel_survey();
         }
     }
@@ -113,6 +115,8 @@ impl Pet {
 
     fn clear_to_move(&self) -> bool {
         self.available()
+            && !self.awaiting_ledge()
+            && (self.support.is_some() || !self.ledge_busy())
             && self.rested()
             && self.now >= self.routine.quiet_until
             && matches!(self.mode, Mode::Still(_) | Mode::Prepare(_))

@@ -91,6 +91,7 @@ impl Pet {
         self.hovering = false;
         self.silent = silent;
         if silent {
+            self.reset_ledge();
             self.stop_lift(super::LiftLoss::Reset);
             match self.mode {
                 Mode::Held | Mode::Hang(_) | Mode::Peek(_) | Mode::Climb(_) => {

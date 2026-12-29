@@ -265,6 +265,10 @@ impl Store {
         }
     }
 
+    pub fn is_single(&self) -> bool {
+        self.mode == Mode::Single
+    }
+
     pub fn is_preview(&self) -> bool {
         self.mode == Mode::Preview
     }

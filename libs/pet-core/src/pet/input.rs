@@ -11,6 +11,7 @@ impl Pet {
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
         self.cancel_survey();
+        self.interrupt_ledge();
         self.cancel_play();
         self.input_stamp = crate::api::next_token().unwrap_or(0);
         self.cue = None;
@@ -38,6 +39,7 @@ impl Pet {
         // Crossing a visible body is only a candidate. A confirmed
         // dwell in greet(), or an actual press, can interrupt a reunion.
         if inside {
+            self.pause_scene();
             self.cancel_survey();
             self.cancel_ride();
         }
@@ -111,6 +113,7 @@ impl Pet {
                 Mode::Held
                     | Mode::Air(..)
                     | Mode::Roam(..)
+                    | Mode::Cross(_)
                     | Mode::Peek(_)
                     | Mode::Climb(_)
                     | Mode::Hang(_)

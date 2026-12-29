@@ -253,6 +253,7 @@ pub(crate) unsafe extern "C" fn pv_echo(
 pub(crate) extern "C" fn pv_play_reset(ctx: Handle, epoch: u64) -> i32 {
     with_epoch(ctx, epoch, |s| {
         if let Some(p) = &mut s.pet {
+            p.pause_scene();
             p.cancel_play();
             p.ride.skip = true;
         }

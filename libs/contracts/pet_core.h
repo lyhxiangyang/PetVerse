@@ -231,6 +231,16 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_EVT_ROAM_HOP_READY                1604u
 #define PV_EVT_ROAM_HOP_UP                   1605u
 #define PV_EVT_ROAM_HOP_DOWN                 1606u
+#define PV_EVT_LEDGE_HIDE                    1701u
+#define PV_EVT_LEDGE_REVEAL                  1702u
+#define PV_EVT_LEDGE_BALANCE                 1703u
+#define PV_EVT_LEDGE_FISH                    1704u
+#define PV_EVT_LEDGE_NAP                     1705u
+#define PV_EVT_CORNER_NEST                   1706u
+#define PV_EVT_CROSS_POINT                   1711u
+#define PV_EVT_CROSS_READY                   1712u
+#define PV_EVT_CROSS_AIR                     1713u
+#define PV_EVT_CROSS_LAND                    1714u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -256,7 +266,60 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_FLAG_SCENE_DUE         0x00080000u  /* schedule only, no change to a press */
 #define PV_FLAG_ROAM_AIR          0x00100000u  /* subset of AIRBORNE */
 
+#define PV_FLAG_LEDGE_DUE         0x00200000u  /* schedule only, like SCENE_DUE */
+#define PV_FLAG_CROSS_AIR         0x00400000u  /* subset of AIRBORNE, never ROAM_AIR */
+
 typedef struct PvPack PvPack;  /* immutable, opaque */
+
+#define PV_LEDGE_API_VERSION     1u
+#define PV_LEDGE_STATE           1u
+#define PV_LEDGE_ENABLE          2u
+#define PV_LEDGE_FIXTURE         3u
+#define PV_LEDGE_RESET           4u
+#define PV_LEDGE_SAMPLE          5u
+#define PV_LEDGE_MISS            6u
+#define PV_LEDGE_OPEN            7u
+#define PV_LEDGE_LEFT            8u
+#define PV_LEDGE_RIGHT           9u
+#define PV_LEDGE_VERIFY         10u
+#define PV_LEDGE_AIR            11u
+#define PV_LEDGE_CANCEL         12u
+
+#define PV_LEDGE_PHASE_IDLE      0u
+#define PV_LEDGE_PHASE_MENU      1u
+#define PV_LEDGE_PHASE_READY     2u
+#define PV_LEDGE_PHASE_DUE       3u
+#define PV_LEDGE_PHASE_AIR       4u
+#define PV_LEDGE_PHASE_CORNER    5u
+#define PV_LEDGE_DIR_LEFT        1u
+#define PV_LEDGE_DIR_RIGHT       2u
+
+typedef struct PvLedgeState {
+    uint64_t token;            /* zero only in IDLE */
+    uint32_t phase, directions, contact_ms, reserved;
+} PvLedgeState;                /* 24 bytes, reserved zero */
+uint32_t pv_ledge_api_version(void);
+/* Opt in after adoption, once per epoch. ENABLE is SINGLE only. FIXTURE
+ * is for isolated synthetic inputs only. RESET aborts, keeping opt-in.
+ * STATE is a pure read. Pass zero token for ops 1..5 and OPEN, otherwise
+ * the exact originating token (MISS in IDLE uses zero). On error, out is
+ * cleared. Read STATE again but never retry an old callback on a new ticket.
+ * SAMPLE replaces pv_windows for support. OPEN, LEFT/RIGHT, VERIFY in DUE
+ * and AIR also take fresh, reliable, full rows (0..255, <=100 ms capture).
+ * Otherwise pass NULL,0. MISS reports failed capture, not a reliable empty
+ * table. Keep ROAM_BUSY through menu selection. Cancel on dismissal, scene
+ * change or expiry (12 s awake), do not advance through menu tracking.
+ * Reply synchronously to LEDGE_DUE within 150 ms with VERIFY (CORNER takes
+ * no rows). In CROSS_AIR send AIR BEFORE stepping when age+dt >=80 ms or
+ * (contact_ms > 0 && dt >= contact_ms). Zero means no predicted window.
+ * Report MISS on dt >150 ms. Re-read step(0) after input. */
+int32_t pv_ledge(void *ctx, uint64_t epoch, uint64_t token, uint32_t op,
+                 const PvWindow *rows, uint32_t count, PvLedgeState *out);
+/* First two physical cells for a directly bound 17xx clip. Check visible
+ * differences at both sizes on the same decoded bytes before opening.
+ * Unbound -7, invalid event/argument -1. Both outputs zero on failure. */
+int32_t pv_ledge_pair(const PvPack *pack, uint32_t event, uint32_t cells[2]);
+
 /* Mutually exclusive modes, never combine as flags. */
 #define PV_OPEN_LOCAL          1u
 #define PV_OPEN_PREVIEW        2u

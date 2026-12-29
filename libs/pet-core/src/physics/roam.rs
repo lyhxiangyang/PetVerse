@@ -49,10 +49,6 @@ impl Route {
         }
     }
 
-    pub fn apex_x(self) -> f64 {
-        self.parabola(self.up).0
-    }
-
     pub fn apex_ms(self) -> u64 {
         crossing_ms(self.up)
     }
@@ -87,11 +83,82 @@ impl Route {
         (x, self.peak + 10. * self.body * (t - self.up).powi(2))
     }
 
-    pub fn crossing(self, y: f64) -> Option<(f64, f64)> {
-        if y < self.peak || y > self.goal.y {
+    pub fn end(self) -> f64 {
+        self.end
+    }
+
+    /// Cross keeps the original parabola and horizontal velocity even
+    /// beyond its planned landing. Only real contact can end this motion.
+    pub fn arc(self, age: u64) -> (f64, f64) {
+        debug_assert_eq!(self.goal.lift, Lift::Hop);
+        self.parabola(age as f64 / 1000.)
+    }
+
+    pub fn descent(self, y: f64) -> Option<(f64, f64)> {
+        if y < self.peak {
             return None;
         }
         let t = self.up + ((y - self.peak) / (10. * self.body)).sqrt();
         Some((t, self.parabola(t).0))
+    }
+
+    /// The ascending fly segment is straight in space despite its easing.
+    /// Parameterize it by displacement. Hops use seconds, as their x is
+    /// affine in time. Intersect that parameter interval with the expanded
+    /// horizontal obstacle before finding the exact swept vertical range.
+    pub fn sweeps(
+        self,
+        w: PvWindow,
+        size: f64,
+        foot: f64,
+        start: f64,
+        end: f64,
+        landing: bool,
+    ) -> bool {
+        let fly = self.goal.lift == Lift::Fly;
+        let (mut lo, mut hi) = if fly { (0., 1.) } else { (start, end) };
+        let inset = (size - self.body) / 2.;
+        let a = w.left - (size - inset) - self.from.0;
+        let b = w.right - inset - self.from.0;
+        let dx = (self.goal.x - self.from.0) / if fly { 1. } else { self.end };
+        if dx == 0. {
+            if a > 0. || b < 0. {
+                return false;
+            }
+        } else {
+            lo = lo.max((a / dx).min(b / dx));
+            hi = hi.min((a / dx).max(b / dx));
+            if lo > hi {
+                return false;
+            }
+        }
+        let (top, bottom) = if fly {
+            let y = |p| self.from.1 + (self.peak - self.from.1) * p;
+            (
+                y(hi),
+                if hi == 1. {
+                    y(lo).max(self.goal.y)
+                } else {
+                    y(lo)
+                },
+            )
+        } else {
+            let y = |t| self.parabola(t).1;
+            (y(self.up.clamp(lo, hi)), y(lo).max(y(hi)))
+        };
+        // A supporting top can touch the sole at takeoff or touchdown.
+        top <= w.bottom
+            && if landing {
+                bottom + foot > w.top + 1e-9
+            } else {
+                bottom + foot >= w.top
+            }
+    }
+
+    pub fn crossing(self, y: f64) -> Option<(f64, f64)> {
+        if y > self.goal.y {
+            return None;
+        }
+        self.descent(y)
     }
 }

@@ -5,6 +5,7 @@ pub(crate) mod echo;
 #[cfg(test)]
 mod events;
 mod input;
+pub(crate) mod ledge;
 mod life;
 mod motion;
 mod play;
@@ -71,6 +72,7 @@ enum Mode {
     Air(Flight, Option<Contact>, Cause),
     Prepare(Event),
     Roam(Route, u64),
+    Cross(ledge::Air),
     Land(Event),
     Show(Event, Key, Origin),
     Hover {
@@ -103,6 +105,7 @@ pub(crate) struct Pet {
     pub(super) since: u64,
     routine: Routine,
     roam: roam::Roam,
+    ledge: ledge::Ledge,
     last_accrual: u64,
     pub last_decision: u64,
     pub silent: bool,
@@ -143,6 +146,7 @@ impl Pet {
     ) -> Self {
         let routine = Routine::restore(profile.seed, life, pack.clone());
         let mut pet = Self {
+            ledge: ledge::Ledge::default(),
             roam: roam::Roam::new(routine.traits.curiosity),
             routine,
             profile,
@@ -215,7 +219,7 @@ impl Pet {
     }
 
     pub fn windows(&mut self, snapshot: &[PvWindow]) {
-        if self.roaming_air() || self.roam.surveying() {
+        if self.roaming_air() || matches!(self.mode, Mode::Cross(_)) || self.roam.surveying() {
             return;
         }
         // A replan that ends a trip cannot itself count as idle motion.
@@ -327,6 +331,7 @@ impl Pet {
     fn begin(&mut self, mode: Mode, transition: Transition) {
         self.accrue();
         self.cancel_play();
+        self.ledge_change(mode);
         self.swing = Swing::default();
         self.cue = None;
         self.transition = transition;
@@ -338,6 +343,7 @@ impl Pet {
         use Event::*;
         match mode {
             Mode::Show(event, ..) | Mode::Prepare(event) => event,
+            Mode::Cross(_) => CrossAir,
             Mode::Roam(route, _) => match (route.goal.lift, age < route.apex_ms()) {
                 (Lift::Fly, true) => RoamFlyUp,
                 (Lift::Fly, false) => RoamFlyDown,
@@ -456,6 +462,7 @@ impl Pet {
     // A new display or size invalidates absolute launch points and edges.
     // Keep the current visible position and discard any stale destination.
     fn reflow(&mut self) {
+        self.reset_ledge();
         self.interrupt();
         // A visit belongs to the surface on which it began. Geometry
         // changes cannot complete a pending dwell or a withdrawn offer.
@@ -515,6 +522,7 @@ impl Pet {
 
     pub fn recover(&mut self) {
         self.interrupt();
+        self.discard_cross();
         self.discard_lift();
         self.support = None;
         self.x = self.area.left + (self.end() - self.area.left) * 0.82;
@@ -528,6 +536,7 @@ impl Pet {
     }
 
     fn sync_autonomy(&mut self) {
+        self.reset_ledge();
         self.interrupt();
         self.stop_lift(LiftLoss::Reset);
         if let Mode::Air(mut f, _, cause) = self.mode {
@@ -733,6 +742,8 @@ impl Pet {
     fn deadline(&self) -> u64 {
         match self.mode {
             Mode::Prepare(_) => u64::MAX,
+            Mode::Cross(air) => self.since + air.end(self.floor()),
+            Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
             Mode::Roam(route, _) => self.since + route.duration_ms(),
             Mode::Still(_) if self.speaking || self.echo.is_some() || self.roam.surveying() => {
                 u64::MAX
@@ -759,7 +770,7 @@ impl Pet {
                         _ => u64::MAX,
                     })
             }
-            Mode::Hover { .. } => self.since + GREET_MS,
+            Mode::Hover { .. } => (self.since + GREET_MS).max(self.now),
             Mode::HighFive(Invitation::Offer) => self.since + self.offer_timing().end,
             Mode::HighFive(Invitation::Hit) => self.since + self.offer_timing().hit_end,
         }
@@ -772,6 +783,7 @@ impl Pet {
             return;
         }
         let target = self.now + u64::from(elapsed_ms);
+        self.check_cross_step(target);
         if elapsed_ms > 150 {
             self.stop_lift(LiftLoss::Stale);
         }
@@ -788,10 +800,13 @@ impl Pet {
                 .min(survey)
                 .min(self.hover_deadline())
                 .min(self.play_deadline())
+                .min(self.ledge_deadline())
                 .min(reaction);
             self.charge_roam(next - self.now);
+            self.charge_ledge(next - self.now);
             self.now = next;
             self.advance_play();
+            self.advance_ledge();
             if self.cue.is_some_and(|c| c.end <= next) {
                 self.cue = None;
             }
@@ -807,6 +822,7 @@ impl Pet {
                 to + (from - to) * (1. - u).powi(2)
             };
             match self.mode {
+                Mode::Cross(air) => self.advance_cross(air, age, next == boundary),
                 Mode::Roam(route, _) => {
                     (self.x, self.y) = route.position(age);
                     if next == boundary {
@@ -850,8 +866,12 @@ impl Pet {
                     (self.x, self.left) = trip.sample(self.now);
                     let (left, right) = self.limits();
                     self.x = self.x.clamp(left, right);
+                    self.track_corner();
                     if next == boundary {
                         self.rest();
+                        if self.support.is_none() {
+                            self.start_visit();
+                        }
                     }
                 }
                 Mode::Hover { invite: true } if next == boundary => {
@@ -873,11 +893,15 @@ impl Pet {
                 {
                     self.rest()
                 }
-                Mode::Land(_) if next == boundary => self.settle(),
+                Mode::Land(_) if next == boundary => {
+                    self.settle();
+                    self.start_visit();
+                }
                 Mode::Still(_)
                     if next == boundary
                         && next != self.hover_deadline()
-                        && !self.roam.surveying() =>
+                        && !self.roam.surveying()
+                        && !self.hold_routine() =>
                 {
                     self.decide()
                 }

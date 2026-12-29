@@ -426,7 +426,7 @@ impl Session {
             || f.input_stamp != displayed.input_stamp
             || displayed.reserved != 0
             || f.flags & flags::TAPPABLE == 0
-            || (f.flags ^ displayed.flags) & !flags::SCENE_DUE != 0
+            || (f.flags ^ displayed.flags) & !(flags::SCENE_DUE | flags::LEDGE_DUE) != 0
             || f.event != displayed.event
             || f.clip != displayed.clip
             || f.physical != displayed.physical

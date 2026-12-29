@@ -218,6 +218,14 @@ impl Routine {
         self.move_at = self.move_at.max(now + 2_000);
     }
 
+    // A completed scenery clip defers only imminent ordinary deadlines.
+    // Keep the selected posture, life, RNG and intent order intact.
+    pub fn after_scene(&mut self, now: u64) {
+        self.pose_at = self.pose_at.max(now + 2_000);
+        self.play_at = self.play_at.max(now + 2_000);
+        self.move_at = self.move_at.max(now + 2_000);
+    }
+
     pub fn face_front(&mut self) {
         self.pose = Event::Front;
     }

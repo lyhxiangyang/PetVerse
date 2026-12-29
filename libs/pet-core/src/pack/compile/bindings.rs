@@ -30,6 +30,7 @@ pub(super) struct Compiled {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
     Base,
+    Ledge,
     Motion,
     Show,
     Offer,
@@ -38,6 +39,11 @@ enum Role {
 
 fn role(event: Event, clip: &Clip) -> Result<Role> {
     let (role, limit) = match event {
+        LedgeHide | LedgeReveal | LedgeBalance | CrossPoint => (Role::Ledge, 600),
+        LedgeFish | LedgeNap | CornerNest => (Role::Ledge, 1400),
+        CrossReady => (Role::Ledge, 420),
+        CrossAir => (Role::Ledge, 450),
+        CrossLand => (Role::Ledge, 350),
         RoamFlyReady | RoamHopReady => {
             check(
                 clip.duration == 620,
@@ -70,6 +76,25 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         | Manual | IdleLook | IdlePlay | IdleRest | IdleHop | IdleTidy | IdleStretch | IdleRoll
         | IdleWave | IdleSurprise => (Role::Show, 60000),
     };
+    if role == Role::Ledge {
+        let min = match event {
+            LedgeFish | LedgeNap | CornerNest => 800,
+            CrossReady | CrossLand => limit,
+            _ => 300,
+        };
+        let first = clip.beat(0).1;
+        check(
+            clip.duration >= min
+                && clip.frames.len() >= 2
+                && (40..=100).contains(&first)
+                && clip.beat(first.into()).1 >= 40
+                && clip.zones == 0
+                && clip.auto_join.is_none()
+                && clip.manual_join.is_none()
+                && clip.mirror,
+            Error(-6, "invalid ledge animation"),
+        )?;
+    }
     let loop_ok = match event {
         Front | Walk | Run | RoamFlyUp | RoamHopUp => clip.looping,
         Hold | Fall | Rise | Glide | Peek | Climb | Hang | Rest | Stand => true,
@@ -146,7 +171,7 @@ impl<'a> Resolver<'a> {
         )?;
         let assigned = role(event, &self.clips[key])?;
         check(
-            self.roles[key].is_none_or(|r| r == assigned),
+            self.roles[key].is_none_or(|r| r == assigned && r != Role::Ledge),
             Error(-6, "incompatible clip reuse"),
         )?;
         self.roles[key] = Some(assigned);
@@ -154,6 +179,11 @@ impl<'a> Resolver<'a> {
     }
 
     fn resolve(&mut self, event: Event, value: &Value, kind: Capability) -> Result<Binding> {
+        if event.ledge() {
+            check(kind == Capability::Direct && value.is_string(), BAD)?;
+            let key = self.clip(value)?;
+            check(!self.reactions.values().any(|r| r.0 == key), BAD)?;
+        }
         if matches!(
             event,
             RoamFlyReady | RoamFlyUp | RoamFlyDown | RoamHopReady | RoamHopUp | RoamHopDown
@@ -248,6 +278,13 @@ fn invitation(events: &Events, clips: &[Clip]) -> Result<Option<OfferTiming>> {
 fn validate_dependencies(events: &Events) -> Result<()> {
     let has = |e: Event| events[e as usize].is_some();
     check(has(Front), Error(-5, "missing pose.base"))?;
+    check(
+        has(LedgeHide) == has(LedgeReveal)
+            && has(CrossReady) == has(CrossAir)
+            && has(CrossReady) == has(CrossLand)
+            && (!has(CrossPoint) || has(CrossReady)),
+        Error(-6, "incomplete ledge group"),
+    )?;
     for [ready, up, down] in [
         [RoamFlyReady, RoamFlyUp, RoamFlyDown],
         [RoamHopReady, RoamHopUp, RoamHopDown],

@@ -124,6 +124,22 @@ events! {
     RoamHopReady = 1604 => "roam.hop.ready",
     RoamHopUp = 1605 => "roam.hop.up",
     RoamHopDown = 1606 => "roam.hop.down",
+    LedgeHide = 1701 => "ledge.hide",
+    LedgeReveal = 1702 => "ledge.reveal",
+    LedgeBalance = 1703 => "ledge.balance",
+    LedgeFish = 1704 => "ledge.fish",
+    LedgeNap = 1705 => "ledge.nap",
+    CornerNest = 1706 => "corner.nest",
+    CrossPoint = 1711 => "cross.point",
+    CrossReady = 1712 => "cross.ready",
+    CrossAir = 1713 => "cross.air",
+    CrossLand = 1714 => "cross.land",
+}
+
+impl Event {
+    pub fn ledge(self) -> bool {
+        matches!(self.code(), 1701..=1706 | 1711..=1714)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

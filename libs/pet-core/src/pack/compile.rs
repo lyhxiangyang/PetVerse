@@ -133,7 +133,8 @@ fn part_entry(event: Event) -> bool {
         | RideUp | RideDown | RideStop | DragSwing | EchoFirst | EchoSecond | EchoThird => false,
         // ChatOpen only runs during chat. Parts and menu items need their
         // own parameters and are traversed separately below.
-        ChatOpen | Part | Manual => false,
+        ChatOpen | Part | Manual | LedgeHide | LedgeReveal | LedgeBalance | LedgeFish
+        | LedgeNap | CornerNest | CrossPoint | CrossReady | CrossAir | CrossLand => false,
         RoamFlyReady | RoamHopReady | Front | Rest | Stand | Walk | Run | Land | LandEntry
         | LandPlaceLedge | LandCatchLedge | LandClimb | LandHard | LandGlide | LandSoft
         | LandThrow | Pat | Hover | InviteTimeout | ReunionCalm | ReunionPlay | IdleLook
@@ -251,6 +252,16 @@ impl Pack {
         let mut parts = motion::Names::new();
         let zones = geometry(groups, &mut parts)?;
         let compiled = bindings::compile(m, &clips, &parts)?;
+        for event in Event::ALL.into_iter().filter(|e| e.ledge()) {
+            if let Some(binding) = compiled.events[event as usize] {
+                let frames = &clips[binding.clip].frames;
+                check(
+                    cells[frames[0] as usize] != cells[frames[1] as usize]
+                        && m["actions"][binding.clip].get("pose").is_none(),
+                    Error(-6, "ledge requires distinct cells and no transition pose"),
+                )?;
+            }
+        }
         let part_capability = part_capability(&compiled, &clips, &zones)?;
         let bindings::Compiled {
             events,

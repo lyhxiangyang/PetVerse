@@ -311,6 +311,7 @@ unsafe extern "C" fn pv_windows(ctx: Handle, windows: *const PvWindow, count: u3
         };
         let pressed = s.pending_touch();
         if let Some(p) = &mut s.pet {
+            p.legacy_observation(snapshot);
             if pressed {
                 p.windows_during_press(snapshot);
             } else {

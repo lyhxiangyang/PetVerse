@@ -1,7 +1,9 @@
 //! Geometry in logical points. Window order is z order, independent of the
 //! order in which the feet cross their top edges.
+mod cross;
 mod roam;
 use crate::physics::{Bounds, Flight, body, crossing_ms};
+pub(crate) use cross::Crossing;
 pub(crate) use roam::Survey;
 
 pub(crate) const MAX_WINDOWS: usize = 256;
@@ -38,7 +40,7 @@ pub(crate) fn foot(size: f64) -> f64 {
 }
 
 /// A contiguous interval of safe frame origins on a single window.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Support {
     pub window: PvWindow,
     pub left: f64,

@@ -19,3 +19,5 @@ pub(crate) const CAN_SIT: u32 = 0x00020000;
 pub(crate) const CAN_PAT: u32 = 0x00040000;
 pub(crate) const SCENE_DUE: u32 = 0x00080000;
 pub(crate) const ROAM_AIR: u32 = 0x00100000;
+pub(crate) const LEDGE_DUE: u32 = 0x00200000;
+pub(crate) const CROSS_AIR: u32 = 0x00400000;
