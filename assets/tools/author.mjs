@@ -14,7 +14,8 @@ const usage = [
   'node assets/tools/author.mjs clone <源目录> <新目录>  校验后换一个 packId',
   'node assets/tools/author.mjs check <目录> [目录...]   核对清单、图格与重复身份',
   'node assets/tools/author.mjs action <目录> <动作ID>   列出每拍的时刻和裁片位置',
-  '仅支持 schema 5。new 仅需 Node。其余命令需要 Python 3 和本项目的 release 核心库（Pack API 3）。',
+  '仅支持 schema 6。new 仅需 Node。其余命令需要 Python 3 和本项目的 release 核心库（Pack API 4）。',
+  'roam.fly 和 roam.hop 各自成组直绑。ready 非循环恰好 620 ms，up 循环，down 非循环且不超过 2000 ms。',
   '首次准备核心库请在项目根目录运行 cargo build --offline --locked --release -p pet_core'
 ].join('\n')
 
@@ -23,7 +24,7 @@ function example(zones) {
   const { files, sha256 } = geometry(layout)
   const base = { id: 'still', frames: [0], fps: 1, loop: true }
   const manifest = {
-    schema: 5, packId: randomUUID(), version: '1.0.0', displayName: '色块', defaultName: '色块',
+    schema: 6, packId: randomUUID(), version: '1.0.0', displayName: '色块', defaultName: '色块',
     ...layout, sha256, actions: [base], events: { 'pose.base': 'still' }
   }
   if (zones) {
@@ -139,7 +140,9 @@ function save(directory, { files, manifest, raw }) {
 function hints({ actions, events, defaults, zones = {}, manual = [], reactions = {} }) {
   const messages = []
   const bindings = { ...defaults, ...events }
-  const linked = [...Object.values(bindings), ...manual]
+  // The compiler has validated idle arrays. A secondary variant is a live
+  // binding too, including any zone set reachable only through that variant.
+  const linked = [...Object.values(bindings).flat(), ...manual]
   const ids = new Set(linked.map(v => typeof v === 'string' ? v : v.clip ?? reactions[v.reaction].clip))
   const groups = new Set()
   for (const [i, action] of actions.entries()) {

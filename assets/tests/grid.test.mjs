@@ -104,7 +104,7 @@ test('A、B 身份独立，所有格可达，B 的额外分区只走显式默认
     const pack = fixture(stage)
     const { schema, packId, version, displayName, defaultName, cell, columns, rows, baseline, actions, events, zones } = pack
     assert.deepEqual([schema, packId, version, displayName, defaultName, cell, columns, rows, baseline],
-      [5, ids[i], expanded ? '1.1.0' : '1.0.0', '校验', '校验', 128, 3, expanded ? 3 : 2, 112])
+      [6, ids[i], expanded ? '1.1.0' : '1.0.0', '校验', '校验', 128, 3, expanded ? 3 : 2, 112])
     assert.deepEqual([pack.facing, pack.hit], ['right', 'alpha'])
     for (const field of ['id', 'cellMap', 'welcome', 'welcomeBubble', 'replies', 'autonomy', 'proactive']) {
       assert(!(field in pack), field)

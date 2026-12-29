@@ -1,13 +1,7 @@
 /* Artwork checks, using only a synthetic area, clock and ledge.
  * Read the already verified manifest on stdin. No profile or desktop access. */
-#include "../../libs/contracts/pet_core.h"
-#include <assert.h>
-#include <stdio.h>
+#include "replay-input.h"
 #include <string.h>
-
-#ifdef NDEBUG
-#error "Artwork replay requires assertions"
-#endif
 
 static void *ctx;
 
@@ -38,10 +32,13 @@ static void throw_and_catch(void) {
     pv_drag(ctx, 400, 624);
     pv_release_2d(ctx, 0, -640);
     beat(0, PV_EVT_THROW_UP, 29, 34, 34);
-    beat(44, PV_EVT_THROW_UP, 29, 36, 36);
-    beat(42, PV_EVT_THROW_UP, 29, 39, 39);
-    beat(42, PV_EVT_THROW_UP, 29, 33, 33);
-    assert(step(42).event == PV_EVT_AIR_RISE);
+    beat(31, PV_EVT_THROW_UP, 29, 34, 34);
+    beat(1, PV_EVT_THROW_UP, 29, 36, 36);
+    beat(31, PV_EVT_THROW_UP, 29, 36, 36);
+    beat(1, PV_EVT_AIR_RISE, 44, 221, 215);
+    beat(55, PV_EVT_AIR_RISE, 44, 221, 215);
+    beat(1, PV_EVT_AIR_RISE, 44, 226, 220);
+    beat(50, PV_EVT_AIR_RISE, 44, 226, 220);
     assert(step(0).base.y < 624);
     pv_drag(ctx, 400, 450);
     beat(0, PV_EVT_DRAG_CATCH, 27, 32, 32);
@@ -80,9 +77,12 @@ static void landings(void) {
     assert(pv_support(ctx) == 99);
     pv_windows(ctx, NULL, 0);
     beat(0, PV_EVT_LEDGE_LOST, 32, 190, 185);
-    beat(60, PV_EVT_LEDGE_LOST, 32, 192, 187);
-    beat(60, PV_EVT_LEDGE_LOST, 32, 34, 34);
-    assert(step(47).event == PV_EVT_AIR_GLIDE);
+    beat(39, PV_EVT_LEDGE_LOST, 32, 190, 185);
+    beat(1, PV_EVT_LEDGE_LOST, 32, 192, 187);
+    beat(39, PV_EVT_LEDGE_LOST, 32, 192, 187);
+    assert(step(1).event == PV_EVT_AIR_FALL);
+    assert(step(86).event == PV_EVT_AIR_FALL);
+    assert(step(1).event == PV_EVT_AIR_GLIDE);
 }
 
 static void single_cell(void) {
@@ -112,18 +112,16 @@ static void zones(void) {
 }
 
 int main(int argc, char **argv) {
-    static uint8_t data[PV_PACK_MAX_JSON + 1];
-    const size_t len = fread(data, 1, sizeof data, stdin);
     PvPackInfo info;
-    PvPack *pack = NULL;
+    PvPack *pack = read_pack(&info);
     uint32_t capability = 0;
-    assert(argc == 2 && !ferror(stdin) && len <= PV_PACK_MAX_JSON);
-    assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
-    assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_echo_api_version() == PV_ECHO_API_VERSION);
-    assert(pv_pack_create(data, (uint32_t)len, &pack, &info, NULL, 0) == 0);
-    assert(info.schema == 5 && pv_pack_is_bundled(pack) == (uint32_t)(strcmp(argv[1], "star") == 0));
+    assert(argc == 2);
+    assert(pv_pack_is_bundled(pack) == (uint32_t)(strcmp(argv[1], "star") == 0));
     assert(pv_pack_capability(pack, PV_EVT_AIR_RISE, &capability) == 0);
     assert(pv_open_pack_ex(":memory:", pack, PV_OPEN_PREVIEW, &ctx) == 0);
+    if (pv_pack_is_bundled(pack)) {
+        for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i < 226));
+    }
     pv_pack_close(pack);
     pv_bounds(ctx, 0, 0, 1000, 720);
     assert(pv_life_sync(ctx, 1735689600000LL, 480, 0) == 0);
@@ -136,8 +134,8 @@ int main(int argc, char **argv) {
         assert(capability == PV_CAP_SAFE_POSE && info.menu_count == 1);
         zones();
     } else {
-        assert(strcmp(argv[1], "star") == 0 && capability == PV_CAP_DEFAULT);
-        assert(info.clip_count == 43 && info.logical_count == 226 && info.physical_count == 220 && info.menu_count == 6);
+        assert(strcmp(argv[1], "star") == 0 && capability == PV_CAP_DIRECT);
+        assert(info.clip_count == 70 && info.logical_count == 232 && info.physical_count == 231 && info.menu_count == 6);
         touch(.32, .72, PV_EFFECT_HEART);
         step(900);
         touch(.43, .42, PV_EFFECT_SPARK);

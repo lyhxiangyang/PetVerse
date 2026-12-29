@@ -8,9 +8,9 @@ import { filenames } from './author-helpers.mjs'
 
 export const directory = fileURLToPath(new URL('../qingya/', import.meta.url))
 const identity = {
-  schema: 5, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.1.0',
+  schema: 6, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.2.0',
   displayName: '晴芽', defaultName: '晴芽', cell: 256, baseline: 250,
-  columns: 12, rows: 12, facing: 'right', hit: 'alpha'
+  columns: 14, rows: 13, facing: 'right', hit: 'alpha'
 }
 
 export function readQingya() {
