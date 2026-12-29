@@ -109,6 +109,15 @@ events! {
     AnswerHop = 1410 => "answer.hop",
     AnswerRoll = 1411 => "answer.roll",
     AnswerStretch = 1412 => "answer.stretch",
+    RideLeft = 1501 => "ride.left",
+    RideRight = 1502 => "ride.right",
+    RideUp = 1503 => "ride.up",
+    RideDown = 1504 => "ride.down",
+    RideStop = 1505 => "ride.stop",
+    DragSwing = 1506 => "drag.swing",
+    EchoFirst = 1511 => "echo.first",
+    EchoSecond = 1512 => "echo.second",
+    EchoThird = 1513 => "echo.third",
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -88,7 +88,8 @@ impl Pet {
     pub fn display(&self) -> PvFrameEx {
         let prefs = self.profile.prefs;
         let age = self.now - self.since;
-        let (event, key) = match self.cue {
+        let cue = self.cue.or_else(|| self.play_cue());
+        let (event, key) = match cue {
             Some(cue) => (cue.event, self.pack.key(cue.event)),
             None => (Self::event(self.mode, age), self.key(self.mode, age)),
         };
@@ -99,11 +100,12 @@ impl Pet {
             .deadline()
             .min(self.hover_deadline())
             .min(self.reaction_at())
+            .min(self.play_deadline())
             .saturating_sub(self.now);
         let mut clock = age;
         let mut still = prefs.reduced || (borrowed && key == self.pack.base());
         match self.mode {
-            Mode::Still(_) if !self.autonomous() => still = true,
+            Mode::Still(_) if !self.autonomous() || self.echo.is_some() => still = true,
             Mode::PatReturn => {
                 still = true;
                 next = next.min(42);
@@ -144,10 +146,13 @@ impl Pet {
         }
         let mut join = false;
         let mut tile = clip.reduced;
-        if let Some(cue) = self.cue {
-            let (frame, delay) = clip.sample(self.now - cue.start);
-            tile = frame;
-            next = next.min(cue.end - self.now).min(u64::from(delay));
+        if let Some(cue) = cue {
+            let (index, delay) = clip.beat(self.now - cue.start);
+            tile = clip.frames[index];
+            next = next.min(cue.end - self.now);
+            if index + 1 < clip.frames.len() || clip.looping {
+                next = next.min(u64::from(delay));
+            }
         } else if !still {
             let (frame, delay) = if let Mode::Travel {
                 action, gait, trip, ..
@@ -172,7 +177,7 @@ impl Pet {
                 next = next.min(u64::from(delay));
             }
         }
-        if !prefs.reduced && self.cue.is_none() {
+        if !prefs.reduced && cue.is_none() {
             if let Some((index, delay)) = self.transition.sample(self.now) {
                 tile = self.pack.path.tiles[index];
                 join = true;
@@ -184,14 +189,14 @@ impl Pet {
                 next = next.min(LAND_TURN_MS - age);
             }
         }
-        let left = (join || clip.mirror) && self.left != self.pack.left;
+        let left = (join || clip.mirror) && self.ride.facing(self.left) != self.pack.left;
         let next_ms = if next == u64::MAX - self.now {
             0
         } else {
             next.clamp(1, u32::MAX as u64) as u32
         };
         let zone_set =
-            if join || borrowed || self.cue.is_some() || matches!(self.mode, Mode::HighFive(_)) {
+            if join || borrowed || cue.is_some() || matches!(self.mode, Mode::HighFive(_)) {
                 0
             } else {
                 clip.zones

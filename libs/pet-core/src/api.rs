@@ -19,7 +19,7 @@ const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_pack_api_version() -> u32 {
-    2
+    3
 }
 
 #[unsafe(no_mangle)]
@@ -461,6 +461,7 @@ impl Session {
         });
         // A miss must never cancel a reunion or change speech timing.
         pet.hover(false);
+        pet.cancel_ride();
         pet.cancel_reunion();
         self.check_speech();
         Some(token)

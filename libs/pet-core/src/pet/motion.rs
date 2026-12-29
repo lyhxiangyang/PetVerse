@@ -52,7 +52,11 @@ impl Pet {
                 let at = |t| future(self.since.saturating_add(t));
                 at(f.apex_ms()).min(at(f.wall_ms()))
             }
-            Mode::Held if !self.profile.prefs.reduced && self.has_motion(Event::DragWait) => {
+            Mode::Held
+                if !self.swing.used
+                    && !self.profile.prefs.reduced
+                    && self.has_motion(Event::DragWait) =>
+            {
                 future(self.since + WAIT_MS)
             }
             Mode::Travel { action, trip, .. }
@@ -106,6 +110,7 @@ impl Pet {
         self.x = x;
         self.y = y;
         self.clamp();
+        self.sample_swing();
     }
 
     pub fn cancel_drag(&mut self) {

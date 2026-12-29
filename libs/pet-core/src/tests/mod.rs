@@ -133,7 +133,7 @@ fn public_frame_identity_and_events_match_the_header() {
         assert_eq!(event.code(), code, "{semantic}");
         codes.push(code);
     }
-    assert_eq!(codes.len(), 73);
+    assert_eq!(codes.len(), 82);
     assert_eq!(codes.len(), Event::COUNT);
     for event in Event::ALL {
         assert!(codes.contains(&event.code()));
@@ -151,7 +151,7 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
         Touch::Direct(_, b) => b.clip + 1,
         Touch::Accept(_) => panic!("coordinate lookup cannot accept an offer"),
     };
-    assert_eq!(p.cells.len(), 215);
+    assert_eq!(p.cells.len(), 226);
     let mut next = 0;
     for (tile, &cell) in p.cells.iter().enumerate() {
         let expected = match tile {
@@ -167,7 +167,7 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
             assert_eq!(clip(0, false, 0.5, 0.44), 4);
         }
     }
-    assert_eq!(next, 209);
+    assert_eq!(next, 220);
     for tile in 95..=118 {
         let zones = p
             .clips

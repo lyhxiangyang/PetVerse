@@ -1,11 +1,13 @@
 //! Per-session simulation. Movement and semantic deadlines advance only
 //! here. Inputs issue commands, rendering only samples the resulting state.
 mod display;
+pub(crate) mod echo;
 #[cfg(test)]
 mod events;
 mod input;
 mod life;
 mod motion;
+mod play;
 mod proactive;
 
 use crate::action::{Event, Invitation, Join, Key};
@@ -16,6 +18,7 @@ use crate::store::{LifeRecord, Preferences, Profile};
 use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 use motion::{Cause, Cue};
+use play::{Ride, Swing};
 
 use std::sync::Arc;
 
@@ -82,6 +85,9 @@ pub(crate) struct Pet {
     support: Option<Support>,
     adjusted: bool,
     cue: Option<Cue>,
+    ride: Ride,
+    swing: Swing,
+    echo: Option<echo::Echo>,
     entering: bool,
     left: bool,
     x: f64,
@@ -144,6 +150,9 @@ impl Pet {
             support: None,
             adjusted: false,
             cue: None,
+            ride: Ride::default(),
+            swing: Swing::default(),
+            echo: None,
             left: true,
             x: 0.,
             y: 0.,
@@ -198,30 +207,20 @@ impl Pet {
     }
 
     pub fn windows(&mut self, snapshot: &[PvWindow]) {
-        let prior = self.support.map(|s| self.x - s.window.left);
-        let idle = matches!(self.mode, Mode::Still(_));
-        self.windows_during_press(snapshot);
-        if let (Some(previous), Some(current)) = (prior, self.support) {
-            let correction = (self.x - current.window.left) - previous;
-            if idle
-                && !self.adjusted
-                && correction.abs() >= 0.25 * self.body()
-                && self.autonomous()
-                && !self.hovering
-                && self.pending.is_none()
-                && self.reunion_at.is_none()
-                && !self.speaking
-                && self.current_transition().is_none()
-            {
-                self.adjusted = true;
-                self.cue(Event::LedgeAdjust);
-            }
-        }
+        let prior = self.support;
+        let x = self.x;
+        self.update_windows(snapshot);
+        self.sample_ride(prior, x);
     }
 
-    // A live ticket must still follow or lose support, but a forced
-    // adjustment must not start an idle reaction under the pointer.
+    // A live ticket still follows or loses support without reacting.
     pub fn windows_during_press(&mut self, snapshot: &[PvWindow]) {
+        self.cancel_ride();
+        self.ride.skip = false;
+        self.update_windows(snapshot);
+    }
+
+    fn update_windows(&mut self, snapshot: &[PvWindow]) {
         if self.windows.update(snapshot) {
             self.refresh(true);
         }
@@ -301,6 +300,8 @@ impl Pet {
 
     fn begin(&mut self, mode: Mode, transition: Transition) {
         self.accrue();
+        self.cancel_play();
+        self.swing = Swing::default();
         self.cue = None;
         self.transition = transition;
         self.mode = mode;
@@ -691,7 +692,7 @@ impl Pet {
 
     fn deadline(&self) -> u64 {
         match self.mode {
-            Mode::Still(_) if self.speaking => u64::MAX,
+            Mode::Still(_) if self.speaking || self.echo.is_some() => u64::MAX,
             Mode::Still(_) if self.autonomous() => self
                 .reunion_at
                 .filter(|_| self.area.valid())
@@ -733,8 +734,10 @@ impl Pet {
             let next = target
                 .min(boundary)
                 .min(self.hover_deadline())
+                .min(self.play_deadline())
                 .min(reaction);
             self.now = next;
+            self.advance_play();
             if self.cue.is_some_and(|c| c.end <= next) {
                 self.cue = None;
             }

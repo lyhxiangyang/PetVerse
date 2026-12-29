@@ -1,7 +1,7 @@
 use super::*;
 use crate::pack;
 
-const SINGLE_ID: i32 = 0x50563130; // "PV10" in the SQLite header
+const SINGLE_ID: i32 = 0x50563131; // "PV11" in the SQLite header
 
 fn star() -> PackStamp {
     *pack::bundled().unwrap().stamp()
@@ -56,6 +56,22 @@ fn a_probe_is_read_only_and_does_not_publish_or_reserve_a_pack() {
         std::fs::read_dir(file.0.parent().unwrap()).unwrap().count(),
         1
     );
+}
+
+#[test]
+fn prior_single_marker_is_never_opened_as_either_current_format() {
+    let file = Fixture::new();
+    drop(single(&file));
+    file.connect()
+        .pragma_update(None, "application_id", i32::from_be_bytes(*b"PV10"))
+        .unwrap();
+    let original = std::fs::read(&file.0).unwrap();
+    rejected(&file, StoreError::Version);
+    assert_eq!(
+        Store::open(file.path(), &star(), Mode::Local).err(),
+        Some(StoreError::Version)
+    );
+    assert!(original == std::fs::read(&file.0).unwrap());
 }
 
 #[test]
@@ -146,9 +162,9 @@ fn single_disallows_switch_even_in_store_and_never_upgrades_registration() {
     drop(store);
     let db = file.connect();
     for statement in [
-        "UPDATE pack SET minor=8",
-        "UPDATE pack SET minor=10",
-        "UPDATE pack SET minor=9,manifest_sha256=zeroblob(32)",
+        "UPDATE pack SET minor=9",
+        "UPDATE pack SET minor=11",
+        "UPDATE pack SET minor=10,manifest_sha256=zeroblob(32)",
     ] {
         db.execute_batch(statement).unwrap();
         rejected(&file, StoreError::Conflict);

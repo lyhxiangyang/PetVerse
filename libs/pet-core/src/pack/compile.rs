@@ -42,7 +42,7 @@ fn layout(m: &Object) -> Result<(PvPackInfo, Vec<u32>)> {
     };
     let sha = obj(required(m, "sha256")?, &["atlas.png", "portrait.png"])?;
     let info = PvPackInfo {
-        schema: 4,
+        schema: 5,
         cell,
         columns,
         rows,
@@ -128,7 +128,8 @@ fn part_entry(event: Event) -> bool {
         // High fives and motion cues clear the displayed zone set.
         Offer | Hit | DragCatch | DragUnhook | DragLift | DragWait | PlaceSide | PlaceTop
         | ThrowUp | ThrowLevel | ThrowDown | AirApex | AirCeiling | AirWallUp | AirWallDown
-        | HangDrop | LedgeLost | LedgeBlocked | LedgeAdjust | TravelTurn => false,
+        | HangDrop | LedgeLost | LedgeBlocked | LedgeAdjust | TravelTurn | RideLeft | RideRight
+        | RideUp | RideDown | RideStop | DragSwing | EchoFirst | EchoSecond | EchoThird => false,
         // ChatOpen only runs during chat. Parts and menu items need their
         // own parameters and are traversed separately below.
         ChatOpen | Part | Manual => false,
@@ -193,7 +194,7 @@ impl Pack {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let v = json::parse(bytes)?;
         check(
-            v.get("schema").and_then(Value::as_u64) == Some(4),
+            v.get("schema").and_then(Value::as_u64) == Some(5),
             Error(-3, "unsupported schema"),
         )?;
         let m = obj(

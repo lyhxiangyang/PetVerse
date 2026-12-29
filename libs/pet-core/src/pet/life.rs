@@ -108,6 +108,7 @@ impl Pet {
 
     pub fn can_reunite(&self) -> bool {
         self.autonomous()
+            && self.echo.is_none()
             && (self.has_motion(Event::ReunionCalm) || self.has_motion(Event::ReunionPlay))
             && self.now >= self.routine.quiet_until
             && (!self.hovering || (self.pending.is_some() && self.hover_deadline() > self.now))

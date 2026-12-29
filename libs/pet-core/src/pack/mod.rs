@@ -1,4 +1,4 @@
-//! Immutable, validated schema 4 data. All names and event indirections
+//! Immutable, validated schema 5 data. All names and event indirections
 //! except display strings disappear before the first frame.
 mod compile;
 mod json;

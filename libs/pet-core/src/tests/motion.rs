@@ -36,7 +36,7 @@ pub(super) fn pet(seed: u64) -> Pet {
 }
 
 // Retain the exact original Starmoon art checks on the same atlas, with
-// only the six new overrides removed. The shipped bindings are checked
+// only the optional landing and reaction overrides removed. The shipped bindings are checked
 // against this control, millisecond by millisecond, in reactions.
 pub(super) fn original_art(seed: u64) -> Pet {
     use crate::pack::{BUNDLED, Pack};
@@ -49,6 +49,8 @@ pub(super) fn original_art(seed: u64) -> Pet {
             "drag.catch",
             "drag.wait",
             "throw.up",
+            "land.place_ledge",
+            "land.catch_ledge",
             "land.hard",
             "land.soft",
             "ledge.lost",
@@ -72,7 +74,7 @@ fn starmoon_original_sheet_and_clip_order_stay_intact() {
     let p = pet(0);
     assert_eq!(
         (p.pack.info.logical_count, p.pack.info.physical_count),
-        (215, 209)
+        (226, 220)
     );
     let starts = [
         0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95, 103, 111, 119, 127, 135, 141, 147,

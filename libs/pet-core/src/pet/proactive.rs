@@ -9,6 +9,7 @@ impl Pet {
             || self.silent
             || self.profile.prefs.paused
             || self.chat
+            || self.echo.is_some()
             || self.hovering
             || matches!(self.mode, Mode::Held)
     }
@@ -21,6 +22,7 @@ impl Pet {
                 if self.speech_ready()
                     && self.pending.is_none()
                     && self.cue.is_none()
+                    && self.ride.cue().is_none()
                     && self.current_transition().is_none()
                     && self.routine.life.mind != RESTING =>
             {
@@ -43,6 +45,7 @@ impl Pet {
     }
 
     pub fn begin_speech(&mut self) {
+        self.cancel_ride();
         self.speaking = true;
     }
 
