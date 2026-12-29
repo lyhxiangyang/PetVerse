@@ -9,7 +9,7 @@ const bytes = readFileSync(join(root, 'report.json'));
 assert.ok(bytes.equals(readFileSync(join(root, 'results.json'))), 'different native reports');
 const report = JSON.parse(bytes);
 assert.deepEqual(report.play, {
-  api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   ride: true, brake: true, catch: true, place: true, swing: true, release: true,
   echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
 });
@@ -52,36 +52,46 @@ for (const name of names) {
 console.log('PASS  Windows play report and four distinct native controls');
 
 assert.deepEqual(report.roam, {
-  api: 1, events: 88, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   flight: true, hop: true, stay: true, depart: true, fallback: true,
   stale: true, blocked: true, privacy: true, edges: true, answers: true,
 });
-const roam = join(root, 'roam');
-assert.ok(lstatSync(roam).isDirectory());
-const sprites = ['qingya', 'star'].flatMap(pack =>
-  ['climb', 'hang', 'rest', 'rise'].map(tag => pack + '-' + tag + '.png'));
-assert.deepEqual(readdirSync(roam).sort(), sprites);
-const poses = [];
-for (const name of sprites) {
-  const path = join(roam, name);
-  const stat = lstatSync(path);
-  assert.ok(stat.isFile() && stat.size >= 512 && stat.size <= 8 * 1024 * 1024, name);
-  const { data, width, height } = decode(readFileSync(path), false, (w, h) => {
-    assert.ok(w === h && w >= 96 && w <= 2048, name);
-  });
-  const area = width * height;
-  let clear = 0, ink = 0, soft = 0;
-  const colors = new Set();
-  for (let p = 0; p < data.length; p += 4) {
-    if (!data[p + 3]) ++clear;
-    else if (data[p + 3] !== 255) ++soft;
-    else {
-      ++ink;
-      colors.add(data.readUInt32BE(p));
+function checkSprites(group, scenes) {
+  const directory = join(root, group);
+  const expected = ['qingya', 'star'].flatMap(pack => scenes.map(tag => pack + '-' + tag + '.png'));
+  assert.ok(lstatSync(directory).isDirectory());
+  assert.deepEqual(readdirSync(directory).sort(), expected.sort());
+  const poses = [];
+  for (const name of expected) {
+    const path = join(directory, name);
+    const stat = lstatSync(path);
+    assert.ok(stat.isFile() && stat.size >= 512 && stat.size <= 8 * 1024 * 1024, name);
+    const { data, width, height } = decode(readFileSync(path), false, (w, h) => {
+      assert.ok(w === h && w >= 96 && w <= 2048, name);
+    });
+    const area = width * height;
+    let clear = 0, ink = 0, soft = 0;
+    const colors = new Set();
+    for (let p = 0; p < data.length; p += 4) {
+      if (!data[p + 3]) ++clear;
+      else if (data[p + 3] !== 255) ++soft;
+      else {
+        ++ink;
+        colors.add(data.readUInt32BE(p));
+      }
     }
+    assert.ok(clear > area / 10 && ink > area / 12 && soft > 15 && colors.size > 100, name);
+    for (const prior of poses) assert.ok(!data.equals(prior), 'duplicate ' + group + ' pose ' + name);
+    poses.push(data);
   }
-  assert.ok(clear > area / 10 && ink > area / 12 && soft > 15 && colors.size > 100, name);
-  for (const prior of poses) assert.ok(!data.equals(prior), 'duplicate roaming pose ' + name);
-  poses.push(data);
 }
+checkSprites('roam', ['climb', 'hang', 'rest', 'rise']);
 console.log('PASS  Windows roam report and eight distinct transparent sprites');
+
+assert.deepEqual(report.ledge, {
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
+  jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
+});
+checkSprites('ledge', ['hide', 'reveal', 'balance', 'fish', 'nap', 'nest', 'point', 'ready', 'air', 'land']);
+console.log('PASS  Windows ledge report and twenty distinct transparent sprites');

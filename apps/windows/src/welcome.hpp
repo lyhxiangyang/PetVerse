@@ -13,8 +13,8 @@ struct BundledPack {
     const wchar_t* shortText;
 };
 inline constexpr std::array<BundledPack, 2> bundledPacks{{
-    {L"starmoon", "fb6c7cf4-b606-4283-8bf0-b0661dcdba05", L"0.11.0", L"展翅滑翔，窗边探头", L"窗边探头"},
-    {L"qingya", "75e07656-3743-44e9-9d76-f0a1153be1d3", L"1.2.0", L"撑伞滑翔，踩小水花", L"撑伞滑翔"}
+    {L"starmoon", "fb6c7cf4-b606-4283-8bf0-b0661dcdba05", L"0.12.0", L"展翅滑翔，窗边探头", L"窗边探头"},
+    {L"qingya", "75e07656-3743-44e9-9d76-f0a1153be1d3", L"1.3.0", L"撑伞滑翔，踩小水花", L"撑伞滑翔"}
 }};
 
 // This object and the verified artwork outlive the chooser. No close/reopen

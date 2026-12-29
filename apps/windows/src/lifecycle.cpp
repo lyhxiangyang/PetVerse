@@ -21,7 +21,7 @@ void CALLBACK App::onForeground(HWINEVENTHOOK hook, DWORD event, HWND, LONG, LON
 }
 
 void App::foregroundNotifications(bool enable) {
-    if (!pet_) return;
+    if (!pet_ || (!testing_ && !formal() && enable)) return;
     if (enable) {
         if (receiver.target) return;
         // Hidden self-tests exercise the callback using an inert local token.
@@ -70,7 +70,8 @@ void App::interruptReunion() {
 }
 
 // Request shell notifications only. Never reserve a screen edge or change
-// the work area. ABN_FULLSCREENAPP is a hint, not a machine-wide hide flag.
+// the work area. Only a persistent SINGLE can refine the shell hint by
+// checking the actual foreground frame against the current monitor.
 void App::shellNotifications(bool enable) {
     APPBARDATA data{};
     data.cbSize = sizeof(data);
@@ -81,6 +82,16 @@ void App::shellNotifications(bool enable) {
 }
 
 bool App::fullscreen() const {
+    if (!formal()) {
+        // Previews can honor shell fullscreen transitions without asking
+        // which application owns the foreground or reading its geometry.
+        if (shellFullscreen_) return true;
+        if (!testing_) {
+            QUERY_USER_NOTIFICATION_STATE state{};
+            return SHQueryUserNotificationState(&state) == S_OK &&
+                   (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE);
+        }
+    }
     const auto foreground = testing_ ? testForeground_ : foregroundWindow(screen_);
     return foreground.fullscreen(screen_.bounds);
 }
@@ -115,8 +126,7 @@ void App::settleBoundary(bool freezing) {
     // Hidden/exit paths retired the trip already. Do not sample the desktop
     // across a boundary. Speech verifies supported geometry separately.
     if (freezing || core_.support()) frame_ = core_.step(elapsed);
-    else frame_ = windows_.advance(core_, frame_, static_cast<Time>(lastTick_), elapsed,
-                                   [this](Sample reason) { refreshWindows(reason); });
+    else frame_ = advanceWindows(elapsed);
 }
 
 void App::sync(bool find, Visibility target) {

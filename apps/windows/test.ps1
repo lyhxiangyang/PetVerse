@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.12.0' -or $version.ProductVersion -ne '0.12.0' -or
-    $version.FilePrivatePart -ne 14 -or $version.ProductPrivatePart -ne 14) {
+if ($version.FileVersion -ne '0.13.0' -or $version.ProductVersion -ne '0.13.0' -or
+    $version.FilePrivatePart -ne 15 -or $version.ProductPrivatePart -ne 15) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -61,7 +61,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
-    $report.actions -ne 70 -or $report.tiles -ne 228 -or $report.physical_tiles -ne 226 -or
+    $report.actions -ne 80 -or $report.tiles -ne 255 -or $report.physical_tiles -ne 253 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
     $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
     $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or
@@ -75,7 +75,7 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
 & node.exe "$PSScriptRoot/tests/play-report.mjs" $output
-if ($LASTEXITCODE) { throw 'Invalid Windows play or roam report or native previews.' }
+if ($LASTEXITCODE) { throw 'Invalid Windows play, roam or ledge report or native previews.' }
 $adoption = $report.adoption
 $checks = 'initial_empty', 'cancel_clean', 'can_repick', 'keyboard', 'default_names', 'custom_names',
           'reopened', 'preferences', 'single_only', 'wrong_pack_rejected', 'preview_isolated', 'silent_start'
@@ -309,6 +309,24 @@ try {
             }
         }
         if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between pack tests.' }
+    }
+
+    # Full and optional capabilities use independent previews. The last
+    # two failures have valid distinct physical indices and updated hashes.
+    $variants = Join-Path $scratch 'ledge-packs'
+    & node.exe "$PSScriptRoot/tests/ledge-packs.mjs" "$grids/a" $variants
+    if ($LASTEXITCODE) { throw 'Cannot prepare isolated ledge variants.' }
+    foreach ($name in 'fish', 'jump', 'point', 'partial', 'orphan', 'hide', 'alias', 'wrong', 'duplicate', 'mirror') {
+        $target = Join-Path $scratch "ledge-$name"
+        $expected = if ($name -in 'fish', 'jump', 'point') { 0 } else { 1 }
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', "$variants/$name", $target) -Evidence $target -Expected $expected
+        if ($name -in 'duplicate', 'mirror') {
+            $reason = Get-Content -LiteralPath "$target/failure.txt" -Raw
+            if ($reason -notmatch 'atlas.png.*duplicate or mirrored ledge beat') {
+                throw "Incorrect rejection boundary for $name ledge artwork."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between ledge variants.' }
     }
 
     # Exercise path and label quoting only on copies of the generated grid.

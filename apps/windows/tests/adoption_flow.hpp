@@ -233,7 +233,7 @@ struct AdoptionTest {
         const auto items = app.menu();
         scan(items, entry, found);
         DestroyMenu(items);
-        require(app.roster_.empty() && found && app.endMenu(app.menuEpoch_, entry), "product menu routing");
+        require(app.roster_.empty() && found && app.endMenu(app.menuEpoch_, app.menuSerial_, entry), "product menu routing");
         app.check();
     }
 
@@ -246,7 +246,7 @@ struct AdoptionTest {
         app.beginMenu();
         const auto items = test::menuItems(app.menu());
         require(items.size() == core.info().menu_count && !items.empty() &&
-                app.endMenu(app.menuEpoch_, items.back().choice) && app.frame_.event == PV_EVT_MANUAL,
+                app.endMenu(app.menuEpoch_, app.menuSerial_, items.back().choice) && app.frame_.event == PV_EVT_MANUAL,
                 "product performance not dispatched");
         menu(app, Command::Find);
         for (const auto action : {Command::Another, Command::ConfirmAnother, Command::Adopt}) {
@@ -294,6 +294,12 @@ struct AdoptionTest {
                 !app.testSignals_.gates && !app.testSignals_.reads && !app.testSignals_.readers &&
                 core.configureSpeech(app.epoch_, PV_PRO_ON) != PV_PACK_OK,
                 "external pack acquired persistent identity or permission");
+        SendMessageW(app.pet_, shellMessage, ABN_FULLSCREENAPP, TRUE);
+        require(app.visibility_.fullscreen && !app.testReads_ && !app.timer_.active(),
+                "preview ignored shell fullscreen or sampled windows");
+        SendMessageW(app.pet_, shellMessage, ABN_FULLSCREENAPP, FALSE);
+        require(!app.visibility_.hidden() && !app.testReads_ && !app.ledge_.enabled(),
+                "preview resumed with a desktop source");
     }
 
     // Disabling the primary button sends synchronous messages. Try to
@@ -390,7 +396,7 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
-        require(before.size() >= 72 && before.substr(68, 4) == "PV12" && test::fileVersion(file) == 4,
+        require(before.size() >= 72 && before.substr(68, 4) == "PV13" && test::fileVersion(file) == 4,
                 "unexpected SINGLE format");
         if (!index) {
             Core check(executableDir() / L"pet_core.dll");
@@ -413,7 +419,10 @@ struct AdoptionTest {
             reject("PV11", 3);
             reject("PV11", 4);
             reject("PV12", 3);
+            reject("PV12", 4);
             reject("PV12", 5);
+            reject("PV13", 3);
+            reject("PV13", 5);
         }
         {
             const auto& other = bundledPacks[1 - index];

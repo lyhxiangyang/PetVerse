@@ -5,6 +5,7 @@
 #include "../src/sprite.hpp"
 #include "../src/status.hpp"
 #include "sample_clock.hpp"
+#include "ledge_clock.hpp"
 
 #include <array>
 #include <cstring>
@@ -16,6 +17,8 @@ namespace pv {
 
 void checkPortable() {
     test::sampleClock();
+    test::ledgeClock();
+    test::rejectDuplicateBeats();
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
     };

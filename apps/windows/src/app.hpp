@@ -3,6 +3,7 @@
 #include "prompt.hpp"
 #include "drum.hpp"
 #include "menu_state.hpp"
+#include "ledge.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -31,6 +32,7 @@ class App {
     friend class Drum;
     friend struct PlayTest;
     friend struct RoamTest;
+    friend struct LedgeTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
@@ -68,6 +70,7 @@ class App {
     HPOWERNOTIFY displayNotification_ = nullptr;
     bool sessionNotification_ = false;
     bool shellNotification_ = false;
+    bool shellFullscreen_ = false;
     Epoch epoch_ = 0, menuEpoch_ = 0;
     MenuTouch menuTouch_;
     PreferenceNotices preferenceNotices_;
@@ -87,6 +90,12 @@ class App {
     Hover body_; // local input also blocks departures without a greeting binding
     bool roamReady_ = false;
     bool contextPress_ = false;
+    bool menuHandoff_ = false, blockJump_ = false, trackingPopup_ = false;
+    Ticket menuSerial_ = 0;
+    JumpOffer jumpOffer_{};
+    LedgeBridge ledge_;
+    Awake stepDeadline_ = 0;
+    unsigned testOpens_ = 0, testPicks_ = 0, testVerifies_ = 0, testCross_ = 0, testCorners_ = 0;
     Velocity speed_;
     WindowWatch windows_;
     Deadline animation_;
@@ -147,7 +156,15 @@ class App {
     bool canRoam() const;
     bool setRoam(bool ready);
     void retireRoam();
-    WindowSnapshot sampleWindows();
+    bool formal() const;
+    bool jumpBusy() const;
+    void bindLedge();
+    bool cancelJump();
+    void offerJump();
+    bool chooseJump(unsigned choice);
+    Frame advanceWindows(Time delta);
+    WindowSnapshot sampleWindows(bool corner = false, bool* permitted = nullptr);
+    bool refreshLedge(Sample reason);
     bool refreshWindows(Sample reason = Sample::Passive);
     void render();
     void advanceFrame(Awake sample, bool advance);
@@ -198,7 +215,7 @@ class App {
     bool dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact = {});
     HMENU menu() const;
     void beginMenu();
-    bool endMenu(Epoch epoch, unsigned choice);
+    bool endMenu(Epoch epoch, Ticket serial, unsigned choice);
     void popup(Point point, bool fromTray);
     void tray(bool enable);
     void quit();

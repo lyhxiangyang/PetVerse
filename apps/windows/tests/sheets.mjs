@@ -8,7 +8,7 @@ import { copy, decode, encode, surface, tile } from '../../../assets/tools/png.m
 
 const [assets, output] = process.argv.slice(2);
 mkdirSync(output, { recursive: true });
-for (const [name, expected, excluded] of [['starmoon', 70, [207, 208, 209, 210]], ['qingya', 82, [96]]]) {
+for (const [name, expected, excluded] of [['starmoon', 80, [207, 208, 209, 210]], ['qingya', 92, [96]]]) {
   const path = join(assets, name);
   const pack = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8'));
   const { cell, columns, rows, actions, cellMap } = pack;
@@ -33,14 +33,14 @@ for (const [name, expected, excluded] of [['starmoon', 70, [207, 208, 209, 210]]
     bounds(w, h);
     assert.deepEqual([w, h], [columns * cell, rows * cell]);
   });
-  const count = cellMap?.length ?? 175;
+  const count = cellMap?.length ?? 202;
   const logical = new Set(actions.flatMap(a => [...a.frames, a.reduced].filter(Number.isInteger)));
   const indices = Array.from({length: count}, (_, i) => i);
   assert.deepEqual([...logical].sort((a, b) => a - b), indices.filter(i => !excluded.includes(i)));
   const physical = i => cellMap ? cellMap[i] : i;
   const used = new Set(indices.map(physical));
   assert.deepEqual([...used].sort((a, b) => a - b),
-    Array.from({length: name === 'starmoon' ? 226 : 175}, (_, i) => i));
+    Array.from({length: name === 'starmoon' ? 253 : 202}, (_, i) => i));
 
   const across = 5;
   const width = across * 2 * cell, height = Math.ceil(expected / across) * cell;

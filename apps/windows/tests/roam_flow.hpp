@@ -9,7 +9,7 @@ struct RoamTest : PlayTest {
         std::vector<std::string> packs;
 
         void report(std::ostream& out) const {
-            require(events == 88 && sizes == std::set<int>{96,104} &&
+            require(events == 98 && sizes == std::set<int>{96,104} &&
                     packs == std::vector<std::string>{"starmoon", "qingya"} &&
                     flight.all() && hop.all() && stay.all() && depart.all() && fallback.all() &&
                     stale.all() && blocked.all() && privacy.all() && edges.all() && answers.all(),
@@ -120,7 +120,7 @@ struct RoamTest : PlayTest {
             app.beginMenu();
             wake(90000);
             require(!app.roamReady_ && !delay(), "menu accumulated roaming time");
-            app.endMenu(app.menuEpoch_, 0);
+            app.endMenu(app.menuEpoch_, app.menuSerial_, 0);
         } else if (scenario == 2) {
             app.setSource(&Visibility::asleep, true);
             app.setSource(&Visibility::locked, true);

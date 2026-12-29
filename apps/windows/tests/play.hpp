@@ -33,7 +33,10 @@ unsigned eventCount(Capability capability) {
     group(PV_EVT_RIDE_LEFT, PV_EVT_DRAG_SWING);
     group(PV_EVT_ECHO_FIRST, PV_EVT_ECHO_THIRD);
     group(PV_EVT_ROAM_FLY_READY, PV_EVT_ROAM_HOP_DOWN);
-    check(n == 88, "play event table");
+    check(n == 88, "legacy play event table");
+    group(PV_EVT_LEDGE_HIDE, PV_EVT_CORNER_NEST);
+    group(PV_EVT_CROSS_POINT, PV_EVT_CROSS_LAND);
+    check(n == 98, "play event table");
     return n;
 }
 

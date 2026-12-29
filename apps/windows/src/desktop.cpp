@@ -43,6 +43,8 @@ using Clock = std::chrono::steady_clock;
 struct Enumeration {
     const Monitor& screen;
     WindowSnapshot& snapshot;
+    Foreground& cover;
+    HWND foreground;
     Exclusions excluded{};
     Clock::time_point start = Clock::now();
 };
@@ -53,7 +55,10 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
     DWORD pid = 0;
     LONG_PTR style = 0;
     const auto kind = classify(window, list.excluded, pid, style);
-    if (kind == Kind::Excluded) return TRUE;
+    if (kind == Kind::Excluded) {
+        if (window == list.foreground) list.cover.reliable = true;
+        return TRUE;
+    }
 
     // PerMonitorV2 physical pixels. A resize gutter cannot stand in for
     // the visible top edge. Use an outer rect only to prove nonintersection.
@@ -62,6 +67,10 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
         window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)));
     if (!visible && !GetWindowRect(window, &rect)) return FALSE;
     if (rect.right <= rect.left || rect.bottom <= rect.top) return FALSE;
+    if (window == list.foreground) {
+        list.cover = {pixelsOf(rect), true, (style & WS_CAPTION) == WS_CAPTION,
+                      IsZoomed(window) != FALSE, visible && kind == Kind::Ordinary};
+    }
     const auto& work = list.screen.work;
     if (rect.left >= work.right || rect.right <= work.left ||
         rect.top >= work.bottom || rect.bottom <= work.top) return TRUE;
@@ -92,11 +101,17 @@ Foreground foregroundWindow(const Monitor& screen, bool forScene) {
             IsZoomed(window) != FALSE, kind == Kind::Ordinary};
 }
 
-WindowSnapshot desktopWindows(const Monitor& screen) {
+WindowSnapshot desktopWindows(const Monitor& screen, Foreground& cover) {
     WindowSnapshot snapshot;
-    Enumeration list{screen, snapshot};
+    const auto foreground = GetForegroundWindow();
+    const auto monitor = foreground ? MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL) : nullptr;
+    cover = {{}, false, false, false, monitor && monitor != screen.id};
+    // On this monitor the foreground frame must come from this very
+    // enumeration. A changed foreground cannot authorize a new action.
+    Enumeration list{screen, snapshot, cover, monitor == screen.id ? foreground : nullptr};
     // An abort, truncation or an unknown occluder is not an empty desktop.
-    if (!EnumWindows(collect, reinterpret_cast<LPARAM>(&list))) snapshot.fail();
+    if (!monitor || !EnumWindows(collect, reinterpret_cast<LPARAM>(&list)) ||
+        foreground != GetForegroundWindow()) snapshot.fail();
     return snapshot;
 }
 

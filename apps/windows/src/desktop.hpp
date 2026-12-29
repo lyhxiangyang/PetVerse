@@ -68,8 +68,11 @@ public:
     const PvWindow* data() const { return count_ ? entries_.data() : nullptr; }
 
     void add(std::uint64_t windowId, Area rect, Area work, Scale scale) {
-        if (full() || !windowId || rect.left >= rect.right || rect.top >= rect.bottom ||
-            rect.right <= work.left || rect.bottom <= work.top ||
+        if (!windowId || rect.left >= rect.right || rect.top >= rect.bottom) {
+            fail();
+            return;
+        }
+        if (full() || rect.right <= work.left || rect.bottom <= work.top ||
             rect.left >= work.right || rect.top >= work.bottom) return;
         for (std::uint32_t i = 0; i < count_; ++i) {
             if (entries_[i].id == windowId) {
@@ -105,7 +108,7 @@ public:
     }
 };
 
-enum class Sample { Passive, Ground, Air, Late };
+enum class Sample { Passive, Ground, Air, Late, Verify, Cross, CrossLate };
 
 // Use the frame timer for all deadlines. A sleeping pet on a window still
 // needs geometry updates. A sleeping pet on the floor needs no timer at all.
@@ -137,9 +140,22 @@ public:
     // Autonomous flight and passive support share one timer. No polling
     // while grounded. A reply is consumed once, before the next render.
     template<class Session, class Refresh>
-    Frame advance(Session& core, const Frame& before, Time now, Time delta, Refresh refresh) {
+    Frame advance(Session& core, const Frame& before, Time now, Time delta, Refresh refresh,
+                  Time contact = 0) {
         Frame frame;
-        if (before.has(PV_FLAG_ROAM_AIR)) {
+        if (before.has(PV_FLAG_CROSS_AIR)) {
+            // contact == 0 means no window is predicted. The lease starts
+            // *before* this step, including when it crosses the contact.
+            if (delta && (delta > 150 || !fresh_ || airAge_ + delta >= 80 ||
+                          (contact && delta >= contact))) {
+                refresh(delta > 150 ? Sample::CrossLate : Sample::Cross);
+                sampled(now);
+                airAge_ = 0;
+            }
+            frame = core.step(delta);
+            if (frame.has(PV_FLAG_CROSS_AIR)) airAge_ += delta;
+            else if (!core.support()) invalidate();
+        } else if (before.has(PV_FLAG_ROAM_AIR)) {
             // Never backdate a new capture over a stalled step. Failed
             // replies retire the old collision target in the core too.
             if (delta && (delta > 150 || !fresh_ || airAge_ + delta >= 80)) {
@@ -153,6 +169,14 @@ public:
         } else {
             frame = advance(core, before.has(PV_FLAG_AIRBORNE), now, delta,
                             [&] { refresh(Sample::Passive); });
+        }
+        if (frame.has(PV_FLAG_LEDGE_DUE)) {
+            refresh(Sample::Verify);
+            frame = core.step(0);
+            if (frame.has(PV_FLAG_CROSS_AIR)) {
+                sampled(now);
+                airAge_ = 0;
+            }
         }
         if (frame.has(PV_FLAG_SCENE_DUE)) {
             refresh(Sample::Ground);
@@ -176,7 +200,9 @@ public:
             sampled(now);
         }
         auto frame = core.step(delta);
-        if (frame.adopted && due(now, frame.has(PV_FLAG_AIRBORNE), core.support() != 0)) {
+        // VERIFY owns the fresh support observation on a preparation
+        // deadline. Never take a second ordinary snapshot on that turn.
+        if (frame.adopted && !frame.has(PV_FLAG_LEDGE_DUE) && due(now, frame.has(PV_FLAG_AIRBORNE), core.support() != 0)) {
             refresh();
             sampled(now);
             frame = core.step(0);

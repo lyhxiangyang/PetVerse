@@ -271,7 +271,7 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Identity) return identityArt(c);
     if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
-    else book(c, *assets_.portrait, assets_.visitsWindows);
+    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows);
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
@@ -319,7 +319,10 @@ void Panel::formLabels(HDC dc) {
     } else {
         label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
         label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
-        if (assets_.visitsWindows) {
+        if (assets_.crossesWindows) {
+            label(dc, L"右键「一起玩」", 280, 41, 120, 24, 15, ink, FW_SEMIBOLD);
+            label(dc, L"相邻窗沿可选方向跳", 278, 67, 124, 22, 13, detail);
+        } else if (assets_.visitsWindows) {
             label(dc, L"闲时会上窗", 286, 41, 110, 24, 15, ink, FW_SEMIBOLD);
             label(dc, L"稍后自己下来", 286, 67, 110, 22, 13, detail);
         }

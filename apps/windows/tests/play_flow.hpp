@@ -84,7 +84,7 @@ struct PlayTest {
         const auto flags = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND);
         DestroyMenu(root);
         require(count && std::wstring(entry) == L"学节奏…(&B)" && !(flags & (MF_GRAYED | MF_DISABLED)) &&
-                app.endMenu(app.menuEpoch_, id(Command::Echo)), "echo menu unavailable");
+                app.endMenu(app.menuEpoch_, app.menuSerial_, id(Command::Echo)), "echo menu unavailable");
         app.check();
         const auto& drum = app.drum_;
         require(state().token && drum.focus_ == drum.pad_ && test::caption(drum.window_) == L"学节奏" &&
@@ -259,7 +259,7 @@ struct PlayTest {
             const auto all = [&](bool test::PlayChecks::*field) {
                 return std::all_of(sets.begin(), sets.end(), [field](const auto& item) { return item.*field; });
             };
-            require(api == 1 && events == 88 && sizes == std::set<int>{96, 104} &&
+            require(api == 1 && events == 98 && sizes == std::set<int>{96, 104} &&
                     packs == std::vector<std::string>{"starmoon", "qingya"} && keyboard.all() && cancel.all() &&
                     std::all_of(sets.begin(), sets.end(), [](const auto& item) { return item.complete(); }),
                     "missing play evidence");
@@ -286,12 +286,12 @@ struct PlayTest {
             const bool rain = packId == bundledPacks[1].id;
             require(packId == pack.id && (rain || packId == bundledPacks[0].id), "play pack identity");
             const auto& info = core.info();
-            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.2.0" : L"0.11.0"), "play version");
-            require(info.clip_count == (rain ? 82U : 70U), "play clip count");
-            require(info.rows == (rain ? 13U : 21U) && info.columns == (rain ? 14U : 11U) &&
-                    info.physical_count == (rain ? 182U : 231U), "play atlas geometry");
+            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.3.0" : L"0.12.0"), "play version");
+            require(info.clip_count == (rain ? 92U : 80U), "play clip count");
+            require(info.rows == (rain ? 15U : 23U) && info.columns == (rain ? 14U : 11U) &&
+                    info.physical_count == (rain ? 210U : 253U), "play atlas geometry");
             for (unsigned i = 0; i < info.physical_count; ++i)
-                require(core.used(i) == (i < (rain ? 175U : 226U)), "bundled play grid");
+                require(core.used(i) == (i < (rain ? 202U : 253U)), "bundled play grid");
             evidence.api = core.echoVersion();
             evidence.events = test::eventCount([&](unsigned code) { return core.capability(code); });
             evidence.packs.push_back(utf8(pack.folder));

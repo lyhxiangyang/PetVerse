@@ -23,7 +23,7 @@ function fixture(name, packId, version, digest, seed, energy, single) {
   const db = new DatabaseSync(':memory:');
   const instance = '10000000-0000-4000-8000-000000000001';
   db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=4;');
-  if (single) db.exec('PRAGMA application_id=0x50563132;');
+  if (single) db.exec('PRAGMA application_id=0x50563133;');
   for (const statement of tables) db.exec(statement);
   db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
   db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
@@ -47,12 +47,12 @@ function fixture(name, packId, version, digest, seed, energy, single) {
   db.close();
   const bytes = readFileSync(target);
   assert.equal(bytes.readUInt32BE(60), 4);
-  assert.equal(bytes.readUInt32BE(68), single ? 0x50563132 : 0);
+  assert.equal(bytes.readUInt32BE(68), single ? 0x50563133 : 0);
 }
 
 for (const [folder, id, expected] of [
-  ['starmoon', 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.11.0'],
-  ['qingya', '75e07656-3743-44e9-9d76-f0a1153be1d3', '1.2.0'],
+  ['starmoon', 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.12.0'],
+  ['qingya', '75e07656-3743-44e9-9d76-f0a1153be1d3', '1.3.0'],
 ]) {
   const bytes = readFileSync(join(assets, folder, 'manifest.json'));
   const { schema, packId, version } = JSON.parse(bytes);

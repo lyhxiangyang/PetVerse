@@ -118,9 +118,19 @@ void journey(Driver& d, Area window, bool hop, bool insistFresh) {
     if (hop) return;
 
     const auto landing = f;
-    bool activity = false;
+    bool activity = false, performed = false, done = false;
+    Time sceneStart = 0;
     elapsed = 0;
     while (d.support() && elapsed < 90000) {
+        if (f.event == PV_EVT_LEDGE_FISH || f.event == PV_EVT_LEDGE_NAP) {
+            check(activity && !done && !transition(f) && elapsed >= 7350 && elapsed < 35000,
+                  "repeated or mistimed autonomous scene");
+            if (!performed) { sceneStart = elapsed; d.painted(); }
+            performed = true;
+        } else if (performed && !done) {
+            check(elapsed - sceneStart >= 800 && elapsed - sceneStart <= 1400, "short autonomous scene");
+            done = true;
+        }
         if (localShow(f) && !activity) {
             check(elapsed >= 2900 && elapsed <= 5100, "late ledge activity");
             d.painted();
@@ -135,6 +145,7 @@ void journey(Driver& d, Area window, bool hop, bool insistFresh) {
         elapsed += wake(d);
         if (!d.support()) check(d.reads() == before + 1, "departure without fresh support");
     }
+    check(done, "no ledge scene between landing and normal departure");
     check(activity && elapsed >= (insistFresh ? 80000u : 35000u) && elapsed < 90000 &&
           !d.support() && f.has(PV_FLAG_AIRBORNE) && !f.has(PV_FLAG_ROAM_AIR) &&
           f.y == landing.y, "unbounded stay, stale departure or return teleport");

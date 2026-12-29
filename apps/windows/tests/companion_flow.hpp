@@ -39,7 +39,7 @@ void SelfTest::companionMenu(Command command, const char* target, bool sameNames
     require(checked == 1 && (!sameNames || labels.size() == 2) && choice &&
             !(GetMenuState(list, choice, MF_BYCOMMAND) & (MF_GRAYED | MF_DISABLED)), "companion choice");
     root.reset();
-    require(app.endMenu(binding, choice), "companion menu dispatch");
+    require(app.endMenu(binding, app.menuSerial_, choice), "companion menu dispatch");
     observe();
 }
 
@@ -265,8 +265,8 @@ test::CompanionEvidence SelfTest::companions(Core& core, Assets& assets, const f
                 core.name() == secondName && core.companions().size() == 2,
                 "stale command reached second companion");
         instance.beginMenu();
-        require(!instance.endMenu(a.epoch, id(Command::Pause)) && instance.inMenu_ &&
-                !instance.endMenu(b.epoch, 0) && !instance.inMenu_, "stale menu replaced current one");
+        require(!instance.endMenu(a.epoch, instance.menuSerial_, id(Command::Pause)) && instance.inMenu_ &&
+                !instance.endMenu(b.epoch, instance.menuSerial_, 0) && !instance.inMenu_, "stale menu replaced current one");
         t.command(Command::Open);
         const auto welcome = core.speech(PV_SPEECH_WELCOME);
         require(card.view() == View::Chat && card.text() == welcome.text &&

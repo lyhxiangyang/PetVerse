@@ -7,7 +7,11 @@
 namespace pv {
 
 static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 6 && PV_PACK_API_VERSION == 4 &&
-              PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2 && PV_ECHO_API_VERSION == 1);
+              PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2 && PV_ECHO_API_VERSION == 1 &&
+              PV_LEDGE_API_VERSION == 1);
+static_assert(sizeof(PvLedgeState) == 24 && offsetof(PvLedgeState, token) == 0 &&
+              offsetof(PvLedgeState, phase) == 8 && offsetof(PvLedgeState, directions) == 12 &&
+              offsetof(PvLedgeState, contact_ms) == 16 && offsetof(PvLedgeState, reserved) == 20);
 static_assert(sizeof(PvEchoState) == 24 && offsetof(PvEchoState, token) == 0 &&
               offsetof(PvEchoState, phase) == 8 && offsetof(PvEchoState, input_count) == 12 &&
               offsetof(PvEchoState, replay_count) == 16 && offsetof(PvEchoState, flags) == 20);
@@ -33,7 +37,9 @@ struct Frame : PvFrame {
         if (!std::isfinite(x) || !std::isfinite(y) || (size != 96 && size != 104) || facing_left > 1)
             return false;
         if (reserved || (has(PV_FLAG_ROAM_AIR) && !has(PV_FLAG_AIRBORNE)) ||
-            (has(PV_FLAG_SCENE_DUE) && has(PV_FLAG_AIRBORNE))) return false;
+            (has(PV_FLAG_CROSS_AIR) && (!has(PV_FLAG_AIRBORNE) || has(PV_FLAG_ROAM_AIR) ||
+                                        !next_ms || next_ms > 16)) ||
+            (has(PV_FLAG_SCENE_DUE | PV_FLAG_LEDGE_DUE) && has(PV_FLAG_AIRBORNE))) return false;
         if (!adopted) return !event && !stamp && !action && physical == PV_PACK_NONE && clip == PV_PACK_NONE && !flags && !zoneSet;
         return stamp && action == clip + 1 && physical < info.physical_count && tile < info.logical_count &&
                clip < info.clip_count && zoneSet <= info.zone_count &&

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <cstdint>
 #include <iterator>
 #include <stdexcept>
@@ -126,6 +127,31 @@ inline void rasterize(const Atlas& atlas, unsigned tile, Pixel* dest, int size, 
 
 inline bool hasInk(const Pixel* pixels, int size, int x, int y) {
     return pixels && x >= 0 && y >= 0 && x < size && y < size && pixels[y * size + x].a != 0;
+}
+
+inline constexpr unsigned ledgeEvents[]{
+    PV_EVT_LEDGE_HIDE, PV_EVT_LEDGE_REVEAL, PV_EVT_LEDGE_BALANCE, PV_EVT_LEDGE_FISH,
+    PV_EVT_LEDGE_NAP, PV_EVT_CORNER_NEST, PV_EVT_CROSS_POINT, PV_EVT_CROSS_READY,
+    PV_EVT_CROSS_AIR, PV_EVT_CROSS_LAND
+};
+
+// Compare what the transparent window can actually show. Transparent RGB,
+// erased low alpha and opposite facing alone cannot supply the second beat.
+inline void checkLedgePair(const Atlas& atlas, unsigned first, unsigned second) {
+    if (first == second) throw std::runtime_error("aliased ledge cells");
+    for (const int side : {96, 104}) {
+        const auto count = static_cast<std::size_t>(side * side);
+        std::vector<Pixel> a(count), b(count);
+        rasterize(atlas, first, a.data(), side, false, false);
+        const auto visible = [](Pixel pixel) { return pixel.a != 0; };
+        if (std::none_of(a.begin(), a.end(), visible)) throw std::runtime_error("invisible ledge cell");
+        for (const bool left : {false, true}) {
+            rasterize(atlas, second, b.data(), side, left, false);
+            if (std::none_of(b.begin(), b.end(), visible) ||
+                !std::memcmp(a.data(), b.data(), count * sizeof(Pixel)))
+                throw std::runtime_error("missing, duplicate or mirrored ledge beat");
+        }
+    }
 }
 
 } // namespace pv

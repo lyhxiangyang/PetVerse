@@ -121,6 +121,10 @@ struct PackReplay {
         app.beginMenu();
         const auto root = app.menu();
         const bool sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND) != UINT(-1);
+        require(!app.ledge_.enabled() && !app.assets_.crossesWindows && !app.testReads_ &&
+                GetMenuState(root, id(Command::JumpLeft), MF_BYCOMMAND) == UINT(-1) &&
+                GetMenuState(root, id(Command::JumpRight), MF_BYCOMMAND) == UINT(-1),
+                "preview gained a jump menu or a desktop source");
         const bool echoMenu = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND) != UINT(-1);
         const bool bound = core.supports(PV_EVT_ECHO_FIRST) && core.supports(PV_EVT_ECHO_SECOND) &&
                            core.supports(PV_EVT_ECHO_THIRD);
@@ -131,7 +135,7 @@ struct PackReplay {
         require(app.frame_.event == PV_EVT_POSE_BASE && app.frame_.has(PV_FLAG_CAN_SIT) &&
                 sit == core.supports(PV_EVT_POSE_STAND), "redundant or missing sit item at rest");
         require(menu.size() == core.info().menu_count, "menu item count");
-        app.endMenu(app.menuEpoch_, 0);
+        app.endMenu(app.menuEpoch_, app.menuSerial_, 0);
 
         WindowSnapshot list;
         list.add(7, {40, 360, 920, 600}, app.screen_.work, app.screen_.scale);
@@ -174,7 +178,7 @@ struct PackReplay {
             app.beginMenu();
             const auto items = test::menuItems(app.menu());
             const auto& item = items.at(choice - performanceBase);
-            require(item.choice == choice && app.endMenu(app.menuEpoch_, item.choice), "menu dispatch failed");
+            require(item.choice == choice && app.endMenu(app.menuEpoch_, app.menuSerial_, item.choice), "menu dispatch failed");
             const auto root = app.menu();
             const auto sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND);
             DestroyMenu(root);

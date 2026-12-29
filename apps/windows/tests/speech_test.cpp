@@ -43,7 +43,7 @@ void PromptTest::menu(Command choice) {
     const auto root = app.menu();
     const bool enabled = enabledItem(root, static_cast<UINT>(id(choice)));
     DestroyMenu(root);
-    require(enabled && app.endMenu(app.menuEpoch_, id(choice)), "missing or disabled speech menu command");
+    require(enabled && app.endMenu(app.menuEpoch_, app.menuSerial_, id(choice)), "missing or disabled speech menu command");
     app.check();
 }
 

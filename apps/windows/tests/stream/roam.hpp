@@ -1,11 +1,13 @@
 #pragma once
 #include "fixtures.hpp"
 #include "../roam.hpp"
+#include "../../src/ledge.hpp"
 
 namespace pv::test {
 
 class RoamStream {
     const Pack& pack_;
+    LedgeBridge bridge_;
     std::optional<FixedProfile> profile_;
     std::unique_ptr<void, decltype(&pv_close)> session_;
     Epoch epoch_;
@@ -17,7 +19,12 @@ class RoamStream {
     void refresh(Sample type) {
         if (type != Sample::Late) ++reads_;
         if (type == Sample::Passive) {
-            if (list.reliable()) pv_windows(session_.get(), list.data(), list.count());
+            if (!list.reliable()) {
+                check(bridge_.send(*this, PV_LEDGE_MISS, bridge_.state(*this).token), "missed support");
+                if (!support()) pv_windows(session_.get(), nullptr, 0);
+            } else if (support()) {
+                check(bridge_.send(*this, PV_LEDGE_SAMPLE, 0, &list), "roam support");
+            } else pv_windows(session_.get(), list.data(), list.count());
             return;
         }
         if (type == Sample::Ground) ++ground_;
@@ -29,6 +36,10 @@ class RoamStream {
     }
 
 public:
+    int ledge(Epoch binding, Ticket token, unsigned op, const WindowSnapshot* rows, PvLedgeState& out) {
+        return pv_ledge(session_.get(), binding, token, op, rows ? rows->data() : nullptr,
+                        rows ? rows->count() : 0, &out);
+    }
     WindowSnapshot list;
     std::bitset<actionCount> seen;
     RoamStream(const Pack& pack, int size, const std::filesystem::path& path)
@@ -38,6 +49,7 @@ public:
         auto* ctx = session_.get();
         syncLife(ctx);
         check(!pv_command(ctx, epoch_, id(size == 96 ? Command::Small : Command::Large)), "roam size");
+        bridge_.enable(*this, epoch_);
         pv_bounds(ctx, 0, 0, 1000, 720);
         check(!pv_roam_scene(ctx, epoch_, PV_ROAM_READY, nullptr, 0), "roam availability");
         wake(0);
@@ -51,6 +63,7 @@ public:
             check(!pv_command(ctx, epochOf(ctx), id(size == 96 ? Command::Small : Command::Large)), "new size");
         }
         epoch_ = epochOf(ctx);
+        bridge_.enable(*this, epoch_);
         pv_bounds(ctx, 0, 0, 1000, 720);
         wake(0);
         check(frame_.size == size && !support() && !pv_roam_scene(ctx, epoch_, PV_ROAM_READY, nullptr, 0),

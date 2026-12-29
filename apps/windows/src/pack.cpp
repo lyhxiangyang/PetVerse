@@ -181,6 +181,17 @@ void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, 
         decode(root / L"atlas.png", info.atlas_sha256, &info,
                [&](const g::Rect&, const Pixel* pixels, std::ptrdiff_t stride) {
                    tiles->decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
+                   for (const auto event : ledgeEvents) {
+                       unsigned pair[2]{};
+                       const int result = core.ledgePair(event, pair);
+                       if (!core.supports(event)) {
+                           require(result == PV_PACK_REJECTED && !pair[0] && !pair[1], "unbound ledge pair");
+                           continue;
+                       }
+                       require(result == PV_PACK_OK && pair[0] < info.physical_count &&
+                               pair[1] < info.physical_count, "ledge pair bounds");
+                       checkLedgePair(*tiles, pair[0], pair[1]);
+                   }
                });
     });
     loadFile("portrait.png", [&] {
@@ -226,6 +237,9 @@ void Assets::loadSpeech(const Core& core) {
     canPat = core.supports(PV_EVT_TOUCH_PAT);
     visitsWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
                     (core.supports(PV_EVT_ROAM_FLY_READY) || core.supports(PV_EVT_ROAM_HOP_READY));
+    crossesWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
+                     core.supports(PV_EVT_CROSS_READY) && core.supports(PV_EVT_CROSS_AIR) &&
+                     core.supports(PV_EVT_CROSS_LAND);
     compact = core.speech(PV_SPEECH_COMPACT_HELP).text;
     for (unsigned i = 0; i < choices.size(); ++i)
         choices[i] = core.speech(PV_SPEECH_CHAT_LABEL, i).text;

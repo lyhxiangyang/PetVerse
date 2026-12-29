@@ -11,8 +11,8 @@ namespace pv {
 // these ranges. Some actions share cells, including two transition cells.
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
                             103, 111, 119, 127, 135, 141, 147, 159, 171, 183, 195, 207};
-constexpr unsigned legacyActions = 32, priorActions = 43, actionCount = 70, firstTransition = 207, transitionTiles = 8;
-constexpr unsigned physicalTiles = 226, tileCount = 232, actionTiles = tileCount - transitionTiles + 4;
+constexpr unsigned legacyActions = 32, priorActions = 43, actionCount = 80, firstTransition = 207, transitionTiles = 8;
+constexpr unsigned physicalTiles = 253, tileCount = 259, actionTiles = tileCount - transitionTiles + 4;
 inline unsigned actionIndex(unsigned tag) { return tag - 1; }
 inline bool transitionCell(unsigned tile) { return tile >= firstTransition && tile < firstTransition + transitionTiles; }
 inline bool transition(const Frame& frame) { return frame.has(PV_FLAG_TRANSITION); }
@@ -51,7 +51,7 @@ inline void checkFrame(const Frame& f) {
         return;
     }
     if (f.action > priorActions) {
-        // 44..70 in the bundled star manifest. Include reduced cells and
+        // 44..80 in the bundled star manifest. Include reduced cells and
         // check the event even where the new reaction borrows older art.
         struct Binding {
             unsigned event;
@@ -73,6 +73,11 @@ inline void checkFrame(const Frame& f) {
             {PV_EVT_ROAM_FLY_UP, {226, 227, 228}}, {PV_EVT_ROAM_FLY_DOWN, {36, 229}},
             {PV_EVT_ROAM_HOP_READY, {211, 212, 213, 214, 0, 42, 43, 44}},
             {PV_EVT_ROAM_HOP_UP, {226, 228}}, {PV_EVT_ROAM_HOP_DOWN, {229, 32}},
+            {PV_EVT_LEDGE_HIDE, {232, 233, 234}}, {PV_EVT_LEDGE_REVEAL, {235, 232}},
+            {PV_EVT_LEDGE_BALANCE, {236, 237}}, {PV_EVT_LEDGE_FISH, {241, 242, 243, 244, 245, 246}},
+            {PV_EVT_LEDGE_NAP, {247, 248, 249}}, {PV_EVT_CORNER_NEST, {238, 239, 240}},
+            {PV_EVT_CROSS_POINT, {250, 251}}, {PV_EVT_CROSS_READY, {252, 253}},
+            {PV_EVT_CROSS_AIR, {254, 255, 256}}, {PV_EVT_CROSS_LAND, {257, 258}},
         };
         static_assert(std::size(bindings) == actionCount - priorActions);
         const auto& binding = bindings[f.action - priorActions - 1];

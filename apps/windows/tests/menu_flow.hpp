@@ -20,7 +20,7 @@ void SelfTest::menuTouches() {
     area(test::work);
     const auto finish = [&](Epoch origin, Command choice, bool accepted) {
         const auto before = life();
-        require(app.endMenu(origin, id(choice)) == accepted && !app.inMenu_ &&
+        require(app.endMenu(origin, app.menuSerial_, id(choice)) == accepted && !app.inMenu_ &&
                 !app.menuTouch_.intent && !app.feedback_ && !app.gesture_.ticket(),
                 "contact menu dispatch or cleanup");
         observe();
@@ -189,7 +189,7 @@ void SelfTest::saveNotices(const fs::path& file) {
     checkName(L"档案已更改，未保存，请重启应用");
     key(VK_ESCAPE);
     app.beginMenu();
-    require(app.endMenu(app.menuEpoch_, id(Command::Pause)), "stale preference dispatch");
+    require(app.endMenu(app.menuEpoch_, app.menuSerial_, id(Command::Pause)), "stale preference dispatch");
     observe();
     require(!frame().paused && notice() == L"档案已更改，偏好未保存，请重启应用" &&
             other.name() == L"另一位" && !other.step().paused, "stale preference or cross-profile write");

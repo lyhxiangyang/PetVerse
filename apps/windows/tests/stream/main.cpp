@@ -5,6 +5,7 @@
 #include "companions.hpp"
 #include "single.hpp"
 #include "roam.hpp"
+#include "ledge.hpp"
 #include "answers.hpp"
 #include "../life.hpp"
 #include <bitset>
@@ -459,7 +460,8 @@ int main(int argc, char** argv) {
         }
         answerStreams(pack, rain, input.parent_path());
         const auto roam = roamStreams(pack, rain, input.parent_path());
-        const auto coverage = driver.seen() | entry | play | roam;
+        const auto ledges = ledgeStreams(pack, rain, input.parent_path(), argc >= 8 ? argv[7] : "");
+        const auto coverage = driver.seen() | entry | play | roam | ledges;
         for (unsigned i = 0; i < pv::actionCount; ++i)
             if (!coverage.test(i)) std::cerr << "Not yet covered " << i + 1 << std::endl;
         check(coverage.all(), "new live action coverage");
