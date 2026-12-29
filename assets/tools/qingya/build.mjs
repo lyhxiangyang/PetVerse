@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { copy, encode, surface } from '../png.mjs'
 import { formatManifest } from '../write-images.mjs'
 import { baseline, cell, readSheet, sheets } from './cels.mjs'
+import { motion as defaultMotion } from './motion.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-const require = createRequire(import.meta.url)
 
 // Motion sees the source slots in reading order. Discarded slots stay null.
 // Compact only frame references, never beat, gait or transition path indices.
@@ -67,7 +66,7 @@ export function layout(count) {
 }
 
 function build({ source = new URL('../../qingya-source/', import.meta.url),
-  motion = require('./motion.mjs').motion } = {}) {
+  motion = defaultMotion } = {}) {
   const { frames, packed, bindings } = sequence(motion)
   const { columns, rows } = layout(packed.size)
   const atlas = surface(columns * cell, rows * cell)
