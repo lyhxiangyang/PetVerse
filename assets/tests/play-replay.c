@@ -4,6 +4,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #ifdef NDEBUG
 #error "Play replay requires assertions"
@@ -117,6 +121,10 @@ static void play(uint32_t size, uint32_t catch_ms) {
 
 int main(int argc, char **argv) {
     static uint8_t data[PV_PACK_MAX_JSON + 1];
+#ifdef _WIN32
+    /* Bundled identity covers the original bytes, including line endings. */
+    assert(_setmode(_fileno(stdin), _O_BINARY) != -1);
+#endif
     const size_t len = fread(data, 1, sizeof data, stdin);
     PvPackInfo info;
     PvPack *pack = NULL;
