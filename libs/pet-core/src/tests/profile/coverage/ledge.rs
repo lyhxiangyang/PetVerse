@@ -89,7 +89,7 @@ pub(super) fn enable(h: &mut Host) {
     assert_eq!(call(h, 0, 2, &[]).phase, 0);
 }
 
-fn place(h: &mut Host, center: f64, rows: &[PvWindow]) {
+fn release_on(h: &mut Host, center: f64, rows: &[PvWindow]) {
     let x = center - h.size / 2.;
     let y = rows.iter().find(|w| w.id == 1).unwrap().top - h.foot();
     h.drag(x, 240.);
@@ -98,6 +98,10 @@ fn place(h: &mut Host, center: f64, rows: &[PvWindow]) {
     assert_eq!((h.frame().event, h.support()), (1116, 1));
     assert_eq!((h.frame().base.x, h.frame().base.y), (x, y));
     roam::scene(h, 1, &[]);
+}
+
+fn place(h: &mut Host, center: f64, rows: &[PvWindow]) {
+    release_on(h, center, rows);
     settle(h, rows, 1116);
 }
 

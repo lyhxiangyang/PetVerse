@@ -296,7 +296,14 @@ function verifyStay({ trial, size, clock }, calls, sample, settled, left) {
   const acts = finish.data.events;
   assert(acts.some(([t, e]) => e >= 1201 && e <= 1209 && Math.abs(t - settled - 3000) <= slack));
   assert.deepEqual(acts.filter(([,e]) => ledge.has(e)), [[start, row.event]]);
-  assert(!acts.some(([t, e]) => t >= row.end && t + slack < row.end + 2000 && (e < 1000 || e > 1002)));
+  const show = acts.findIndex(([t]) => t === start);
+  const [end, pose] = acts[show + 1];
+  assert.equal(end, row.end);
+  assert.equal(pose, acts[show - 1][1]);
+  assert(pose >= 1000 && pose <= 1002);
+  const resumed = acts[show + 2][0] - end;
+  if (auto || corner) assert.equal(resumed, 2000);
+  else assert(resumed > 2000);
   if (corner) {
     assert.equal(row.event, 1706);
     assert.equal(frames[0].x, left ? 1000 - size - 5 : 5);

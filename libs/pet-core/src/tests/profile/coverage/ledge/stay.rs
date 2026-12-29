@@ -62,19 +62,18 @@ fn visit(h: &mut Host, event: u32, left: bool, manual: bool, rows: &[PvWindow]) 
         1705 => assert!(snapshot.energy <= 55 && snapshot.mind == 2),
         _ => (),
     }
-    let end = samples
-        .iter()
-        .find(|s| s.at > at && s.frame.event != event)
-        .unwrap()
-        .at;
-    // The first ordinary choice may have been due during the show.
-    // On a natural finish it must wait another two seconds.
-    assert!(
-        samples
-            .iter()
-            .filter(|s| s.at >= end && s.at + slack < end + 2000)
-            .all(|s| (1000..=1002).contains(&s.frame.event))
-    );
+    // The seed-19 pose deadline falls inside the show. The other two
+    // fixtures have later deadlines, which the two-second floor must keep.
+    let show = acts.iter().position(|&(_, e)| e == event).unwrap();
+    let (end, pose) = acts[show + 1];
+    assert_eq!(pose, acts[show - 1].1);
+    assert!((1000..=1002).contains(&pose));
+    let delay = acts[show + 2].0 - end;
+    if !manual || event == 1706 {
+        assert_eq!(delay, 2000);
+    } else {
+        assert!(delay > 2000);
+    }
     assert!(samples.iter().all(|s| s.support == support));
     if manual {
         assert!(
@@ -154,7 +153,66 @@ pub(in super::super) fn after_lift(h: &mut Host, target: PvWindow, left: bool) {
     );
 }
 
+// The seed is fixed only in the closed initial fixture. Compare observable
+// life and later decisions to a second SINGLE with the feature left off.
+// A private state read, resetting a draw or aligning clips would hide drift.
+fn paired_restart(s: &Suite) {
+    let mut active = Host::open(s, "paired-restart", 4, T, T);
+    let mut prior = Host::open(s, "legacy", 4, T, T);
+    active.sleep(25 * 60_000);
+    prior.sleep(25 * 60_000);
+    enable(&mut active);
+    place(&mut active, 400., &[WIDE]);
+    release_on(&mut prior, 400., &[WIDE]);
+    for ms in [200, 150] {
+        prior.windows(&[WIDE]);
+        prior.advance(ms);
+    }
+    observe(&mut active, &[WIDE], 90);
+    for _ in 0..90 {
+        prior.windows(&[WIDE]);
+        prior.advance(200);
+    }
+    assert!(active.samples.iter().any(|s| s.frame.event == 1704));
+    assert!(prior.samples.iter().all(|s| s.frame.event < 1701));
+    active.restart();
+    prior.restart();
+    assert_eq!(active.life(), prior.life());
+    let a = active.samples.len();
+    let b = prior.samples.len();
+    active.advance(150_000);
+    prior.advance(150_000);
+    let current = &active.samples[a..];
+    let reference = &prior.samples[b..];
+    assert_eq!(current.len(), reference.len());
+    let mut events = Vec::new();
+    for (x, y) in current.iter().zip(reference) {
+        let view = |s: &host::Sample| {
+            (
+                s.at,
+                s.dt,
+                s.frame.base,
+                s.frame.event,
+                s.frame.clip,
+                s.frame.physical,
+                s.frame.flags,
+            )
+        };
+        assert_eq!(view(x), view(y));
+        events.push(x.frame.event);
+    }
+    events.dedup();
+    events.retain(|e| (1201..=1209).contains(e));
+    assert!(events.len() >= 6);
+    assert_eq!(active.life(), prior.life());
+    control(
+        &active,
+        json!({"ordinary":events,"matched_frames":current.len()}),
+    );
+}
+
 pub(super) fn controls(s: &Suite) {
+    paired_restart(s);
     let mut h = Host::open(s, "empty", 19, T, T);
     enable(&mut h);
     roam::scene(&mut h, 1, &[]);
