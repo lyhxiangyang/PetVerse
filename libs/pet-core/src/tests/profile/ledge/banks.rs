@@ -37,6 +37,37 @@ fn launch(h: &Replay) -> u64 {
 }
 
 #[test]
+fn bubble_panel_and_jump_ticket_do_not_steal_each_others_inputs() {
+    use crate::pet::bubble as b;
+    let h = setup();
+    let menu = open(&h);
+    let mut out = b::PvBubbleState::default();
+    let bubble = |token, round, op, out: &mut b::PvBubbleState| unsafe {
+        b::pv_bubble(h.0, epoch(h.0), token, round, op, out)
+    };
+    // Choosing the other menu item first relinquishes this menu visit.
+    send(&h, menu, CANCEL, &[]);
+    ready(&h, true);
+    assert_eq!(bubble(0, 0, b::OPEN, &mut out), 0);
+    let t = out.token;
+    assert_eq!(bubble(t, 0, b::FIXED, &mut out), 0);
+    assert_eq!(call(&h, menu, RIGHT, &[A, B]), Err(REJECTED));
+    ready(&h, false);
+    assert_eq!(call(&h, 0, OPEN, &[A, B]), Err(REJECTED));
+    assert_eq!(bubble(t, 1, b::WIND, &mut out), 0);
+    assert_eq!(h.step(0).event, 1901);
+    assert_eq!(bubble(t, 0, b::CLOSE, &mut out), 0);
+    let h = setup();
+    let flight = launch(&h);
+    assert_eq!(
+        unsafe { b::pv_bubble(h.0, epoch(h.0), 0, 0, b::OPEN, &mut out) },
+        REJECTED
+    );
+    assert_eq!(state(&h).token, flight);
+    assert_ne!(h.step(0).flags & CROSS_AIR, 0);
+}
+
+#[test]
 fn three_fresh_checks_do_not_accept_changed_banks_or_revive_spent_tickets() {
     let thin = PvWindow {
         id: 3,

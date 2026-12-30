@@ -34,7 +34,7 @@ fn direct_events_and_authored_beats_keep_chain_reunion_and_answers_distinct() {
     for p in [&star, &sprout] {
         assert_eq!(p.info.schema, 7);
         assert_eq!(p.chains.len(), 2);
-        assert_eq!(Event::ALL.len(), 100);
+        assert_eq!(Event::ALL.len(), 102);
         for event in Event::ALL {
             assert_eq!(p.capability(event), Capability::Direct, "{event:?}");
         }

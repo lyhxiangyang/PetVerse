@@ -1,3 +1,4 @@
+mod bubble;
 mod chain;
 mod coverage;
 mod ledge;

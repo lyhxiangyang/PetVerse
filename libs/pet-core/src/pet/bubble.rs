@@ -190,3 +190,22 @@ impl Pet {
         b.since + next
     }
 }
+
+#[cfg(test)]
+#[test]
+fn final_round_cannot_wrap_or_reuse_the_initial_counter() {
+    // Only a unit test can exercise the entire u32 range without four
+    // billion public calls. The same transition runs for both start ops.
+    for op in [BEGIN, FIXED] {
+        let mut b = Bubble::new(5, 0);
+        b.round = u32::MAX - 1;
+        b.input(op, 0, false).unwrap();
+        assert_eq!(b.round, u32::MAX);
+        b.input(RESET, 100, false).unwrap();
+        let last = b.state(100, AVAILABLE);
+        assert_eq!(last.flags & CAN_BLOW, 0);
+        assert_eq!(b.input(op, 200, false), Err(INTERNAL));
+        assert_eq!(b.state(200, AVAILABLE), last);
+        assert_eq!(b.since, 100);
+    }
+}

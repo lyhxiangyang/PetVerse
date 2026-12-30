@@ -133,7 +133,7 @@ fn first_two_real_cells_and_exact_boundaries_are_mandatory() {
 #[test]
 fn all_27_ledge_cells_remain_exclusive_to_their_original_clips() {
     for (data, start, physical, cap, count) in
-        [(BUNDLED, 70, 226, 256, 84), (QINGYA, 82, 175, 224, 95)]
+        [(BUNDLED, 70, 226, 256, 86), (QINGYA, 82, 175, 224, 97)]
     {
         let pack = Pack::parse(data).unwrap();
         let handle = TestPack::new(data);

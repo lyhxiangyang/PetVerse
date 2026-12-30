@@ -12,7 +12,7 @@ fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
     assert_eq!(
         (star.info.columns, star.info.rows, star.info.logical_count),
-        (16, 16, 261)
+        (16, 16, 262)
     );
     let original = [
         "idle.stand",
@@ -69,7 +69,7 @@ fn compiled_geometry_and_semantic_codes() {
     for data in [BUNDLED, GRID_A, GRID_B] {
         let pack = Pack::parse(data).unwrap();
         let count = if data == BUNDLED {
-            255
+            256
         } else {
             pack.used.len()
         };
@@ -700,7 +700,7 @@ fn capabilities_distinguish_author_grants_from_safe_picture_fallbacks() {
     use Event::*;
     let mut v = minimal();
     let pack = parse(&v).unwrap();
-    assert_eq!(Event::COUNT, 100);
+    assert_eq!(Event::COUNT, 102);
     for event in Event::ALL {
         let expected = match event {
             Front => Capability::Direct,
