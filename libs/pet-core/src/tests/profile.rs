@@ -1,5 +1,6 @@
 mod bubble;
 mod chain;
+mod companion;
 mod coverage;
 mod ledge;
 mod lifecycle;
