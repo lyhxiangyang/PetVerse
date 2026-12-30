@@ -296,10 +296,12 @@ extension SelfTest {
         try write(sheet, name)
     }
 
+    enum HitStage: String { case startup, probe }
+
     /// A guard window above the pet, hint and target bounds each hit query. All are
     /// below the desktop itself. No events are injected, no display is captured
     /// and no other application's window list is consulted.
-    func testNativeHit(in temp: URL) throws {
+    func testNativeHit(in temp: URL, stage: HitStage) throws {
         let low = Int(CGWindowLevelForKey(.minimumWindow))
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
         // Keep the probe near the center of the synthetic display. The
@@ -348,11 +350,16 @@ extension SelfTest {
         while !points.allSatisfy({ target($0) == lower.windowNumber }) {
             guard ProcessInfo.processInfo.systemUptime < deadline else {
                 let hits = points.filter { target($0) == lower.windowNumber }.count
+                print("native control \(stage.rawValue) hits=\(hits)/\(points.count) timeout")
                 throw PetError.test("WindowServer 未能建立自有测试层，自有下层命中 \(hits)/\(points.count)，" +
                                     "下层和上层就绪 \(lower.isVisible)/\(guardWindow.isVisible)，尚未开始透明命中检测")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
         }
+        print("native control \(stage.rawValue) hits=\(points.count)/\(points.count)")
+        try expect(points.count == 60 && !NSApp.isActive && NSApp.keyWindow == nil,
+                   "原生对照点数不完整或取得了焦点")
+        if stage == .startup { return }
         facts["windowserver_control_samples"] = points.count
         let scale = upper.backingScaleFactor
         var transparent = 0

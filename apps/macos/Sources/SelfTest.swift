@@ -54,6 +54,12 @@ final class SelfTest {
             try test.finish("windowserver.json")
             return
         }
+        // Require the same below-desktop control on entry and at the real
+        // probe. Only the latter can contribute facts or actions to the report.
+        try autoreleasepool {
+            let entry = SelfTest(art: test.art, output: output)
+            try entry.testNativeHit(in: temp, stage: .startup)
+        }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
         // The command-line verifier has no NSApplication event loop. Exercise
         // the owned WindowServer layers before the long batch of panel replays.
@@ -67,7 +73,7 @@ final class SelfTest {
                     let native = SelfTest(art: test.art, output: output)
                     native.fixtureCells = test.fixtureCells
                     native.companionSamples = test.companionSamples
-                    try native.testNativeHit(in: temp)
+                    try native.testNativeHit(in: temp, stage: .probe)
                     test.includeAssertions(from: native)
                     try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
                 }
