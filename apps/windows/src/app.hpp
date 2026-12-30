@@ -47,6 +47,7 @@ class App {
     Drum drum_;
     BlowPanel blow_;
     bool blowBusy_ = false;
+    bool dismissedBlow_ = false;
     bool blowOffered_ = false;
     Awake menuStarted_ = 0;
     bool blowing() const { return blowBusy_ || blow_.window(); }

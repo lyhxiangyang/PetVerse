@@ -180,7 +180,7 @@ LRESULT BlowPanel::handleChild(HWND child, UINT message, WPARAM wp, LPARAM lp) {
         InvalidateRect(child, nullptr, FALSE);
         break;
     }
-    case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_INPUTLANGCHANGE:
+    case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_IME_KEYDOWN: case WM_INPUTLANGCHANGE:
         dismiss();
         return 0;
     case WM_CANCELMODE:
@@ -193,6 +193,10 @@ LRESULT BlowPanel::handleChild(HWND child, UINT message, WPARAM wp, LPARAM lp) {
         if (wheel(child, wp, lp)) return 0;
         break;
     case WM_KEYDOWN: case WM_KEYUP: case WM_CHAR: case WM_SYSKEYDOWN: case WM_SYSKEYUP: case WM_SYSCHAR: {
+        if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && wp == VK_PROCESSKEY) {
+            dismiss();
+            return 0;
+        }
         const bool modified = !app_->testing_ && (GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0 ||
                               GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0);
         if (key(child, message, wp, lp, modified, !app_->testing_ && GetKeyState(VK_SHIFT) < 0)) return 0;

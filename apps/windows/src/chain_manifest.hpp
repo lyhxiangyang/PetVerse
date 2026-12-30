@@ -126,8 +126,9 @@ inline BlowGeometry projectBubbles(std::string_view bytes) {
         if (it == actions.end()) throw std::runtime_error("missing bubble artwork");
         const auto frames = it->field("frames").items();
         const auto reduced = it->field("reduced");
-        result.clips.at(i++) = {physical(frames.at(0)), physical(frames.at(1)),
-                                physical(reduced ? reduced : frames.at(0))};
+        auto& clip = result.clips.at(i++);
+        for (auto frame : frames) clip.frames.push_back(physical(frame));
+        clip.reduced = physical(reduced ? reduced : frames.at(0));
     }
     result.available = true;
     return result;

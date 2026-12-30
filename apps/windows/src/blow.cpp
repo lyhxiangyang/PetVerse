@@ -104,6 +104,7 @@ void App::closeBlow(bool lostFocus) {
     if (lostFocus && !blowBusy_) {
         retire(core_, source);
         (void)core_.step();
+        dismissedBlow_ = true;
         animation_.set(static_cast<Time>(sample), 1);
         schedule();
         return;

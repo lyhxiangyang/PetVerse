@@ -169,7 +169,17 @@ void BlowTest::contact(bool loseFirst, bool drag, bool twice) {
     pointer(WM_LBUTTONDOWN, 0, 0);
     require(bubbleState().phase == PV_BUBBLE_LIFTING && !app.gesture_.held() &&
             SendMessageW(app.pet_, WM_MOUSEACTIVATE, 0, 0) == MA_NOACTIVATE, "transparent pet click");
-    if (loseFirst) send(p.focus_, WM_KILLFOCUS, reinterpret_cast<WPARAM>(app.pet_));
+    if (loseFirst) {
+        const auto settled = app.lastTick_;
+        send(p.focus_, WM_KILLFOCUS, reinterpret_cast<WPARAM>(app.pet_));
+        send(app.pet_, WM_ACTIVATEAPP, FALSE);
+        app.testTime_ += 32;
+        require(app.timer_.due(app.now()), "missing focus-dismiss repaint");
+        app.serviceTimer();
+        pointer(WM_MOUSEMOVE, point.x, point.y);
+        require(app.dismissedBlow_ && app.lastTick_ == settled && !bubbleState().token,
+                "focus dispatch consumed a positive tick before probe");
+    }
     require(frame().stamp == shown.stamp && frame().physical == shown.physical, "replaced closing pose");
     pointer(WM_LBUTTONDOWN, point.x, point.y);
     const auto ticket = app.gesture_.ticket();
@@ -196,13 +206,16 @@ void BlowTest::contact(bool loseFirst, bool drag, bool twice) {
 
 void BlowTest::lifecycle() {
     auto& p = panel();
-    for (UINT msg : {WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_CANCELMODE, WM_KILLFOCUS,
+    for (UINT msg : {WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_KEYDOWN, WM_INPUTLANGCHANGE,
+                     WM_KEYDOWN, WM_CANCELMODE, WM_KILLFOCUS,
                      WM_ACTIVATE, WM_ACTIVATEAPP, WM_SHOWWINDOW, WM_CLOSE, WM_DPICHANGED}) {
         openPanel();
         beginBlow();
         const bool child = msg == WM_IME_STARTCOMPOSITION || msg == WM_IME_COMPOSITION ||
+                           msg == WM_IME_KEYDOWN || msg == WM_KEYDOWN ||
                            msg == WM_CANCELMODE || msg == WM_KILLFOCUS;
-        send(child ? p.blow_ : p.window_, msg, 0, msg == WM_IME_COMPOSITION ? GCS_COMPSTR : 0);
+        send(child ? p.blow_ : p.window_, msg, msg == WM_KEYDOWN ? VK_PROCESSKEY : 0,
+             msg == WM_IME_COMPOSITION ? GCS_COMPSTR : 0);
         require(!bubbleState().token && !p.press_.active() && !p.focus_, "interruption retained blow");
     }
     openPanel();
@@ -238,6 +251,14 @@ void BlowTest::lifecycle() {
         contact(first, false, true);
         contact(first, true, false);
     }
+    command(Command::Find);
+    openPanel();
+    fixed();
+    wind();
+    send(p.window_, WM_ACTIVATE, WA_INACTIVE);
+    tick(32);
+    require(!app.dismissedBlow_ && !bubbleState().token && frame().event != PV_EVT_BUBBLE_LIFT,
+            "dismissed pose stuck without a press");
     command(Command::Find);
     const auto y = 425 - static_cast<int>(frame().size);
     list = test::platform();

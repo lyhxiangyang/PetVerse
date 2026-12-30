@@ -167,7 +167,7 @@ LRESULT BlowPanel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (!IsChild(window, reinterpret_cast<HWND>(wp))) dismiss(true);
         return 0;
     case WM_CLOSE: case WM_DISPLAYCHANGE: case WM_DPICHANGED: case WM_CANCELMODE:
-    case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_INPUTLANGCHANGE:
+    case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_IME_KEYDOWN: case WM_INPUTLANGCHANGE:
         dismiss();
         return 0;
     case WM_CAPTURECHANGED:

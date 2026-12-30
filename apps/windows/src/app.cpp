@@ -224,10 +224,14 @@ void App::schedule() {
 void App::serviceTimer() {
     // WM_TIMER has lower priority than input. Service an expired clock
     // after the current gesture, even in a continuous stream of messages.
+    // A focus dismissal is different. Give the queued press its normal
+    // priority over the repaint. A real WM_TIMER still redraws if no press follows.
+    if (dismissedBlow_) return;
     if (!quitting_ && !visibility_.hidden() && !inMenu_ && timer_.due(now())) step(true);
 }
 
 void App::advanceFrame(Awake sample, bool advance) {
+    dismissedBlow_ = false;
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const auto delta = consumeAwake(lastTick_, sample,
                                     advance && !inMenu_ && !pressed && !pendingHighFive() && !visibility_.hidden());
@@ -360,13 +364,14 @@ bool App::hit(Point point) const {
 void App::leaveHover(bool resume) {
     const bool greeting = hover_.leave();
     if (!body_.leave() && !greeting) return;
-    const bool advance = resume && !visibility_.hidden() && !inMenu_ && !gesture_.held();
+    const bool advance = resume && !dismissedBlow_ && !visibility_.hidden() && !inMenu_ && !gesture_.held();
     if (advance) step(true);
     if (greeting) core_.event(epoch_, Command::Leave);
     if (advance) step();
 }
 
 void App::hover(Point point, WPARAM buttons) {
+    if (dismissedBlow_) return;
     if (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) {
         leaveHover(true);
         hover_.ignore(point);
