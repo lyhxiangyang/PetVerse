@@ -12,6 +12,40 @@ const root = process.argv[2];
 const bytes = readFileSync(join(root, 'report.json'));
 assert.ok(bytes.equals(readFileSync(join(root, 'results.json'))), 'different native reports');
 const report = JSON.parse(bytes);
+assert.deepEqual(report.management, {
+  items: ['查看身份卡…','改名…','设置','暂停自主活动','手势帮助','找回桌宠','退出 PetVerse'],
+  packs: ['starmoon','qingya'], timeout_ms: 12000, menu_play_samples: 0, help_play_samples: 0,
+  resume: true, tray: true, preview: true, hidden: true, no_play: true, keyboard: true, focus: true,
+  cancel: true, stale: true, capability: true, invite: true, manual_zero: true, jump: true,
+  bubble: true, rhythm: true,
+});
+const books = join(root, 'management');
+assert.ok(lstatSync(books).isDirectory());
+assert.deepEqual(readdirSync(books).sort(), ['qingya-100.png','qingya-150.png','star-100.png','star-150.png']);
+for (const scale of [1, 1.5]) {
+  let other;
+  for (const name of ['star','qingya']) {
+    const path = join(books, name + '-' + scale * 100 + '.png');
+    assert.ok(lstatSync(path).isFile());
+    const {data, width, height} = decode(readFileSync(path), false);
+    assert.deepEqual([width,height], [524*scale,426*scale]);
+    const pixel = (x, y) => 4 * (Math.round(y * scale) * width + Math.round(x * scale));
+    // The ribbon and both native control labels must survive window clipping.
+    const red = pixel(412, 27);
+    assert.ok(data[red] > data[red+1] + 60 && data[red+3] === 255 && !data[3], path);
+    for (const [left, right, light] of [[87, 180, false], [353, 431, true]]) {
+      let ink = 0;
+      for (let y = 365; y < 384; ++y) for (let x = left; x < right; ++x) {
+        const p = pixel(x, y);
+        if (data[p+3] && (light ? data[p+1] > 200 : data[p+1] < 165)) ++ink;
+      }
+      assert.ok(ink > 30, 'missing help control in ' + path);
+    }
+    if (other) assert.ok(!other.equals(data), 'reused guide image');
+    other = data;
+  }
+}
+console.log('PASS  Windows management report, gesture books and control labels');
 assert.deepEqual(report.play, {
   api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   ride: true, brake: true, catch: true, place: true, swing: true, release: true,

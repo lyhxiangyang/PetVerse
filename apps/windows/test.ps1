@@ -75,7 +75,7 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
 & node.exe "$PSScriptRoot/tests/play-report.mjs" $output "$root/dist/win"
-if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge, chain, bubble or companion report or native previews.' }
+if ($LASTEXITCODE) { throw 'Invalid Windows management, play, roam, ledge, chain, bubble or companion report or native previews.' }
 & node.exe "$PSScriptRoot/tests/blow-report.mjs" $output
 if ($LASTEXITCODE) { throw 'Bubble evidence accepted a malformed report or image.' }
 $adoption = $report.adoption

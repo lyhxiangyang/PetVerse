@@ -13,6 +13,27 @@ for (const [name, expected, excluded] of [['starmoon', 86, [207, 208, 209, 210]]
   const pack = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8'));
   const { cell, columns, rows, actions, cellMap } = pack;
   assert.deepEqual([pack.schema, cell, actions.length], [7, 256, expected]);
+  const rain = name === 'qingya';
+  const order = ['look','play','rest','hop','tidy','stretch','roll','wave','surprise'];
+  const idle = Object.keys(pack.events).filter(k => k.startsWith('idle.'));
+  assert.deepEqual(idle.sort(), order.map(k => 'idle.' + k).sort());
+  const indexOf = id => actions.findIndex(a => a.id === id) + 1;
+  const slots = order.map(key => {
+    const route = pack.events['idle.' + key];
+    return Array.isArray(route) ? route.map(indexOf) : indexOf(route);
+  });
+  assert.deepEqual(slots, rain ? [11,[30,27],28,33,66,29,67,[8,32],68] : [9,10,11,19,22,23,24,25,26]);
+  const offer = actions[indexOf(pack.events['invite.offer']) - 1];
+  assert.deepEqual(offer.acceptWindowMs, rain ? [360,3360] : [417,3300]);
+  if (rain) {
+    for (const [number, id, first, duration, rate] of [[27,'canopy',76,2300,50], [32,'post',114,2480,24]]) {
+      const clip = actions[number - 1];
+      assert.deepEqual([clip.id, clip.frames[0], clip.ms.reduce((a,b) => a+b), clip.autoJoin],
+                       [id, first, duration, {limit:4, fps:rate}]);
+      assert.ok(clip.ms[0] - Math.ceil(4000 / rate) >= 17);
+    }
+  }
+  console.log('PASS', name, 'idle actions', JSON.stringify(slots), 'invite', offer.acceptWindowMs);
   for (const type of ['fly', 'hop']) {
     const [ready, up, down] = ['ready', 'up', 'down'].map(phase => {
       const id = pack.events['roam.' + type + '.' + phase];
