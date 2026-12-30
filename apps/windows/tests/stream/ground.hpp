@@ -176,6 +176,28 @@ public:
         }
         tick(0);
     }
+    void restartWhileHeld() {
+        PvIdentity before{}, after{};
+        const auto ticket = claim(), token = game().token;
+        check(ticket && token && !pv_identity(ctx_.get(), &before), "no pending receipt on exit");
+        const auto when = 1704099600000LL + static_cast<std::int64_t>(now_ - start);
+        check(!pv_life_sync(ctx_.get(), when, 0, PV_HOST_EXIT), "fixture exit while held");
+        ctx_.reset();
+        ctx_.reset(openSession(file_.path.string(), pack_.handle.get(), PV_OPEN_SINGLE));
+        check(!pv_life_sync(ctx_.get(), when + 1000, 0, 0) && !pv_identity(ctx_.get(), &after) &&
+              std::string(before.instance_id) == after.instance_id && !life().reward_left_ms,
+              "lost adoption or awarded an unfinished round");
+        const auto fresh = after.epoch;
+        PvCompanionState s{};
+        check(!companion(fresh, 0, PV_COMPANION_STATE, 0, nullptr, 0, 0, s) &&
+              !s.enabled && !s.phase && !s.token && !s.ticket && rejected(ticket),
+              "receipt, game or opt-in persisted across restart");
+        GroundPlay games;
+        games.enable(*this, fresh, companionOptions(pack_, false, true, doubleMs_));
+        check(games.enabled() == bodyGames && !games.state(*this).phase &&
+              companion(fresh, token, PV_COMPANION_CANCEL, 0, nullptr, 0, 0, s) == PV_PACK_REJECTED,
+              "stale round reattached to a new binding");
+    }
     void record(const char* label) {
         const auto s = game();
         draw(s);
@@ -204,6 +226,17 @@ inline void groundStreams(const Pack& star, const Pack& rain, const std::filesys
         const auto file = [&](bool rhythm) { return folder / (name + (rhythm ? "-play-15.sqlite3" : "-play-4.sqlite3")); };
         for (unsigned dpi : {96u, 120u, 144u, 192u})
             check(companion_art::supported(atlas, pack->base, {dpi}), "unbacked pack at actual scale");
+        for (bool rhythm : {false, true}) {
+            GroundStream d(*pack, atlas, file(rhythm), {}, 96, 1000, 500, 96);
+            reachOffer(d, rhythm, true);
+            if (rhythm) {
+                joinOffer(d, true, 0, 10, 500);
+                beat(d, 240, 60);
+            }
+            d.down();
+            d.restartWhileHeld();
+        }
+        std::cout << "PASS " << name << " PV16 reopen during HELD and LISTEN, stale tickets refused\n";
         for (bool point : {false, true}) {
             for (unsigned late : {0u, 150u, 151u}) {
                 GroundStream d(*pack, atlas, file(false), {}, 104, 1000, 500, 96);

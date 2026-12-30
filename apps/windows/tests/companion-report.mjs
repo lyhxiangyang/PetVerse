@@ -49,6 +49,23 @@ function checkPose(data, base, left, stage) {
   }
 }
 
+export function checkGuide(folder, prefix, mask) {
+  for (const scale of [96,144,192,'narrow']) {
+    const dpi = scale === 'narrow' ? 67 : scale;
+    const path = join(folder, [prefix, 'help', mask, scale].join('-') + '.png');
+    const {data, width, height} = decode(readFileSync(path), false);
+    assert.deepEqual([width, height], [Math.round(524 * dpi / 96), Math.round(426 * dpi / 96)]);
+    let ink = 0;
+    for (let y = Math.ceil(36 * dpi / 96); y < Math.floor(123 * dpi / 96); ++y) {
+      for (let x = Math.ceil(102 * dpi / 96); x < Math.floor(244 * dpi / 96); ++x) {
+        const i = 4 * (y * width + x);
+        if (data[i+3] > 240 && data[i+1] < 170) ++ink;
+      }
+    }
+    assert.ok(ink > 30, 'blank help header');
+  }
+}
+
 export function checkCompanion(root, report, assets) {
   assert.deepEqual(report, required);
   const folder = join(root, 'companion'), extra = join(root, 'companion-extra');
@@ -64,6 +81,7 @@ export function checkCompanion(root, report, assets) {
     rows.set(file, fields.map(Number));
   }
   for (const [pack, prefix] of [['starmoon','star'], ['qingya','qingya']]) {
+    checkGuide(extra, prefix, 7);
     const m = JSON.parse(readFileSync(join(assets, pack, 'manifest.json')));
     const png = readFileSync(join(assets, pack, 'atlas.png'));
     assert.equal(createHash('sha256').update(png).digest('hex'), m.sha256['atlas.png']);

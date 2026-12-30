@@ -359,6 +359,29 @@ try {
         if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between chain variants.' }
     }
 
+    # Exercise FIXTURE on isolated PREVIEW bindings. None of these packs
+    # supports travel. The ability shown on the book comes from the DLL.
+    $variants = Join-Path $scratch 'companion-packs'
+    & node.exe "$PSScriptRoot/tests/companion-packs.mjs" $variants
+    if ($LASTEXITCODE) { throw 'Cannot prepare isolated companion packs.' }
+    $masks = @{ onlyBubble = 2; onlyRhythm = 4; noPat = 0; noAnchor = 0; neither = 0; legacy = 0 }
+    foreach ($name in $masks.Keys) {
+        $target = Join-Path $scratch "companion-$name"
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', "$variants/$name", $target) -Evidence $target
+        $result = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+        if (-not $result.passed -or $result.speech_queries -or $result.proactive_wake -or $result.menu.Count) {
+            throw "Unexpected signal or menu in isolated companion pack $name."
+        }
+        $mask = $masks[$name]
+        foreach ($scale in '96', '144', '192', 'narrow') {
+            $path = Join-Path $target "companion-extra/pack-help-$mask-$scale.png"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "Wrong companion help capability or missing image for $name."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between companion variants.' }
+    }
+
     # Dedicated optional schema 7 actions, including a legal shared opening.
     # Rehashed visual substitutions must reach the PNG gate before rejection.
     $variants = Join-Path $scratch 'bubble-packs'
