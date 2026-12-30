@@ -13,7 +13,7 @@ import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs'
 import { bubble, bubblePictures } from './bubble-fixtures.mjs';
 import { chain, chainPictures } from './chain-fixtures.mjs';
 import { companion, companionPictures } from './companion-fixtures.mjs';
-import { management } from './management-fixtures.mjs';
+import { management, managementPictures } from './management-fixtures.mjs';
 import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -220,6 +220,7 @@ const ledgePngs = pictures(sourceCells('ledge'));
 const chainPngs = chainPictures();
 const beatPngs = bubblePictures();
 const cuePngs = companionPictures();
+const guidePngs = { mac: managementPictures(), win: managementPictures(false) };
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -241,7 +242,7 @@ function fixture(t, mac) {
   const playFile = name => join(dir, 'play', name + '.png');
   playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
   for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs], ['chain', chainPngs],
-    ['bubble', beatPngs], ['companion', cuePngs]]) {
+    ['bubble', beatPngs], ['companion', cuePngs], ['management', mac ? guidePngs.mac : guidePngs.win]]) {
     mkdirSync(join(dir, group));
     for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
   }
@@ -642,13 +643,16 @@ test('鼓面实绘不得通过目录或文件链接替代', t => {
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   test(name + ' 正式管理必须独立取证，拒绝用 LOCAL、包预览或其它入口代替', t => {
-    const { check } = fixture(t, mac);
+    const { check, dir } = fixture(t, mac);
     assert.throws(() => check({ management: undefined, nested: { management } }), /management object/);
     for (const other of [companions, adoption, play, companion, { menu: star.manual }]) {
       assert.throws(() => check({ management: other }), /management\.items/);
     }
     assert.throws(() => check({ management: { ...management, no_play: false }, native_store: false }),
       /management\.no_play/);
+    const file = join(dir, 'management', mac ? 'qingya-308.png' : 'qingya-150.png');
+    unlinkSync(file);
+    assert.throws(() => check({ native_store: false }), /missing management image/);
   });
 
   test(name + ' 主报告顶层须有完整 roam，兼容层也须在存储校验前核验八张图', t => {

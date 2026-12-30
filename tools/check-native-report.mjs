@@ -10,8 +10,8 @@ import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam
 import { checkChain, checkChainImages } from './chain-report.mjs';
 import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
 import { checkCompanion, checkCompanionImages } from './companion-report.mjs';
-import { checkManagement } from './management-report.mjs';
-export { checkManagement };
+import { checkManagement, checkManagementImages } from './management-report.mjs';
+export { checkManagement, checkManagementImages };
 export { checkCompanion, checkCompanionImages };
 export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
@@ -592,6 +592,7 @@ export function checkProactiveImages(directory, mac, lines = starmoon().proactiv
 export function checkDefault(file, mac) {
   const s = starmoon();
   const directory = dirname(file);
+  assert.ok(lstatSync(directory).isDirectory() && lstatSync(file).isFile(), 'expected a regular native report');
   if (!mac) {
     // Windows retains report.json for existing consumers alongside results.json.
     const peer = join(directory, basename(file) === 'report.json' ? 'results.json' : 'report.json');
@@ -659,6 +660,7 @@ export function checkDefault(file, mac) {
   checkChainImages(join(directory, 'chain'), mac);
   checkBubbleImages(join(directory, 'bubble'), mac);
   checkCompanionImages(join(directory, 'companion'), mac);
+  checkManagementImages(join(directory, 'management'), mac);
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

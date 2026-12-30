@@ -340,9 +340,9 @@ def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
         result = subprocess.run(["node", str(checker), str(out_dir)], cwd=out_dir.parent, env=env,
                                 capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PreviewError("无法运行 adoption、play、roam、ledge、chain、bubble 和 companion 验图工具，请检查项目所需的 Node.js。") from exc
+        raise PreviewError("无法运行 adoption、play、roam、ledge、chain、bubble、companion 和 management 验图工具，请检查项目所需的 Node.js。") from exc
     if result.returncode != 0:
-        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain、bubble 或 companion 实绘证据未通过校验。")
+        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain、bubble、companion 或 management 实绘证据未通过校验。")
 
 
 def default_run_self_test(app_path: Path) -> None:

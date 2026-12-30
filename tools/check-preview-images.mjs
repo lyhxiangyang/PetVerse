@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import {
   checkAdoptionImages, checkBubbleImages, checkChainImages, checkCompanionImages,
-  checkLedgeImages, checkPlayImages, checkRoamImages,
+  checkLedgeImages, checkManagementImages, checkPlayImages, checkRoamImages,
 } from './check-native-report.mjs';
 
 assert.equal(process.argv.length, 3, 'expected self-test output directory');
@@ -16,3 +16,4 @@ checkLedgeImages(join(process.argv[2], 'ledge'));
 checkChainImages(join(process.argv[2], 'chain'), true);
 checkBubbleImages(join(process.argv[2], 'bubble'), true);
 checkCompanionImages(join(process.argv[2], 'companion'), true);
+checkManagementImages(join(process.argv[2], 'management'), true);

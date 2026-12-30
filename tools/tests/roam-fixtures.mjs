@@ -6,6 +6,7 @@ import { decode, encode, surface, tile } from '../../assets/tools/png.mjs';
 import { bubblePictures } from './bubble-fixtures.mjs';
 import { chainPictures } from './chain-fixtures.mjs';
 import { companionPictures } from './companion-fixtures.mjs';
+import { managementPictures } from './management-fixtures.mjs';
 
 export const roam = {
   api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
@@ -77,5 +78,8 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   }
   if (process.argv[6]) {
     for (const [name, data] of companionPictures()) writeFileSync(join(process.argv[6], name), data, { flag: 'wx' });
+  }
+  if (process.argv[7]) {
+    for (const [name, data] of managementPictures()) writeFileSync(join(process.argv[7], name), data, { flag: 'wx' });
   }
 }

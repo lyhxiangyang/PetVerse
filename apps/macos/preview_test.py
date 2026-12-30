@@ -966,8 +966,10 @@ class PreviewInstallerTests(unittest.TestCase):
         beats.mkdir()
         cues = self.root / "synthetic-companion"
         cues.mkdir()
+        guides = self.root / "synthetic-management"
+        guides.mkdir()
         run_checker(["node", str(REPO / "tools/tests/roam-fixtures.mjs"), str(cells), str(scenes), str(chains),
-                     str(beats), str(cues)],
+                     str(beats), str(cues), str(guides)],
                     cwd=self.root, check=True, timeout=30)
         sprites = {image.name: image.read_bytes() for image in cells.iterdir()}
         self.assertEqual(len(sprites), 8)
@@ -979,10 +981,13 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(len(outcomes), 8)
         hints = {image.name: image.read_bytes() for image in cues.iterdir()}
         self.assertEqual(len(hints), 16)
+        pages = {image.name: image.read_bytes() for image in guides.iterdir()}
+        self.assertEqual(len(pages), 4)
 
         def check(report: dict, pictures: dict | None = evidence, play: dict | None = panels,
                   roam: dict | None = sprites, ledge: dict | None = frames, chain: dict | None = marks,
-                  bubble: dict | None = outcomes, companion: dict | None = hints) -> None:
+                  bubble: dict | None = outcomes, companion: dict | None = hints,
+                  management: dict | None = pages) -> None:
             def run(command, **kwargs):
                 out = Path(command[-1])
                 if command[0] == "node":
@@ -1001,7 +1006,8 @@ class PreviewInstallerTests(unittest.TestCase):
                 out.mkdir()
                 (out / "results.json").write_text(json.dumps(report))
                 for group, images in (("adoption", pictures), ("play", play), ("roam", roam), ("ledge", ledge),
-                                      ("chain", chain), ("bubble", bubble), ("companion", companion)):
+                                      ("chain", chain), ("bubble", bubble), ("companion", companion),
+                                      ("management", management)):
                     if images is None:
                         continue
                     folder = out / group
@@ -1058,6 +1064,10 @@ class PreviewInstallerTests(unittest.TestCase):
                         {**hints, "qingya-two-right.png": hints["qingya-listen-right.png"]}):
             with self.assertRaisesRegex(preview.PreviewError, "companion"):
                 check(good, companion=invalid)
+        for invalid in (None, {}, {**pages, "star-308.png": pages["qingya-308.png"]},
+                        {**pages, "qingya-636.png": pages["qingya-308.png"]}, {**pages, "other": b"x"}):
+            with self.assertRaisesRegex(preview.PreviewError, "management"):
+                check(good, management=invalid)
         for name in panels:
             with self.subTest(image=name), self.assertRaisesRegex(preview.PreviewError, "play"):
                 check(good, play={key: data for key, data in panels.items() if key != name})
