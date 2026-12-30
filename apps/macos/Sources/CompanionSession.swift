@@ -131,7 +131,7 @@ final class CompanionSession {
         guard let display = visible, press == nil, display.interval == interval,
               let window = PetGesture.Limits.companionWindow(interval),
               now >= lastStep, Engine.elapsed(from: lastStep, to: now) <= 100,
-              now < display.end, event.timestamp >= display.start, event.timestamp <= now,
+              now.nextUp < display.end, event.timestamp >= display.start, event.timestamp <= now,
               pet.cue != nil, pet.paintedCue == pet.cue, let state, state.token == display.token,
               state.offering || (state.listening && inside(local)) else { return nil }
         let (u, v) = pet.normalized(local)

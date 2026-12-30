@@ -142,7 +142,8 @@ final class DesktopController: NSObject, PetInput {
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil,
          testScene: RoamScene.Query? = nil,
-         testLimits: PetGesture.Limits = .synthetic, testTimers: DesktopTimers? = nil) {
+         testLimits: PetGesture.Limits = .synthetic, testTimers: DesktopTimers? = nil,
+         previewFixture: Bool = false) {
         self.engine = engine
         self.testLimits = testLimits
         gesture = PetGesture(discard: engine.cancel)
@@ -157,7 +158,7 @@ final class DesktopController: NSObject, PetInput {
         if offscreen || smoke != nil || engine.mode != PV_OPEN_SINGLE || !engine.frame.hasPet {
             signals = testSignals ?? ProactiveSignals()
             readWindows = testScene ?? { WindowSnapshot.Result(windows: testWindows?($0) ?? [], reliable: true) }
-            if offscreen, smoke == nil, engine.mode == PV_OPEN_SINGLE || engine.preview, let testScene {
+            if offscreen, smoke == nil, engine.mode == PV_OPEN_SINGLE || (engine.preview && previewFixture), let testScene {
                 roam = RoamScene(query: testScene, session: testSignals?.session ?? { PV_PRO_UNAVAILABLE })
             } else { roam = nil }
             coverage = testSnapshot ?? { WindowSnapshot.Result(windows: testCoverage?($0) ?? [], reliable: true) }
@@ -879,7 +880,7 @@ final class DesktopController: NSObject, PetInput {
             let limits = offscreen ? testLimits : PetGesture.Limits.system()
             let second = event.clickCount >= 2 && gesture.deadline.map { event.timestamp < $0 } == true
             if !second, companion.press != nil, let deadline = gesture.deadline {
-                if time >= deadline { settleClick(at: time) }
+                if time.nextUp >= deadline { settleClick(at: time) }
                 else { companion.interrupt() }
             }
             let wasShown = chain.visible
@@ -1090,11 +1091,15 @@ final class DesktopController: NSObject, PetInput {
             refreshWindows()
             if gesture.deadline == nil { render(); return }
         }
+        // Absolute uptime and up + interval can differ by one floating-point
+        // step at exactly the same millisecond (notably with a 0.9 s setting).
         if let press = companion.press, gesture.pendingTouch == press.ticket,
-           let deadline = gesture.deadline, time >= deadline {
+           let deadline = gesture.deadline, time.nextUp >= deadline {
             let target = now
             settleCompanion(at: target)
-            if case .touch(let ticket) = gesture.settle(at: target) { companion.commit(ticket) }
+            if target.nextUp >= deadline, case .touch(let ticket) = gesture.settle(at: max(target, deadline)) {
+                companion.commit(ticket)
+            }
             render(advancedAt: target)
             return
         }
