@@ -115,13 +115,22 @@ struct FrameworkSpeech {
             guide += "选「吹泡泡…」。按住空格或「吹泡泡」，松开后在面板内滚一下，或点「送风」。轻点会吹出小泡，按回车可以吹出中泡。用 Tab 切换按钮，按 Esc 关闭。"
         }
         if mode == PV_OPEN_PREVIEW {
-            help = guide + "临时预览不读取真实窗口，伙伴也不会自行上窗。"
-        } else if mode == PV_OPEN_SINGLE && pack.supports(PV_EVT_ROAM_FLY_UP) && pack.supports(PV_EVT_ROAM_HOP_UP) {
-            guide += "伙伴有时会自己飞上窗沿，遇到低窗会跳上去，歇一会儿再下来。手动放稳后的五分钟内，伙伴不会主动离开窗沿。窗沿宽时，它会钓星或打盹，挤了会躲一躲。在桌角，它会给自己搭个窝。"
-            help = guide + "邻窗近而稳时，可在「键盘操作…」中选「向左跳」或「向右跳」。方向变灰时请等一等。选择「暂停自主活动」或「减弱动效」可停止这些活动。"
-        } else {
-            help = guide
+            guide += "临时预览不读取真实窗口，伙伴也不会自行上窗。"
+            var status = PvProactiveState()
+            if pv_proactive_state(handle, &status) == PV_PACK_OK && status.hasExamples {
+                guide += "想看看主动交流示例，可在「设置」的「主动交流」中选「看看示例」。"
+            }
+        } else if mode == PV_OPEN_SINGLE {
+            guide += "拖到普通窗口上方再松开，窗沿也能接住它。"
+            if pack.supports(PV_EVT_ROAM_FLY_UP) && pack.supports(PV_EVT_ROAM_HOP_UP) {
+                guide += "伙伴有时会自己飞上窗沿，遇到低窗会跳上去，歇一会儿再下来。手动放稳后的五分钟内，伙伴不会主动离开窗沿。窗沿宽时，它会钓星或打盹，挤了会躲一躲。在桌角，它会给自己搭个窝。"
+            }
+            if pack.canCross {
+                guide += "邻窗近而稳时，可在「键盘操作…」中选「向左跳」或「向右跳」。方向变灰时请等一等。"
+            }
+            guide += "选择「暂停自主活动」或「减弱动效」可停止这些活动。"
         }
+        help = guide
         compact = read(PV_SPEECH_COMPACT_HELP)
         pat = read(PV_SPEECH_PAT_LABEL)
         accept = read(PV_SPEECH_ACCEPT_LABEL)

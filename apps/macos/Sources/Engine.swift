@@ -231,6 +231,12 @@ final class Engine {
         nameStatus = name.withCString { renaming ? pv_rename(handle, expected, $0) : pv_adopt(handle, $0) }
         guard nameStatus == PV_PACK_OK, let current = identity, current.epoch != 0 else { return false }
         epoch = current.epoch
+        // A preview can report example availability only after memory adoption.
+        // A pack without chain or companion art has no later opt-in refresh.
+        if preview && !renaming {
+            guard let copy = FrameworkSpeech(handle: handle, pack: art.pack, mode: mode) else { return false }
+            speech = copy
+        }
         return step(0)
     }
 

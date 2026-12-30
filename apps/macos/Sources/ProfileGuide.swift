@@ -67,6 +67,10 @@ extension ProfileCard {
             heading.font = BubbleStyle.night.font(for: heading.stringValue, size: 22)
         }
         let button = GuideButton(title: "键盘操作…", target: self, action: #selector(openKeyboard(_:)))
+        for control in [confirm, button, dismissButton] {
+            control.setAccessibilityElement(true)
+            control.setAccessibilityRole(.button)
+        }
         button.setAccessibilityLabel(button.title)
         button.setAccessibilityHelp("用键盘聊天、触碰或玩耍")
         button.toolTip = button.accessibilityHelp()
