@@ -12,7 +12,7 @@ import { formatManifest } from '../tools/write-images.mjs'
 import { checkArtwork, dragSquare } from './artwork.mjs'
 import { auditLedgeArt } from './ledge-art.mjs'
 import { checkPlay } from './play.mjs'
-import { alpha, ends, physical, readQingya, touch } from './qingya.mjs'
+import { alpha, beforeVariants, ends, physical, readQingya, touch } from './qingya.mjs'
 
 const duration = action => ends(action).at(-1)
 const frames = action => [...action.frames, action.reduced]
@@ -32,8 +32,8 @@ test('晴芽图集支持 1 到 256 格，末格落在最后一行且填充计入
   for (const count of [-1, 0, 1.5, 257]) assert.throws(() => layout(count), '格数 ' + count)
 })
 
-test('晴芽 1.5.0 独立包', async t => {
-  const { m, files, atlas, event, manual, autonomy } = readQingya()
+test('晴芽 1.6.0 独立包', async t => {
+  const { m, files, atlas, event, variants, manual, autonomy } = readQingya()
   const image = i => tile(atlas, physical(m, i), m.cell)
   const base = event('pose.base')
 
@@ -57,6 +57,8 @@ test('晴芽 1.5.0 独立包', async t => {
     // inspectImages already verified both file digests. zlib output can vary by platform.
     const expected = formatManifest({ ...rebuilt.manifest, sha256: m.sha256 })
     assert(files['manifest.json'].equals(Buffer.from(expected)), 'manifest.json')
+    assert.equal(createHash('sha256').update(files['manifest.json']).digest('hex'),
+      '54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2')
   })
 
   await t.test('稀疏重建按原画顺序收格，保留倒序、重复、减弱专用格和过渡专用格', async () => {
@@ -123,7 +125,7 @@ test('晴芽 1.5.0 独立包', async t => {
     const hash = createHash('sha256')
     for (let i = 0; i < 135; ++i) hash.update(image(i).data)
     assert.equal(hash.digest('hex'), '25e6006af834eb96b95fba662271d23ece85488146a372e9b027f88202d8575c')
-    const original = m.actions.slice(0, 46).filter((_, i) => i !== 5 && i !== 18)
+    const original = beforeVariants(m).actions.slice(0, 46).filter((_, i) => i !== 5 && i !== 18)
     assert.equal(createHash('sha256').update(JSON.stringify(original)).digest('hex'),
       '789018680eeee782e070eb684b1719680e70d7989586187688956e1b7228ca6e')
     assert.deepEqual(m.actions[5], { id: 'brake', frames: [99, 13], ms: [40, 40], reduced: 15 })
@@ -283,7 +285,7 @@ test('晴芽 1.5.0 独立包', async t => {
       assert(Object.hasOwn(m.events, key), key)
     }
     assert.deepEqual(autonomy.map(a => a.id), [
-      'glance', 'raindrop', 'nap', 'stomp', 'idle.tidy', 'stretch', 'idle.roll', 'wave', 'idle.surprise'
+      'glance', 'raindrop', 'canopy', 'nap', 'stomp', 'idle.tidy', 'stretch', 'idle.roll', 'wave', 'post', 'idle.surprise'
     ])
     assert.deepEqual(['greet', 'affection', 'joke'].map(k => event('chat.' + k).id), ['wave', 'peekaboo', 'tease'])
     const apex = event('air.apex'), glide = event('air.glide')
@@ -291,8 +293,7 @@ test('晴芽 1.5.0 独立包', async t => {
     assert(glide.ms[0] > duration(apex), '顶点动画把撑伞首拍完全盖住了')
     assert(glide.frames.every(i => !apex.frames.includes(i)), '滑翔循环重新开伞')
     assert.equal(new Set(['hard', 'soft', 'glide', 'throw'].map(k => event('land.' + k))).size, 4)
-    for (const key of Object.keys(bound)) {
-      const a = event(key)
+    for (const key of Object.keys(bound)) for (const a of variants(key)) {
       if (key === 'drag.swing') assert.equal(duration(a), 460)
       else if (/^(drag\.(?!hold)|throw\.|place\.|air\.(apex|ceiling|wall)|ledge\.(lost|blocked|adjust)|travel\.turn)/.test(key)) {
         assert(duration(a) <= 180, key)

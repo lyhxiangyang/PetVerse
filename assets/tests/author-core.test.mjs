@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, symlinkSync, write
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { qingyaVariant } from '../../tools/test-qingya.mjs'
 import { decode, encode } from '../tools/png.mjs'
 import { buildReplay, filenames, read, run, scratch } from './author-helpers.mjs'
 import './author-schema.mjs'
@@ -49,6 +50,40 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
     ...['air.fall', 'land'].map(key => physical(m, event(key).reduced)),
     ...['invite.hit', 'invite.timeout'].map(key => ends(event(key)).at(-1))]
   execFileSync(exe, args.map(String), { input: files['manifest.json'], env, cwd: dir, timeout: 15000 })
+})
+
+test('作者工具逐拍核对自主数组主次片段，真库拒绝遮住首格的接缝和空白实格', t => {
+  const dir = scratch(t)
+  const { m, variants } = readQingya()
+  for (const key of ['idle.play', 'idle.wave']) for (const clip of variants(key)) {
+    const stops = ends(clip)
+    const beats = clip.frames.map((logical, i) => ({
+      start: i ? stops[i - 1] : 0, end: stops[i], logical, tile: logical,
+      x: logical % 14 * 256, y: Math.floor(logical / 14) * 256
+    }))
+    assert.deepEqual(run(['action', qingya, clip.id]), {
+      id: clip.id, cell: 256, loop: false, reducedTile: clip.reduced, beats
+    })
+  }
+  for (const file of ['atlas.png', 'portrait.png']) copyFileSync(join(qingya, file), join(dir, file))
+  for (const [index, fps] of [[26, 24], [26, 40], [31, 16]]) {
+    const bad = structuredClone(m)
+    bad.actions[index].autoJoin.fps = fps
+    write(dir, bad)
+    run(['check', dir], /manifest\.json \(-6\).*join obscures first frame/)
+  }
+  for (const index of [26, 31]) {
+    const bad = structuredClone(m)
+    bad.actions[index].frames[1] = 220
+    write(dir, bad)
+    run(['check', dir], /物理格 220 没有可见像素/)
+  }
+  // Official ordering is a fixture constraint. A different author's legal
+  // order, aliases and missing optional cross.point remain valid.
+  const other = qingyaVariant(m)
+  write(dir, other)
+  const [checked] = run(['check', dir])
+  assert.deepEqual([checked.packId, checked.actions, checked.usedTiles], [other.packId, 97, 220])
 })
 
 test('真库在 96、104 点逐毫秒切帧，两包直绑、落地过渡与三拍静姿匹配清单裁片', t => {

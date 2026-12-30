@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { copyFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { speech } from '../../tools/native-pack.mjs'
 import { runner, scratch } from './author-helpers.mjs'
 import { daily } from './daily.mjs'
+import { idleVariants } from './idle-variants.mjs'
 import { checkShow, loadArt } from './show-frames.mjs'
 
 // Synthetic calendar and closed first-adoption seeds from the original
@@ -19,14 +20,38 @@ const invites = [
   [28, 1410, 4, 132], [29, 1411, 19, 1], [30, 1402, 4, 27], [35, 1412, 11, 8]
 ]
 
+const python = process.platform === 'win32' ? 'python' : 'python3'
+const seedScript = fileURLToPath(new URL('./seed-ledge.py', import.meta.url))
+
+test('合成档只接受 PV17 v4，旧版与未知版本拒绝播种、读取身份和打开，原字节保留', t => {
+  const bytes = readFileSync(new URL('../qingya/manifest.json', import.meta.url))
+  const cwd = scratch(t), replay = runner(t, 'social', cwd)
+  assert.deepEqual(replay(bytes, 96, 0, 0, 0, 0, -366), [])
+  const file = join(cwd, 'initial.sqlite3'), initial = readFileSync(file)
+  // SQLite stores the user version and application ID in the closed file header.
+  assert.equal(initial.toString('ascii', 68, 72), 'PV17')
+  assert.equal(initial.readUInt32BE(60), 4)
+  for (const [marker, schema] of [['PV14', 4], ['PV15', 4], ['PV16', 4], ['PV17', 3], ['PV17', 5]]) {
+    const old = Buffer.from(initial)
+    old.write(marker, 68, 'ascii')
+    old.writeUInt32BE(schema, 60)
+    writeFileSync(file, old)
+    const result = spawnSync(python, ['-IB', seedScript], { cwd, timeout: 15000, encoding: 'utf8' })
+    assert.ifError(result.error)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /Expected PV17 SINGLE v4/)
+    assert(!existsSync(join(cwd, 'seed-1.sqlite3')))
+    assert.deepEqual(replay(bytes, 96, 0, 0, 0, 'old', 0), [])
+    assert(readFileSync(file).equals(old))
+  }
+})
+
 for (const name of ['starmoon', 'qingya']) {
   function session(t) {
     const art = loadArt(fileURLToPath(new URL('../' + name, import.meta.url)))
     const { bytes } = art
     const cwd = scratch(t), replay = runner(t, 'social', cwd)
     assert.deepEqual(replay(bytes, 96, 0, 0, 0, 0, -366), [])
-    const python = process.platform === 'win32' ? 'python' : 'python3'
-    const seedScript = fileURLToPath(new URL('./seed-ledge.py', import.meta.url))
     execFileSync(python, ['-IB', seedScript], { cwd, timeout: 15000 })
     return { art, cwd, replay }
   }
@@ -34,6 +59,10 @@ for (const name of ['starmoon', 'qingya']) {
   test(name + ' 真库初次落地、十分钟自主日常、聊天与移动逐项连续两拍', t => {
     const { art, cwd, replay } = session(t)
     daily(art, cwd, replay)
+  })
+
+  if (name === 'qingya') test('晴芽真库无输入六项轮换、放稳五分钟与站姿衔接，按实际动作号核对双时钟原格', t => {
+    idleVariants(session(t))
   })
 
   test(name + ' 真档案双向重逢、十六条真实邀请和十二种回应，核对逐拍、减弱与禁止补播', t => {

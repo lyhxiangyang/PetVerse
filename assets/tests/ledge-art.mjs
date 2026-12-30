@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { ledgeKeys, starId } from '../../tools/native-pack.mjs'
 import { events } from '../../tools/builtin-events.mjs'
 import { decode } from '../tools/png.mjs'
-import { physical } from './qingya.mjs'
+import { beforeVariants, physical } from './qingya.mjs'
 import { auditChanges } from './chain-art.mjs'
 
 // 0.12 release drawings in logical and physical order, before adding the
@@ -51,7 +51,8 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
 export function auditLedgeArt(m, image) {
   const ref = m.packId === starId ? star : qingya
-  const prior = auditChanges(m)
+  const original = ref === star ? m : beforeVariants(m)
+  const prior = auditChanges(original)
   const old = Object.fromEntries(Object.entries(prior.events).slice(0, 90))
   const motion = [prior.actions.slice(0, ref.clips), old, m.zones, m.reactions, m.defaults, m.manual, m.transitions]
   assert.equal(hash(JSON.stringify(motion)), ref.motion, '0.12 动作、事件顺序及绑定')
@@ -79,7 +80,8 @@ export function auditLedgeArt(m, image) {
   assert.equal(cells.size, ref === star ? 255 : 214)
   assert.equal(logical.digest('hex'), ref.logical14, '0.14 逻辑格 RGBA')
   assert.equal(unique.digest('hex'), ref.physical14, '0.14 物理格 RGBA')
-  const previous = [m.actions.slice(0, ref === star ? 84 : 95), Object.fromEntries(Object.entries(m.events).slice(0, 102)),
+  const previous = [original.actions.slice(0, ref === star ? 84 : 95),
+    Object.fromEntries(Object.entries(original.events).slice(0, 102)),
     m.zones, m.reactions, m.defaults, m.manual, m.transitions, m.chains, m.cellMap?.slice(0, priorCount)]
   assert.equal(hash(JSON.stringify(previous)), ref.motion14, '0.14 动作、绑定、规则与旧映射')
 
@@ -96,7 +98,12 @@ export function auditLedgeArt(m, image) {
   }
   assert.equal(events.length, 102)
   assert.equal(new Set(events.map(([code]) => code)).size, 102)
-  assert.equal(hash(JSON.stringify(events.slice(0, 100))),
+  const oldCodes = events.slice(0, 100).map(([code, key, moon, rain]) => {
+    if (code !== 1202 && code !== 1208) return [code, key, moon, rain]
+    assert.deepEqual(rain, code === 1202 ? [30, 27] : [8, 32])
+    return [code, key, moon, rain[0]]
+  })
+  assert.equal(hash(JSON.stringify(oldCodes)),
     '334516674120cb169e91d0d622e4500900525fd839bc93d14edfdd89b6f1549a', '0.14 的 100 码与双包动作号')
   assert.deepEqual(events.slice(100), [[1901, 'bubble.lift', 85, 96], [1902, 'bubble.pop', 86, 97]])
   assert.deepEqual(events.filter(([code]) => code >= 1800).map(([code, key]) => [code, key]),

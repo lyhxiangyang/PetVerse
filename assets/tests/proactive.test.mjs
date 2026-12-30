@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 // 文字和时机由框架统一决定，交叉核验两包提供的动作。
 const bytes = readFileSync(new URL('../../libs/pet-core/src/speech/zh-CN.json', import.meta.url))
-const { help, proactive } = JSON.parse(bytes)
+const { help, compact, proactive } = JSON.parse(bytes)
 const packs = ['starmoon', 'qingya'].map(name =>
   JSON.parse(readFileSync(new URL('../' + name + '/manifest.json', import.meta.url))))
 const lines = proactive.lines
@@ -60,7 +60,12 @@ test('每款只有一条标明的首日示例，不占用休息话题', () => {
   assert.deepEqual(['B03', 'B07', 'B13', 'B19', 'B26', 'B33'].map(id => byId.get(id).bubble),
     ['cloud', 'ears', 'night', 'note', 'burst', 'mist'])
   assert(Buffer.byteLength(Object.values(help).join('')) <= 2047)
-  assert.match(help.common, /双击.*相伴天数、性格和近况/)
+  for (const text of [help, compact]) {
+    assert.match(text.common, /双击.*聊/)
+    assert.equal(text.offer, '等它举起手，再单击回应。')
+    assert.equal(text.manual, '可在键盘操作中查看包内表演。')
+    assert.doesNotMatch(Object.values(text).join(''), /点播|右键[^。]*(表演|一起玩)/)
+  }
   for (const phrase of ['主动交流', '默认关闭', '看看示例', '互动后', '距上次输入', '不记录、不上传', '系统专注', '保持静音']) {
     assert(help.settings.includes(phrase), phrase)
   }

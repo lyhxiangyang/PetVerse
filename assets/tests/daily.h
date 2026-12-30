@@ -4,23 +4,59 @@
 #ifndef PETVERSE_DAILY_H
 #define PETVERSE_DAILY_H
 
-static void watch(const char *name, uint32_t duration, uint32_t cadence) {
+static void watch_at(const char *name, uint32_t duration, uint32_t cadence, uint32_t phase) {
+    assert(!phase || (cadence == 60 && phase < 50));
     Trace s = {0};
     s.name = name;
     PvFrameEx f = step(0);
+    const int placed = !strcmp(name, "placed");
+    const double x = f.base.x, y = f.base.y;
     for (uint32_t t = 0; t < duration;) {
         assert(!hint().phase);
+        if (placed) {
+            assert(f.base.x == x && f.base.y == y && !pv_support(ctx));
+            assert(!(f.flags & (PV_FLAG_AIRBORNE | PV_FLAG_EDGE | PV_FLAG_SCENE_DUE | PV_FLAG_LEDGE_DUE)));
+            assert(f.event == PV_EVT_POSE_BASE || f.event == PV_EVT_POSE_REST ||
+                   (f.event >= PV_EVT_IDLE_LOOK && f.event <= PV_EVT_IDLE_SURPRISE));
+        }
         if (!f.base.next_ms) {
             assert(f.event == PV_EVT_POSE_BASE);
             advance(duration - t);
             break;
         }
         sample(&s, f, t);
-        uint32_t dt = delta(f, t, cadence);
+        uint32_t dt = delta(f, t + phase, cadence);
         if (dt > duration - t) dt = duration - t;
         t += dt;
         f = advance(dt);
     }
+}
+
+static void watch(const char *name, uint32_t duration, uint32_t cadence) {
+    watch_at(name, duration, cadence, 0);
+}
+
+/* No input during the observation interval. Standing requires an explicit
+ * public command; free play starts from the unchanged reopened SINGLE. */
+static void idle_variants(const char *name, int left, uint32_t cadence, int phase) {
+    const int placed = !strcmp(name, "placed"), standing = !strcmp(name, "standing");
+    if (placed || standing) face(left);
+    if (placed) {
+        pv_drag(ctx, 450., 720. - size);
+        pv_release_2d(ctx, 0., 0.);
+        assert(advance(350).event == PV_EVT_POSE_BASE && life().quiet_left_ms == 300000);
+    } else if (standing) {
+        command(PV_CMD_STAND);
+        assert(step(0).event == PV_EVT_POSE_STAND);
+    } else assert(!life().quiet_left_ms && step(0).event == PV_EVT_POSE_BASE);
+    const PvLifeSnapshot before = life();
+    watch_at(name, standing ? 6000u : placed ? 300000u : 360000u, cadence, (uint32_t)phase);
+    const PvLifeSnapshot after = life();
+    assert(!placed || !after.quiet_left_ms);
+    assert(before.mood == after.mood && before.play_habit == after.play_habit &&
+           before.calm_habit == after.calm_habit && !after.reward_left_ms);
+    PvProactiveState pro;
+    assert(!pv_proactive_state(ctx, &pro) && !pro.options && !pro.phase && !pro.token && !pro.line_id);
 }
 
 static void daily(int left, uint32_t cadence) {

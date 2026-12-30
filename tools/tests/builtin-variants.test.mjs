@@ -37,6 +37,24 @@ test('晴芽仅两组自主数组，102 码按所属包核对每项动作号、�
   }
 });
 
+test('站姿过渡的首格在 60 Hz 全相位可见，旧撑伞值恰在 0 和 33 毫秒漏采', () => {
+  // Display ticks in each 50 ms period. The transition shares the first
+  // beat's clock, and sampling its upper bound already sees the next cel.
+  const phases = Array.from({ length: 50 }, (_, i) => i);
+  function missed({ autoJoin: { limit, fps }, ms }) {
+    const start = Math.ceil(limit * 1000 / fps);
+    return phases.filter(p => {
+      for (let t = start; t < ms[0]; ++t) if ([0, 16, 33].includes((p + t) % 50)) return false;
+      return true;
+    });
+  }
+  const { variants } = bindings(rain);
+  const canopy = variants('idle.play')[1];
+  assert.deepEqual(missed({ ...canopy, autoJoin: { limit: 4, fps: 48 } }), [0, 33]);
+  assert.deepEqual(missed(canopy), []);
+  assert.deepEqual(missed(variants('idle.wave')[1]), []);
+});
+
 for (const [, key, starCode, codes, ids] of groups) {
   test(key + ' 拒绝缺失、单值、多项、重复、错序、串组、默认和命名反应替代', () => {
     const [first, second] = ids;

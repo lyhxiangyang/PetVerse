@@ -77,8 +77,10 @@ test('九项自主变体保留作者顺序，四个玩耍事件合计八段，�
   m.events['idle.play'] = [ids[1], ids[0]]
   m.defaults['idle.play'] = 'tap' // shadowed, so doesn't duplicate the live look
   m.manual.push({ name: '复演', clip: ids[0] })
-  const { event, autonomy } = check(m, ['actions[11] 没有生效的绑定'])
+  const { event, variants, autonomy } = check(m, ['actions[11] 没有生效的绑定'])
   assert.equal(event('idle.play').id, ids[1])
+  assert.deepEqual(variants('idle.play').map(a => a.id), [ids[1], ids[0]])
+  assert.deepEqual(variants('idle.wave').map(a => a.id), ids.slice(5, 8))
   assert.deepEqual(autonomy.map(a => a.id), ['tap', ids[1], ids[0], ...ids.slice(2, 8)])
   const badRef = /manifest\.json \(-5\)/
   reject(m, x => { x.defaults['idle.play'] = 'missing' }, badRef)

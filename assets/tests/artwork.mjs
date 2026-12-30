@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { bindings, ledgeKeys } from '../../tools/native-pack.mjs'
+import { bindings, ledgeKeys, starId } from '../../tools/native-pack.mjs'
 import { checkBuiltinEvents } from '../../tools/builtin-events.mjs'
 import { alpha, ends, physical } from './qingya.mjs'
 
@@ -49,13 +49,14 @@ function different(a, b, mirrorSize = 0) {
 
 export function checkArtwork(m, image) {
   checkBuiltinEvents(m)
-  const { event, manual, autonomy } = bindings(m)
+  const { event, variants, manual, autonomy } = bindings(m)
   const keys = Object.keys(m.events)
   const parts = keys.filter(key => key.startsWith('touch.part.'))
   assert.equal(parts.length, 4)
   assert.equal(new Set([...parts, 'touch.pat'].map(event)).size, 5)
-  assert.equal(autonomy.length, 9)
-  assert.deepEqual(new Set([...keys.map(event), ...manual]), new Set(m.actions))
+  assert.equal(autonomy.length, m.packId === starId ? 9 : 11)
+  assert.deepEqual(new Set([...keys.flatMap(variants), ...manual]), new Set(m.actions))
+  const multi = new Set(keys.filter(key => Array.isArray(m.events[key])).flatMap(variants))
   for (const key of ledgeKeys) {
     const a = event(key)
     const images = [...new Set([...a.frames, a.reduced])].map(image)
@@ -86,6 +87,12 @@ export function checkArtwork(m, image) {
       for (const backdrop of [0, 1]) {
         const visible = indices.map(i => seen.get(physical(m, i))[backdrop])
         assert(visible.some(frame => different(frame, visible[0])), [a.id, size, '缺少第二张可辨原画'].join(' '))
+        if (multi.has(a)) {
+          const beats = a.frames.map(i => seen.get(physical(m, i))[backdrop])
+          for (let i = 1; i < beats.length; ++i) {
+            assert(different(beats[i - 1], beats[i]), [a.id, size, backdrop, i, '相邻原格不可辨'].join(' '))
+          }
+        }
         if (ledgeKeys.includes(a.id) || a.id.startsWith('chain.') || a.id.startsWith('bubble.')) {
           const [first, second] = a.frames.map(i => seen.get(physical(m, i))[backdrop])
           assert(different(first, second) && different(first, second, size),

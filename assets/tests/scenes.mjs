@@ -171,13 +171,15 @@ test('网格 A/B 原 25 秒两次自主启动，继续同一场景至第三次�
   writeGrids(root)
   for (const grid of ['a', 'b']) {
     const { bytes, m, check } = verified(join(root, grid))
+    const { variants } = bindings(m)
     for (const size of points) {
       const starts = [], all = []
       for (const row of run(bytes, size, 'passive')) {
-        const [tag, ms, code] = row
+        const [tag, ms, code, action] = row
         assert.equal(tag, 'start')
         assert(ms % 100 === 0 && ms <= 60000)
-        const clip = bindings(m).event(code === 1201 ? 'idle.look' : 'idle.play')
+        const clip = m.actions[action - 1]
+        assert(variants(code === 1201 ? 'idle.look' : 'idle.play').includes(clip))
         check(row, clip)
         if (ms <= 25000) starts.push(clip.id)
         all.push(clip.id)

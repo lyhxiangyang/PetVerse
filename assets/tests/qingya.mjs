@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bindings, fields } from '../../tools/native-pack.mjs'
 import { inspectImages, readRegular } from '../tools/pack-info.mjs'
+import { formatManifest } from '../tools/write-images.mjs'
 import { filenames } from './author-helpers.mjs'
 
 export const directory = fileURLToPath(new URL('../qingya/', import.meta.url))
@@ -21,6 +23,27 @@ export function readQingya() {
   const { atlas, files, info } = inspectImages(directory, m.cell)
   fields(m, info, '晴芽 ')
   return { m, atlas, files: { ...files, 'manifest.json': raw }, ...bindings(m) }
+}
+
+// Check the five edits before reconstructing the exact 0.16 manifest for
+// the older motion locks. This also guards every unrelated field and order.
+export function beforeVariants(m) {
+  const old = structuredClone(m)
+  assert.equal(old.version, '1.6.0')
+  old.version = '1.5.0'
+  for (const [key, first, second, code, fps] of [
+    ['idle.play', 'raindrop', 'canopy', 27, 50], ['idle.wave', 'wave', 'post', 32, 24]
+  ]) {
+    assert.deepEqual(old.events[key], [first, second])
+    const clip = old.actions[code - 1]
+    assert.equal(clip.id, second)
+    assert.deepEqual(clip.autoJoin, { limit: 4, fps })
+    delete clip.autoJoin
+    old.events[key] = first
+  }
+  assert.equal(createHash('sha256').update(formatManifest(old)).digest('hex'),
+    '72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50', '0.16 晴芽原清单')
+  return old
 }
 
 export const physical = (m, i) => m.cellMap ? m.cellMap[i] : i

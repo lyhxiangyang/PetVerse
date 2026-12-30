@@ -153,7 +153,19 @@ int main(int argc, char **argv) {
     const uint32_t cadence = (uint32_t)atoi(argv[2]);
     const int left = atoi(argv[3]), reduced = atoi(argv[4]);
     const int line = atoi(argv[5]);
-    if (!strcmp(argv[5], "daily") || !strcmp(argv[5], "entry")) {
+    if (!strcmp(argv[5], "old")) {
+        PvIdentity id = {0};
+        id.epoch = 1;
+        pack = read_pack(&info);
+        assert(pv_local_identity("initial.sqlite3", &id) == PV_STORE_VERSION && !id.epoch);
+        assert(pv_open_pack_ex("initial.sqlite3", pack, PV_OPEN_SINGLE, &ctx) == PV_STORE_VERSION && !ctx);
+        pv_pack_close(pack);
+        return 0;
+    } else if (!strcmp(argv[5], "free") || !strcmp(argv[5], "placed") || !strcmp(argv[5], "standing")) {
+        open_profile(argv[1], -366, PROFILE_COPY);
+        idle_variants(argv[5], left, cadence, atoi(argv[6]));
+        sync_life(PV_HOST_EXIT);
+    } else if (!strcmp(argv[5], "daily") || !strcmp(argv[5], "entry")) {
         const int entry = !strcmp(argv[5], "entry");
         open_profile(argv[1], -366, entry ? PROFILE_ENTRY : PROFILE_COPY);
         if (entry) {

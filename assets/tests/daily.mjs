@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { copyFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { events } from '../../tools/builtin-events.mjs'
+import { bindings } from '../../tools/native-pack.mjs'
 import { physical } from './qingya.mjs'
 
 const keys = new Map(events)
@@ -18,12 +19,13 @@ const expected = {
 
 function check({ m, draw }, rows, size, flip, cases) {
   const pending = new Set(Object.values(cases).flat())
+  const { variants } = bindings(m)
   let previous
   for (const [tag, ms, code, action, logical, cell, dir, join] of rows) {
     assert(Object.hasOwn(cases, tag))
     assert.equal(physical(m, logical), cell)
     const clip = m.actions[action - 1]
-    assert.equal(clip.id, m.events[keys.get(code)], tag + ' ' + code)
+    assert(variants(keys.get(code)).includes(clip), tag + ' ' + code + ' action ' + action)
     assert.equal(dir, flip)
     if (join) {
       assert.equal(join, 0x800)
@@ -33,12 +35,12 @@ function check({ m, draw }, rows, size, flip, cases) {
     }
     assert(clip.frames.includes(logical))
     if (pending.has(code) && cases[tag].includes(code) && previous?.tag === tag && previous.code === code &&
-        previous.ms < ms && previous.cell !== cell) {
+        previous.action === action && previous.ms < ms && previous.cell !== cell) {
       const frame = n => draw(n, size, dir).display.data
       assert(!frame(previous.cell).equals(frame(cell)), tag + ' ' + code)
       pending.delete(code)
     }
-    previous = { tag, ms, code, cell }
+    previous = { tag, ms, code, action, cell }
   }
   assert.deepEqual([...pending], [], '缺少连续两拍的实际画面')
 }
