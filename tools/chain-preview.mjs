@@ -68,8 +68,9 @@ export function authorChain(stage) {
 export function checkChainPreview(report, stage, mac) {
   const pair = stage === 'leftChain';
   const tiles = [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
+  // Without drag.hold the safe pose uses base.reduced (2). Normal playback returns to frame 0.
   fields(report, {
-    menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: 0,
+    menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: 2,
     face_clip: 'touch', face_tiles: tiles, zone_clip: 'touch', zone_tiles: tiles, end_clip: 'base',
   }, stage + ' ');
   if (mac) {
