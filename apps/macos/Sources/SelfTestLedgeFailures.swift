@@ -50,7 +50,8 @@ extension SelfTest.LedgeFixture {
         try app.withMenu(inMenuBar: left) { root in
             try check(engine.life?.quiet_left_ms == 288_000 && engine.settleIdle() == 0, "跨菜单漏计或重复计时")
             let branch = try suite.require(root.item(withTitle: "一起玩")?.submenu, "减弱时隐藏方向")
-            try check(branch.items.count == 2 && branch.items.allSatisfy { !$0.isEnabled }, "减弱时仍允许手动跳")
+            try check(branch.items.count == 3 && branch.items.last?.isEnabled == true &&
+                      branch.items.prefix(2).allSatisfy { !$0.isEnabled }, "减弱时仍允许手动跳")
         }
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
         let prior = scene.reads
@@ -149,7 +150,7 @@ extension SelfTest.LedgeFixture {
             scene.rows = invalid
             try app.withMenu(inMenuBar: left) { root in
                 let choices = try suite.require(root.item(withTitle: "一起玩")?.submenu, "无跳窗分支")
-                try check(choices.items.count == 2 && choices.items.allSatisfy { !$0.isEnabled } &&
+                try check(choices.items.count == 3 && choices.items.prefix(2).allSatisfy { !$0.isEnabled } &&
                           phase == PV_LEDGE_PHASE_IDLE && engine.support == 1, "坏几何开放跳跃或释放承托")
             }
         }
@@ -160,7 +161,7 @@ extension SelfTest.LedgeFixture {
         scene.cost = 101
         try app.withMenu(inMenuBar: left) { root in
             let choices = try suite.require(root.item(withTitle: "一起玩")?.submenu, "无跳窗分支")
-            try check(choices.items.allSatisfy { !$0.isEnabled } && phase == PV_LEDGE_PHASE_IDLE &&
+            try check(choices.items.count == 3 && choices.items.prefix(2).allSatisfy { !$0.isEnabled } && phase == PV_LEDGE_PHASE_IDLE &&
                       engine.support == 1, "超时样本仍可起跳或释放承托")
         }
     }

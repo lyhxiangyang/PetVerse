@@ -5,9 +5,11 @@ import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, checkPreview, duration, fields, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
+import { bindings, checkPreview, duration, fields, hitPart, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
 import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam-report.mjs';
-export { checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
+import { checkChain, checkChainImages } from './chain-report.mjs';
+import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
+export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
@@ -58,7 +60,7 @@ function starmoon() {
     packId: starId, displayName: '星月龙猫', defaultName: '星月',
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   });
-  assert.deepEqual(['reunion.calm', 'reunion.play'].map(key => event(key).id), ['idle.yawn', 'h.flutter']);
+  assert.deepEqual(['reunion.calm', 'reunion.play'].map(key => event(key).id), ['reunion.calm', 'reunion.play']);
   assert.deepEqual(replyGroups.map(group => event('chat.' + group).id), ['touch.pat', 'touch.pat', 'touch.swat']);
   assert.deepEqual(m.reactions[m.events['touch.pat'].reaction], { clip: 'touch.pat', fx: 'heart' });
   assert.deepEqual(m.reactions[m.events['touch.part.face'].reaction], { clip: 'h.sneeze', fx: 'spark' });
@@ -87,16 +89,16 @@ function starmoon() {
     ['land.soft', 'land.light', [44, 45], [75, 108], 46],
     ['ledge.lost', 'slip', [190, 192], [40, 40], 190],
   ];
-  assert.equal(codes.length, 26 + extra.length + 11 + 27 + 10);
+  assert.equal(codes.length, 26 + extra.length + 11 + 27 + 10 + 4 + 2);
   for (const [i, [key, id, frames, ms, reduced]] of extra.entries()) {
     assert.equal(code(event(key)), 27 + i, key);
     fields(event(key), { id, frames, ms, reduced, loop: false }, key + '.');
   }
   // Ready reuses 211–214 and place reuses 213–214. The complete
   // transition path must still be observed independently.
-  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 259)]);
+  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 262)]);
   assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
-  assert.deepEqual(used, range(0, 253));
+  assert.deepEqual(used, range(0, 256));
   const expected = range(0, used.length);
   expected.splice(46, 0, 0);
   for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
@@ -235,6 +237,7 @@ function checkLife(life, mac) {
   near(life.reunion_dx, 0, 1e-6, 'life.reunion_dx');
   // The hosts drive these scenarios with injected clocks and local test events.
   if (mac) {
+    assert.ok(['reunion.calm', 'reunion.play'].includes(life.reunion_clip), 'life.reunion_clip');
     fields(life, {
       unlock_reunions: {
         wakeFirst: true, unlockFirst: true, deadline: true, late: false, longLock: false, lockOnly: false,
@@ -270,7 +273,7 @@ function checkGlide(r, mac) {
 }
 
 const macPreviews = `
-  actions adoption adoption-dark edge.climb edge.hang edge.peek-left edge.peek-right h.flutter h.pounce
+  actions actions-qingya adoption adoption-dark edge.climb edge.hang edge.peek-left edge.peek-right h.flutter h.pounce
   h.sneeze h.starplay help help-compact idle.front idle.loaf idle.look idle.rest idle.wash idle.yawn
   interaction interaction-dark interaction-reply interaction-with-pet life live-actions performances pet pet-pat
   play.roll rename run.edge swat touch.highfive touch.hover touch.swat transitions window-follow window-glide
@@ -292,7 +295,10 @@ function checkPreviews(directory, names, compare = false) {
   const seen = new Map();
   for (const name of names) {
     const file = join(directory, name + '.png');
-    const { data, width, height } = readPreview(file);
+    const overview = name === 'actions' || name === 'actions-qingya';
+    const { data, width, height } = readPreview(file, overview ? (w, h) => {
+      assert.ok(w <= 4096 && h <= 4096, 'action sheet exceeds 4096px');
+    } : undefined);
     // Screen-sized sheets may be opaque. Every preview needs more than a flat background.
     const first = data.readUInt32BE(0);
     let i = 0;
@@ -310,7 +316,7 @@ function checkPreviews(directory, names, compare = false) {
 function checkCompanions(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a companions object');
   const required = {
-    schema: 6, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
+    schema: 7, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
     state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
     framework_speech: true,
   };
@@ -327,7 +333,7 @@ function checkAdoption(actual) {
     packId: qingyaId, displayName: '晴芽', defaultName: '晴芽', cellMap: undefined,
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   }, 'qingya.');
-  assert.deepEqual(used, range(0, 202), 'qingya used tiles');
+  assert.deepEqual(used, range(0, 220), 'qingya used tiles');
   proactiveLines(speech(), event, qingya.packId);
   const required = {
     mode: 3, packs: [starId, qingya.packId],
@@ -410,7 +416,7 @@ function distinct(file, pixels, other, previous, differentThemes = false, minFra
   assert.fail(`${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
 }
 
-function checkBubbleImages(directory, names, { lines }) {
+function checkSpeechImages(directory, names, { lines }) {
   const seen = new Map();
   let size;
   for (const name of names) {
@@ -431,8 +437,8 @@ function checkBubbles(directory, actual, expected) {
   fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
   const names = ['welcome', ...replyGroups.flatMap((group, i) =>
     expected.replies[i].map((_, j) => `${group}-${j + 1}`))];
-  const themes = checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
-  const lines = checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
+  const themes = checkSpeechImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
+  const lines = checkSpeechImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
   return new Map([...themes, ...lines]);
 }
 
@@ -598,6 +604,8 @@ export function checkDefault(file, mac) {
   checkPlay(r.play);
   checkRoam(r.roam);
   checkLedge(r.ledge);
+  checkChain(r.chain);
+  checkBubble(r.bubble);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -642,6 +650,8 @@ export function checkDefault(file, mac) {
   checkPlayImages(join(directory, 'play'));
   checkRoamImages(join(directory, 'roam'));
   checkLedgeImages(join(directory, 'ledge'));
+  checkChainImages(join(directory, 'chain'), mac);
+  checkBubbleImages(join(directory, 'bubble'), mac);
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');
@@ -695,7 +705,7 @@ export function checkGrid(stage, mac, directory = join('dist/pack-test', stage))
   const expanded = stage === 'b';
   fields(m, {
     packId: expanded ? 'a2fdb8b8-7067-4e48-ae20-656887568b95' : '6030aed3-ceea-404d-92da-93ac68652895',
-    defaultName: '校验', displayName: '校验', version: expanded ? '1.1.0' : '1.0.0',
+    schema: 6, defaultName: '校验', displayName: '校验', version: expanded ? '1.1.0' : '1.0.0',
     cell: 128, columns: 3, rows: expanded ? 3 : 2, baseline: 112,
   });
   const labels = m.manual.map(item => item.name);
@@ -708,8 +718,7 @@ export function checkGrid(stage, mac, directory = join('dist/pack-test', stage))
   assert.deepEqual(m.defaults ?? {}, expanded ? { 'touch.part.extra': 'flash' } : {});
   assert.ok(!('touch.part.extra' in m.events), 'explicit default must not be shadowed');
   assert.deepEqual([sit.id, hold.id], ['sit', expanded ? 'hold' : 'sit']);
-  const part = (x, y) => m.zones[sit.zones]
-    .find(({ rect: [l, t, r, b] }) => x >= l && x < r && y >= t && y < b)?.part;
+  const part = (x, y) => hitPart(m.zones[sit.zones], x, y);
   assert.deepEqual([part(0.43, 0.42), part(0.32, 0.72), part(0.68, 0.72)],
     ['face', expanded ? 'extra' : undefined, undefined]);
   const menu = manual.at(-1), face = event('touch.part.face'), pat = event('touch.pat');
@@ -730,11 +739,11 @@ export function checkGrid(stage, mac, directory = join('dist/pack-test', stage))
     assert.ok(Number.isFinite(r.ledge_error_104_pt) && r.ledge_error_104_pt >= 0 && r.ledge_error_104_pt <= 1e-6,
       'ledge_error_104_pt');
     fields(r, {
-      version: m.version, menu_first_clips: ids, reduced_clip: menu.id, greet_clip: event('chat.greet').id,
+      schema: m.schema, version: m.version, menu_first_clips: ids, reduced_clip: menu.id, greet_clip: event('chat.greet').id,
       can_walk: false, can_run: false, autonomous_moved: false,
-      turned_zone_flipped: !r.zone_flipped, opposite_clip: 'tap', turned_zone_clip: zone.id,
+      zone_flipped: true, turned_zone_flipped: false, opposite_clip: 'tap', turned_zone_clip: zone.id,
+      reunion_clip: '', reunion_day: 1,
     });
-    assert.equal(typeof r.zone_flipped, 'boolean');
     // The first two draws may repeat. Retain the original 25 s count and
     // require the third draw from that same uninterrupted preview.
     const starts = r.autonomous_starts, coverage = r.autonomous_coverage;

@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, checkPreview, fields, ledgeKeys, read, samples, speech, starId } from './native-pack.mjs';
+import { authorBubble, bubbleStages } from './bubble-preview.mjs';
+import { authorChain, chainStages, checkChainPreview } from './chain-preview.mjs';
+import { bindings, bubbleKeys, checkPreview, fields, ledgeKeys, read, samples, speech, starId } from './native-pack.mjs';
 import { authorScene } from './ledge-preview.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 import { testQingya } from './test-qingya.mjs';
@@ -44,6 +46,10 @@ function variants(original) {
   m.packId = '4c007f98-3612-45ea-82be-2f8e270a72c8';
   m.displayName = m.defaultName = '小跳';
   for (const key of ledgeKeys) delete m.events[key];
+  for (const [i, key] of bubbleKeys.entries()) {
+    const clip = m.actions.find(a => a.id === m.events[key]);
+    clip.id = m.events[key] = 'breeze.' + i;
+  }
   for (const phase of ['ready', 'up', 'down']) {
     delete m.events['roam.fly.' + phase];
     const key = 'roam.hop.' + phase;
@@ -135,12 +141,21 @@ export function starCases() {
 }
 
 // Also usable on unchanged native replay reports supplied for independent review.
-export function checkStarReport(stage, report) {
+export function checkStarReport(stage, report, mac = process.platform === 'darwin') {
   const author = stage === 'solo' || stage === 'bridge';
-  const m = author ? authorScene(stage).manifest : starCases().valid[stage];
+  const chain = stage === 'leftChain' || stage === 'repeatOnly';
+  const bubble = stage === 'bubbleOnly';
+  const m = chain ? authorChain(stage).manifest : author ? authorScene(stage).manifest :
+    bubble ? authorBubble(stage).manifest : starCases().valid[stage];
   assert.ok(m, 'unknown replay');
   checkPreview(report, m, stage + ' ');
-  if (stage === 'minimal' || author) {
+  if (mac) {
+    fields(report, { schema: m.schema, version: m.version }, stage + ' ');
+    const error = report.ledge_error_104_pt;
+    assert.ok(Number.isFinite(error) && error >= 0 && error <= 1e-6, stage + ' ledge_error_104_pt');
+  } else fields(report, { speech_queries: 0 }, stage + ' ');
+  if (chain) return checkChainPreview(report, stage, mac);
+  if (stage === 'minimal' || author || bubble) {
     fields(report, { menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: m.actions[0].frames[0] },
       stage + ' ');
     return;
@@ -209,12 +224,18 @@ export function testStarExtension(exe, run = spawnSync) {
 
     for (const [stage, m] of Object.entries(valid)) replay(stage, m);
     for (const [stage, m] of Object.entries(invalid)) replay(stage, m, 1);
-    for (const stage of ['solo', 'bridge', 'sameArt', 'mirrorArt']) {
-      const dir = join(temp, 'author-' + stage);
-      mkdirSync(dir);
-      const { manifest, files } = authorScene(stage);
-      for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
-      replay(stage, manifest, stage === 'solo' || stage === 'bridge' ? 0 : 1, dir);
+    for (const [author, stages, accepted] of [
+      [authorScene, ['solo', 'bridge', 'sameArt', 'mirrorArt'], ['solo', 'bridge']],
+      [authorChain, chainStages, ['leftChain', 'repeatOnly']],
+      [authorBubble, bubbleStages, ['bubbleOnly']],
+    ]) {
+      for (const stage of stages) {
+        const dir = join(temp, 'author-' + stage);
+        mkdirSync(dir);
+        const { manifest, files } = author(stage);
+        for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
+        replay(stage, manifest, accepted.includes(stage) ? 0 : 1, dir);
+      }
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -226,6 +247,7 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
     '原包、扩展、单帧、变体、独立钓星与无指向跨窗包共用框架问候。' +
-    '拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入、错配图集、残组、同图与仅镜像两拍。');
+    '左向同动作双部位、仅重复接龙与独立泡泡包通过。拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入、' +
+    '错配图集、残组、同图与仅镜像两拍、错区、默认部位、普通或减弱底姿的透明锚点及难以区分的泡泡结局。');
   console.log(testQingya(resolve(process.argv[2])));
 }

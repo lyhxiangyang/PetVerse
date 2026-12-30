@@ -248,6 +248,11 @@ pub(super) unsafe extern "C" fn pv_life_sync(ctx: Handle, ms: i64, offset: i32, 
         let silent = s.host.silent();
         let rollback = s.host.clock.is_some_and(|(last, _)| ms < last);
         let status = s.sync(ms, offset, mask);
+        if rollback || status != 0 {
+            if let Some(pet) = &mut s.pet {
+                pet.reset_chain();
+            }
+        }
         if matches!(status, 0 | STORAGE) {
             s.speech_sync(silent, rollback);
         } else if status == INVALID {

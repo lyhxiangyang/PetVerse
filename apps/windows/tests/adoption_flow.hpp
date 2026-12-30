@@ -270,7 +270,9 @@ struct AdoptionTest {
                 app.assets_.help.find(L"探头") != std::wstring::npos &&
                 app.assets_.help.find(L"挂住") != std::wstring::npos &&
                 app.assets_.help.find(L"往下爬") != std::wstring::npos &&
-                test::caption(app.panel_.window()).find(L"上窗") != std::wstring::npos,
+                test::caption(app.panel_.window()).find(L"上窗") != std::wstring::npos &&
+                test::caption(app.panel_.window()).find(L"吹泡泡") != std::wstring::npos &&
+                test::caption(app.panel_.window()).find(L"送风") != std::wstring::npos,
                 "wrong help for active pack");
         SendMessageW(app.panel_.window(), WM_CLOSE, 0, 0);
     }
@@ -396,7 +398,7 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
-        require(before.size() >= 72 && before.substr(68, 4) == "PV13" && test::fileVersion(file) == 4,
+        require(before.size() >= 72 && before.substr(68, 4) == "PV15" && test::fileVersion(file) == 4,
                 "unexpected SINGLE format");
         if (!index) {
             Core check(executableDir() / L"pet_core.dll");
@@ -422,7 +424,13 @@ struct AdoptionTest {
             reject("PV12", 4);
             reject("PV12", 5);
             reject("PV13", 3);
+            reject("PV13", 4);
             reject("PV13", 5);
+            reject("PV14", 3);
+            reject("PV14", 4);
+            reject("PV14", 5);
+            reject("PV15", 3);
+            reject("PV15", 5);
         }
         {
             const auto& other = bundledPacks[1 - index];

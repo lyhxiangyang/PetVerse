@@ -6,6 +6,10 @@
 #include "single.hpp"
 #include "roam.hpp"
 #include "ledge.hpp"
+#include "chain.hpp"
+#include "chain_variants.hpp"
+#include "blow.hpp"
+#include "blow_variants.hpp"
 #include "answers.hpp"
 #include "../life.hpp"
 #include <bitset>
@@ -366,6 +370,7 @@ int main(int argc, char** argv) {
         fixture(gridA, false);
         fixture(gridB, true);
         const Pack rain(argc >= 7 ? argv[6] : "assets/qingya/manifest.json");
+        const auto bubbles = blowStreams(pack, rain, std::filesystem::path(argc > 5 ? argv[5] : argv[0]).parent_path(), argc >= 8 ? argv[7] : "");
         pv::WindowSnapshot list;
         {
             Driver driver(list, pack);
@@ -458,10 +463,13 @@ int main(int argc, char** argv) {
             playBoundaries(pack, size);
             playBoundaries(rain, size);
         }
-        answerStreams(pack, rain, input.parent_path());
+        const auto answers = answerStreams(pack, rain, input.parent_path());
         const auto roam = roamStreams(pack, rain, input.parent_path());
         const auto ledges = ledgeStreams(pack, rain, input.parent_path(), argc >= 8 ? argv[7] : "");
-        const auto coverage = driver.seen() | entry | play | roam | ledges;
+        const auto chains = chainStreams(pack, rain, input.parent_path(), argc >= 8 ? argv[7] : "", answers);
+        if (argc >= 9) chainVariants(argv[8]);
+        if (argc >= 10) blowVariants(argv[9]);
+        const auto coverage = driver.seen() | entry | play | roam | ledges | chains | bubbles;
         for (unsigned i = 0; i < pv::actionCount; ++i)
             if (!coverage.test(i)) std::cerr << "Not yet covered " << i + 1 << std::endl;
         check(coverage.all(), "new live action coverage");

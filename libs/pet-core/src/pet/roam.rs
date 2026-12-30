@@ -97,7 +97,7 @@ impl Pet {
             && !self.hovering
             && self.pending.is_none()
             && !self.speaking
-            && self.echo.is_none()
+            && self.panel.is_none()
             && self.reunion_at.is_none()
             && matches!(
                 self.mode,
@@ -115,6 +115,7 @@ impl Pet {
 
     fn clear_to_move(&self) -> bool {
         self.available()
+            && !self.chain.active()
             && !self.awaiting_ledge()
             && (self.support.is_some() || !self.ledge_busy())
             && self.rested()

@@ -69,7 +69,7 @@ fn copy(h: &Host, id: u32, field: u32) -> String {
     String::from_utf8(buf[..n].to_vec()).unwrap()
 }
 
-fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool) {
+fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool, mode: u32) {
     assert_eq!(state(h).options, 0);
     // Let a genuine placement lock run out. For B35 the long active
     // period includes free travel, so the initial toss is always left.
@@ -91,6 +91,10 @@ fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool) {
         h.skip(59_000);
     } else {
         h.skip(179_000);
+    }
+    chain::enable(h);
+    if mode == 9 {
+        h.cmd(9);
     }
     h.cmd(3);
     h.skip(999);
@@ -152,11 +156,12 @@ fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool) {
     assert_eq!(state(h), yes);
     h.note("stale_yes", json!(-7));
     let start = h.samples.len();
-    h.advance(2000);
-    h.claim(
+    chain::without_hint(h, 2000);
+    h.claim_mode(
         start,
         code,
         json!({"line":id,"days":life.days,"mind":life.mind,"energy":life.energy}),
+        mode,
     );
     let after = h.life();
     assert_eq!(
@@ -170,6 +175,7 @@ fn invite(h: &mut Host, line: &Value, id: u32, code: u32, left: bool) {
             .all(|s| (s.frame.base.x, s.frame.base.y) == (f.base.x, f.base.y))
     );
     h.advance(4000);
+    chain::empty(h);
     assert_eq!(send(h, 8, 0).token, 0);
 }
 
@@ -199,9 +205,14 @@ pub(super) fn run(s: &mut Suite) {
                 _ => (seed, day),
             };
             let utc = T + day * DAY;
-            let mut h = Host::open(s, &format!("B{id:02}"), seed, utc - 365 * DAY, utc);
-            invite(&mut h, line, id, code, left);
-            s.trials.push(h.report());
+            let capture = |mode| {
+                let mut h = Host::open(s, &format!("B{id:02}"), seed, utc - 365 * DAY, utc);
+                invite(&mut h, line, id, code, left, mode);
+                h.report()
+            };
+            let mut trial = capture(0);
+            trial["reduced"] = capture(9);
+            s.trials.push(trial);
         }
     }
 }

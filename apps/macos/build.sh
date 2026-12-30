@@ -27,6 +27,19 @@ output="${PV_MAC_OUTPUT:-$PWD/dist/mac}"
 mkdir -p "$output"
 scratch="$(mktemp -d "$output/.build.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
+# Match the entire C surface before linking. Unreferenced symbols in a
+# static archive can otherwise go missing without a linker diagnostic.
+sed -nE 's/^[a-z0-9_]+ (pv_[a-z0-9_]+)\(.*/\1/p' "$header" | LC_ALL=C sort > "$scratch/header"
+if ! /usr/bin/nm -gUj "$library" > "$scratch/symbols" 2> "$scratch/nm.log"; then
+  cat "$scratch/nm.log" >&2
+  exit 1
+fi
+sed -nE 's/^_(pv_[a-z0-9_]+)$/\1/p' "$scratch/symbols" | LC_ALL=C sort > "$scratch/library"
+if [[ "$(LC_ALL=C sort -u "$scratch/header" | wc -l)" -ne 53 ]] ||
+   ! diff -u "$scratch/header" "$scratch/library"; then
+  echo "核心库与头文件的 53 个公开入口不一致。" >&2
+  exit 1
+fi
 bundle="$scratch/PetVerse.app"
 resources="$bundle/Contents/Resources"
 mkdir -p "$resources"/{starmoon,qingya} "$bundle/Contents/MacOS"

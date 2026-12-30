@@ -54,7 +54,7 @@ public:
                 const std::filesystem::path& output)
         : pack_(pack), profile_(path, "ledge"),
           ctx_(openSession(profile_.path.string(), pack.handle.get(), PV_OPEN_SINGLE), pv_close),
-          epoch_(epochOf(ctx_.get())), atlas_(atlas), output_(output), rain(pack.info.clip_count == 92) {
+          epoch_(epochOf(ctx_.get())), atlas_(atlas), output_(output), rain(pack.info.clip_count == 97) {
         check(!pv_life_sync(ctx_.get(), 1704099600000LL, 0, 0), "ledge clock");
         check(!pv_command(ctx_.get(), epoch_, id(size == 96 ? Command::Small : Command::Large)), "ledge size");
         pv_bounds(ctx_.get(), 0, 0, 1000, 720);
@@ -149,7 +149,7 @@ public:
     }
 };
 
-inline Atlas loadAtlas(const Pack& pack, const std::filesystem::path& file) {
+inline Atlas readAtlas(const Pack& pack, const std::filesystem::path& file) {
     const auto& info = pack.info;
     const auto stride = info.cell * info.columns;
     std::vector<Pixel> data(static_cast<std::size_t>(stride) * info.cell * info.rows);
@@ -158,6 +158,11 @@ inline Atlas loadAtlas(const Pack& pack, const std::filesystem::path& file) {
     check(in.good() && in.peek() == EOF, "portable atlas byte count");
     Atlas atlas;
     atlas.decode(data.data(), stride, info, [&](unsigned i) { return pv_pack_uses_tile(pack.handle.get(), i) == 1; });
+    return atlas;
+}
+
+inline Atlas loadAtlas(const Pack& pack, const std::filesystem::path& file) {
+    auto atlas = readAtlas(pack, file);
     for (const auto event : ledgeEvents) {
         unsigned pair[2]{};
         check(!pv_ledge_pair(pack.handle.get(), event, pair), "portable ledge pair");

@@ -6,9 +6,16 @@
 
 namespace pv {
 
-static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 6 && PV_PACK_API_VERSION == 4 &&
+static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 7 && PV_PACK_API_VERSION == 6 &&
               PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2 && PV_ECHO_API_VERSION == 1 &&
-              PV_LEDGE_API_VERSION == 1);
+              PV_LEDGE_API_VERSION == 1 && PV_CHAIN_API_VERSION == 1 && PV_BUBBLE_API_VERSION == 1);
+static_assert(sizeof(PvBubbleState) == 24 && offsetof(PvBubbleState, token) == 0 &&
+              offsetof(PvBubbleState, round) == 8 && offsetof(PvBubbleState, phase) == 12 &&
+              offsetof(PvBubbleState, size_permille) == 16 && offsetof(PvBubbleState, flags) == 20);
+static_assert(sizeof(PvChainState) == 40 && offsetof(PvChainState, token) == 0 &&
+              offsetof(PvChainState, u) == 8 && offsetof(PvChainState, v) == 16 &&
+              offsetof(PvChainState, phase) == 24 && offsetof(PvChainState, mark) == 28 &&
+              offsetof(PvChainState, event) == 32 && offsetof(PvChainState, left_ms) == 36);
 static_assert(sizeof(PvLedgeState) == 24 && offsetof(PvLedgeState, token) == 0 &&
               offsetof(PvLedgeState, phase) == 8 && offsetof(PvLedgeState, directions) == 12 &&
               offsetof(PvLedgeState, contact_ms) == 16 && offsetof(PvLedgeState, reserved) == 20);

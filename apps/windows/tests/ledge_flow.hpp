@@ -45,7 +45,8 @@ struct LedgeTest : RoamTest {
             ++found;
             wchar_t label[48]{};
             require(GetMenuStringW(root, static_cast<UINT>(pos), label, 48, MF_BYPOSITION) &&
-                    std::wstring(label) == L"一起玩(&J)" && GetMenuItemCount(jumps) == 2,
+                    std::wstring(label) == L"一起玩(&J)" && GetMenuItemCount(jumps) == 3 &&
+                    GetMenuItemID(jumps, 2) == static_cast<UINT>(id(Command::Blow)),
                     "wrong jump submenu or keyboard accelerator");
             for (int i = 0; i < 2; ++i) {
                 const auto choice = GetMenuItemID(jumps, i);
@@ -205,7 +206,7 @@ struct LedgeTest : RoamTest {
                 });
             };
             using C = test::LedgeChecks;
-            require(api == 1 && events == 98 && sizes == std::set<int>{96,104} &&
+            require(api == 1 && events == 102 && sizes == std::set<int>{96,104} &&
                     packs == std::vector<std::string>{"starmoon","qingya"} &&
                     all(&C::jump) && all(&C::caught) && all(&C::menu) && all(&C::stale) &&
                     all(&C::protectedVisit) && all(&C::quiet) && all(&C::privacy),

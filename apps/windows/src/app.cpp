@@ -33,16 +33,18 @@ App::~App() {
     if (displayNotification_) UnregisterPowerSettingNotification(displayNotification_);
     if (shellNotification_) shellNotifications(false);
     setHand(false);
+    blow_.close();
     drum_.close();
     panel_.close();
     tray(false);
+    if (marker_) DestroyWindow(marker_);
     if (effect_) DestroyWindow(effect_);
     if (pet_) DestroyWindow(pet_);
 }
 
 void App::start() {
     epoch_ = core_.identity().epoch;
-    assets_.loadSpeech(core_);
+    bindChain();
     bindLedge();
     prompt_.owner_ = this;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
@@ -196,14 +198,15 @@ Time App::nextWake(Time current) const {
         return windows_.delay(current, 0, core_.support() != 0, false);
     const auto speech = earlier(speech_.remaining(current), safety_.remaining(current));
     const Time frameDelay = pendingHighFive() ? 0 : earlier(animation_.remaining(current), speech);
-    return windows_.delay(current, frameDelay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
+    const Time delay = chain_.visible() ? earlier(frameDelay, chain_.delay(awake())) : frameDelay;
+    return windows_.delay(current, delay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
 void App::schedule() {
     const Time current = now();
     const Time delay = nextWake(current);
     const bool precise = delay && (drum_.state_.phase == PV_ECHO_PAUSING ||
-                                  drum_.state_.phase == PV_ECHO_REPLAYING);
+                                  drum_.state_.phase == PV_ECHO_REPLAYING || blow_.precise());
     if (!testing_) {
         const auto id = timerId(tickTimer);
         if (!delay) KillTimer(pet_, id);
@@ -221,10 +224,14 @@ void App::schedule() {
 void App::serviceTimer() {
     // WM_TIMER has lower priority than input. Service an expired clock
     // after the current gesture, even in a continuous stream of messages.
+    // A focus dismissal is different. Give the queued press its normal
+    // priority over the repaint. A real WM_TIMER still redraws if no press follows.
+    if (dismissedBlow_) return;
     if (!quitting_ && !visibility_.hidden() && !inMenu_ && timer_.due(now())) step(true);
 }
 
 void App::advanceFrame(Awake sample, bool advance) {
+    dismissedBlow_ = false;
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const auto delta = consumeAwake(lastTick_, sample,
                                     advance && !inMenu_ && !pressed && !pendingHighFive() && !visibility_.hidden());
@@ -253,9 +260,11 @@ void App::stepAt(Awake sample, bool advance) {
     advanceFrame(sample, advance);
     if (!frame_.adopted || visibility_.hidden()) return;
     syncEcho();
+    syncBlow();
     const auto current = static_cast<Time>(sample);
-    animation_.frame(current, before, frame_);
     render();
+    syncChain();
+    animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
         serviceSpeech(advance && speech_.due(current), advance && safety_.due(current));
     schedule();
@@ -296,6 +305,7 @@ void App::startFeedback(int effect) {
 bool App::touch(Ticket ticket) {
     const auto result = core_.commit(ticket);
     if (result < 0) return false;
+    chain_.committed();
     stopFeedback();
     step();
     if (speechBlocked_) {
@@ -354,13 +364,14 @@ bool App::hit(Point point) const {
 void App::leaveHover(bool resume) {
     const bool greeting = hover_.leave();
     if (!body_.leave() && !greeting) return;
-    const bool advance = resume && !visibility_.hidden() && !inMenu_ && !gesture_.held();
+    const bool advance = resume && !dismissedBlow_ && !visibility_.hidden() && !inMenu_ && !gesture_.held();
     if (advance) step(true);
     if (greeting) core_.event(epoch_, Command::Leave);
     if (advance) step();
 }
 
 void App::hover(Point point, WPARAM buttons) {
+    if (dismissedBlow_) return;
     if (buttons & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) {
         leaveHover(true);
         hover_.ignore(point);
@@ -380,7 +391,7 @@ void App::hover(Point point, WPARAM buttons) {
     }
     if (hover_.inside()) return;
     if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
-        feedback_ || gesture_.waiting() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
+        feedback_ || gesture_.waiting() || blowing() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
     }
@@ -399,7 +410,18 @@ void App::press(Point point) {
     // independent tap can change its zone or invitation phase.
     const auto grip = origin_;
     const auto support = core_.support();
+    const auto messageTime = eventTime();
+    if (chain_.visible()) chain_.beforeProbe(core_, awake(), messageTime);
     const auto ticket = core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
+    if (chain_.watching()) {
+        // A successful probe owns any pairing now. No reset or step before
+        // that probe, even if the local deadline was earlier than the core.
+        if (!ticket) chain_.reset(core_);
+        else chain_.clear();
+        hideChain();
+        animation_ = {};
+    } else if (marker_) hideChain();
+    closeBlow();
     closeEcho(); // CLOSE retains the ticket taken from the displayed frame.
     if ((support && core_.support() != support) || visibility_.hidden()) {
         core_.cancel(ticket);
@@ -425,7 +447,7 @@ void App::press(Point point) {
         }
     }
     const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
-    const auto time = eventTime();
+    const auto time = messageTime;
     const auto pending = gesture_.ticket();
     const auto previous = gesture_.down(point, time, limits, ticket);
     if (gesture_.second()) {
@@ -526,6 +548,8 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    const bool marked = chain_.visible() != 0;
+    resetChain();
     const bool context = std::exchange(contextPress_, false);
     setHand(false);
     leaveHover(true);
@@ -542,11 +566,12 @@ void App::cancel() {
         }
         core_.cancelDrag();
     }
-    if (interrupted || context) step();
+    if (interrupted || context || marked) step();
 }
 
 void App::show(Epoch epoch, View view) {
     if (!current(epoch)) return;
+    resetChain();
     withdrawSpeech();
     if (panel_.view() == view) {
         if (view == View::Chat) {
@@ -599,11 +624,13 @@ void App::quit() {
 }
 
 void App::command(Epoch epoch, Command code) {
-    if (!current(epoch) || code == Command::JumpLeft || code == Command::JumpRight) return;
+    if (!current(epoch) || code == Command::Blow || code == Command::JumpLeft || code == Command::JumpRight) return;
+    resetChain();
     if (code == Command::Echo) {
         echoInput(epoch, 0, PV_ECHO_OPEN);
         return;
     }
+    closeBlow();
     if (drum_.window()) closeEcho();
     if (!core_.multi() && (code == Command::Another || code == Command::ConfirmAnother ||
                            code == Command::Adopt)) return;
@@ -737,15 +764,20 @@ HMENU App::menu() const {
         item(list, Command::Echo, L"学节奏…(&B)");
         if (!canOpenEcho()) EnableMenuItem(list, id(Command::Echo), MF_BYCOMMAND | MF_GRAYED);
     }
-    if (assets_.crossesWindows) {
+    if (assets_.crossesWindows || assets_.blowsBubbles) {
         Menu jumps(CreatePopupMenu(), DestroyMenu);
         require(!!jumps, "jump menu");
-        for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
+        if (assets_.crossesWindows) for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
             const auto direction = jumpDirection(id(code));
             const UINT flags = MF_STRING | ((inMenu_ && (jumpOffer_.directions & direction)) ? 0u : MF_GRAYED);
             require(AppendMenuW(jumps.get(), flags, id(code),
                                 code == Command::JumpLeft ? L"向左跳(&L)" : L"向右跳(&R)") != 0,
                     "jump direction");
+        }
+        if (assets_.blowsBubbles) {
+            item(jumps.get(), Command::Blow, L"吹泡泡…(&B)");
+            if (!(inMenu_ ? blowOffered_ : canOpenBlow()))
+                EnableMenuItem(jumps.get(), id(Command::Blow), MF_BYCOMMAND | MF_GRAYED);
         }
         submenu(jumps, L"一起玩(&J)");
     }
@@ -820,10 +852,13 @@ void App::beginMenu() {
     menuHandoff_ = true;
     setRoam(false);
     cancelJump();
+    closeBlow();
     closeEcho();
     inMenu_ = true;
     ++menuSerial_;
+    menuStarted_ = awake();
     menuEpoch_ = epoch_;
+    blowOffered_ = false;
     if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
     cancel();
@@ -835,6 +870,7 @@ void App::beginMenu() {
         // Account for any remaining pre-menu time under BUSY before OPEN.
         const auto delta = consumeAwake(lastTick_, awake(), core_.support() != 0);
         frame_ = core_.step(delta);
+        blowOffered_ = canOpenBlow();
         offerJump();
         frame_ = core_.step();
         render();
@@ -844,7 +880,7 @@ void App::beginMenu() {
 }
 
 bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
-    if (!current(epoch) || jumpDirection(choice)) return false;
+    if (!current(epoch) || jumpDirection(choice) || choice == static_cast<unsigned>(id(Command::Blow))) return false;
     if (!core_.multi() && (choice >= companionBase || choice == static_cast<unsigned>(id(Command::Another)) ||
                            choice == static_cast<unsigned>(id(Command::ConfirmAnother)) ||
                            choice == static_cast<unsigned>(id(Command::Adopt)))) return false;
@@ -896,10 +932,14 @@ bool App::endMenu(Epoch epoch, Ticket serial, unsigned choice) {
     lastTick_ = awake();
     animation_ = {};
     if (core_.support()) step();
-    const bool dispatched = picked || (!jump && choice && dispatch(epoch, choice, contact));
+    const bool blow = choice == static_cast<unsigned>(id(Command::Blow));
+    const bool offered = std::exchange(blowOffered_, false);
+    if (blow) menuHandoff_ = false;
+    const bool dispatched = blow ? offered && openBlow(epoch, serial) :
+                            picked || (!jump && choice && dispatch(epoch, choice, contact));
     roster_.clear();
     menuHandoff_ = false;
-    if (!quitting_ && current(epoch) && !drum_.window()) step();
+    if (!quitting_ && current(epoch) && !drum_.window() && !blowing()) step();
     return dispatched;
 }
 
@@ -1020,6 +1060,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (releasing_ || (trackingPopup_ && !lp && !gesture_.held())) break;
         [[fallthrough]];
     case WM_CANCELMODE:
+        closeBlow();
+        [[fallthrough]];
     case WM_KILLFOCUS:
     case WM_MBUTTONDOWN:
     case WM_XBUTTONDOWN:
@@ -1028,11 +1070,13 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         break;
     case WM_ACTIVATEAPP:
         if (!wp) {
+            closeBlow(true);
             if (cancelJump() && !inMenu_ && !quitting_) step();
             cancel();
         }
         break;
     case WM_KEYDOWN:
+        if (wp == VK_ESCAPE && chain_.watching()) cancel();
         if (wp == VK_ESCAPE && ledge_.enabled()) {
             if (cancelJump() && !inMenu_) step();
         }
@@ -1050,6 +1094,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         menuHandoff_ = true;
         setRoam(false);
         cancelJump();
+        closeBlow();
         closeEcho();
         resetPlay();
         withdrawSpeech();
@@ -1097,6 +1142,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            resetChain();
             syncing_ = true;
             retireRoam();
             resetPlay();

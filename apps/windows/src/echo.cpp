@@ -12,6 +12,7 @@ std::optional<Point> position(const Frame& frame, const Monitor& screen) {
 void App::resetPlay() {
     // Only synchronous changes of the current host context come here. Old
     // panel callbacks always use the token-checked CLOSE path below.
+    blow_.close();
     if (epoch_ && !changing_ && !exitStarted_) core_.resetPlay(epoch_);
     drum_.close();
     echoClosing_ = false;
@@ -24,7 +25,7 @@ void App::closeEcho() {
 bool App::canOpenEcho() const {
     if (!frame_.adopted || frame_.paused || visibility_.hidden() || quitting_ || syncing_ ||
         changing_ || exitStarted_ || speechBusy_ || gesture_.held() || gesture_.waiting() ||
-        drum_.window() || panel_.view() != View::Hidden || !position(frame_, screen_)) return false;
+        blowing() || drum_.window() || panel_.view() != View::Hidden || !position(frame_, screen_)) return false;
     PvEchoState state{};
     return core_.echo(epoch_, 0, PV_ECHO_STATE, state) == PV_PACK_OK &&
            (state.flags & PV_ECHO_AVAILABLE) && (state.flags & PV_ECHO_CAN_OPEN);
@@ -35,7 +36,7 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
         visibility_.hidden() || speechBusy_) return false;
     const bool opening = op == PV_ECHO_OPEN;
     if (opening) {
-        if (token || drum_.window() || panel_.view() != View::Hidden || gesture_.held() ||
+        if (token || blowing() || drum_.window() || panel_.view() != View::Hidden || gesture_.held() ||
             gesture_.waiting() || !frame_.adopted || frame_.paused) return false;
     } else if (!token || !drum_.window() || drum_.epoch_ != epoch || drum_.state_.token != token ||
                (op != PV_ECHO_CLOSE && op != PV_ECHO_TAP)) return false;
@@ -46,6 +47,7 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
 
     echoBusy_ = true;
     if (opening) {
+        resetChain();
         withdrawSpeech();
         stopFeedback();
         leaveHover();

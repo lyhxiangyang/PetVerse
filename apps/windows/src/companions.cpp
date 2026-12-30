@@ -7,6 +7,7 @@ namespace pv {
 bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& name) {
     if (!current(epoch) || !epoch || !core_.multi() || preview_ || visibility_.hidden() ||
         exitStarted_ || gesture_.held() || speechBusy_) return false;
+    closeBlow();
     settleBoundary();
     const auto clock = calendar();
     const auto result = !clock.reliable || !core_.sync(clock, visibility_.mask()) ?
@@ -23,6 +24,8 @@ bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& n
 
 void App::resetCompanion() {
     changing_ = true;
+    hideChain();
+    chain_ = {};
     const auto next = core_.identity().epoch;
     require(next && next != epoch_, "missing companion change");
     // The previous ticket now belongs to a closed binding. Destruction must
@@ -30,6 +33,8 @@ void App::resetCompanion() {
     foregroundNotifications(false);
     tray(false);
     dispatched_ = nullptr;
+    blow_.close();
+    blowOffered_ = false;
     drum_.close();
     prompt_.close();
     panel_.close();
@@ -87,6 +92,7 @@ void App::resetCompanion() {
     core_.bounds(screen_);
     core_.sync(calendar(), visibility_.mask());
     changing_ = false;
+    bindChain();
     bindLedge();
     step();
     if (!testing_) foregroundNotifications(true);

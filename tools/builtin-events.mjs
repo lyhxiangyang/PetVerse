@@ -24,8 +24,8 @@ export const events = [
   [1016, 'invite.offer', 20, 14],
   [1017, 'invite.hit', 21, 15],
   [1018, 'manual', [20, 22, 23, 24, 25, 26], [14, 27, 31, 32, 30, 29, 33]],
-  [1019, 'reunion.calm', 23, 50],
-  [1020, 'reunion.play', 25, 8],
+  [1019, 'reunion.calm', 83, 50],
+  [1020, 'reunion.play', 84, 95],
   [1101, 'drag.catch', 27, 34],
   [1102, 'drag.unhook', 45, 51],
   [1103, 'drag.lift', 46, 17],
@@ -103,6 +103,10 @@ export const events = [
   [1712, 'cross.ready', 78, 90],
   [1713, 'cross.air', 79, 91],
   [1714, 'cross.land', 80, 92],
+  [1801, 'chain.pair', 81, 93],
+  [1802, 'chain.repeat', 82, 94],
+  [1901, 'bubble.lift', 85, 96],
+  [1902, 'bubble.pop', 86, 97],
 ];
 
 // Checks the declared capabilities only. Trigger and duration witnesses
@@ -118,6 +122,19 @@ export function checkBuiltinEvents(m) {
     assert.ok(new Set(cells).size >= 2, action.id + ' distinct cells');
   }
   const { event, manual } = bindings(m);
+  // The first touch must finish before a marker is offered. The four
+  // highlighted answers in the star pack keep their existing FPS clips.
+  const retained = m.packId === starId ? [
+    ['touch.part.wing', 1000, 189], ['touch.part.paw', 400, 6],
+    ['answer.cozy', 709, 21], ['answer.look', 1000, 47], ['answer.tap', 400, 6], ['answer.stretch', 1500, 165],
+  ] : [
+    ['touch.part.umbrella', 2440, 107], ['touch.part.sprout', 1720, 37], ['touch.part.boots', 915, 102],
+  ];
+  for (const [key, ms, reduced] of retained) {
+    const a = event(key);
+    assert.equal(duration(a), ms, key + ' duration');
+    assert.equal(a.reduced, reduced, key + ' reduced');
+  }
   const code = action => m.actions.indexOf(action) + 1;
   const check = (key, expected) => {
     assert.ok(Object.hasOwn(m.events, key) && !Array.isArray(m.events[key]), key + ' direct binding');

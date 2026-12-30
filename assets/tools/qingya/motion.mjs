@@ -37,6 +37,9 @@ export function motion(frames) {
   const hide = sheet(frames, 'qingya-hide', 9)
   const fishing = sheet(frames, 'qingya-fishing', 9)
   const bridge = sheet(frames, 'qingya-bridge', 9)
+  const [bead, droop, pop, kneeUp, bootKick, drip] = sheet(frames, 'qingya-drop', 6)
+  const [bow, salute, cuddle, glanceDown, inspect, toeTap] = sheet(frames, 'qingya-welcome', 6)
+  const [catchBubble, liftBubble, releaseBubble, wobble, burst, winkDown] = sheet(frames, 'qingya-bubble', 6)
 
   // Each landing gets four beats at 24 fps (183…350 ms). The canopy has
   // its own route to the seat, leaving the ordinary dry and wet routes intact.
@@ -229,7 +232,10 @@ export function motion(frames) {
       id: 'edge.hang', frames: [suspended, arcLeft, suspended, arcRight],
       ms: [180, 320, 180, 320], loop: true, reduced: suspended
     },
-    { id: 'reunion.calm', frames: [notice, brim, shy, sit], ms: [240, 330, 520, 210], reduced: shy },
+    {
+      id: 'reunion.calm', frames: [notice, hug, bow, hug, sit],
+      ms: [170, 220, 520, 250, 140], reduced: bow
+    },
     { id: 'drag.unhook', frames: [unhook, tuck, hang], ms: [55, 55, 60], reduced: hang },
     { id: 'place.side', frames: [left, swayLeft], ms: [60, 65], reduced: swayLeft },
     { id: 'place.top', frames: [grip, unhook], ms: [60, 65], reduced: unhook },
@@ -263,7 +269,10 @@ export function motion(frames) {
       id: 'idle.surprise', frames: [bud[0], inhale, sneeze, shower, grin, sit],
       ms: [230, 370, 200, 470, 280, 120], reduced: shower, autoJoin: { limit: 4, fps: 24 }
     },
-    { id: 'answer.cozy', frames: [brim, nuzzle, shy, sit], ms: [235, 720, 340, 160], reduced: nuzzle },
+    {
+      id: 'answer.cozy', frames: [brim, nuzzle, cuddle, nuzzle, sit],
+      ms: [190, 310, 570, 215, 170], reduced: cuddle
+    },
     {
       id: 'answer.breeze', frames: [across, crouch, close, touchDown, fanHigh, fanLow,
         fanHigh, fanLow, touchDown, close, crouch, across, fold, kneel, sitBack, sit],
@@ -273,8 +282,16 @@ export function motion(frames) {
       id: 'answer.spark', frames: [star, pluck, chime, pluck, chime, star, sit],
       ms: [300, 180, 240, 150, 205, 350, 145], reduced: pluck
     },
-    { id: 'answer.look', frames: [boots, behind, boots, sit], ms: [250, 620, 265, 145], reduced: behind },
-    { id: 'answer.tap', frames: [behind, boots, tap, sit], ms: [420, 215, 360, 160], reduced: tap },
+    // Looking back and tapping a shadow are dry gestures. Keep the splash
+    // in bootTap and the kick in chain.repeat.
+    {
+      id: 'answer.look', frames: [behind, glanceDown, inspect, glanceDown, boots, sit],
+      ms: [200, 325, 380, 135, 130, 110], reduced: inspect
+    },
+    {
+      id: 'answer.tap', frames: [squat, bend, toeTap, bend, toeTap, squat, settle, sit],
+      ms: [95, 125, 260, 115, 270, 95, 90, 105], reduced: toeTap
+    },
     { id: 'answer.gaze', frames: [lookUp, watch, lookUp, sit], ms: [260, 750, 280, 150], reduced: watch },
     { id: 'answer.rest', frames: [knees, sleepy, doze, wake, hug], ms: [200, 250, 720, 230, 200], reduced: doze },
     {
@@ -308,7 +325,31 @@ export function motion(frames) {
     { id: 'cross.point', frames: bridge.slice(0, 2), ms: [100, 380], reduced: bridge[1] },
     { id: 'cross.ready', frames: bridge.slice(2, 4), ms: [100, 320], reduced: bridge[3] },
     { id: 'cross.air', frames: bridge.slice(4, 7), ms: [100, 190, 130], reduced: bridge[5] },
-    { id: 'cross.land', frames: bridge.slice(7), ms: [90, 260], reduced: bridge[8] }
+    { id: 'cross.land', frames: bridge.slice(7), ms: [90, 260], reduced: bridge[8] },
+
+    {
+      id: 'chain.pair', frames: [bead, droop, pop, blink, sit],
+      ms: [175, 215, 530, 140, 110], reduced: pop
+    },
+    {
+      id: 'chain.repeat', frames: [kneeUp, bootKick, drip, squat, settle, sit],
+      ms: [170, 390, 275, 90, 90, 115], reduced: bootKick
+    }
+  ]
+  // Append the new action while keeping the original event and its clock.
+  const reunionPlay = {
+    id: 'reunion.play', frames: [notice, salute, waveIn, waveOut, waveIn, sit],
+    ms: [145, 310, 140, 185, 125, 95], reduced: salute
+  }
+  const bubbles = [
+    {
+      id: 'bubble.lift', frames: [catchBubble, liftBubble, releaseBubble, sit],
+      ms: [200, 285, 520, 125], reduced: releaseBubble
+    },
+    {
+      id: 'bubble.pop', frames: [wobble, burst, winkDown, sit],
+      ms: [210, 380, 385, 125], reduced: burst
+    }
   ]
 
   // Coordinates are in unmirrored artwork space. An unbound rectangle
@@ -381,7 +422,7 @@ export function motion(frames) {
     'echo.first': 'echo.first',
     'echo.second': 'echo.second',
     'echo.third': 'echo.third',
-    'reunion.play': 'wave',
+    'reunion.play': reunionPlay.id,
     'idle.hop': 'stomp',
     'idle.wave': 'wave',
     'answer.tidy': 'idle.tidy',
@@ -389,7 +430,7 @@ export function motion(frames) {
     'answer.surprise': 'idle.surprise',
     'answer.stretch': 'stretch'
   }
-  for (const { id } of scenes) {
+  for (const { id } of [...scenes, ...bubbles]) {
     assert(!Object.hasOwn(events, id), 'Duplicate event ' + id)
     events[id] = id
   }
@@ -402,5 +443,12 @@ export function motion(frames) {
     { name: '踩水花', clip: 'stomp' }
   ]
 
-  return { actions: [...actions, ...scenes], events, defaults: {}, zones, manual, reactions: {}, transitions }
+  const chains = [
+    { from: 'umbrella', to: 'sprout', mark: 'drop', at: [128.5 / 256, 80.5 / 256] },
+    { from: 'boots', to: 'boots', mark: 'ripple', at: [127.5 / 256, 227.5 / 256] }
+  ]
+  return {
+    actions: [...actions, ...scenes, reunionPlay, ...bubbles], events, defaults: {}, zones,
+    manual, reactions: {}, transitions, chains
+  }
 }

@@ -158,8 +158,8 @@ int main(int argc, char **argv) {
     PvPack *pack = read_pack(&info);
     assert(argc == 8);
     assert(pv_pack_is_bundled(pack) == 1);
-    assert(info.clip_count == 92 && info.logical_count == 210 && info.physical_count == 210 && info.menu_count == 7);
-    for (uint32_t i = 0; i < 210; ++i) assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i < 202));
+    assert(info.schema == 7 && info.clip_count == 97 && info.logical_count == 224 && info.physical_count == 224 && info.menu_count == 7);
+    for (uint32_t i = 0; i < 224; ++i) assert(pv_pack_uses_tile(pack, i) == (uint32_t)(i < 220));
     preview(pack, argv[1]);
     interrupted_press();
     mirrored_touch();

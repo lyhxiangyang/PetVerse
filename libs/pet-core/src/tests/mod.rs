@@ -1,5 +1,6 @@
 mod behavior;
 mod bubbles;
+mod chain;
 mod climb;
 mod content;
 mod gestures;
@@ -139,7 +140,7 @@ fn public_frame_identity_and_events_match_the_header() {
         assert_eq!(event.code(), code, "{semantic}");
         codes.push(code);
     }
-    assert_eq!(codes.len(), 98);
+    assert_eq!(codes.len(), 102);
     assert_eq!(codes.len(), Event::COUNT);
     for event in Event::ALL {
         assert!(codes.contains(&event.code()));
@@ -154,10 +155,10 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
     use crate::pack::Touch;
     let p = pack::bundled().unwrap();
     let clip = |set, left, x, y| match p.touch(set, left, x, y).unwrap() {
-        Touch::Direct(_, b) => b.clip + 1,
+        Touch::Pat(b) | Touch::Part(_, b) => b.clip + 1,
         Touch::Accept(_) => panic!("coordinate lookup cannot accept an offer"),
     };
-    assert_eq!(p.cells.len(), 259);
+    assert_eq!(p.cells.len(), 262);
     let mut next = 0;
     for (tile, &cell) in p.cells.iter().enumerate() {
         let expected = match tile {
@@ -173,7 +174,9 @@ fn bundled_atlas_contacts_are_mirrored_and_never_leak_into_transition_frames() {
             assert_eq!(clip(0, false, 0.5, 0.44), 4);
         }
     }
-    assert_eq!(next, 253);
+    assert_eq!(next, 256);
+    assert_eq!(&p.cells[259..], &[253, 254, 255]);
+    assert!(p.used[255]);
     for tile in 95..=118 {
         let zones = p
             .clips

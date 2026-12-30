@@ -36,7 +36,7 @@ for (const [group, report, validate, verify, count] of [
       const bad = Array.isArray(value) ?
         [value.toReversed(), value.slice(1), [...value, value[0]], value.with(0, value[1]), value.join(','), { ...value },
           value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
-        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 82, 88, 89, 97, 99, String(value)];
+        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 82, 88, 89, 97, 98, 99, 100, 101, String(value)];
       for (const wrong of [undefined, null, ...bad]) {
         assert.throws(() => validate({ ...report, [key]: wrong }), new RegExp(group + '\\.' + key));
       }
@@ -140,7 +140,7 @@ for (const [group, report, validate, verify, count] of [
     test('藏脸和探头各可用共享格，二图不得重复同一原画，过渡与空格也无效', t => {
       const dir = folder(t, group, originals);
       for (const [prefix, pack, index, other] of [
-        ['star', 'starmoon', 226, [205, 225]], ['qingya', 'qingya', 175, [96, 174, 202, 209]],
+        ['star', 'starmoon', 226, [205, 225]], ['qingya', 'qingya', 175, [96, 174, 202, 209, 214, 223]],
       ]) {
         const source = atlas(pack);
         const hide = prefix + '-hide.png', reveal = prefix + '-reveal.png';

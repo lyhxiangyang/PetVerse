@@ -54,22 +54,7 @@ final class EchoView: NSView {
     var colors: EchoArt { EchoArt(role: role, contrast: contrast ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) }
 
     static func placement(pet: CGRect, in area: CGRect) -> CGRect? {
-        let size = CGSize(width: min(306, floor(area.width)), height: 208)
-        guard size.width >= 248, area.height >= size.height,
-              area.insetBy(dx: -0.5, dy: -0.5).contains(pet) else { return nil }
-        let rect = Desktop.bubble(size: size, pet: pet, in: area).rect
-        if area.contains(rect) && !rect.intersects(pet) { return rect }
-        // Short, wide displays may only have room beside a window ledge.
-        for right in [true, false] {
-            let space = right ? area.maxX - pet.maxX : pet.minX - area.minX
-            let width = min(floor(space), size.width)
-            guard width >= 248 else { continue }
-            let x = right ? pet.maxX : pet.minX - width
-            let side = CGRect(x: x, y: (pet.midY - size.height / 2).rounded(), width: width, height: size.height)
-            let result = Desktop.clipped(side, to: area)
-            if area.contains(result) && !result.intersects(pet) { return result }
-        }
-        return nil
+        Desktop.playPanel(pet: pet, in: area)
     }
 
     init(role: Builtin?, size: CGSize, state: PvEchoState, contrast: Bool?) {

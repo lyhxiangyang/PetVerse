@@ -1,4 +1,5 @@
 #include "graphics.hpp"
+#include "chain_manifest.hpp"
 #include "welcome.hpp"
 #include <bcrypt.h>
 #include <shlwapi.h>
@@ -152,8 +153,15 @@ void Core::configure(const fs::path& file) {
     if (create_(manifest.data(), static_cast<uint32_t>(manifest.size()), &pack_, &info_,
                 error, sizeof(error)) != PV_PACK_OK)
         throw std::runtime_error(error);
-    require(pack_ && info_.schema == PV_PACK_SCHEMA && info_.menu_count <= PV_PACK_MAX_MENU,
+    require(pack_ && (info_.schema == PV_PACK_SCHEMA || info_.schema == 6) && info_.menu_count <= PV_PACK_MAX_MENU,
             "invalid pack result");
+    const bool lift = capability(PV_EVT_BUBBLE_LIFT) == PV_CAP_DIRECT;
+    const bool pop = capability(PV_EVT_BUBBLE_POP) == PV_CAP_DIRECT;
+    require(lift == pop, "incomplete bubble bindings");
+    if (lift) blowGeometry_ = chain_art::projectBubbles(
+        {reinterpret_cast<const char*>(manifest.data()), manifest.size()});
+    if (supports(PV_EVT_CHAIN_PAIR) || supports(PV_EVT_CHAIN_REPEAT))
+        chainGeometry_ = chain_art::project({reinterpret_cast<const char*>(manifest.data()), manifest.size()});
 }
 
 void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, Atlas* tiles) {
@@ -181,6 +189,8 @@ void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, 
         decode(root / L"atlas.png", info.atlas_sha256, &info,
                [&](const g::Rect&, const Pixel* pixels, std::ptrdiff_t stride) {
                    tiles->decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
+                   core.chainGeometry().validate(*tiles);
+                   core.blowGeometry().validate(*tiles);
                    for (const auto event : ledgeEvents) {
                        unsigned pair[2]{};
                        const int result = core.ledgePair(event, pair);
@@ -234,6 +244,7 @@ void Assets::loadSpeech(const Core& core) {
     welcome = greeting.text;
     welcomeBubble = greeting.bubble;
     help = core.speech(PV_SPEECH_HELP).text;
+    blowsBubbles = core.blowGeometry().available;
     canPat = core.supports(PV_EVT_TOUCH_PAT);
     visitsWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
                     (core.supports(PV_EVT_ROAM_FLY_READY) || core.supports(PV_EVT_ROAM_HOP_READY));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../motion.hpp"
+#include "../../src/chain_manifest.hpp"
 #include "../../src/menu_state.hpp"
 #include <fstream>
 #include <filesystem>
@@ -52,6 +53,8 @@ struct FixedProfile {
 struct Pack {
     std::unique_ptr<PvPack, decltype(&pv_pack_close)> handle{nullptr, pv_pack_close};
     PvPackInfo info{};
+    ChainGeometry geometry;
+    BlowGeometry blow;
     explicit Pack(const char* path) {
         std::ifstream in(path, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -62,6 +65,13 @@ struct Pack {
         check(!pv_pack_create(reinterpret_cast<const uint8_t*>(bytes.data()),
                               static_cast<uint32_t>(bytes.size()), &pack, &info, error, sizeof(error)), error);
         handle.reset(pack);
+        unsigned cap = 0;
+        check(!pv_pack_capability(pack, PV_EVT_BUBBLE_LIFT, &cap), "bubble capability");
+        if (cap == PV_CAP_DIRECT) blow = chain_art::projectBubbles(bytes);
+        for (unsigned event : {PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT}) {
+            check(!pv_pack_capability(pack, event, &cap), "chain capability");
+            if (cap == PV_CAP_DIRECT) { geometry = chain_art::project(bytes); break; }
+        }
     }
     std::string text(unsigned field, unsigned index) const {
         char buffer[PV_PACK_TEXT_CAPACITY]{};
@@ -73,7 +83,7 @@ struct Pack {
 // The portable checks exercise the actual C++ gesture and Rust timing path.
 // Only the Windows test constructs native menus and decodes the PNGs.
 inline void fixture(const Pack& pack, bool expanded) {
-    check(pack.text(PV_TEXT_ID, 0).size() == 36 && pack.info.schema == PV_PACK_SCHEMA &&
+    check(pack.text(PV_TEXT_ID, 0).size() == 36 && pack.info.schema == 6 &&
           pack.text(PV_TEXT_DEFAULT_NAME, 0) == "校验", "grid metadata");
     check(pack.info.menu_count == (expanded ? 2U : 1U) && pack.info.cell == 128 &&
           pack.info.baseline == 112 && pack.info.columns == 3 && pack.info.rows == (expanded ? 3U : 2U),

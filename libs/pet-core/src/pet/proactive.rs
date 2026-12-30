@@ -8,8 +8,9 @@ impl Pet {
         !self.area.valid()
             || self.silent
             || self.profile.prefs.paused
+            || self.chain.active()
             || self.chat
-            || self.echo.is_some()
+            || self.panel.is_some()
             || self.hovering
             || self.roam.surveying()
             || self.ledge_busy()

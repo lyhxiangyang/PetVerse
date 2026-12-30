@@ -54,31 +54,35 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
-        try test.testAdoption(in: temp)
+        // NSApplication has no event loop here to drain autoreleased hidden
+        // panels and bitmaps. Bound each suite before the WindowServer probe.
+        try autoreleasepool { try test.testAdoption(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
-        try test.testCompanions(in: temp)
-        try test.testProactive(in: temp)
-        try test.testManifest(in: temp)
+        try autoreleasepool { try test.testCompanions(in: temp) }
+        try autoreleasepool { try test.testProactive(in: temp) }
+        try autoreleasepool { try test.testManifest(in: temp) }
         try test.testWindowFilter()
-        try test.testWindows(native: false, in: temp)
+        try autoreleasepool { try test.testWindows(native: false, in: temp) }
         try test.testGeometryAndInput()
         try test.testVelocity()
         try test.testQuietTime()
-        try test.testLife(in: temp)
-        try test.testBubbles(in: temp)
+        try autoreleasepool { try test.testLife(in: temp) }
+        try autoreleasepool { try test.testBubbles(in: temp) }
         try test.testStorage(in: temp)
         try test.testRoutine(in: temp)
-        try test.testSprites()
-        try test.testProfile(storage)
+        try autoreleasepool { try test.testSprites() }
+        try autoreleasepool { try test.testProfile(storage) }
         try test.testShortCues()
-        try test.testGroundAndDrag(in: temp)
-        try test.testTouches(in: temp)
-        try test.testGlide()
-        try test.testPerformances()
+        try autoreleasepool { try test.testGroundAndDrag(in: temp) }
+        try autoreleasepool { try test.testTouches(in: temp) }
+        try autoreleasepool { try test.testGlide() }
+        try autoreleasepool { try test.testPerformances() }
         try test.testHoverGate()
-        try test.testDesktopPlay(in: temp)
-        try test.testRoam(in: temp)
-        try test.testLedge(in: temp)
+        try autoreleasepool { try test.testDesktopPlay(in: temp) }
+        try autoreleasepool { try test.testRoam(in: temp) }
+        try autoreleasepool { try test.testLedge(in: temp) }
+        try autoreleasepool { try test.testChain(in: temp) }
+        try autoreleasepool { try test.testBlow(in: temp) }
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -88,11 +92,30 @@ final class SelfTest {
         try test.expect(test.observedActions == expected, "实际动作与星月行为不符 \(test.observedActions.sorted())")
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
-        try test.testTransitions(in: temp)
+        try autoreleasepool { try test.testTransitions(in: temp) }
         try test.testNativeHit()
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
+
+    #if PETVERSE_DEV
+    /// Only unordered panels and synthetic geometry. This route never
+    /// substitutes for the complete native hit and compatibility suite.
+    static func runBubbleOnly(output: URL) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try autoreleasepool { try suite.testManifest(in: temp) }
+        try autoreleasepool { try suite.testSprites() }
+        try autoreleasepool { try SelfTest(art: Artwork.bundled(.qingya), output: output).testQingyaSheet() }
+        try autoreleasepool { try suite.checkPlayStore(in: temp) }
+        try autoreleasepool { try suite.testBlow(in: temp) }
+        try suite.finish("bubble-dev.json")
+    }
+    #endif
 
     private func finish(_ filename: String) throws {
         try expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")

@@ -146,8 +146,8 @@ inline std::bitset<actionCount> exercisePlay(const Pack& star, const Pack& rain)
     std::bitset<actionCount> seen;
     for (const auto* pack : {&star, &rain}) {
         const bool qingya = pack == &rain;
-        check(pack->info.schema == PV_PACK_SCHEMA && pack->info.clip_count == (qingya ? 92U : 80U) &&
-              pack->text(PV_TEXT_VERSION, 0) == (qingya ? "1.3.0" : "0.12.0"), "play pack version");
+        check(pack->info.schema == PV_PACK_SCHEMA && pack->info.clip_count == (qingya ? 97U : 86U) &&
+              pack->text(PV_TEXT_VERSION, 0) == (qingya ? "1.5.0" : "0.14.0"), "play pack version");
         const auto events = eventCount([&](unsigned code) {
             unsigned kind = 0;
             check(!pv_pack_capability(pack->handle.get(), code, &kind), "play event lookup");

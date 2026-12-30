@@ -7,9 +7,25 @@ use crate::action::{Commit, Fx, OfferTiming, RewardKind};
 use crate::pack::{MenuTarget, Touch};
 
 impl Pet {
+    pub(crate) fn press_frame(&self, displayed: &crate::PvFrameEx) -> Option<crate::PvFrameEx> {
+        let current = self.display();
+        if self.matches_press(current, displayed) {
+            return Some(current);
+        }
+        // Focus can leave the bubble panel just before the pet receives
+        // its press. Never hit-test that last overlay using the base zones.
+        self.dismissed_bubble
+            .filter(|last| last.input_stamp == self.input_stamp && last.matches_press(displayed))
+    }
+
+    pub(crate) fn consume_press_frame(&mut self) {
+        self.dismissed_bubble = None;
+    }
+
     /// Explicit interruptions invalidate pending input. Normal animation
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
+        self.reset_chain();
         self.cancel_survey();
         self.interrupt_ledge();
         self.cancel_play();
@@ -21,7 +37,8 @@ impl Pet {
 
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
-            && self.echo.is_none()
+            && !self.chain.active()
+            && self.panel.is_none()
             && (self.has_motion(Event::Hover) || self.pack.offer.is_some() || self.can_roam())
             && matches!(
                 self.mode,
@@ -33,7 +50,7 @@ impl Pet {
     }
 
     pub fn hover(&mut self, inside: bool) {
-        if inside == self.hovering || self.echo.is_some() {
+        if inside == self.hovering || self.panel.is_some() || self.chain.active() {
             return;
         }
         // Crossing a visible body is only a candidate. A confirmed
@@ -167,7 +184,13 @@ impl Pet {
 
     /// A ticket records the original semantic response, never a request to
     /// re-hit-test the current pixels or upgrade a pending tap to an offer.
+    #[cfg(test)]
     pub fn commit(&mut self, touch: Touch) -> Option<Commit> {
+        self.commit_ticket(touch, 0)
+    }
+
+    pub fn commit_ticket(&mut self, touch: Touch, token: u64) -> Option<Commit> {
+        let claim = self.chain.take(token);
         if !self.tappable() {
             return None;
         }
@@ -176,14 +199,18 @@ impl Pet {
                 self.interrupt();
                 (Mode::HighFive(Invitation::Hit), Fx::None, RewardKind::Play)
             }
-            Touch::Direct(Event::Pat, b) if self.pack.binding(Event::Pat) == Some(b) => {
+            Touch::Pat(b) if self.pack.binding(Event::Pat) == Some(b) => {
                 (Mode::Pat, b.fx, RewardKind::Affection)
             }
-            Touch::Direct(Event::Part, b)
-                if !self.chat && !matches!(self.mode, Mode::HighFive(_)) =>
-            {
+            Touch::Part(part, b) if !self.chat && !matches!(self.mode, Mode::HighFive(_)) => {
+                let (event, clip) = match claim {
+                    Some((rule, true)) if rule.to == part => {
+                        (rule.event, self.pack.binding(rule.event)?.clip)
+                    }
+                    _ => (Event::Part, b.clip),
+                };
                 (
-                    Mode::Show(Event::Part, b.clip, Origin::Touch),
+                    Mode::Show(event, clip, Origin::Touch),
                     b.fx,
                     RewardKind::Affection,
                 )
@@ -194,6 +221,12 @@ impl Pet {
         self.reunion_at = None;
         self.pending = None;
         self.set_mode(mode);
+        if let (Some((rule, false)), Touch::Part(part, _)) = (claim, touch) {
+            if rule.from == part {
+                self.hovering = false;
+                self.chain.start(rule);
+            }
+        }
         Some(Commit {
             effect,
             reward: Some(reward),

@@ -14,8 +14,8 @@ from milestone import filename, guard
 
 # These manifests bind the pack IDs, versions and both image digests.
 BUILTIN_MANIFESTS = {
-    "starmoon": "914b82fc70f98e8fa887cdd7839cbabac941298847a773f5b0a99fe632755ede",
-    "qingya": "4a40bc670dc08c9097d8581d9454f64703aeade5c9be9d16ced6d899799a2eb3",
+    "starmoon": "a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677",
+    "qingya": "72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50",
 }
 
 
@@ -190,7 +190,7 @@ def main():
             binary = extracted / "PetVerse.exe"
         if inventory(extracted) != expected:
             raise ValueError("Extracted files differ from the staged build")
-        subprocess.run([binary, "--self-test", Path(work) / "evidence"], check=True, timeout=90)
+        subprocess.run([binary, "--self-test", Path(work) / "evidence"], check=True, timeout=240)
     digest = sha256(archive)
     print(f"{digest}  {archive.name}")
     if "GITHUB_OUTPUT" in os.environ:

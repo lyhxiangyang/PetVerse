@@ -1,4 +1,5 @@
 mod bindings;
+mod chains;
 
 use super::{json::*, *};
 use serde_json::Value;
@@ -19,7 +20,7 @@ fn digest(v: &Value) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
-fn layout(m: &Object) -> Result<(PvPackInfo, Vec<u32>)> {
+fn layout(m: &Object, schema: u32) -> Result<(PvPackInfo, Vec<u32>)> {
     let cell = number(required(m, "cell")?, 16, 512)?;
     let columns = number(required(m, "columns")?, 1, 4096)?;
     let rows = number(required(m, "rows")?, 1, 4096)?;
@@ -42,7 +43,7 @@ fn layout(m: &Object) -> Result<(PvPackInfo, Vec<u32>)> {
     };
     let sha = obj(required(m, "sha256")?, &["atlas.png", "portrait.png"])?;
     let info = PvPackInfo {
-        schema: 6,
+        schema,
         cell,
         columns,
         rows,
@@ -134,7 +135,8 @@ fn part_entry(event: Event) -> bool {
         // ChatOpen only runs during chat. Parts and menu items need their
         // own parameters and are traversed separately below.
         ChatOpen | Part | Manual | LedgeHide | LedgeReveal | LedgeBalance | LedgeFish
-        | LedgeNap | CornerNest | CrossPoint | CrossReady | CrossAir | CrossLand => false,
+        | LedgeNap | CornerNest | CrossPoint | CrossReady | CrossAir | CrossLand | ChainPair
+        | ChainRepeat | BubbleLift | BubblePop => false,
         RoamFlyReady | RoamHopReady | Front | Rest | Stand | Walk | Run | Land | LandEntry
         | LandPlaceLedge | LandCatchLedge | LandClimb | LandHard | LandGlide | LandSoft
         | LandThrow | Pat | Hover | InviteTimeout | ReunionCalm | ReunionPlay | IdleLook
@@ -145,14 +147,12 @@ fn part_entry(event: Event) -> bool {
     }
 }
 
-fn part_capability(
+fn reachable_parts(
     compiled: &bindings::Compiled,
     clips: &[Clip],
     zones: &[Vec<Zone>],
-) -> Result<Capability> {
-    if compiled.parts.iter().all(Option::is_none) {
-        return Ok(Capability::None);
-    }
+    check_overlap: bool,
+) -> Vec<bool> {
     // Only the winners of direct/default resolution can be displayed.
     let mut pending: Vec<Key> = Event::ALL
         .into_iter()
@@ -170,37 +170,59 @@ fn part_capability(
     // Visit each group and follow each binding once, never seeding a
     // disconnected cycle from its own reaction. Overlap is a hit-test rule.
     let mut visited = vec![false; zones.len()];
-    let mut remaining = compiled.parts.clone();
-    let mut kind = Capability::None;
+    let mut seen = vec![false; compiled.parts.len()];
     while let Some(key) = pending.pop() {
         let set = clips[key].zones as usize;
         if set == 0 || visited[set - 1] {
             continue;
         }
         visited[set - 1] = true;
-        for zone in &zones[set - 1] {
-            if let Some(binding) = remaining[zone.part].take() {
-                pending.push(binding.clip);
-                if kind != Capability::Direct {
-                    kind = binding.kind;
+        let group = &zones[set - 1];
+        let winners = if check_overlap {
+            chains::winners(group)
+        } else {
+            u64::MAX
+        };
+        for (i, zone) in group.iter().enumerate() {
+            if winners & (1 << i) != 0 && !seen[zone.part] {
+                seen[zone.part] = true;
+                if let Some(binding) = compiled.parts[zone.part] {
+                    pending.push(binding.clip);
                 }
             }
         }
     }
-    check(
-        remaining.iter().all(Option::is_none),
-        Error(-5, "unreachable touch part"),
-    )?;
+    seen
+}
+
+fn part_capability(
+    compiled: &bindings::Compiled,
+    clips: &[Clip],
+    zones: &[Vec<Zone>],
+) -> Result<Capability> {
+    if compiled.parts.iter().all(Option::is_none) {
+        return Ok(Capability::None);
+    }
+    let seen = reachable_parts(compiled, clips, zones, false);
+    let mut kind = Capability::None;
+    for (binding, seen) in compiled.parts.iter().zip(seen) {
+        if let Some(binding) = binding {
+            check(seen, Error(-5, "unreachable touch part"))?;
+            if kind != Capability::Direct {
+                kind = binding.kind;
+            }
+        }
+    }
     Ok(kind)
 }
 
 impl Pack {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let v = json::parse(bytes)?;
-        check(
-            v.get("schema").and_then(Value::as_u64) == Some(6),
-            Error(-3, "unsupported schema"),
-        )?;
+        let schema = match v.get("schema").and_then(Value::as_u64) {
+            Some(n @ (6 | 7)) => n as u32,
+            _ => return Err(Error(-3, "unsupported schema")),
+        };
         let m = obj(
             &v,
             &[
@@ -224,9 +246,10 @@ impl Pack {
                 "manual",
                 "reactions",
                 "defaults",
+                "chains",
             ],
         )?;
-        let (mut info, cells) = layout(m)?;
+        let (mut info, cells) = layout(m, schema)?;
         let strings = names(m)?;
         let stamp = PackStamp::new(&strings[0], &strings[1], Sha256::digest(bytes).into())
             .ok_or(Error(-6, "invalid packId or version"))?;
@@ -252,17 +275,19 @@ impl Pack {
         let mut parts = motion::Names::new();
         let zones = geometry(groups, &mut parts)?;
         let compiled = bindings::compile(m, &clips, &parts)?;
-        for event in Event::ALL.into_iter().filter(|e| e.ledge()) {
+        for event in Event::ALL.into_iter().filter(|e| e.dedicated()) {
             if let Some(binding) = compiled.events[event as usize] {
+                check(!event.bubble() || schema == 7, BAD)?;
                 let frames = &clips[binding.clip].frames;
                 check(
                     cells[frames[0] as usize] != cells[frames[1] as usize]
                         && m["actions"][binding.clip].get("pose").is_none(),
-                    Error(-6, "ledge requires distinct cells and no transition pose"),
+                    Error(-6, "requires distinct cells and no transition pose"),
                 )?;
             }
         }
         let part_capability = part_capability(&compiled, &clips, &zones)?;
+        let chains = chains::compile(m.get("chains"), schema, &parts, &compiled, &clips, &zones)?;
         let bindings::Compiled {
             events,
             parts,
@@ -295,6 +320,7 @@ impl Pack {
             stamp,
             parts,
             part_capability,
+            chains,
             offer,
             zones,
         })

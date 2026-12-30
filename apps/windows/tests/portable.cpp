@@ -6,6 +6,7 @@
 #include "../src/status.hpp"
 #include "sample_clock.hpp"
 #include "ledge_clock.hpp"
+#include "chain_clock.hpp"
 
 #include <array>
 #include <cstring>
@@ -18,6 +19,7 @@ namespace pv {
 void checkPortable() {
     test::sampleClock();
     test::ledgeClock();
+    test::chainClock();
     test::rejectDuplicateBeats();
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
@@ -524,5 +526,6 @@ void checkPortable() {
 } // namespace pv
 
 #ifdef PV_PORTABLE_TEST
-int main() { pv::checkPortable(); }
+#include "blow_clock.hpp"
+int main() { pv::checkPortable(); pv::test::blowClock(); }
 #endif

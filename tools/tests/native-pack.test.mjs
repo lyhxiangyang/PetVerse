@@ -135,7 +135,7 @@ test('次选变体和被遮蔽的默认片段均须有有效播放时长', () =>
 test('正式包保留六段飞跳和十段窗边动作的逐拍时序、原格和减弱代表格', () => {
   for (const pack of ['starmoon', 'qingya']) {
     const m = read('assets/' + pack + '/manifest.json');
-    for (const action of m.actions.slice(-16)) {
+    for (const action of m.actions.slice(pack === 'starmoon' ? 64 : 76)) {
       const ms = [...action.ms];
       ms[0]++;
       ms[1]--;

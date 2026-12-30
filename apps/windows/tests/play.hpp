@@ -16,7 +16,7 @@ struct PlayChecks {
 };
 
 template<class Capability>
-unsigned eventCount(Capability capability) {
+unsigned playEventCount(Capability capability) {
     unsigned n = 0;
     const auto group = [&](unsigned first, unsigned last) {
         for (unsigned code = first; code <= last; ++code) {
@@ -37,6 +37,22 @@ unsigned eventCount(Capability capability) {
     group(PV_EVT_LEDGE_HIDE, PV_EVT_CORNER_NEST);
     group(PV_EVT_CROSS_POINT, PV_EVT_CROSS_LAND);
     check(n == 98, "play event table");
+    return n;
+}
+
+template<class Capability>
+unsigned eventCount(Capability capability) {
+    unsigned n = playEventCount(capability); // preserve the 98-event play report
+    for (unsigned code : {PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT}) {
+        check(capability(code) == PV_CAP_DIRECT, "missing direct chain event");
+        ++n;
+    }
+    check(n == 100, "chain event table");
+    for (unsigned code : {PV_EVT_BUBBLE_LIFT, PV_EVT_BUBBLE_POP}) {
+        check(capability(code) == PV_CAP_DIRECT, "missing direct bubble event");
+        ++n;
+    }
+    check(n == 102, "event table");
     return n;
 }
 

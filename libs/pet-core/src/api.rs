@@ -19,7 +19,7 @@ const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_pack_api_version() -> u32 {
-    4
+    6
 }
 
 #[unsafe(no_mangle)]
@@ -383,7 +383,7 @@ impl Ticket {
             && self.support == pet.support()
             && match self.touch {
                 Touch::Accept(since) => pet.accepting() == Some(since),
-                Touch::Direct(..) => true,
+                Touch::Part(..) | Touch::Pat(_) => true,
             }
     }
 }
@@ -395,6 +395,28 @@ pub(super) fn next_token() -> Option<u64> {
     SERIAL
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .ok()
+}
+
+impl PvFrameEx {
+    pub(crate) fn matches_press(&self, displayed: &Self) -> bool {
+        // Check the displayed pose, not the elapsed time or passive window
+        // translation. Input stamps reject even identical frames after ABA.
+        !(self.input_stamp == 0
+            || self.input_stamp != displayed.input_stamp
+            || displayed.reserved != 0
+            || self.flags & flags::TAPPABLE == 0
+            || (self.flags ^ displayed.flags) & !(flags::SCENE_DUE | flags::LEDGE_DUE) != 0
+            || self.event != displayed.event
+            || self.clip != displayed.clip
+            || self.physical != displayed.physical
+            || self.zone_set != displayed.zone_set
+            || self.base.tile != displayed.base.tile
+            || self.base.facing_left != displayed.base.facing_left
+            || self.base.size != displayed.base.size
+            || displayed.base.adopted != 1
+            || self.base.paused != displayed.base.paused
+            || self.base.reduced != displayed.base.reduced)
+    }
 }
 
 impl Session {
@@ -419,40 +441,21 @@ impl Session {
 
     fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
         let pet = self.pet.as_mut()?;
-        let f = pet.display();
-        // Check the displayed pose, not the elapsed time or passive window
-        // translation. Input stamps reject even identical frames after ABA.
-        if f.input_stamp == 0
-            || f.input_stamp != displayed.input_stamp
-            || displayed.reserved != 0
-            || f.flags & flags::TAPPABLE == 0
-            || (f.flags ^ displayed.flags) & !(flags::SCENE_DUE | flags::LEDGE_DUE) != 0
-            || f.event != displayed.event
-            || f.clip != displayed.clip
-            || f.physical != displayed.physical
-            || f.zone_set != displayed.zone_set
-            || f.base.tile != displayed.base.tile
-            || f.base.facing_left != displayed.base.facing_left
-            || f.base.size != displayed.base.size
-            || displayed.base.adopted != 1
-            || f.base.paused != displayed.base.paused
-            || f.base.reduced != displayed.base.reduced
-        {
-            return None;
-        }
+        let f = pet.press_frame(displayed)?;
         let direct = matches!(press, Press::Body(..));
         let touch = match press {
             Press::Accept if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
             Press::Pat if f.flags & flags::CAN_PAT != 0 => {
-                Touch::Direct(Event::Pat, self.pack.binding(Event::Pat)?)
+                Touch::Pat(self.pack.binding(Event::Pat)?)
             }
             Press::Body(..) if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
             Press::Body(u, v) => self.pack.touch(f.zone_set, f.base.facing_left != 0, u, v)?,
             _ => return None,
         };
-        if pet.chat && matches!(touch, Touch::Direct(Event::Part, _)) {
+        if pet.chat && matches!(touch, Touch::Part(..)) {
             return None;
         }
+        let other = self.tickets.iter().flatten().any(|t| t.valid(pet));
         let slot = self
             .tickets
             .iter_mut()
@@ -466,6 +469,8 @@ impl Session {
             support: pet.support(),
         });
         // A miss must never cancel a reunion or change speech timing.
+        pet.consume_press_frame();
+        pet.chain_press(token, touch, &f, other);
         pet.roam_press(true);
         pet.hover(false);
         pet.cancel_ride();
@@ -521,9 +526,10 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
             return REJECTED;
         };
         if !t.valid(pet) {
+            pet.cancel_chain_press(token);
             return REJECTED;
         }
-        let Some(commit) = pet.commit(t.touch) else {
+        let Some(commit) = pet.commit_ticket(t.touch, token) else {
             return REJECTED;
         };
         // Accessibility can accept a real offer. A menu pat has no authority
@@ -543,6 +549,10 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
 #[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn pv_cancel_touch(ctx: Handle, token: u64) {
     with_session(ctx, (), |s| {
-        s.take_ticket(token);
+        if s.take_ticket(token).is_some() {
+            if let Some(pet) = &mut s.pet {
+                pet.cancel_chain_press(token);
+            }
+        }
     });
 }

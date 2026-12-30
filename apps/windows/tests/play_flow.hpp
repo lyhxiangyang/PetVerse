@@ -286,14 +286,14 @@ struct PlayTest {
             const bool rain = packId == bundledPacks[1].id;
             require(packId == pack.id && (rain || packId == bundledPacks[0].id), "play pack identity");
             const auto& info = core.info();
-            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.3.0" : L"0.12.0"), "play version");
-            require(info.clip_count == (rain ? 92U : 80U), "play clip count");
-            require(info.rows == (rain ? 15U : 23U) && info.columns == (rain ? 14U : 11U) &&
-                    info.physical_count == (rain ? 210U : 253U), "play atlas geometry");
+            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.5.0" : L"0.14.0"), "play version");
+            require(info.clip_count == (rain ? 97U : 86U), "play clip count");
+            require(info.logical_count == (rain ? 224U : 262U) && info.rows == 16U && info.columns == (rain ? 14U : 16U) &&
+                    info.physical_count == (rain ? 224U : 256U), "play atlas geometry");
             for (unsigned i = 0; i < info.physical_count; ++i)
-                require(core.used(i) == (i < (rain ? 202U : 253U)), "bundled play grid");
+                require(core.used(i) == (i < (rain ? 220U : 256U)), "bundled play grid");
             evidence.api = core.echoVersion();
-            evidence.events = test::eventCount([&](unsigned code) { return core.capability(code); });
+            evidence.events = test::playEventCount([&](unsigned code) { return core.capability(code); });
             evidence.packs.push_back(utf8(pack.folder));
             for (const int size : {96, 104}) {
                 const auto path = profiles / (std::wstring(pack.folder) + L"-play-" + std::to_wstring(size) + L".sqlite3");

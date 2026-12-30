@@ -8,11 +8,11 @@ import { copy, decode, encode, surface, tile } from '../../../assets/tools/png.m
 
 const [assets, output] = process.argv.slice(2);
 mkdirSync(output, { recursive: true });
-for (const [name, expected, excluded] of [['starmoon', 80, [207, 208, 209, 210]], ['qingya', 92, [96]]]) {
+for (const [name, expected, excluded] of [['starmoon', 86, [207, 208, 209, 210]], ['qingya', 97, [96]]]) {
   const path = join(assets, name);
   const pack = JSON.parse(readFileSync(join(path, 'manifest.json'), 'utf8'));
   const { cell, columns, rows, actions, cellMap } = pack;
-  assert.deepEqual([pack.schema, cell, actions.length], [6, 256, expected]);
+  assert.deepEqual([pack.schema, cell, actions.length], [7, 256, expected]);
   for (const type of ['fly', 'hop']) {
     const [ready, up, down] = ['ready', 'up', 'down'].map(phase => {
       const id = pack.events['roam.' + type + '.' + phase];
@@ -28,21 +28,21 @@ for (const [name, expected, excluded] of [['starmoon', 80, [207, 208, 209, 210]]
   }
   const atlas = readFileSync(join(path, 'atlas.png'));
   assert.equal(createHash('sha256').update(atlas).digest('hex'), pack.sha256['atlas.png']);
-  const bounds = (w, h) => assert.ok(w <= 8192 && h <= 8192 && w * h <= 16777216);
+  const bounds = (w, h) => assert.ok(w <= 4096 && h <= 4096 && w * h <= 16777216);
   const image = decode(atlas, true, (w, h) => {
     bounds(w, h);
     assert.deepEqual([w, h], [columns * cell, rows * cell]);
   });
-  const count = cellMap?.length ?? 202;
+  const count = cellMap?.length ?? 220;
   const logical = new Set(actions.flatMap(a => [...a.frames, a.reduced].filter(Number.isInteger)));
   const indices = Array.from({length: count}, (_, i) => i);
   assert.deepEqual([...logical].sort((a, b) => a - b), indices.filter(i => !excluded.includes(i)));
   const physical = i => cellMap ? cellMap[i] : i;
   const used = new Set(indices.map(physical));
   assert.deepEqual([...used].sort((a, b) => a - b),
-    Array.from({length: name === 'starmoon' ? 253 : 202}, (_, i) => i));
+    Array.from({length: name === 'starmoon' ? 256 : 220}, (_, i) => i));
 
-  const across = 5;
+  const across = 7;
   const width = across * 2 * cell, height = Math.ceil(expected / across) * cell;
   bounds(width, height);
   const sheet = surface(width, height);

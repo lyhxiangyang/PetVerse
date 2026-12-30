@@ -60,7 +60,7 @@ fn front_press(p: &Pet, u: f64, v: f64) -> Touch {
         .pack
         .touch(f.zone_set, flip, if flip { 1. - u } else { u }, v)
         .unwrap();
-    assert!(matches!(press, Touch::Direct(Event::Part, _)));
+    assert!(matches!(press, Touch::Part(..)));
     press
 }
 

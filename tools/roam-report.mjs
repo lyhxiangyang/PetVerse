@@ -4,12 +4,12 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, fields, ledgeKeys, qingyaId, read, starId } from './native-pack.mjs';
+import { bindings, bubbleKeys, chainKeys, fields, ledgeKeys, qingyaId, read, starId } from './native-pack.mjs';
 
 export function checkRoam(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a roam object');
   const required = {
-    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     flight: true, hop: true, stay: true, depart: true, fallback: true,
     stale: true, blocked: true, privacy: true, edges: true, answers: true,
   };
@@ -20,7 +20,7 @@ export function checkRoam(actual) {
 export function checkLedge(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a ledge object');
   const required = {
-    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
     jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
   };
@@ -74,12 +74,13 @@ function distance(actual, source, limit) {
 
 // Some still poses are close enough to an idle frame to pass both tolerances.
 // The closest matching cell must actually belong to the recorded phase.
-function closest(image, cells, allowed) {
+function closest(image, cells, allowed, natural = false) {
   const actual = thumbnail(image), mirrored = thumbnail(image, true);
   const error = (source, limit) => Math.min(distance(actual, source, limit), distance(mirrored, source, limit));
   let best = Infinity, index;
   for (const i of allowed) {
-    const score = error(cells[i], best);
+    const score = natural ? distance(actual, cells[i], best) : error(cells[i], best);
+    if (natural && distance(mirrored, cells[i], score) <= score) continue;
     if (score < best) {
       best = score;
       index = i;
@@ -109,7 +110,24 @@ function reference(pack) {
     hang: physical([event('edge.hang')]), rest: physical(autonomy),
   };
   const ledge = Object.fromEntries(ledgeKeys.map(key => [key.split('.')[1], physical([event(key)])]));
-  const result = { cells, roam, ledge };
+  // Chains and bubbles need a full-resolution, unflipped reference. Retain only the
+  // handful of relevant crops, never the full decoded atlas.
+  const crop = i => tile(atlas, m.cellMap?.[i] ?? i, m.cell);
+  const base = event('pose.base');
+  const poses = [...new Set([...base.frames, base.reduced])].map(crop);
+  const chain = chainKeys.map(key => {
+    const kind = key.split('.')[1];
+    const { at, mark } = m.chains.find(r => (r.from === r.to) === (kind === 'repeat'));
+    return { kind, at, mark, poses, end: crop(event(key).reduced) };
+  });
+  const bubble = bubbleKeys.flatMap(key => event(key).frames.slice(0, 2).map((frame, i) => {
+    const expected = new Set([m.cellMap?.[frame] ?? frame]);
+    return {
+      kind: key.split('.')[1], beat: i + 1, cell: crop(frame),
+      nearest: image => closest(image, cells, expected, true) !== undefined,
+    };
+  }));
+  const result = { cells, roam, ledge, chain, bubble };
   references.set(pack, result);
   return result;
 }
@@ -146,3 +164,5 @@ function checkImages(directory, group) {
 
 export const checkRoamImages = directory => checkImages(directory, 'roam');
 export const checkLedgeImages = directory => checkImages(directory, 'ledge');
+export const chainArt = pack => reference(pack).chain;
+export const bubbleArt = pack => reference(pack).bubble;

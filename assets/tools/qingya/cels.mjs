@@ -271,5 +271,36 @@ export const sheets = [
       stride(214, 400), [217, 193, 129, 128], [228, 181, 128, 119],
       [235, 211, 129, 128], stride(209, 398), stride(208, 401)
     ]
+  },
+  {
+    // Register the seated boots below the moving sprout, then the planted
+    // boot during the kick. The last bead falls just below the sole.
+    name: 'qingya-drop', width: 1536, height: 1024, columns: 3, rows: 2,
+    grounded: true, scale: i => i < 3 ? [1, 2] : [11, 25],
+    anchors: [
+      [285, 477], [260, 476], [257, 476],
+      [248, 482, 132, 251], [208, 483, 134, 251], [211, 485, 131, 251]
+    ]
+  },
+  {
+    // Cut through the clear strip above the second row of leaves. Follow
+    // the supporting boot as the head leans in to inspect the other toe.
+    name: 'qingya-welcome', width: 1536, height: 1024, columns: 3, rows: 2,
+    edges: [0, 475, 1024], grounded: true,
+    scale: i => i < 3 ? [1, 2] : i === 4 ? [23, 50] : [43, 100],
+    anchors: [
+      [312, 461], [264, 461], [219, 461],
+      [212, 517, 104, 251], [187, 517, 95, 251], [283, 517, 150, 251]
+    ]
+  },
+  {
+    // Anchor the boots as a pair so only the umbrella and the bubble
+    // rise. The second row sits five source pixels lower than the first.
+    name: 'qingya-bubble', width: 1536, height: 1024, columns: 3, rows: 2,
+    grounded: true, scale: () => [9, 20],
+    anchors: [
+      [255, 496], [255, 496], [257, 496],
+      [258, 501], [251, 501], [232, 501]
+    ]
   }
 ]

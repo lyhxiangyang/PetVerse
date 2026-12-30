@@ -162,9 +162,9 @@ static void test_play(void) {
     assert(pv_echo(NULL, 0, 0, PV_ECHO_STATE, NULL) == PV_PACK_INVALID_ARG);
     PvPackInfo info;
     PvPack *sprout = load_manifest("assets/qingya/manifest.json", &info);
-    assert(info.columns == 14 && info.rows == 15 && info.clip_count == 92);
-    assert(info.physical_count == 210 && info.logical_count == 210);
-    for (uint32_t i = 0; i < 210; ++i) assert(pv_pack_uses_tile(sprout, i) == (i < 202u ? 1u : 0u));
+    assert(info.columns == 14 && info.rows == 16 && info.clip_count == 97);
+    assert(info.physical_count == 224 && info.logical_count == 224);
+    for (uint32_t i = 0; i < 224; ++i) assert(pv_pack_uses_tile(sprout, i) == (i < 220u ? 1u : 0u));
     test_roam(bundle);
     test_roam(sprout);
     test_ledge(bundle);

@@ -2,6 +2,47 @@ use super::*;
 use crate::{pv_drag, pv_release_2d, pv_support, pv_windows, windows::PvWindow};
 
 #[test]
+fn bubbles_block_new_speech_without_dismissing_a_visible_invitation_or_changing_consent() {
+    use crate::pet::bubble as b;
+    for phase in 0..=3 {
+        let db = FileDb::new();
+        let mut h = Host::ready(&db, &invitations(), T, 3);
+        for op in [POLL, VERIFY, SHOWN].into_iter().take(phase) {
+            h.event(op);
+        }
+        let before = h.state();
+        let mut out = b::PvBubbleState::default();
+        let ctx = h.ctx;
+        let call = |token, round, op, out: &mut b::PvBubbleState| unsafe {
+            b::pv_bubble(ctx, epoch(ctx), token, round, op, out)
+        };
+        assert_eq!(call(0, 0, b::STATE, &mut out), 0);
+        assert_eq!(out.flags & b::CAN_OPEN != 0, phase != 3);
+        if phase == 3 {
+            assert_eq!(call(0, 0, b::OPEN, &mut out), -7);
+            assert_eq!(out, b::PvBubbleState::default());
+            assert_eq!(h.state(), before);
+            h.event(CANCEL);
+        }
+        assert_eq!(call(0, 0, b::OPEN, &mut out), 0);
+        let t = out.token;
+        assert_eq!(h.state().token, 0);
+        assert_eq!(call(t, 0, b::FIXED, &mut out), 0);
+        assert_eq!(call(t, 1, b::WIND, &mut out), 0);
+        h.advance(500);
+        assert_eq!(h.frame(0).event, 1901);
+        assert_eq!((h.state().next_ms, h.state().flags & SAMPLE), (0, 0));
+        assert_eq!(h.event(POLL).token, 0);
+        assert_eq!(call(t, 0, b::CLOSE, &mut out), 0);
+        let after = h.state();
+        assert_eq!(
+            (after.options, after.missed, after.token),
+            (before.options, before.missed, 0)
+        );
+    }
+}
+
+#[test]
 fn revoking_idle_discards_each_phase_and_only_keeps_real_displays() {
     for (phase, late_op) in [(1, VERIFY), (2, SHOWN), (3, YES), (4, EXPIRE)] {
         let db = FileDb::new();

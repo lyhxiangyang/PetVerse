@@ -28,22 +28,26 @@ final class Sprite {
 
     // Ignore hidden RGB and rounding noise. Compare the actual premultiplied
     // channels at display size, including a reflected second beat.
-    func animates(to next: Sprite) -> Bool {
+    func animates(to next: Sprite, minimum: Int = 1) -> Bool {
         guard side == next.side else { return false }
         let a = pixels.data!.assumingMemoryBound(to: UInt8.self)
         let b = next.pixels.data!.assumingMemoryBound(to: UInt8.self)
-        var visible = false, nextVisible = false, changed = false, reflectedChanged = false
+        let threshold = max(1, minimum)
+        var visible = 0, nextVisible = 0, changed = 0, reflectedChanged = 0
         for y in 0..<side {
             for x in 0..<side {
                 let i = (y * side + x) * 4
                 let j = (y * side + side - 1 - x) * 4
-                visible = visible || a[i + 3] >= 8
-                nextVisible = nextVisible || b[i + 3] >= 8
-                for c in 0..<4 {
-                    changed = changed || abs(Int(a[i+c]) - Int(b[i+c])) >= 8
-                    reflectedChanged = reflectedChanged || abs(Int(a[i+c]) - Int(b[j+c])) >= 8
+                if a[i + 3] >= 8 { visible += 1 }
+                if b[i + 3] >= 8 { nextVisible += 1 }
+                if changed < threshold && (0..<4).contains(where: { abs(Int(a[i+$0]) - Int(b[i+$0])) >= 8 }) {
+                    changed += 1
                 }
-                if visible && nextVisible && changed && reflectedChanged { return true }
+                if reflectedChanged < threshold && (0..<4).contains(where: { abs(Int(a[i+$0]) - Int(b[j+$0])) >= 8 }) {
+                    reflectedChanged += 1
+                }
+                if visible >= threshold && nextVisible >= threshold &&
+                    changed >= threshold && reflectedChanged >= threshold { return true }
             }
         }
         return false
@@ -51,10 +55,14 @@ final class Sprite {
 
     /// Point in unflipped view coordinates. Mirroring happens around a pixel edge.
     func contains(_ point: CGPoint, in bounds: CGRect, left: Bool) -> Bool {
-        guard bounds.contains(point) else { return false }
+        alpha(at: point, in: bounds, left: left) > 0
+    }
+
+    func alpha(at point: CGPoint, in bounds: CGRect, left: Bool) -> UInt8 {
+        guard bounds.contains(point) else { return 0 }
         let x = Int((point.x - bounds.minX) * CGFloat(side) / bounds.width)
         let y = Int((point.y - bounds.minY) * CGFloat(side) / bounds.height)
-        return alpha(column: left ? side - 1 - x : x, row: side - 1 - y) > 0
+        return alpha(column: left ? side - 1 - x : x, row: side - 1 - y)
     }
 }
 
@@ -94,6 +102,8 @@ final class Artwork {
                 throw PetError.pack("atlas.png 第 \(p) 格缺少可见主体。")
             }
         }
+        try pack.chainArt?.validate(crop: crop)
+        try pack.bubbleArt?.validate(crop: crop)
         for event in CharacterPack.ledgeEvents where pack.supports(event) {
             guard let pair = pack.ledgePair(event), let a = crop(pair[0]), let b = crop(pair[1]) else {
                 throw PetError.pack("窗沿动作 \(event) 缺少独立画格。")

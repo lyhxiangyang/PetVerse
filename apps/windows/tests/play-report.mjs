@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkBlow } from './blow-report.mjs';
+import { checkChainImages, checkChainReport } from './chain-report.mjs';
 import { decode } from '../../../assets/tools/png.mjs';
 
 const root = process.argv[2];
@@ -52,7 +55,7 @@ for (const name of names) {
 console.log('PASS  Windows play report and four distinct native controls');
 
 assert.deepEqual(report.roam, {
-  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   flight: true, hop: true, stay: true, depart: true, fallback: true,
   stale: true, blocked: true, privacy: true, edges: true, answers: true,
 });
@@ -89,9 +92,15 @@ checkSprites('roam', ['climb', 'hang', 'rest', 'rise']);
 console.log('PASS  Windows roam report and eight distinct transparent sprites');
 
 assert.deepEqual(report.ledge, {
-  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
   jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
 });
 checkSprites('ledge', ['hide', 'reveal', 'balance', 'fish', 'nap', 'nest', 'point', 'ready', 'air', 'land']);
 console.log('PASS  Windows ledge report and twenty distinct transparent sprites');
+
+checkChainReport(report.chain, true);
+checkChainImages(join(root, 'chain'), process.argv[3] ?? process.env.PV_EXCHANGE ??
+  fileURLToPath(new URL('../../../assets', import.meta.url)), true);
+
+checkBlow(root, report);

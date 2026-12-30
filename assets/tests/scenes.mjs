@@ -18,7 +18,7 @@ function invitations(m) {
   ]).sort((a, b) => Number(a[0]) - Number(b[0]))
 }
 
-test('真库逐项查询两包 98 项 DIRECT，删掉应答只过滤相应邀请，原格和相同 ID 不授予能力', t => {
+test('真库逐项查询两包 102 项 DIRECT，删掉泡泡不影响邀请，删掉应答只过滤相应邀请，原格和相同 ID 不授予能力', t => {
   const run = runner(t, 'input')
   for (const dir of official) {
     const { bytes, m } = verified(dir)
@@ -27,6 +27,19 @@ test('真库逐项查询两包 98 项 DIRECT，删掉应答只过滤相应邀请
     assert.deepEqual(new Set(Object.keys(m.events).filter(k => k.startsWith('answer.'))), new Set(keys))
     for (const size of points) {
       assert.deepEqual(run(bytes, size, 'bundled'), invitations(m))
+      for (const [first, last] of [[1019, 1019], [1020, 1020], [1019, 1020], [1401, 1412], [1901, 1902]]) {
+        const sparse = structuredClone(m)
+        if (first === 1901) {
+          delete sparse.events['bubble.lift']
+          delete sparse.events['bubble.pop']
+        } else if (first === 1401) {
+          for (const key of keys) delete sparse.events[key]
+        } else {
+          if (first === 1019) delete sparse.events['reunion.calm']
+          if (last === 1020) delete sparse.events['reunion.play']
+        }
+        assert.deepEqual(run(sparse, size, 'changed', first, last), invitations(sparse))
+      }
       for (const [i, key] of keys.entries()) {
         const deleted = structuredClone(m)
         delete deleted.events[key]

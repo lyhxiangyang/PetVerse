@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
         zones();
     } else {
         assert(strcmp(argv[1], "star") == 0 && capability == PV_CAP_DIRECT);
-        assert(info.clip_count == 80 && info.logical_count == 259 && info.physical_count == 253 && info.menu_count == 6);
+        assert(info.schema == 7 && info.clip_count == 86 && info.logical_count == 262 && info.physical_count == 256 && info.menu_count == 6);
         touch(.32, .72, PV_EFFECT_HEART);
         step(900);
         touch(.43, .42, PV_EFFECT_SPARK);

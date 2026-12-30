@@ -51,6 +51,7 @@ void App::adoptPreview() {
     core_.sync(calendar(), 0);
     require(core_.namePet(epoch_, false, L"") == PV_PACK_OK, "preview adoption");
     epoch_ = core_.identity().epoch;
+    bindChain();
     // Starting while hidden postpones adoption until after the foreground
     // subscription was created. Retire that binding, including its posted bit.
     if (pet_ && receiver.target == pet_) {
@@ -130,6 +131,8 @@ void App::settleBoundary(bool freezing) {
 }
 
 void App::sync(bool find, Visibility target) {
+    blowOffered_ = false;
+    resetChain();
     retireRoam();
     resetPlay();
     withdrawSpeech();
@@ -206,6 +209,7 @@ void App::saveExit() {
     if (exitSaved_) return;
     try {
         if (!exitStarted_) {
+            resetChain();
             retireRoam();
             resetPlay();
             withdrawSpeech();

@@ -892,7 +892,7 @@ static PvPack *load_manifest(const char *path, PvPackInfo *info) {
     PvPack *pack = NULL;
     char error[PV_PACK_ERROR_CAPACITY];
     assert(pv_pack_create(bytes, (uint32_t)n, &pack, info, error, sizeof error) == PV_PACK_OK);
-    assert(pack && !error[0] && info->schema == PV_PACK_SCHEMA);
+    assert(pack && !error[0] && info->schema == (strstr(path, "fixtures/") ? 6u : PV_PACK_SCHEMA));
     memset(bytes, 0, n);
     return pack;
 }
@@ -1167,8 +1167,8 @@ static void test_grid(const char *path, uint32_t extended) {
 static void test_real_press(void) {
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 23);
-    assert(info.physical_count == 253 && info.logical_count == 259);
+    assert(info.cell == 256 && info.baseline == 250 && info.columns == 16 && info.rows == 16);
+    assert(info.physical_count == 256 && info.logical_count == 262);
     for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == 1u);
     void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
@@ -1618,15 +1618,19 @@ static void test_instances(const char *path) {
 #include "roam_test.h"
 #include "ledge_test.h"
 #include "play_test.h"
+#include "chain_test.h"
+#include "bubble_test.h"
 
 int main(int argc, char **argv) {
     assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
     PvPackInfo info;
     bundle = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.clip_count == 80 && info.menu_count == 6);
+    assert(info.clip_count == 86 && info.menu_count == 6);
     assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
-    assert(PV_PACK_API_VERSION == 4 && PV_PACK_SCHEMA == 6);
+    assert(PV_PACK_API_VERSION == 6 && PV_PACK_SCHEMA == 7);
     test_play();
+    test_chain();
+    test_bubble_panel();
     test_instances(argv[1]);
     test_single_profiles(argv[1], argv[2], argv[3]);
     char buf[512];
@@ -1738,6 +1742,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof seen; ++i) if (!seen[i]) fprintf(stderr, "unseen tile %u\n", (unsigned)i);
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     pv_pack_close(bundle);
-    puts("C ABI v2 + pack API v4 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 OK (6 bubbles, 259 logical tiles, 253 used physical tiles)");
+    puts("C ABI v2 + pack API v6 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 + chain API v1 + bubble API v1 OK (102 events, 6 speech styles, 262 logical tiles, 256 used physical tiles)");
     return 0;
 }

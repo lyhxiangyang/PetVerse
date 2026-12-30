@@ -12,7 +12,7 @@ fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
     assert_eq!(
         (star.info.columns, star.info.rows, star.info.logical_count),
-        (11, 23, 259)
+        (16, 16, 262)
     );
     let original = [
         "idle.stand",
@@ -69,13 +69,13 @@ fn compiled_geometry_and_semantic_codes() {
     for data in [BUNDLED, GRID_A, GRID_B] {
         let pack = Pack::parse(data).unwrap();
         let count = if data == BUNDLED {
-            253
+            256
         } else {
             pack.used.len()
         };
         assert!(pack.used[..count].iter().all(|&yes| yes));
         assert!(pack.used[count..].iter().all(|&yes| !yes));
-        assert_eq!(pack.info.schema, 6);
+        assert_eq!(pack.info.schema, if data == BUNDLED { 7 } else { 6 });
         for (index, clip) in pack.clips.iter().enumerate() {
             assert_eq!(clip.code, index as u32 + 1);
             assert!(clip.sample(0).1 > 0);
@@ -237,7 +237,8 @@ fn geometry_names_paths_and_numeric_budgets() {
         ("schema", json!(4)),
         ("schema", json!(5)),
         ("schema", json!(6.0)),
-        ("schema", json!(7)),
+        ("schema", json!(7.0)),
+        ("schema", json!(8)),
         ("script", json!("x")),
         ("atlas", json!("../image.png")),
         ("id", json!("../a")),
@@ -664,7 +665,9 @@ fn rejects_speech_policy_personal_data_and_old_schema_at_all_entry_points() {
         json!(3),
         json!(4),
         json!(5),
-        json!(7),
+        json!(7.0),
+        json!(8),
+        json!("7"),
         json!("6"),
     ] {
         let mut v = grid_a();
@@ -697,7 +700,7 @@ fn capabilities_distinguish_author_grants_from_safe_picture_fallbacks() {
     use Event::*;
     let mut v = minimal();
     let pack = parse(&v).unwrap();
-    assert_eq!(Event::COUNT, 98);
+    assert_eq!(Event::COUNT, 102);
     for event in Event::ALL {
         let expected = match event {
             Front => Capability::Direct,
@@ -742,7 +745,7 @@ fn reactions_are_flat_specific_and_defaults_never_inherit_effects() {
     v["defaults"] = json!({"touch.part.face":"tap","touch.pat":"blink","chat.affection":"tap"});
     let p = parse(&v).unwrap();
     let set = p.clips[p.base()].zones;
-    let Some(Touch::Direct(Event::Part, face)) = p.touch(set, false, 0.43, 0.42) else {
+    let Some(Touch::Part(_, face)) = p.touch(set, false, 0.43, 0.42) else {
         panic!()
     };
     assert_eq!(
@@ -761,7 +764,7 @@ fn reactions_are_flat_specific_and_defaults_never_inherit_effects() {
     }
     let p = parse(&v).unwrap();
     assert_eq!(p.capability(Event::Part), Capability::Default);
-    let Some(Touch::Direct(Event::Part, face)) = p.touch(set, false, 0.43, 0.42) else {
+    let Some(Touch::Part(_, face)) = p.touch(set, false, 0.43, 0.42) else {
         panic!()
     };
     assert_eq!(

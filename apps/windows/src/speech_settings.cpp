@@ -85,7 +85,7 @@ void App::changeSpeech(Epoch epoch, Command command) {
 }
 
 void App::showExample(bool next) {
-    if (drum_.window() || echoBusy_ || visibility_.hidden() || panel_.view() != View::Hidden || inMenu_ || !frame_.adopted ||
+    if (blowing() || drum_.window() || echoBusy_ || visibility_.hidden() || panel_.view() != View::Hidden || inMenu_ || !frame_.adopted ||
         gesture_.held() || gesture_.waiting() || prompt_.ticket()) return;
     if (!next) previewIndex_ = 0;
     for (unsigned attempt = 0; attempt < std::size(exampleOrder); ++attempt) {

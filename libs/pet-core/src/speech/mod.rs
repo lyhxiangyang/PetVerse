@@ -107,6 +107,18 @@ fn guide(s: &Session, compact: bool) -> String {
             )
         }) {
             text.push_str(fragment);
+            // Only the two exact built-in manifests have authored guidance.
+            if *event == Some(Event::Part)
+                && s.pet.as_ref().is_some_and(|p| p.chain_enabled())
+                && !s.pack.chains.is_empty()
+                && crate::pack::is_bundled(s.pack.stamp())
+            {
+                if crate::pack::bundled().is_some_and(|star| star.stamp() == s.pack.stamp()) {
+                    text.push_str(&fragments.star);
+                } else {
+                    text.push_str(&fragments.sprout);
+                }
+            }
         }
     }
     text.push_str(if s.store.is_preview() {

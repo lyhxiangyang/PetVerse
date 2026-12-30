@@ -23,10 +23,10 @@ class BuiltinPack(NamedTuple):
 
 # Pack versions are independent of the host. Keep the self-test's selection order.
 BUILTINS = {
-    "starmoon": BuiltinPack("星月", "fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.12.0", 11, 23,
-                            "914b82fc70f98e8fa887cdd7839cbabac941298847a773f5b0a99fe632755ede"),
-    "qingya": BuiltinPack("晴芽", "75e07656-3743-44e9-9d76-f0a1153be1d3", "1.3.0", 14, 15,
-                          "4a40bc670dc08c9097d8581d9454f64703aeade5c9be9d16ced6d899799a2eb3"),
+    "starmoon": BuiltinPack("星月", "fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.14.0", 16, 16,
+                            "a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677"),
+    "qingya": BuiltinPack("晴芽", "75e07656-3743-44e9-9d76-f0a1153be1d3", "1.5.0", 14, 16,
+                          "72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50"),
 }
 ASSET_FILES = ("manifest.json", "atlas.png", "portrait.png")
 REQUIRED_FILES = (
@@ -35,13 +35,15 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.13.0", "15")
+CURRENT = ("0.15.0", "17")
+SELF_TEST_TIMEOUT = 180  # Full isolated replay, including bubble, chain and ledge scenarios.
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
                    ("0.7.0", "8"), ("0.7.0", "9"), ("0.8.0", "10"), ("0.9.0", "11"),
-                   ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"), CURRENT}
+                   ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"), ("0.13.0", "15"),
+                   ("0.14.0", "16"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -175,7 +177,7 @@ def _validate_pack(pack: Path, reference: Path, expected: BuiltinPack) -> None:
         manifest = json.loads((pack / "manifest.json").read_bytes())
     except (UnicodeError, ValueError) as exc:
         raise PreviewError(f"{expected.name} 素材 manifest.json 无效。") from exc
-    layout = {"schema": 6, "cell": 256, "columns": expected.columns, "rows": expected.rows, "baseline": 250}
+    layout = {"schema": 7, "cell": 256, "columns": expected.columns, "rows": expected.rows, "baseline": 250}
     removed = {"id", "welcome", "welcomeBubble", "choices", "replies", "proactive", "help", "compact",
                "patLabel", "acceptLabel", "offerHint", "inviteLabel"}
     if (not isinstance(manifest, dict) or not removed.isdisjoint(manifest) or
@@ -263,10 +265,10 @@ def _validate_adoption(adoption: object, out_dir: Path) -> None:
         raise PreviewError("隔离自测的 adoption 三张常规初遇图须尺寸相同、内容各异。")
 
 
-def _validate_replay(name: str, replay: object, checks: tuple[str, ...]) -> None:
+def _validate_replay(name: str, replay: object, events: int, checks: tuple[str, ...]) -> None:
     if not isinstance(replay, dict):
         raise PreviewError(f"隔离自测缺少 {name} 报告。")
-    for key, expected in (("api", 1), ("events", 98)):
+    for key, expected in (("api", 1), ("events", events)):
         if type(replay.get(key)) is not int or replay[key] != expected:
             raise PreviewError(f"隔离自测的 {name}.{key} 不符合预期。")
     if replay.get("sizes") != [96, 104] or any(type(value) is not int for value in replay["sizes"]):
@@ -281,18 +283,28 @@ def _validate_replay(name: str, replay: object, checks: tuple[str, ...]) -> None
 
 
 def _validate_play(play: object) -> None:
-    _validate_replay("play", play, ("ride", "brake", "catch", "place", "swing", "release",
-                                    "echo", "keyboard", "cancel", "reduced", "stale"))
+    _validate_replay("play", play, 98, ("ride", "brake", "catch", "place", "swing", "release",
+                                        "echo", "keyboard", "cancel", "reduced", "stale"))
 
 
 def _validate_roam(roam: object) -> None:
-    _validate_replay("roam", roam, ("flight", "hop", "stay", "depart", "fallback",
-                                    "stale", "blocked", "privacy", "edges", "answers"))
+    _validate_replay("roam", roam, 102, ("flight", "hop", "stay", "depart", "fallback",
+                                         "stale", "blocked", "privacy", "edges", "answers"))
 
 
 def _validate_ledge(ledge: object) -> None:
-    _validate_replay("ledge", ledge, ("fish", "nap", "nest", "hide", "reveal", "balance", "point",
-                                      "jump", "catch", "menu", "stale", "protected", "quiet", "privacy"))
+    _validate_replay("ledge", ledge, 102, ("fish", "nap", "nest", "hide", "reveal", "balance", "point",
+                                          "jump", "catch", "menu", "stale", "protected", "quiet", "privacy"))
+
+
+def _validate_chain(chain: object) -> None:
+    _validate_replay("chain", chain, 102, ("pair", "repeat", "expiry", "timing", "interrupt", "hover", "rewards",
+                                           "reduced", "mirror", "hit", "reunion", "answers", "privacy"))
+
+
+def _validate_bubble(bubble: object) -> None:
+    _validate_replay("bubble", bubble, 102, ("menu", "hold", "fixed", "wind", "wheel", "pop", "timing",
+                                             "stale", "interrupt", "focus", "reduced", "mirror", "privacy", "exclusive"))
 
 
 def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
@@ -304,9 +316,9 @@ def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
         result = subprocess.run(["node", str(checker), str(out_dir)], cwd=out_dir.parent, env=env,
                                 capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PreviewError("无法运行 adoption、play、roam 和 ledge 验图工具，请检查项目所需的 Node.js。") from exc
+        raise PreviewError("无法运行 adoption、play、roam、ledge、chain 和 bubble 验图工具，请检查项目所需的 Node.js。") from exc
     if result.returncode != 0:
-        raise PreviewError("隔离自测的 adoption、play、roam 或 ledge 实绘证据未通过校验。")
+        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain 或 bubble 实绘证据未通过校验。")
 
 
 def default_run_self_test(app_path: Path) -> None:
@@ -316,9 +328,9 @@ def default_run_self_test(app_path: Path) -> None:
         try:
             sandbox = {**os.environ, "TMPDIR": work, "HOME": work, "CFFIXED_USER_HOME": work}
             res = subprocess.run([str(binary), "--self-test", str(out_dir)],
-                                 capture_output=True, text=True, timeout=90, env=sandbox)
+                                 capture_output=True, text=True, timeout=SELF_TEST_TIMEOUT, env=sandbox)
         except subprocess.TimeoutExpired as exc:
-            raise PreviewError("隔离自测超时（90s）。") from exc
+            raise PreviewError(f"隔离自测超时（{SELF_TEST_TIMEOUT}s）。") from exc
         if res.returncode != 0:
             raise PreviewError(f"隔离自测失败，退出码 {res.returncode}。")
         results = out_dir / "results.json"
@@ -330,12 +342,12 @@ def default_run_self_test(app_path: Path) -> None:
             raise PreviewError("隔离自测报告无法读取。") from exc
         if not isinstance(report, dict) or report.get("result") != "passed":
             raise PreviewError("隔离自测未产出通过标记 results.json。")
-        if (report.get("actions") != list(range(1, 81)) or any(type(v) is not int for v in report["actions"]) or
+        if (report.get("actions") != list(range(1, 87)) or any(type(v) is not int for v in report["actions"]) or
                 any(type(report.get(k)) is not int for k in ("atlas_frames", "physical_tiles", "transition_tiles")) or
-                report.get("atlas_frames") != 255 or report.get("physical_tiles") != 253 or
+                report.get("atlas_frames") != 258 or report.get("physical_tiles") != 256 or
                 report.get("transition_tiles") != 8 or report.get("transition_seen") != list(range(207, 215)) or
                 any(type(v) is not int for v in report["transition_seen"])):
-            raise PreviewError("隔离自测未确认 80 段动作、255 个动作格、8 个实际播放的过渡格和 253 个物理格。")
+            raise PreviewError("隔离自测未确认 86 段动作、258 个动作格、8 个实际播放的过渡格和 256 个物理格。")
         for key, expected in (("pointer_delay_ms", 0), ("hover_gate_ms", 200), ("hover_invite_ms", 1200),
                               ("profile_reopens", 3), ("visible_windows_at_exit", 0)):
             if type(report.get(key)) is not int or report[key] != expected:
@@ -343,7 +355,7 @@ def default_run_self_test(app_path: Path) -> None:
         companions = report.get("companions")
         if not isinstance(companions, dict):
             raise PreviewError("隔离自测缺少 companions 报告。")
-        for key, expected in (("schema", 6), ("store_version", 4)):
+        for key, expected in (("schema", 7), ("store_version", 4)):
             if type(companions.get(key)) is not int or companions[key] != expected:
                 raise PreviewError(f"隔离自测的 companions.{key} 不符合预期。")
         checks = ("distinct_instances", "same_pack", "reopened_active", "state_isolated",
@@ -406,6 +418,8 @@ def default_run_self_test(app_path: Path) -> None:
         _validate_play(report.get("play"))
         _validate_roam(report.get("roam"))
         _validate_ledge(report.get("ledge"))
+        _validate_chain(report.get("chain"))
+        _validate_bubble(report.get("bubble"))
         _validate_images(out_dir, sandbox)
 
 

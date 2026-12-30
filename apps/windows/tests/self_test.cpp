@@ -6,6 +6,8 @@
 #include "roam_contacts.hpp"
 #include "ledge_failures.hpp"
 #include "answers.hpp"
+#include "chain_cases.hpp"
+#include "blow_cases.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
@@ -127,7 +129,7 @@ void savePanel(const Panel& panel, const fs::path& path, const fs::path& dark = 
 }
 
 unsigned checkTiles(const Assets& assets, const PvPackInfo& info) {
-    require(info.cell == 256 && info.columns == 11 && info.rows == 23 && info.clip_count == actionCount && info.baseline == 250 &&
+    require(info.cell == 256 && info.columns == 16 && info.rows == 16 && info.clip_count == actionCount && info.baseline == 250 &&
                 info.logical_count == tileCount && info.physical_count == info.columns * info.rows,
             "unexpected bundled atlas metadata");
     std::bitset<physicalTiles> decoded;
@@ -828,7 +830,11 @@ void SelfTest::zones() {
     send(WM_TIMER, app.timerId(clickTimer));
     require(frame().tile == 6 && !app.feedback_, "reduced paw click");
     tick(400);
-    require(frame().paused && frame().reduced && frame().action == 15 && !delay(), "quiet after swat");
+    require(frame().paused && frame().reduced && frame().action == 15 && delay() == 6000 &&
+            app.chain_.visible(), "missing static paw hint");
+    tick(6000);
+    require(frame().paused && frame().reduced && frame().action == 15 && !delay() &&
+            !app.chain_.visible(), "quiet after swat");
     send(WM_MOUSELEAVE);
     app.testPointer_.reset();
     command(Command::Small);
@@ -1784,6 +1790,8 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "play_flow.hpp"
 #include "roam_flow.hpp"
 #include "ledge_flow.hpp"
+#include "chain_flow.hpp"
+#include "blow_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1793,8 +1801,10 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
+    const auto bubbles = BlowTest::run(profiles.root, output / L"bubble");
     const auto roam = RoamTest::run(profiles.root, output / L"roam");
     const auto ledges = LedgeTest::run(profiles.root, output / L"ledge");
+    const auto chains = ChainTest::run(profiles.root, output / L"chain", roam);
     const auto companions = SelfTest::companions(core, assets, profiles.root, output, evidence);
     const auto menuFile = profiles.root / L"菜单.sqlite3";
     test::fixedProfile(core, menuFile);
@@ -1887,6 +1897,8 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
         evidence.actions |= play.actions;
         evidence.actions |= roam.actions;
         evidence.actions |= ledges.actions;
+        evidence.actions |= chains.actions;
+        evidence.actions |= bubbles.actions;
         require(evidence.actions.all(), "incomplete action coverage");
     }
     for (int i = 0; i < 3; ++i) {
@@ -1922,6 +1934,8 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     play.report(report);
     roam.report(report);
     ledges.report(report);
+    chains.report(report);
+    bubbles.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore
