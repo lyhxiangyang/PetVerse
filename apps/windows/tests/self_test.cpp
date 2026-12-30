@@ -8,6 +8,7 @@
 #include "answers.hpp"
 #include "chain_cases.hpp"
 #include "blow_cases.hpp"
+#include "ground_cases.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
@@ -1792,6 +1793,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "ledge_flow.hpp"
 #include "chain_flow.hpp"
 #include "blow_flow.hpp"
+#include "ground_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1802,6 +1804,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
     const auto bubbles = BlowTest::run(profiles.root, output / L"bubble");
+    const auto companion = GroundPlayTest::run(profiles.root, output);
     const auto roam = RoamTest::run(profiles.root, output / L"roam");
     const auto ledges = LedgeTest::run(profiles.root, output / L"ledge");
     const auto chains = ChainTest::run(profiles.root, output / L"chain", roam);
@@ -1936,6 +1939,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     ledges.report(report);
     chains.report(report);
     bubbles.report(report);
+    companion.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore

@@ -8,6 +8,10 @@
 6 10 "qingya-4.sqlite3"
 7 10 "qingya-19.sqlite3"
 8 10 "qingya-tired.sqlite3"
+9 10 "starmoon-play-4.sqlite3"
+10 10 "starmoon-play-15.sqlite3"
+11 10 "qingya-play-4.sqlite3"
+12 10 "qingya-play-15.sqlite3"
 #ifdef PV_HAS_ICON
 1 ICON "PetVerse.ico"
 #endif

@@ -1,6 +1,13 @@
 #include "app.hpp"
 
 namespace pv {
+namespace {
+LRESULT CALLBACK passiveCue(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (message == WM_NCHITTEST) return HTTRANSPARENT;
+    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    return DefSubclassProc(window, message, wp, lp);
+}
+} // namespace
 
 bool App::supportedBody() {
     if (assets_.checkedDpi != screen_.scale.dpi) {
@@ -59,6 +66,10 @@ bool App::paintCue(const PvCompanionState& s) {
         cueWindow_ = CreateWindowExW(style, L"STATIC", nullptr, WS_POPUP, 0, 0, 1, 1,
                                      pet_, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!cueWindow_) return false;
+        if (!SetWindowSubclass(cueWindow_, passiveCue, 1, 0)) {
+            DestroyWindow(std::exchange(cueWindow_, nullptr));
+            return false;
+        }
     }
     const Time elapsed = s.phase == PV_COMPANION_PHASE_BUBBLE_OFFER ? 4000 - s.left_ms :
                          s.phase == PV_COMPANION_PHASE_RHYTHM_OFFER ? 4500 - s.left_ms : 1000;

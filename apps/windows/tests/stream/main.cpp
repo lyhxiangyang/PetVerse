@@ -6,6 +6,7 @@
 #include "single.hpp"
 #include "roam.hpp"
 #include "ledge.hpp"
+#include "ground.hpp"
 #include "chain.hpp"
 #include "chain_variants.hpp"
 #include "blow.hpp"
@@ -467,6 +468,7 @@ int main(int argc, char** argv) {
         const auto roam = roamStreams(pack, rain, input.parent_path());
         const auto ledges = ledgeStreams(pack, rain, input.parent_path(), argc >= 8 ? argv[7] : "");
         const auto chains = chainStreams(pack, rain, input.parent_path(), argc >= 8 ? argv[7] : "", answers);
+        if (argc >= 8) groundStreams(pack, rain, input.parent_path(), argv[7]);
         if (argc >= 9) chainVariants(argv[8]);
         if (argc >= 10) blowVariants(argv[9]);
         const auto coverage = driver.seen() | entry | play | roam | ledges | chains | bubbles;
