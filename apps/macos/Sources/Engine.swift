@@ -44,6 +44,7 @@ extension PvFrameEx {
     func has(_ flag: UInt32) -> Bool { flags & flag != 0 }
     var idle: Bool { has(PV_FLAG_IDLE) }
     var flying: Bool { has(PV_FLAG_AIRBORNE) }
+    var preparingLift: Bool { event == PV_EVT_ROAM_FLY_READY || event == PV_EVT_ROAM_HOP_READY }
     var awaitingHighFive: Bool { has(PV_FLAG_CAN_ACCEPT) }
 
     func poseChanged(since prior: PvFrameEx) -> Bool {

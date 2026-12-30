@@ -1,5 +1,18 @@
 import AppKit
 
+/// Isolated replays may drive the actual selectors with a synthetic clock
+/// and the state of their own capture. Only a live window uses the run loop.
+@MainActor
+struct DesktopTimers {
+    let schedule: (Timer, TimeInterval) -> Void
+    let released: () -> Bool
+
+    static var system: Self {
+        Self(schedule: { timer, _ in RunLoop.main.add(timer, forMode: .common) },
+             released: { NSEvent.pressedMouseButtons & 1 == 0 })
+    }
+}
+
 @MainActor
 final class DesktopController: NSObject, PetInput {
     struct Surface<View: NSView> {
@@ -17,11 +30,11 @@ final class DesktopController: NSObject, PetInput {
     let feedback = Feedback()
     let offscreen: Bool
     private let testLimits: PetGesture.Limits
+    private let timers: DesktopTimers?
     private let smoke: SmokeProbe?
     private let readWindows: RoamScene.Query
     private let roam: RoamScene?
     private var ledgeEnabled = false
-    private var desktopSafe = false
     lazy var companion = CompanionSession(app: self)
     var doubleClick: TimeInterval { offscreen ? testLimits.doubleClick : NSEvent.doubleClickInterval }
     var menuVisit: MenuVisit?
@@ -34,7 +47,7 @@ final class DesktopController: NSObject, PetInput {
         if let roam {
             roam.clearDisplay = snapshot.complete && gate == PV_PRO_UNAVAILABLE && now >= start && now <= start + 0.100
             let session = signals.session()
-            desktopSafe = roam.clearDisplay && (session == PV_PRO_UNAVAILABLE || session == PV_PRO_CLEAR)
+            roam.desktopSafe = roam.clearDisplay && (session == PV_PRO_UNAVAILABLE || session == PV_PRO_CLEAR)
         }
         return gate == PV_PRO_BLOCKED
     }
@@ -129,13 +142,14 @@ final class DesktopController: NSObject, PetInput {
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil,
          testScene: RoamScene.Query? = nil,
-         testLimits: PetGesture.Limits = .synthetic) {
+         testLimits: PetGesture.Limits = .synthetic, testTimers: DesktopTimers? = nil) {
         self.engine = engine
         self.testLimits = testLimits
         gesture = PetGesture(discard: engine.cancel)
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
+        timers = offscreen ? testTimers : .system
         // Presentation is independent of access to live observations. A temporary
         // pack may show a user-requested example with all signal sources inert.
         if offscreen || smoke != nil { presentProactive = testPresenter ?? { _ in } }
@@ -353,7 +367,7 @@ final class DesktopController: NSObject, PetInput {
         tick = nil
     }
 
-    private var canAnimate: Bool { smoke?.active == true || panel.occlusionState.contains(.visible) }
+    private var canAnimate: Bool { offscreen || smoke?.active == true || panel.occlusionState.contains(.visible) }
 
     // Resolve a tap against the pose that was clicked, even at either end
     // of the invitation. Ledge samples can still interrupt a pending tap.
@@ -366,7 +380,7 @@ final class DesktopController: NSObject, PetInput {
     private var poseFrozen: Bool { (gesture.holdsPose && companion.press == nil) || resolvingHighFive }
 
     private var safeForCompanion: Bool {
-        !dormant && desktopSafe && roam?.environmentOK() == true
+        !dormant && roam?.desktopSafe == true && roam?.environmentOK() == true
     }
 
     private var windowInterval: TimeInterval? {
@@ -452,12 +466,12 @@ final class DesktopController: NSObject, PetInput {
     func scheduleWake() {
         stopClock()
         proactive.schedule(from: engine.stationarySince ?? lastStep)
-        guard !offscreen, canAnimate, let interval = nextWake else { return }
+        guard let timers, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: engine.epoch, repeats: false)
         timer.tolerance = interval >= 0.2 && !playing && !chain.visible ? 0.015 : 0.001
         tick = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, interval)
     }
 
     @objc private func advance(_ source: Timer) {
@@ -512,7 +526,10 @@ final class DesktopController: NSObject, PetInput {
     @discardableResult
     private func updateRoam(freeze: Bool = false) -> Bool {
         guard let roam, engine.epoch != 0 else { return false }
-        let ready = desktopSafe && !busy && inputDepth == 0 && !handVisible && hoverPoint == nil &&
+        // Keep an existing survey alive until its mandatory final read.
+        // Unknown coverage denies that read with FAILED, never with stale rows.
+        let safe = roam.desktopSafe || (engine.frame.preparingLift && roam.ready(for: engine))
+        let ready = safe && !busy && inputDepth == 0 && !handVisible && hoverPoint == nil &&
             proactive.panel == nil && engine.frame.paused == 0 && engine.frame.reduced == 0
         guard roam.ready(for: engine) != ready else { return false }
         // A press has already probed the displayed frame. Never advance it
@@ -1015,19 +1032,19 @@ final class DesktopController: NSObject, PetInput {
     func watchCapture(_ pressed: Bool) {
         captureCheck?.invalidate()
         captureCheck = nil
-        guard pressed, !offscreen else { return }
+        guard pressed, let timers else { return }
         missedUp = false
         let timer = Timer(timeInterval: 0.12, target: self, selector: #selector(checkCapture),
                           userInfo: engine.epoch, repeats: true)
         captureCheck = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, 0.12)
     }
 
     @objc private func checkCapture(_ source: Timer) {
         guard captureCheck === source, let origin = source.userInfo as? UInt64, accepts(origin) else { return }
         // Check the button only while our own view has an active capture. Two
         // misses avoid racing a pending mouse-up in the run loop.
-        let up = NSEvent.pressedMouseButtons & 1 == 0
+        let up = timers?.released() == true
         if up && missedUp {
             if let drum = echo.view?.drum, drum.mouseHeld { drum.lostCapture() }
             else { cancelGesture() }
@@ -1036,11 +1053,11 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func clearPressSoon() {
-        guard !offscreen else { pet.pressed = false; return }
+        guard let timers else { pet.pressed = false; return }
         let timer = Timer(timeInterval: 0.07, target: self, selector: #selector(clearPress),
                           userInfo: engine.epoch, repeats: false)
         releaseFlash = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, 0.07)
     }
 
     @objc private func clearPress(_ source: Timer) {
@@ -1050,11 +1067,12 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func scheduleSingleClick() {
-        guard !offscreen, let deadline = gesture.deadline else { return }
-        let timer = Timer(timeInterval: max(0.001, deadline - now), target: self,
+        guard let timers, let deadline = gesture.deadline else { return }
+        let wait = max(0.001, deadline - now)
+        let timer = Timer(timeInterval: wait, target: self,
                           selector: #selector(singleClickDue), userInfo: engine.epoch, repeats: false)
         singleClick = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, wait)
     }
 
     @objc private func singleClickDue(_ source: Timer) {
@@ -1550,7 +1568,7 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         let covered = isCovered(display, on: desktop)
-        if !desktopSafe && !dormant && companion.state?.active == true { cancelGesture() }
+        if roam?.desktopSafe == false && !dormant && companion.state?.active == true { cancelGesture() }
         if !covered { roamChanged() }
         guard covered != fullScreen else { proactive.environmentChanged(); return }
         if covered {

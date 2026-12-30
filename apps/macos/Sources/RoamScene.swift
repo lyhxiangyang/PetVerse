@@ -40,6 +40,7 @@ final class RoamScene {
     var approach: Approach?
     var verifiedAt: TimeInterval?
     var clearDisplay = false
+    var desktopSafe = false
     let environmentOK: () -> Bool
 
     init(query: @escaping Query, session: @escaping () -> UInt32) {
@@ -83,7 +84,8 @@ final class RoamScene {
         }
         // UNAVAILABLE means a reliable full-screen exclusion on macOS,
         // where no permission-free Focus verdict exists. UNKNOWN fails shut.
-        let valid = gate == PV_PRO_UNAVAILABLE && result.complete && environmentOK()
+        let valid = gate == PV_PRO_UNAVAILABLE && result.complete && environmentOK() &&
+            (!engine.frame.preparingLift || desktopSafe)
         let end = engine.uptime()
         clearDisplay = valid && end >= start && end <= (start + 0.100).nextUp
         return clearDisplay ? rows : nil
