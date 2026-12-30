@@ -573,8 +573,14 @@ final class DesktopController: NSObject, PetInput {
     // Keep the whole hand-off busy, including nested callbacks.
     func beginInput(freeze: Bool = false, petPress: Bool = false) {
         if !petPress {
-            companion.interrupt()
-            interruptChain()
+            // A command can arrive with a physical button still held.
+            // Release the watchdog synchronously, even if the command
+            // also suppresses every future animation wake.
+            if companion.press != nil { cancelGesture() }
+            else {
+                companion.interrupt()
+                interruptChain()
+            }
         }
         if !trackingMenu { invalidateJump() }
         inputDepth += 1
