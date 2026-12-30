@@ -36,10 +36,15 @@ extension SelfTest {
                    "预览初始姿态不是可坐下的基础姿态")
         for surface in [root, bar] {
             let branch = surface.item(withTitle: "一起玩")?.submenu
-            try expect((branch != nil) == pack.canCross, "预览跳窗入口与能力不符")
+            let bubble = CharacterPack.bubbleEvents.allSatisfy { pack.capability($0) == PV_CAP_DIRECT }
+            let jumps = pack.canCross ? ["向左跳", "向右跳"] : []
+            let games = jumps + (bubble ? ["吹泡泡…"] : [])
+            try expect((branch == nil) == games.isEmpty && (branch?.items.map(\.title) ?? []) == games,
+                       "预览玩法与实际能力不符")
             if let branch {
-                try expect(branch.items.map(\.title) == ["向左跳", "向右跳"] && branch.items.allSatisfy { !$0.isEnabled },
-                           "预览可跳真实窗口")
+                try expect(branch.items.prefix(jumps.count).allSatisfy { !$0.isEnabled } &&
+                           (!bubble || branch.item(withTitle: "吹泡泡…")?.isEnabled == true),
+                           "预览可跳真实窗口或误禁用泡泡")
             }
             let echo = surface.item(withTitle: "学节奏…")
             try expect((echo != nil) == CharacterPack.echoEvents.allSatisfy(pack.supports),

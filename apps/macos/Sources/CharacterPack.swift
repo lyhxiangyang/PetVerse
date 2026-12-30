@@ -47,10 +47,18 @@ final class CharacterPack {
     let handle: OpaquePointer
     let info: PvPackInfo
     let chainArt: ChainArt?
+    let bubbleArt: BlowClips?
 
     static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
-              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 5, PV_PACK_SCHEMA == 7,
+              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 6, PV_PACK_SCHEMA == 7,
+              pv_bubble_api_version() == PV_BUBBLE_API_VERSION, PV_BUBBLE_API_VERSION == 1,
+              MemoryLayout<PvBubbleState>.size == 24, MemoryLayout<PvBubbleState>.stride == 24,
+              MemoryLayout<PvBubbleState>.offset(of: \.token) == 0,
+              MemoryLayout<PvBubbleState>.offset(of: \.round) == 8,
+              MemoryLayout<PvBubbleState>.offset(of: \.phase) == 12,
+              MemoryLayout<PvBubbleState>.offset(of: \.size_permille) == 16,
+              MemoryLayout<PvBubbleState>.offset(of: \.flags) == 20,
               pv_chain_api_version() == PV_CHAIN_API_VERSION, PV_CHAIN_API_VERSION == 1,
               MemoryLayout<PvChainState>.size == 40, MemoryLayout<PvChainState>.stride == 40,
               MemoryLayout<PvChainState>.offset(of: \.token) == 0,
@@ -112,6 +120,7 @@ final class CharacterPack {
             throw PetError.incompatibleCore
         }
         do {
+            bubbleArt = try BlowClips.checked(json, layout: layout, handle: compiled)
             chainArt = try ChainArt.checked(json, layout: layout, handle: compiled)
         } catch {
             pv_pack_close(compiled)
@@ -120,11 +129,11 @@ final class CharacterPack {
         handle = compiled
         info = layout
         if let role {
-            guard info.schema == 7, chainArt != nil, pv_pack_is_bundled(handle) == 1,
+            guard info.schema == 7, chainArt != nil, bubbleArt != nil, pv_pack_is_bundled(handle) == 1,
                   text(PV_TEXT_ID) == role.rawValue,
-                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.13.0" : "1.4.0"),
-                  info.clip_count == (role == .starmoon ? 84 : 95),
-                  Self.bundledEvents.count == 100,
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.14.0" : "1.5.0"),
+                  info.clip_count == (role == .starmoon ? 86 : 97),
+                  Self.bundledEvents.count == 102,
                   Self.bundledEvents.allSatisfy({ capability($0) == PV_CAP_DIRECT }) else {
                 throw PetError.pack("内置角色与版本不符，请检查应用资源。")
             }
@@ -166,7 +175,9 @@ final class CharacterPack {
     static let bundledEvents: [UInt32] = [
         1000...1020, 1101...1128, 1201...1209, 1301...1303,
         1401...1412, 1501...1506, 1511...1513, 1601...1606
-    ].flatMap { Array($0) } + ledgeEvents + [PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT]
+    ].flatMap { Array($0) } + ledgeEvents + [PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT] + bubbleEvents
+
+    static let bubbleEvents = [PV_EVT_BUBBLE_LIFT, PV_EVT_BUBBLE_POP]
 
     static let echoEvents = [PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD]
     static let playEvents = [

@@ -82,6 +82,7 @@ final class SelfTest {
         try autoreleasepool { try test.testRoam(in: temp) }
         try autoreleasepool { try test.testLedge(in: temp) }
         try autoreleasepool { try test.testChain(in: temp) }
+        try autoreleasepool { try test.testBlow(in: temp) }
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -96,6 +97,25 @@ final class SelfTest {
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
+
+    #if PETVERSE_DEV
+    /// Only unordered panels and synthetic geometry. This route never
+    /// substitutes for the complete native hit and compatibility suite.
+    static func runBubbleOnly(output: URL) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try autoreleasepool { try suite.testManifest(in: temp) }
+        try autoreleasepool { try suite.testSprites() }
+        try autoreleasepool { try SelfTest(art: Artwork.bundled(.qingya), output: output).testQingyaSheet() }
+        try autoreleasepool { try suite.checkPlayStore(in: temp) }
+        try autoreleasepool { try suite.testBlow(in: temp) }
+        try suite.finish("bubble-dev.json")
+    }
+    #endif
 
     private func finish(_ filename: String) throws {
         try expect(!NSApp.isActive && NSApp.keyWindow == nil, "自测进程取得了焦点")

@@ -127,6 +127,13 @@ enum PetVerse {
                 return
             case "--character-pack" where args.count == 2:
                 preview = try Artwork(directory: directory(1))
+            #if PETVERSE_DEV
+            case "--self-test-bubble" where args.count == 2:
+                guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else { throw PetError.test("DEV 无法禁止前台激活") }
+                app.finishLaunching()
+                try SelfTest.runBubbleOnly(output: directory(1))
+                return
+            #endif
             case "--self-test", "--self-test-windows":
                 guard args.count <= 2 else { throw PetError.pack("自测参数不能混用。") }
                 _ = app.setActivationPolicy(.prohibited)

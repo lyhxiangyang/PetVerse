@@ -26,7 +26,7 @@ extension SelfTest {
         for (index, role) in Builtin.allCases.enumerated() {
             for custom in [false, true] {
                 let file = dir.appendingPathComponent("\(role.directory)-\(custom)").appendingPathComponent(LocalLaunch.profileName)
-                try expect(file.lastPathComponent == "profiles-0.14.sqlite3", "正式新档路径错误")
+                try expect(file.lastPathComponent == "profiles-0.15.sqlite3", "正式新档路径错误")
                 let name = custom ? "同名伙伴" : (role == .starmoon ? "星月" : "晴芽")
                 let id = try saveFirst(file, root: root, role: role, index: index, name: custom ? name : "")
                 if !custom { packs.append(id.packID) }

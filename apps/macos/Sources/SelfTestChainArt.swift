@@ -81,7 +81,7 @@ extension SelfTest {
         return result
     }
 
-    func chainContrast(_ reps: [NSBitmapImageRep], _ key: String) throws {
+    func chainContrast(_ reps: [NSBitmapImageRep], _ key: String, directory: String = "chain-details") throws {
         guard let first = reps.first else { throw PetError.test("缺少动作对照图") }
         let side = first.size.width
         let sheet = try bitmap(CGSize(width: side * CGFloat(reps.count), height: side * 2))
@@ -95,7 +95,7 @@ extension SelfTest {
                     CGRect(x: CGFloat(column)*side, y: y, width: side, height: side))
             }
         }
-        try write(sheet, "chain-details/" + key)
+        try write(sheet, directory + "/" + key)
     }
 }
 

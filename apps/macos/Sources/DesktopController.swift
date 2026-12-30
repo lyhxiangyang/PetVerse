@@ -35,10 +35,12 @@ final class DesktopController: NSObject, PetInput {
     let presentProactive: (ProactivePanel) -> Void
     lazy var proactive = ProactiveSession(app: self, signals: signals)
     lazy var echo = EchoSession(app: self)
+    lazy var bubble = BlowSession(app: self)
+    private var playing: Bool { echo.panel != nil || bubble.panel != nil }
     lazy var chain = ChainSession(app: self)
 
     var busy: Bool {
-        dormant || echo.panel != nil || interaction != nil || profile != nil || identityCard != nil || trackingMenu ||
+        dormant || playing || interaction != nil || profile != nil || identityCard != nil || trackingMenu ||
         gesture.isDown || gesture.deadline != nil || !engine.frame.hasPet
     }
 
@@ -272,6 +274,7 @@ final class DesktopController: NSObject, PetInput {
             }
             guard !dormant else { return }
         }
+        bubble.reconcile()
         let state = engine.frame
         var target = desktop.flip(state.rect)
         if smoke?.active == true {
@@ -354,7 +357,7 @@ final class DesktopController: NSObject, PetInput {
         let footing = engine.support
         // A press without a touch ticket is still a press. Keep physical
         // support checks running while suppressing new ride candidates.
-        if footing != 0 && echo.panel == nil && (busy || proactive.panel != nil) {
+        if footing != 0 && !playing && (busy || proactive.panel != nil) {
             engine.resetPlay()
         }
         if let roam, footing != 0 && ledgeEnabled {
@@ -425,7 +428,7 @@ final class DesktopController: NSObject, PetInput {
         guard !offscreen, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: engine.epoch, repeats: false)
-        timer.tolerance = interval >= 0.2 && echo.panel == nil && !chain.visible ? 0.015 : 0.001
+        timer.tolerance = interval >= 0.2 && !playing && !chain.visible ? 0.015 : 0.001
         tick = timer
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -471,6 +474,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func invalidateScene() {
+        menuVisit?.cancelBubble()
         invalidateJump()
         roam?.invalidate(engine)
         lastSnapshot = nil
@@ -540,7 +544,10 @@ final class DesktopController: NSObject, PetInput {
 
     func advanceFrame(allowDelivery: Bool = true) {
         if trackingMenu {
-            if let visit = menuVisit, visit.expired(at: now) { invalidateJump() }
+            if let visit = menuVisit, visit.expired(at: now) {
+                visit.cancelBubble()
+                invalidateJump()
+            }
             else if engine.support != 0, let interval = windowInterval, now >= (lastSnapshot ?? 0) + interval {
                 // A callback already in flight may still invalidate a moving
                 // bank. No regular timer is armed during menu tracking.
@@ -553,6 +560,7 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         if time < lastStep {
+            bubble.cancel()
             chain.reset()
             if ledgeEnabled, let state = engine.ledgeState { engine.ledge(PV_LEDGE_MISS, token: state.token) }
             lastSnapshot = nil
@@ -612,9 +620,23 @@ final class DesktopController: NSObject, PetInput {
         return time
     }
 
+    // Resigning key can be the first half of a mouse-down on the pet.
+    // Keep its exact displayed pixels until this dispatch finishes. CLOSE
+    // has already withdrawn the panel and retained the matching core pose.
+    func finishBubbleDismissal() {
+        stopClock()
+        let origin = engine.epoch, stamp = engine.frame.input_stamp
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.accepts(origin), !self.busy, self.engine.frame.input_stamp == stamp,
+                  let time = self.settlePlayInput() else { return }
+            self.render(advancedAt: time)
+        }
+    }
+
     // Only synchronous host boundaries invalidate the entire play context.
     // Individual button callbacks use the panel's original token instead.
     private func resetPlay() {
+        bubble.detach()
         echo.detach()
         engine.resetPlay()
     }
@@ -627,7 +649,7 @@ final class DesktopController: NSObject, PetInput {
     private var canJump: Bool {
         trackingMenu && !dormant && ledgeEnabled && engine.support != 0 && art.pack.canCross &&
         !gesture.isDown && gesture.deadline == nil && interaction == nil && identityCard == nil &&
-        profile == nil && echo.panel == nil && proactive.panel == nil &&
+        profile == nil && !playing && proactive.panel == nil &&
         engine.frame.paused == 0 && engine.frame.reduced == 0
     }
 
@@ -678,7 +700,9 @@ final class DesktopController: NSObject, PetInput {
             if !dormant {
                 let prior = engine.frame
                 resetPlay()
-                if engine.frame.poseChanged(since: prior) { render(advancedAt: lastStep) }
+                if engine.frame.poseChanged(since: prior) || engine.frame.poseChanged(since: pet.displayed) {
+                    render(advancedAt: lastStep)
+                }
             }
             proactive.dismiss()
             cancelGesture()
@@ -714,7 +738,7 @@ final class DesktopController: NSObject, PetInput {
     // 只跟踪本窗口收到的点。换帧时轮廓可能移出指针，举爪计时仍保留最初的命中。
     private func updateHand(at point: CGPoint?) {
         cursorPoint = nil
-        if let point, !dormant, !trackingMenu, profile == nil, identityCard == nil, interaction == nil, echo.panel == nil, !gesture.dragging,
+        if let point, !dormant, !trackingMenu, profile == nil, identityCard == nil, interaction == nil, !playing, !gesture.dragging,
            panel.frame.contains(point),
            offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace && !NSApp.isHidden) {
             cursorPoint = point
@@ -743,7 +767,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func mouseMoved(to screenPoint: CGPoint) {
-        guard echo.panel == nil, proactive.view == nil, hoverPoint != screenPoint, !gesture.isDown, gesture.deadline == nil,
+        guard !playing, proactive.view == nil, hoverPoint != screenPoint, !gesture.isDown, gesture.deadline == nil,
               interaction == nil, profile == nil, identityCard == nil, !trackingMenu, !occluded else { return }
         let hit = pet.containsBody(localPoint(screenPoint))
         if hit, hoverPoint != nil {
@@ -807,6 +831,7 @@ final class DesktopController: NSObject, PetInput {
             if wasShown { settleChainTime() }
             beginInput(freeze: true, petPress: true)
             defer { endInput() }
+            bubble.close()
             echo.close()
             engine.resetPlay()
             proactive.dismiss()
@@ -889,6 +914,7 @@ final class DesktopController: NSObject, PetInput {
         let prior = engine.frame
         interruptChain()
         invalidateJump()
+        if menuVisit?.wantsBubble == true { menuVisit?.cancelBubble() }
         let waiting = handVisible || hoverPoint != nil || gesture.deadline != nil
         defer {
             roamChanged()
@@ -993,6 +1019,7 @@ final class DesktopController: NSObject, PetInput {
               let ticket = engine.intent(displayed, accepting: displayed.awaitingHighFive, origin: origin) else { return }
         beginInput(freeze: true)
         defer { endInput() }
+        bubble.close()
         echo.close()
         proactive.dismiss()
         if engine.support != 0 { refreshWindows() }
@@ -1003,6 +1030,7 @@ final class DesktopController: NSObject, PetInput {
         guard accepts(origin), !dormant else { return }
         beginInput()
         defer { endInput() }
+        bubble.close()
         echo.close()
         endHover()
         proactive.dismiss()
@@ -1021,6 +1049,7 @@ final class DesktopController: NSObject, PetInput {
         beginInput(freeze: reset && engine.frame.sampledFlight)
         defer { endInput() }
         if reset { invalidateScene() }
+        bubble.close()
         echo.close()
         endHover()
         proactive.dismiss()
@@ -1075,6 +1104,7 @@ final class DesktopController: NSObject, PetInput {
               let id = engine.identity, id.epoch != 0, accepts(id.epoch) else { return }
         beginInput()
         defer { endInput() }
+        bubble.close()
         echo.close()
         if let identityCard {
             if !offscreen { identityCard.panel.makeKeyAndOrderFront(nil) }
@@ -1147,6 +1177,7 @@ final class DesktopController: NSObject, PetInput {
         hoverPoint = nil
         updateHand(at: nil)
         feedback.stop()
+        bubble.detach()
         echo.detach()
         proactive.resetForSwitch()
         interaction?.panel.onResign = nil
@@ -1179,6 +1210,7 @@ final class DesktopController: NSObject, PetInput {
               mode != .adopt || (engine.mode != PV_OPEN_SINGLE && !engine.frame.hasPet) else { return }
         beginInput()
         defer { endInput() }
+        bubble.close()
         echo.close()
         dismissIdentity()
         proactive.dismiss()
@@ -1243,6 +1275,7 @@ final class DesktopController: NSObject, PetInput {
         guard !dormant, engine.frame.hasPet else { return }
         beginInput()
         defer { endInput() }
+        bubble.close()
         echo.close()
         if let identityCard {
             if !offscreen { identityCard.panel.makeKeyAndOrderFront(nil) }
@@ -1360,6 +1393,8 @@ final class DesktopController: NSObject, PetInput {
 
     @objc private func readerChanged() { proactive.updateReading() }
     @objc func interruptInput() {
+        menuVisit?.cancelBubble()
+        bubble.close()
         echo.close()
         cancelGesture()
     }

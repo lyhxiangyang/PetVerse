@@ -13,7 +13,18 @@ extension DesktopController: NSMenuDelegate {
         var scoped = false
         var offer: PvLedgeState?
         var choice: UInt32?
-        var expiry: TimeInterval? { offer == nil ? nil : opened + 12 }
+        var wantsBubble = false
+        var mayOpenBubble = true
+
+        func cancelBubble() {
+            mayOpenBubble = false
+            wantsBubble = false
+            root.item(withTitle: "一起玩")?.submenu?.item(withTitle: "吹泡泡…")?.isEnabled = false
+        }
+        var expiry: TimeInterval? {
+            let enabled = root.item(withTitle: "一起玩")?.submenu?.item(withTitle: "吹泡泡…")?.isEnabled == true
+            return offer != nil || (enabled && mayOpenBubble) ? opened + 12 : nil
+        }
 
         init(_ root: NSMenu, id: MenuID, engine: Engine) {
             self.root = root
@@ -27,12 +38,14 @@ extension DesktopController: NSMenuDelegate {
         func disable() {
             offer = nil
             choice = nil
-            root.item(withTitle: "一起玩")?.submenu?.items.forEach { $0.isEnabled = false }
+            let play = root.item(withTitle: "一起玩")?.submenu
+            play?.item(withTitle: "向左跳")?.isEnabled = false
+            play?.item(withTitle: "向右跳")?.isEnabled = false
         }
     }
 
     private enum Command {
-        case adopt, chat, echo, rename, help, quit, example, permission(UInt32)
+        case adopt, chat, echo, bubble, rename, help, quit, example, permission(UInt32)
         case adoptAgain, identity, select(String), touch(PvFrameEx)
         case event(PetEvent), perform(UInt32), jump(UInt32)
     }
@@ -88,6 +101,7 @@ extension DesktopController: NSMenuDelegate {
         if let old = menuVisit {
             guard old.root !== menu else { return }
             invalidateJump()
+            old.cancelBubble()
             finishMenu(old)
         }
         let eligible = !busy && proactive.panel == nil
@@ -95,6 +109,7 @@ extension DesktopController: NSMenuDelegate {
         let visit = MenuVisit(menu, id: first?.id ?? MenuID(), engine: engine)
         menuVisit = visit
         if eligible { beginJump(visit) }
+        scheduleWake()
         if let branch = menu.item(withTitle: "一起玩")?.submenu {
             let directions = visit.offer?.directions ?? 0
             branch.item(withTitle: "向左跳")?.isEnabled = directions & PV_LEDGE_DIR_LEFT != 0
@@ -113,7 +128,13 @@ extension DesktopController: NSMenuDelegate {
         endJump(visit)
         visit.disable()
         menuVisit = nil
-        if accepts(visit.origin) { trackMenu(false) }
+        guard accepts(visit.origin) else { return }
+        trackMenu(false)
+        // OPEN only after tracking ended, the cross ticket was cancelled and
+        // the ordinary busy state restored. No deferred action can claim it.
+        if visit.wantsBubble, !visit.expired(at: engine.uptime()), menuVisit == nil {
+            bubble.open(origin: visit.origin)
+        }
     }
 
     @discardableResult
@@ -141,13 +162,18 @@ extension DesktopController: NSMenuDelegate {
         } else if state.hasPet {
             if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right", enabled: !dormant)
-            if art.pack.canCross {
+            if art.pack.canCross || bubble.available {
                 let play = NSMenuItem(title: "一起玩", action: nil, keyEquivalent: "")
-                let jumps = NSMenu(title: play.title)
-                jumps.autoenablesItems = false
-                item("向左跳", .jump(PV_LEDGE_LEFT), symbol: "arrow.left", enabled: false, parent: jumps)
-                item("向右跳", .jump(PV_LEDGE_RIGHT), symbol: "arrow.right", enabled: false, parent: jumps)
-                play.submenu = jumps
+                let games = NSMenu(title: play.title)
+                games.autoenablesItems = false
+                if art.pack.canCross {
+                    item("向左跳", .jump(PV_LEDGE_LEFT), symbol: "arrow.left", enabled: false, parent: games)
+                    item("向右跳", .jump(PV_LEDGE_RIGHT), symbol: "arrow.right", enabled: false, parent: games)
+                }
+                if bubble.available {
+                    item("吹泡泡…", .bubble, symbol: "bubbles.and.sparkles", enabled: bubble.canOpen, parent: games)
+                }
+                play.submenu = games
                 menu.addItem(play)
             }
             if echo.available {
@@ -286,8 +312,14 @@ extension DesktopController: NSMenuDelegate {
               accepts(selected.origin), !selected.id.retired else { return }
         if let visit = menuVisit, visit.id !== selected.id { return }
         switch selected.command {
+        case .bubble:
+            guard let visit = menuVisit, visit.mayOpenBubble, visit.choice == nil, !visit.wantsBubble,
+                  sender.menu === visit.root.item(withTitle: "一起玩")?.submenu,
+                  sender.menu?.supermenu === visit.root, !visit.expired(at: engine.uptime()) else { return }
+            visit.wantsBubble = true
+            return
         case .jump(let command):
-            guard let visit = menuVisit, let offer = visit.offer, visit.choice == nil,
+            guard let visit = menuVisit, let offer = visit.offer, !visit.wantsBubble, visit.choice == nil,
                   sender.menu === visit.root.item(withTitle: "一起玩")?.submenu,
                   sender.menu?.supermenu === visit.root, !visit.expired(at: engine.uptime()),
                   offer.directions & (command == PV_LEDGE_LEFT ? PV_LEDGE_DIR_LEFT : PV_LEDGE_DIR_RIGHT) != 0
@@ -307,7 +339,7 @@ extension DesktopController: NSMenuDelegate {
         }
         cancelGesture()
         switch selected.command {
-        case .jump: return
+        case .jump, .bubble: return
         case .adopt: showProfile(.adopt)
         case .adoptAgain: showProfile(.adoptAgain)
         case .identity: showIdentity()

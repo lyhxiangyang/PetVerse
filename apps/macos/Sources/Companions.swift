@@ -97,8 +97,11 @@ struct FrameworkSpeech {
         guard !text.isEmpty, let style = BubbleStyle(code: bubble) else { return nil }
         welcome = Dialogue(text: text, style: style)
         choices = ReplyKind.allCases.map { read(PV_SPEECH_CHAT_LABEL, $0.rawValue) }
-        let guide = read(PV_SPEECH_HELP)
+        var guide = read(PV_SPEECH_HELP)
         guard !guide.isEmpty else { return nil }
+        if pack.bubbleArt != nil {
+            guide += "右键选「一起玩」里的「吹泡泡…」。按住空格或「吹泡泡」，松开后在面板内滚一下，或点「送风」。轻点会吹出小泡，按回车可以吹出中泡。用 Tab 切换按钮，按 Esc 关闭。"
+        }
         if mode == PV_OPEN_PREVIEW {
             help = guide + "临时预览不读取真实窗口，伙伴也不会自行上窗。"
         } else if mode == PV_OPEN_SINGLE && pack.supports(PV_EVT_ROAM_FLY_UP) && pack.supports(PV_EVT_ROAM_HOP_UP) {

@@ -73,8 +73,8 @@ extension SelfTest.LedgeFixture {
 
     func item(_ root: NSMenu) throws -> NSMenu {
         let menu = try suite.require(root.item(withTitle: "一起玩")?.submenu, "缺少一起玩")
-        try check(root.item(withTitle: "学节奏…") != nil && menu.items.map(\.title) == ["向左跳", "向右跳"] &&
-                  menu.items.map(\.isEnabled) == [left, !left] && phase == PV_LEDGE_PHASE_MENU &&
+        try check(root.item(withTitle: "学节奏…") != nil && menu.items.map(\.title) == ["向左跳", "向右跳", "吹泡泡…"] &&
+                  menu.items.prefix(2).map(\.isEnabled) == [left, !left] && phase == PV_LEDGE_PHASE_MENU &&
                   app.busy && !app.panel.canBecomeKey, "方向、菜单或焦点异常")
         return menu
     }

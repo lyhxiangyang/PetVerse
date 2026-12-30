@@ -159,9 +159,9 @@ extension SelfTest {
         let physical = Set(fixtureCells)
         // Both ready clips reuse 211...214. Keep the independent eight
         // transition frames even where their art also belongs to a clip.
-        let actionTiles = Set(0..<207).union(211..<261)
+        let actionTiles = Set(0..<207).union(211..<262)
         try expect(referenced == actionTiles && Set(path) == Set(Self.transitionTiles) &&
-                   physical == Set(UInt32(0)..<255) && fixtureCells.count == 261 && actions.count == 84 &&
+                   physical == Set(UInt32(0)..<256) && fixtureCells.count == 262 && actions.count == 86 &&
                    art.pack.info.logical_count == fixtureCells.count && art.pack.info.physical_count == 16 * 16 &&
                    Set((0..<art.pack.info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }) == physical &&
                    art.pack.info.clip_count == actions.count, "星月清单与实载图集不符")
@@ -172,12 +172,12 @@ extension SelfTest {
             ("schema", 2), ("schema", 3), ("schema", 4), ("schema", 5), ("replies", [:]), ("proactive", [:]), ("help", "引导"),
             ("welcome", "问候"), ("welcomeBubble", "cloud"), ("packId", "bad"), ("version", "x"), ("rows", 0), ("cellMap", Array(fixtureCells.dropLast())),
             ("cellMap", [256]), ("cellMap", [-1]), ("cellMap", NSNull()),
-            ("transitions", NSNull()), ("transitions", ["path": [261]]),
+            ("transitions", NSNull()), ("transitions", ["path": [262]]),
             ("manual", [["event": "custom.absent", "label": "未知"]]),
             ("events", [:]), ("actions", []), ("baseline", 0), ("atlas", "other.png")
         ]
-        for (key, bad) in [("id", "" as Any), ("frames", [261]), ("frames", []), ("fps", 0),
-                           ("reduced", 261), ("legacyAction", 20), ("zones", "unknown")] {
+        for (key, bad) in [("id", "" as Any), ("frames", [262]), ("frames", []), ("fps", 0),
+                           ("reduced", 262), ("legacyAction", 20), ("zones", "unknown")] {
             var changed = actions
             changed[0][key] = bad
             errors.append(("actions", changed))
@@ -262,9 +262,10 @@ extension SelfTest {
         }
         let info = art.pack.info
         let used = (0..<info.physical_count).filter { pv_pack_uses_tile(art.pack.handle, $0) != 0 }
-        try expect(actions.count == 95 && info.clip_count == 95 && info.columns == 14 && info.rows == 16 &&
-                   manifest["cellMap"] == nil && used == Array(0..<214) &&
-                   tiles == Set(0..<214).subtracting([96]) && tiles.union(path) == Set(0..<214),
+        try expect(actions.count == 97 && info.clip_count == 97 && info.columns == 14 && info.rows == 16 &&
+                   info.logical_count == 224 && info.physical_count == 224 &&
+                   manifest["cellMap"] == nil && used == Array(0..<220) &&
+                   tiles == Set(0..<220).subtracting([96]) && tiles.union(path) == Set(0..<220),
                    "晴芽动作、过渡或空格数量错误")
         fixtureCells = used
         try actionSheet("actions-qingya")
@@ -276,7 +277,7 @@ extension SelfTest {
         let columns = Int(art.pack.info.columns)
         let strips = (fixtureFirstFrames.count + columns - 1) / columns
         let sheet = try bitmap(CGSize(width: columns * 118, height: strips * 240))
-        try expect(sheet.pixelsWide <= 8192 && sheet.pixelsHigh <= 8192 &&
+        try expect(sheet.pixelsWide <= 4096 && sheet.pixelsHigh <= 4096 &&
                    sheet.pixelsWide * sheet.pixelsHigh <= 16_777_216, "动作预览超出 PNG 尺寸预算")
         let graphics = try require(NSGraphicsContext(bitmapImageRep: sheet), "无法绘制动作预览")
         let cg = graphics.cgContext

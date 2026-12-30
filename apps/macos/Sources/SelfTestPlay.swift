@@ -215,7 +215,7 @@ extension SelfTest {
             let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
             let pack = suite.art.pack
             let id = try require(Builtin(rawValue: pack.text(PV_TEXT_ID)), "内置角色身份丢失")
-            try expect(role == id && pack.info.clip_count == (role == .starmoon ? 84 : 95), "内置角色动作数不符")
+            try expect(role == id && pack.info.clip_count == (role == .starmoon ? 86 : 97), "内置角色动作数不符")
             packs.append(id.directory)
             for event in ranges.joined() {
                 var kind = UInt32.max

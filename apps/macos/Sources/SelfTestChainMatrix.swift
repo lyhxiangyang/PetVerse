@@ -16,7 +16,7 @@ extension SelfTest {
         for role in Builtin.allCases {
             let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
             let pack = suite.art.pack
-            try expect(events.count == 100 && events.allSatisfy { pack.capability($0) == PV_CAP_DIRECT } &&
+            try expect(events.count == 102 && events.allSatisfy { pack.capability($0) == PV_CAP_DIRECT } &&
                        pack.info.schema == 7 && pack.text(PV_TEXT_ID) == role.rawValue, "接龙角色或事件缺失")
             packs.append(role.directory)
             try suite.chainIdle(role, in: temp)
