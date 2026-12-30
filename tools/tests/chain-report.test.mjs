@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { decode, encode, surface } from '../../assets/tools/png.mjs';
+import { copy, decode, encode, surface } from '../../assets/tools/png.mjs';
 import { checkChain, checkChainImages } from '../check-native-report.mjs';
 import { chain, chainPictures, paint, shapes } from './chain-fixtures.mjs';
-import { raster, sourceCell } from './cell-fixtures.mjs';
+import { doublePixels, raster, sourceCell } from './cell-fixtures.mjs';
 
 test('chain 恰有版本、102 码、双角色双尺寸与 13 项原生布尔断言', () => {
   checkChain(chain);
@@ -72,6 +72,70 @@ test('正向 104 点透明图仅 macOS 可整套用 2x，允许另一基础格�
   for (const [w, h] of [[96, 96], [105, 105], [104, 103], [256, 256], [312, 312]]) {
     reject('star-pair-hint.png', encode(surface(w, h)));
   }
+});
+
+test('macOS 1x 主体与独立 2x 提示合成时仍逐像素验图，八图不能混用主体倍率', t => {
+  const pictures = new Map();
+  for (const shape of shapes) {
+    const [name, base, end] = shape;
+    for (const [phase, index] of [['hint', base], ['end', end]]) {
+      // Approximate the center-aligned 104px footprint (257.48 source
+      // pixels) with one pixel of padding and independent subpixel sampling.
+      const padded = copy(surface(258, 258), sourceCell(name, index), 1, 1);
+      const image = doublePixels(raster(padded, 104));
+      if (phase === 'hint') paint(image, shape);
+      pictures.set(name + '-' + phase + '.png', encode(image));
+    }
+  }
+  const { dir, file, reject, verify } = fixture(t, pictures);
+  verify();
+  assert.throws(() => checkChainImages(dir, false), /104pt/);
+  const end = 'star-pair-end.png', hint = 'star-pair-hint.png';
+  writeFileSync(file(end), retina.get(end));
+  assert.throws(verify, /star-pair-end.png.*sprite=208px expected 104px/);
+  writeFileSync(file(end), pictures.get(end));
+  const stray = decode(pictures.get(end));
+  stray.data.writeUInt32BE(0xff8844ff, 0);
+  reject(end, encode(stray), pictures.get('star-repeat-end.png'), encode(doublePixels(decode(small.get(end)))));
+  reject(hint, pictures.get('star-repeat-hint.png'), pictures.get(end));
+  // Keep the entire block uniform so this exercises the 1x reference itself.
+  for (const alpha of [16, 17]) {
+    for (const pixel of [0, 1, 208, 209]) stray.data.writeUInt32BE(alpha, 4 * pixel);
+    writeFileSync(file(end), encode(stray));
+    if (alpha === 16) verify();
+    else assert.throws(verify, /sprite=104px output=208px.*background alpha=17 expected <=16 pixel=\(0,0\)/);
+  }
+});
+
+test('报错指出格内像素或锚点和原有门槛，不暴露目录，也不串用候选姿势', t => {
+  const { root, file, verify } = fixture(t);
+  const end = 'star-pair-end.png', hint = 'star-pair-hint.png';
+  function check(name, image, expected) {
+    writeFileSync(file(name), encode(image));
+    if (expected) {
+      assert.throws(verify, error => error.message.startsWith(name) && !error.message.includes(root) &&
+        expected.test(error.message));
+    } else verify();
+    writeFileSync(file(name), small.get(name));
+  }
+  const frame = decode(small.get(end));
+  for (const [i, limit, error] of [
+    [3, 16, /background alpha=17 expected <=16 pixel=\(0,0\)px/],
+    [4 * (52 * 104 + 52) + 3, 199, /body max delta=57 expected <=56 pixel=\(52,52\)px/],
+  ]) {
+    const original = frame.data[i];
+    frame.data[i] = limit;
+    check(end, frame);
+    frame.data[i] += Math.sign(limit - original);
+    check(end, frame, error);
+    frame.data[i] = original;
+  }
+  const body = raster(sourceCell('star', 94), 104);
+  check(hint, body, /candidate=1\/8 ink=0 expected 32\.\.300pt² anchor=\(38\.594,90\.594\)pt/);
+  check(hint, raster(sourceCell('star', 95), 104), /candidate=2\/8 ink=0/);
+  check(hint, paint(body, shapes[0].with(5, 'star')), /localized feather.*tilt=.*expected <-3/);
+  body.data[4 * (90 * 104 + 38) + 3] = 0;
+  check(hint, body, /overlay alpha loss=255 expected <=56 pixel=\(38,90\)px/);
 });
 
 test('每张证据必须来自对应角色、阶段与原画，改名、镜像、重复、藏色和角上多点都无效', t => {
@@ -143,6 +207,7 @@ test('证据目录只收八张有界普通 PNG，逐张查缺图、文件类型�
 
 test('拒绝以目录链接或图像链接替换实绘', t => {
   const { dir, root, file, verify } = fixture(t);
+  assert.throws(() => checkChainImages(join(root, 'missing')), /^Error: chain directory: ENOENT$/);
   const name = 'star-pair-end.png';
   const backup = join(root, 'saved.png');
   renameSync(file(name), backup);

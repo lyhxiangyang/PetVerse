@@ -46,3 +46,14 @@ export function raster(cell, side, mirror = false) {
   }
   return image;
 }
+
+export function doublePixels(image) {
+  const out = surface(208, 208);
+  for (let y = 0; y < 208; y++) {
+    for (let x = 0; x < 208; x++) {
+      const src = 4 * (Math.floor(y / 2) * 104 + Math.floor(x / 2));
+      out.data.writeUInt32BE(image.data.readUInt32BE(src), 4 * (y * 208 + x));
+    }
+  }
+  return out;
+}
