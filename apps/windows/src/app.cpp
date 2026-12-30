@@ -864,11 +864,16 @@ namespace {
 bool enabledChoice(HMENU list, UINT choice) {
     if (!list || !choice) return false;
     for (int i = 0; i < GetMenuItemCount(list); ++i) {
-        if (GetMenuState(list, static_cast<UINT>(i), MF_BYPOSITION) &
-            (MF_SEPARATOR | MF_DISABLED | MF_GRAYED)) continue;
-        if (const auto sub = GetSubMenu(list, i)) {
-            if (enabledChoice(sub, choice)) return true;
-        } else if (GetMenuItemID(list, i) == choice) return true;
+        // GetMenuState packs a submenu count into its high byte, which
+        // aliases MF_SEPARATOR for e.g. the ten-entry speech submenu.
+        MENUITEMINFOW item{};
+        item.cbSize = sizeof(item);
+        item.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_SUBMENU | MIIM_ID;
+        if (!GetMenuItemInfoW(list, static_cast<UINT>(i), TRUE, &item)) return false;
+        if ((item.fType & MFT_SEPARATOR) || (item.fState & MFS_DISABLED)) continue;
+        if (item.hSubMenu) {
+            if (enabledChoice(item.hSubMenu, choice)) return true;
+        } else if (item.wID == choice) return true;
     }
     return false;
 }

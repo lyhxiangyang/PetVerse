@@ -461,6 +461,8 @@ int main(int argc, char** argv) {
         pv::test::actions(driver);
         const auto play = exercisePlay(pack, rain);
         for (const int size : {96, 104}) {
+            inviteBoundaries(pack, size, false);
+            inviteBoundaries(rain, size, true);
             playBoundaries(pack, size);
             playBoundaries(rain, size);
         }

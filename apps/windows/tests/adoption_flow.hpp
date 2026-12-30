@@ -230,10 +230,13 @@ struct AdoptionTest {
         const auto entry = static_cast<unsigned>(id(command));
         app.beginMenu();
         bool found = false;
-        const auto items = app.menu();
-        scan(items, entry, found);
-        DestroyMenu(items);
-        require(app.roster_.empty() && found && app.endMenu(app.menuEpoch_, app.menuSerial_, entry), "product menu routing");
+        require(app.inMenu_ && app.management_ && IsMenu(app.management_.get()), "missing product menu");
+        scan(app.management_.get(), entry, found);
+        const auto ok = app.endMenu(app.menuEpoch_, app.menuSerial_, entry);
+        if (!app.roster_.empty() || !found || !ok)
+            throw std::runtime_error("product menu routing id=" + std::to_string(entry) +
+                " found=" + std::to_string(found) + " accepted=" + std::to_string(ok) +
+                " invalid=" + std::to_string(app.menuInvalid_));
         app.check();
     }
 
