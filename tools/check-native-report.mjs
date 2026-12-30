@@ -10,6 +10,8 @@ import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam
 import { checkChain, checkChainImages } from './chain-report.mjs';
 import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
 import { checkCompanion, checkCompanionImages } from './companion-report.mjs';
+import { checkManagement } from './management-report.mjs';
+export { checkManagement };
 export { checkCompanion, checkCompanionImages };
 export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
@@ -609,6 +611,7 @@ export function checkDefault(file, mac) {
   checkChain(r.chain);
   checkBubble(r.bubble);
   checkCompanion(r.companion);
+  checkManagement(r.management);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);

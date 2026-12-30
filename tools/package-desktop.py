@@ -15,7 +15,7 @@ from milestone import filename, guard
 # These manifests bind the pack IDs, versions and both image digests.
 BUILTIN_MANIFESTS = {
     "starmoon": "a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677",
-    "qingya": "72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50",
+    "qingya": "54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2",
 }
 
 

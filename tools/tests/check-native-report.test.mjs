@@ -13,6 +13,7 @@ import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs'
 import { bubble, bubblePictures } from './bubble-fixtures.mjs';
 import { chain, chainPictures } from './chain-fixtures.mjs';
 import { companion, companionPictures } from './companion-fixtures.mjs';
+import { management } from './management-fixtures.mjs';
 import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -59,7 +60,7 @@ const play = {
   echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
 };
 const common = {
-  companions, adoption, play, roam, ledge, chain, bubble, companion, native_store: true,
+  companions, adoption, play, roam, ledge, chain, bubble, companion, management, native_store: true,
   bubbles, proactive, physical_tiles: 256, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
@@ -264,12 +265,12 @@ function fixture(t, mac) {
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.16.0，星月与晴芽分别为 0.14.0 和 1.5.0', () => {
+test('宿主和锁文件为 0.17.0，星月与晴芽分别为 0.14.0 和 1.6.0', () => {
   assert.equal(star.version, '0.14.0');
-  assert.equal(qingya.version, '1.5.0');
+  assert.equal(qingya.version, '1.6.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.16.0');
+    assert.equal(item.version, '0.17.0');
   }
 });
 
@@ -640,6 +641,16 @@ test('鼓面实绘不得通过目录或文件链接替代', t => {
 });
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 正式管理必须独立取证，拒绝用 LOCAL、包预览或其它入口代替', t => {
+    const { check } = fixture(t, mac);
+    assert.throws(() => check({ management: undefined, nested: { management } }), /management object/);
+    for (const other of [companions, adoption, play, companion, { menu: star.manual }]) {
+      assert.throws(() => check({ management: other }), /management\.items/);
+    }
+    assert.throws(() => check({ management: { ...management, no_play: false }, native_store: false }),
+      /management\.no_play/);
+  });
+
   test(name + ' 主报告顶层须有完整 roam，兼容层也须在存储校验前核验八张图', t => {
     const { dir, check } = fixture(t, mac);
     assert.throws(() => check({ roam: undefined, nested: { roam } }), /roam object/);

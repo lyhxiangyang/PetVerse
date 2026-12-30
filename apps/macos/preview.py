@@ -25,8 +25,8 @@ class BuiltinPack(NamedTuple):
 BUILTINS = {
     "starmoon": BuiltinPack("星月", "fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.14.0", 16, 16,
                             "a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677"),
-    "qingya": BuiltinPack("晴芽", "75e07656-3743-44e9-9d76-f0a1153be1d3", "1.5.0", 14, 16,
-                          "72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50"),
+    "qingya": BuiltinPack("晴芽", "75e07656-3743-44e9-9d76-f0a1153be1d3", "1.6.0", 14, 16,
+                          "54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2"),
 }
 ASSET_FILES = ("manifest.json", "atlas.png", "portrait.png")
 REQUIRED_FILES = (
@@ -35,7 +35,7 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.16.0", "18")
+CURRENT = ("0.17.0", "19")
 SELF_TEST_TIMEOUT = 180  # Full isolated replay, including Companion and the older scenarios.
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
@@ -43,7 +43,7 @@ MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
                    ("0.7.0", "8"), ("0.7.0", "9"), ("0.8.0", "10"), ("0.9.0", "11"),
                    ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"), ("0.13.0", "15"),
-                   ("0.14.0", "16"), ("0.15.0", "17"), CURRENT}
+                   ("0.14.0", "16"), ("0.15.0", "17"), ("0.16.0", "18"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -314,6 +314,23 @@ def _validate_companion(companion: object) -> None:
     ))
 
 
+def _validate_management(management: object) -> None:
+    if not isinstance(management, dict):
+        raise PreviewError("隔离自测缺少 management 报告。")
+    items = ["查看身份卡…", "改名…", "设置", "暂停自主活动", "手势帮助", "找回桌宠", "退出 PetVerse"]
+    counts = {"timeout_ms": 12000, "menu_play_samples": 0, "help_play_samples": 0}
+    checks = ("resume", "tray", "preview", "hidden", "no_play", "keyboard", "focus", "cancel", "stale",
+              "capability", "invite", "manual_zero", "jump", "bubble", "rhythm")
+    for key, expected in (("items", items), ("packs", list(BUILTINS)), *counts.items()):
+        if type(management.get(key)) is not type(expected) or management[key] != expected:
+            raise PreviewError(f"隔离自测的 management.{key} 不符合预期。")
+    for key in checks:
+        if management.get(key) is not True:
+            raise PreviewError(f"隔离自测的 management.{key} 不符合预期。")
+    if set(management) != {"items", "packs", *counts, *checks}:
+        raise PreviewError("隔离自测的 management 含有额外字段。")
+
+
 def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
     # Reuse the project's bounded RGBA decoder, including CRC, alpha, contrast
     # and pairwise visual comparisons. Never run a script from the candidate.
@@ -428,6 +445,7 @@ def default_run_self_test(app_path: Path) -> None:
         _validate_chain(report.get("chain"))
         _validate_bubble(report.get("bubble"))
         _validate_companion(report.get("companion"))
+        _validate_management(report.get("management"))
         _validate_images(out_dir, sandbox)
 
 
