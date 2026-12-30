@@ -257,7 +257,7 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
                 require(d.frame().size == size && d.life().mood == 85 && d.life().energy == 90 &&
                         d.life().play_habit == 12 && !d.life().quiet_left_ms && d.game().enabled == (valid ? 7u : 1u) &&
                         !d.game().token && !d.cue() && !d.claim() && !instance.cueWindow_ &&
-                        instance.assets_.joinHelp.empty() != valid,
+                        instance.assets_.tips.enabled == d.game().enabled,
                         "unexpected capabilities, profile or resumed game");
                 scenario(d);
                 d.checkPrivate();
@@ -272,6 +272,11 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
                 fixture("return", false, [&](auto& d) {
                     d.recording = true;
                     test::automaticTrip(d, left);
+                    if (left && size == 104) {
+                        d.command(Command::Help);
+                        test::saveGuide(d.app.panel_, d.app.assets_.tips, extra, wet ? "qingya" : "star");
+                        d.command(Command::Dismiss);
+                    }
                 });
                 for (const bool rhythm : {false, true}) for (const bool join : {false, true}) {
                     fixture(join ? "join" : "alone", rhythm, [&](auto& d) {

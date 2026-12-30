@@ -109,12 +109,36 @@ struct Portrait {
     void load(Core& core, const fs::path& folder, const char* expectedId, Atlas* tiles = nullptr);
 };
 
+// Only advertise the independent abilities actually confirmed by ENABLE.
+// The same sentences are used by the painted book and its accessible name.
+struct PlayTips {
+    unsigned enabled = 0;
+    bool bubble() const { return (enabled & PV_COMPANION_BUBBLE) != 0; }
+    bool rhythm() const { return (enabled & PV_COMPANION_RHYTHM) != 0; }
+    bool travel() const { return (enabled & PV_COMPANION_CROSS) != 0; }
+    static constexpr auto lift = L"碰泡泡帮它托起。";
+    static constexpr auto watch = L"看它敲完，轻点一下，";
+    static constexpr auto beat = L"再在亮圈里敲三下。";
+    static constexpr auto jump = L"它会自己跳到邻窗";
+    static constexpr auto stay = L"起跳前摸摸就留下";
+    static constexpr auto grab = L"跳起后还能拖住它";
+
+    std::wstring text() const {
+        std::wstring result;
+        if (bubble()) result += lift;
+        if (rhythm()) result.append(watch).append(beat);
+        if (travel()) result.append(jump).append(L"。").append(stay).append(L"。").append(grab).append(L"。");
+        return result;
+    }
+};
+
 struct Assets : Portrait {
     PixelCache<std::tuple<int, unsigned, bool, bool>> sprites;
     PixelCache<std::tuple<unsigned, unsigned, int, int, bool, int, bool>> balloons;
     Atlas atlas;
     HICON icon = nullptr;
-    std::wstring welcome, help, compact, joinHelp;
+    std::wstring welcome, help, compact;
+    PlayTips tips;
     unsigned checkedDpi = 0;
     bool bodySupported = false;
     std::array<std::wstring, 3> choices{};

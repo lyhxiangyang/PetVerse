@@ -20,13 +20,11 @@ bool App::supportedBody() {
 }
 
 void App::bindGroundPlay() {
-    assets_.joinHelp.clear();
+    assets_.tips = {};
     if (!epoch_ || !formal()) return;
     const auto options = companionOptions(core_, ledge_.enabled(), supportedBody(), doubleClickMs());
     play_.enable(core_, epoch_, options);
-    if (play_.enabled() & PV_COMPANION_BUBBLE) assets_.joinHelp += L"碰泡泡帮它托起。";
-    if (play_.enabled() & PV_COMPANION_RHYTHM)
-        assets_.joinHelp += L"看它敲完，轻点一下，再在亮圈里敲三下。";
+    assets_.tips.enabled = play_.enabled();
 }
 
 bool App::playAllowed() {

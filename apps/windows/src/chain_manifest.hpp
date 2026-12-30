@@ -117,7 +117,9 @@ inline std::vector<unsigned> baseCells(std::string_view bytes) {
     std::vector<unsigned> result;
     for (const auto clip : root.field("actions").items()) {
         if (clip.field("id").id() != name) continue;
-        for (const auto tile : clip.field("frames").items())
+        auto frames = clip.field("frames").items();
+        if (const auto reduced = clip.field("reduced")) frames.push_back(reduced);
+        for (const auto tile : frames)
             result.push_back(cells.empty() ? tile.index() : cells.at(tile.index()).index());
         break;
     }

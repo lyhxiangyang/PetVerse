@@ -124,7 +124,11 @@ struct BlowTest : PlayTest {
 
 void BlowTest::menuMatrix() {
     const auto choice = static_cast<UINT>(id(Command::Blow));
+    const auto tips = app.assets_.tips;
     for (bool jump : {false,true}) for (bool blow : {false,true}) {
+        app.assets_.tips = tips;
+        if (!jump) app.assets_.tips.enabled &= ~PV_COMPANION_CROSS;
+        if (!blow) app.assets_.tips.enabled &= ~PV_COMPANION_BUBBLE;
         app.assets_.crossesWindows = jump;
         app.assets_.blowsBubbles = blow;
         app.beginMenu();
@@ -161,6 +165,7 @@ void BlowTest::menuMatrix() {
             command(Command::Dismiss);
         }
     }
+    app.assets_.tips = tips;
     require(!app.dispatch(app.epoch_, choice), "opened via unbound dispatch");
     app.beginMenu();
     const auto old = app.menuSerial_;

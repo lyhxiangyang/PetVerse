@@ -4,6 +4,8 @@
 
 namespace pv::test {
 
+void saveGuide(Panel& panel, PlayTips tips, const fs::path& folder, const std::string& prefix);
+
 struct MenuItem {
     unsigned choice;
     std::wstring title;

@@ -191,13 +191,15 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     std::wstring title = view == View::Identity ? L"伙伴身份卡 · " + name :
                        view == View::Another ? L"再领养一位，原伙伴会保留，可在「我的伙伴」切回" :
                        view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? L"修改昵称" :
-                       view == View::Help && assets_.crossesWindows ?
-                           L"手势帮助 · 闲时会上窗，稍后自己下来。右键「一起玩」可向左跳或向右跳" :
-                       view == View::Help ? (assets_.visitsWindows ? L"手势帮助 · 闲时会上窗，稍后自己下来" :
-                                                    L"手势帮助") : L"本地互动";
-    if (view == View::Help && assets_.blowsBubbles)
-        title += L"。右键「一起玩」选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡";
-    if (view == View::Help && !assets_.joinHelp.empty()) title += L"。" + assets_.joinHelp;
+                       view == View::Help ? L"手势帮助" : L"本地互动";
+    if (view == View::Help) {
+        if (assets_.tips.enabled || assets_.crossesWindows || assets_.visitsWindows || assets_.blowsBubbles)
+            title += L" · " + assets_.tips.text();
+        if (assets_.crossesWindows || assets_.visitsWindows) title += L"闲时会上窗，稍后自己下来。";
+        if (assets_.crossesWindows) title += L"右键「一起玩」可向左跳或向右跳。";
+        if (assets_.blowsBubbles)
+            title += L"右键「一起玩」选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡。";
+    }
     const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOPMOST |
                         (view == View::Adoption ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
     window_ = CreateWindowExW(style, panelClass, title.c_str(), WS_POPUP | WS_SYSMENU | WS_CLIPCHILDREN,
