@@ -149,7 +149,7 @@ impl Pet {
         displayed: &PvFrameEx,
         direct: bool,
     ) -> Option<PvFrameEx> {
-        if self.companion.active() || self.auto_preflight() {
+        if self.companion.active() || self.auto_preflight() || self.pointing_only() {
             if self.companion.round.is_some_and(|r| r.ticket.is_some()) {
                 return None;
             }

@@ -69,13 +69,10 @@ impl Pet {
         if self.roam.enabled != enabled {
             self.accrue();
             if !enabled {
-                self.withdraw_preflight(true);
-            }
-            self.roam.enabled = enabled;
-            if !enabled {
                 self.pause_scene();
                 self.cancel_survey();
             }
+            self.roam.enabled = enabled;
         }
     }
 

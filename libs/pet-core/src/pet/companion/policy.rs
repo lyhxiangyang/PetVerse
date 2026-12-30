@@ -72,6 +72,7 @@ impl Pet {
             && !self.hovering
             && self.pending.is_none()
             && !self.speaking
+            && !self.speech_prepared
             && self.panel.is_none()
             && self.reunion_at.is_none()
             && self.cue.is_none()

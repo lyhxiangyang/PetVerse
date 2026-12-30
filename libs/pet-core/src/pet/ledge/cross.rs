@@ -1,6 +1,7 @@
 //! Three independent synchronous checks spend the menu and preparation
 //! tickets. Once airborne geometry may deny success, never steer the arc.
 use super::*;
+use crate::pet::companion::CROSS;
 use crate::{api::INTERNAL, physics::crossing_ms, windows::Contact};
 
 type Plans = [Option<Crossing>; 2];
@@ -123,15 +124,30 @@ impl Pet {
         }
     }
 
+    // A declined jump also draws 1711. It has no flight ticket but the
+    // already painted body still owns its one ordinary touch response.
+    pub(in crate::pet) fn pointing_only(&self) -> bool {
+        self.companion.enabled & CROSS != 0
+            && self
+                .ledge
+                .drawing
+                .is_some_and(|(cue, _)| cue.event == Event::CrossPoint)
+    }
+
     pub(in crate::pet) fn withdraw_preflight(&mut self, handoff: bool) {
-        if self.auto_preflight() {
-            let old = handoff.then(|| self.display());
+        let auto = self.auto_preflight();
+        if !auto && !self.pointing_only() {
+            return;
+        }
+        let old = handoff.then(|| self.display());
+        if auto {
             self.ledge.stage = Stage::Idle;
             self.companion.leave_stage(self.now);
-            self.renew_stamp();
-            if let Some(frame) = old {
-                self.remember_frame(frame);
-            }
+        }
+        self.ledge.drawing = None;
+        self.renew_stamp();
+        if let Some(frame) = old {
+            self.remember_frame(frame);
         }
     }
 
@@ -184,9 +200,9 @@ impl Pet {
             return;
         }
         // Preserve the original path unless this epoch opted into crossing.
-        if self.companion.enabled & super::super::companion::CROSS == 0 {
+        if self.companion.enabled & CROSS == 0 {
             self.ledge.visit.pointed = true;
-        } else if !self.companion.can_point() {
+        } else if !self.companion.can_point() || self.speech_prepared {
             return;
         }
         if self.still_scene() && self.ledge.drawing.is_none() {

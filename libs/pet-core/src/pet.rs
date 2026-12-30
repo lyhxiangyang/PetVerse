@@ -125,6 +125,7 @@ pub(crate) struct Pet {
     pub pack: Arc<Pack>,
     pub(super) chat: bool,
     speaking: bool,
+    speech_prepared: bool,
 }
 
 impl Pet {
@@ -194,6 +195,7 @@ impl Pet {
             input_stamp: crate::api::next_token().unwrap_or(0),
             chat: false,
             speaking: false,
+            speech_prepared: false,
         };
         pet.routine.refresh_mind(pet.profile.mood);
         if let Some(area) = bounds {
