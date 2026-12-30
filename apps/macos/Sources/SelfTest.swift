@@ -55,13 +55,26 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
-        // NSApplication has no event loop here to drain autoreleased hidden
-        // panels and bitmaps. Bound each suite before the WindowServer probe.
+        // The command-line verifier has no NSApplication event loop. Exercise
+        // the owned WindowServer layers before the long batch of panel replays.
+        // The probe needs only the manifest (including the transition cells)
+        // and the real companion frames. Neither collects first-action samples.
+        try autoreleasepool { try test.testManifest(in: temp) }
+        try autoreleasepool { try test.testCompanion(in: temp) }
+        try autoreleasepool {
+            // Native clicks used to run after the action-coverage assertion.
+            // Keep them out of that set and the replay's event clock.
+            let native = SelfTest(art: test.art, output: output)
+            native.fixtureCells = test.fixtureCells
+            native.companionSamples = test.companionSamples
+            try native.testNativeHit(in: temp)
+            test.includeAssertions(from: native)
+            try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
+        }
         try autoreleasepool { try test.testAdoption(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try autoreleasepool { try test.testCompanions(in: temp) }
         try autoreleasepool { try test.testProactive(in: temp) }
-        try autoreleasepool { try test.testManifest(in: temp) }
         try test.testWindowFilter()
         try autoreleasepool { try test.testWindows(native: false, in: temp) }
         try test.testGeometryAndInput()
@@ -84,7 +97,6 @@ final class SelfTest {
         try autoreleasepool { try test.testLedge(in: temp) }
         try autoreleasepool { try test.testChain(in: temp) }
         try autoreleasepool { try test.testBlow(in: temp) }
-        try autoreleasepool { try test.testCompanion(in: temp) }
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -95,7 +107,6 @@ final class SelfTest {
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
         try autoreleasepool { try test.testTransitions(in: temp) }
-        try test.testNativeHit(in: temp)
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
