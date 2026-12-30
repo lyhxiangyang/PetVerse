@@ -442,7 +442,7 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 
 共享核心提供 53 个导出函数，接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主按松手前 48 毫秒的指针位置差计算双轴速度，短甩用实际有效跨度。向右、向下为正，停稳 50 毫秒传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。`pv_roam_scene` 按需确认起飞和着陆条件，采样失败时放弃这次飞行。`pv_ledge` 负责窗边动作、角落和手动短跳，`pv_ledge_pair` 提供动作前两拍的物理格，`pv_ledge_api_version` 返回 1。`pv_chain_api_version` 返回 1，`pv_chain` 用于启用接龙、确认提示实际出现及在操作中断时撤回提示。`pv_bubble_api_version` 返回 1，`pv_bubble` 处理面板、每轮输入和状态读取。
 
-正常启动用 `pv_local_identity` 只读查询。首次打开时显示两位伙伴的肖像，确认后才加载所选图集。`pv_pack_create` 按 Pack API 5 编译 schema 7 清单，也能读取合规的 schema 6 包，`pv_pack_is_bundled` 校验内置清单，宿主再核对目录、包编号和图片摘要。`pv_open_pack_ex` 以 `PV_OPEN_SINGLE` 打开正式会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。鼓面通过 `pv_echo` 传入点拍并取回进度。拖动与敲击前按清醒时间结算一次，切屏等同步边界通过 `pv_play_reset` 撤销临时动作。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
+正常启动用 `pv_local_identity` 只读查询。首次打开时显示两位伙伴的肖像，确认后才加载所选图集。`pv_pack_create` 按 Pack API 6 编译 schema 7 清单，也能读取合规的 schema 6 包，`pv_pack_is_bundled` 校验内置清单，宿主再核对目录、包编号和图片摘要。`pv_open_pack_ex` 以 `PV_OPEN_SINGLE` 打开正式会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。鼓面通过 `pv_echo` 传入点拍并取回进度。拖动与敲击前按清醒时间结算一次，切屏等同步边界通过 `pv_play_reset` 撤销临时动作。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
 
 `npm run test:core` 运行 Rust 测试及 C11、C++17 联库检查。构建核心后可用 `node --test assets/tests/author-core.test.mjs` 运行真实制包回归。双端自测在临时目录分别领养星月和晴芽，验证重启、偏好与禁止切换。从同一份星月素材生成挥爪与单帧对照，另用几何色块核对图格、基线与动作时钟。测试包不随应用分发。
 
