@@ -75,7 +75,9 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
 & node.exe "$PSScriptRoot/tests/play-report.mjs" $output "$root/dist/win"
-if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge or chain report or native previews.' }
+if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge, chain or bubble report or native previews.' }
+& node.exe "$PSScriptRoot/tests/blow-report.mjs" $output
+if ($LASTEXITCODE) { throw 'Bubble evidence accepted a malformed report or image.' }
 $adoption = $report.adoption
 $checks = 'initial_empty', 'cancel_clean', 'can_repick', 'keyboard', 'default_names', 'custom_names',
           'reopened', 'preferences', 'single_only', 'wrong_pack_rejected', 'preview_isolated', 'silent_start'
@@ -355,6 +357,34 @@ try {
             }
         }
         if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between chain variants.' }
+    }
+
+    # Dedicated optional schema 7 actions, including a legal shared opening.
+    # Rehashed visual substitutions must reach the PNG gate before rejection.
+    $variants = Join-Path $scratch 'bubble-packs'
+    & node.exe "$PSScriptRoot/tests/blow-packs.mjs" $variants
+    if ($LASTEXITCODE) { throw 'Cannot prepare isolated bubble variants.' }
+    $bubbleValid = @('bubbleOnly', 'noBubble', 'lateSplit')
+    $bubbleInvalid = @('oldBubble', 'partialBubble', 'defaultBubble', 'sharedBubble', 'loopBubble',
+        'fastBubble', 'aliasBubble', 'shortBubble', 'longBubble', 'menuBubble', 'zoneBubble',
+        'reactBubble', 'poseBubble', 'eventBubble')
+    $bubblePixels = @('sameBubble', 'mirrorBubble', 'nearBubble', 'emptyBubble', 'stillBubble',
+        'sameOutcome', 'sameStill')
+    foreach ($name in ($bubbleValid + $bubbleInvalid + $bubblePixels)) {
+        $target = Join-Path $scratch "bubble-$name"
+        $expected = if ($name -in $bubbleValid) { 0 } else { 1 }
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', "$variants/$name", $target) -Evidence $target -Expected $expected
+        if ($expected) {
+            $reason = Get-Content -LiteralPath "$target/failure.txt" -Raw
+            $pattern = if ($name -in $bubblePixels) { 'atlas[.]png.*(bubble|invisible referenced atlas tile)' } else { 'manifest[.]json' }
+            if ($reason -notmatch $pattern) { throw "Incorrect rejection boundary for bubble $name." }
+        } else {
+            $result = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+            if (-not $result.passed -or $result.speech_queries -or $result.proactive_wake -or $result.menu.Count) {
+                throw "Unexpected capability in isolated bubble fixture $name."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between bubble variants.' }
     }
 
     # Exercise path and label quoting only on copies of the generated grid.

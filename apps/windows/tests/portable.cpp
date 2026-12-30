@@ -526,5 +526,6 @@ void checkPortable() {
 } // namespace pv
 
 #ifdef PV_PORTABLE_TEST
-int main() { pv::checkPortable(); }
+#include "blow_clock.hpp"
+int main() { pv::checkPortable(); pv::test::blowClock(); }
 #endif

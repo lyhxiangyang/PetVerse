@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkBlow } from './blow-report.mjs';
 import { checkChainImages, checkChainReport } from './chain-report.mjs';
 import { decode } from '../../../assets/tools/png.mjs';
 
@@ -101,3 +102,5 @@ console.log('PASS  Windows ledge report and twenty distinct transparent sprites'
 checkChainReport(report.chain, true);
 checkChainImages(join(root, 'chain'), process.argv[3] ?? process.env.PV_EXCHANGE ??
   fileURLToPath(new URL('../../../assets', import.meta.url)), true);
+
+checkBlow(root, report);
