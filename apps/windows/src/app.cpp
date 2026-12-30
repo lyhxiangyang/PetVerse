@@ -643,7 +643,8 @@ void App::show(Epoch epoch, View view) {
     setRoam(false);
     const auto previous = keys_.finishing ? keys_.window : nullptr;
     panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
-                view == View::Chat ? statusLine(core_.life()) : L"", core_.identity(), previous);
+                view == View::Chat ? statusLine(core_.life()) : L"", core_.identity(),
+                view == View::Help && hasInvite(), previous);
     if (previous && !testing_ && (keys_.cancelled || GetForegroundWindow() != panel_.window() ||
                                  !IsChild(panel_.window(), GetFocus()))) {
         dismiss();

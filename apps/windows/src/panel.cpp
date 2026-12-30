@@ -169,7 +169,7 @@ void Panel::addButton(Command command, const wchar_t* text) {
 }
 
 void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-                 std::wstring status, const PvIdentity& identity, HWND previous) {
+                 std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous) {
     close();
     owner_ = owner;
     ++generation_;
@@ -199,7 +199,8 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
         if (assets_.tips.enabled) title += L"不用回应，它也会自己玩完。";
         title += guide() + L"单击托盘头像可找回桌宠。";
         if (assets_.crossesWindows || assets_.visitsWindows) title += L"闲时会上窗，稍后自己下来。";
-        title.append(keyboardName).append(keyboardHint).append(L"。");
+        title.append(keyboardName).append(keyboardHint).append(L"。键盘不能指定触摸部位。");
+        if (canInvite) title += L"它举手时，键盘操作里可能出现『回应击掌』。";
         if (assets_.crossesWindows) title += L"有安全落脚点时可向左跳或向右跳。";
         if (assets_.blowsBubbles)
             title += L"选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡。";

@@ -42,11 +42,13 @@ struct ManagementTest {
         const auto dismiss = button(win, Command::Dismiss, L"关闭");
         trace << name << " accessible title " << utf8(title) << '\n';
         require(panel.view() == View::Help && !IsWindowVisible(win) &&
-                title.find(keyboardHint) != std::wstring::npos &&
+                title.find(L"键盘操作…用键盘聊天、触碰或玩耍。键盘不能指定触摸部位。") != std::wstring::npos &&
+                (title.find(L"它举手时，键盘操作里可能出现『回应击掌』。") != std::wstring::npos) ==
+                    app.hasInvite() &&
                 title.find(panel.guide()) != std::wstring::npos &&
                 title.find(L"右键菜单") == std::wstring::npos, "missing guide or obsolete instruction");
         if (primary) {
-            require(app.assets_.tips.enabled == 7 && title.find(app.assets_.tips.text()) < title.find(keyboardName) &&
+            require(app.hasInvite() && app.assets_.tips.enabled == 7 && title.find(app.assets_.tips.text()) < title.find(keyboardName) &&
                     title.find(L"不用回应，它也会自己玩完。") < title.find(keyboardName) &&
                     title.find(L"等它举起手，再单击回应。") != std::wstring::npos &&
                     title.find(L"窗沿也能接住它。") != std::wstring::npos &&
