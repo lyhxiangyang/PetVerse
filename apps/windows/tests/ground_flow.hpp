@@ -332,6 +332,27 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
                     require(!d.game().token && !d.cue(), "late offer renewed");
                 });
             }
+            fixture("stale move/up and timer", rhythmCase, [=](auto& d) {
+                test::reachOffer(d, rhythmCase, true);
+                d.down();
+                const auto ticket = d.claim();
+                const auto p = d.center();
+                d.app.testMessage_ = d.app.play_.press.message - 1;
+                d.pointer(WM_MOUSEMOVE, p.x + 5, p.y);
+                d.pointer(WM_LBUTTONUP, p.x + 5, p.y);
+                d.app.testMessage_.reset();
+                d.message(WM_TIMER, d.app.timerId(clickTimer));
+                require(ticket && ticket == d.claim() && d.app.gesture_.held() &&
+                        !d.app.gesture_.dragging(), "stale release affected a new ticket");
+                d.up();
+                d.elapse(499);
+                d.message(WM_TIMER, d.app.timerId(clickTimer));
+                require(d.claim() == ticket && d.app.gesture_.waiting(), "old timer stole a new ticket");
+                d.tick(1);
+                require(!d.claim() && d.rejected(ticket) && d.game().phase ==
+                        (rhythmCase ? PV_COMPANION_PHASE_RHYTHM_LISTEN : PV_COMPANION_PHASE_BUBBLE_LIFT),
+                        "fresh up not accepted after stale release");
+            });
             proof.stale.set(index);
             for (unsigned mode = 0; mode < 8; ++mode) {
                 fixture("hard interruption", rhythmCase, [=](auto& d) {
@@ -347,7 +368,10 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
                     case 4: d.app.testSignals_.notifications = QUNS_BUSY; d.tick(5); break;
                     case 5: d.app.setSource(&Visibility::asleep, true); d.app.setSource(&Visibility::asleep, false); break;
                     case 6: d.app.testLimits_.doubleMs = 2001; d.tick(5); break;
-                    default: d.app.beginMenu(); d.dismissOffer(); break;
+                    default:
+                        require(!d.offer().token && !d.claim() && !d.cue(), "menu did not interrupt play");
+                        d.dismissOffer();
+                        break;
                     }
                     d.up();
                     require(!d.game().token && !d.claim() && !d.cue() && d.rejected(ticket) &&

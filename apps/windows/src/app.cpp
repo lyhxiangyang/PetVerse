@@ -1093,6 +1093,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         press(pointerPosition());
         return 0;
     case WM_MOUSEMOVE:
+        // Queued motion or UP from before this PRESS cannot move, drop or
+        // cancel a newer hold, even across the DWORD message clock wrap.
+        if (gesture_.held() && play_.press.ticket &&
+            !localTime(eventTime(), play_.press.message, clickTime())) return 0;
         if (!gesture_.held()) hover(pointerPosition(), wp);
         else if (wp & MK_LBUTTON) move(pointerPosition());
         else cancel();
@@ -1103,6 +1107,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         leaveHover(true);
         return 0;
     case WM_LBUTTONUP:
+        if (play_.press.ticket && !localTime(eventTime(), play_.press.message, clickTime())) return 0;
         release(pointerPosition());
         return 0;
     case WM_CAPTURECHANGED:

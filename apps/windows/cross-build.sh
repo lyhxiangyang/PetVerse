@@ -10,6 +10,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 assets="$root/assets/starmoon"
 if [[ -n "${PV_EXCHANGE:-}" ]]; then assets="$include/starmoon"; fi
+node "$root/apps/windows/tests/exports.mjs" "$include/pet_core.h"
 node "$root/apps/windows/icon.mjs" "$assets/portrait.png" "$out/PetVerse.ico"
 node --experimental-sqlite "$root/apps/windows/tests/profile.mjs" "$out"
 rcflags=(-O coff -D PV_HAS_ICON -I "$out")

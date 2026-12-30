@@ -6,7 +6,7 @@
 #include "single.hpp"
 #include "roam.hpp"
 #include "ledge.hpp"
-#include "ground.hpp"
+#include "ground_variants.hpp"
 #include "chain.hpp"
 #include "chain_variants.hpp"
 #include "blow.hpp"
@@ -471,6 +471,7 @@ int main(int argc, char** argv) {
         if (argc >= 8) groundStreams(pack, rain, input.parent_path(), argv[7]);
         if (argc >= 9) chainVariants(argv[8]);
         if (argc >= 10) blowVariants(argv[9]);
+        if (argc >= 11) groundVariants(argv[10]);
         const auto coverage = driver.seen() | entry | play | roam | ledges | chains | bubbles;
         for (unsigned i = 0; i < pv::actionCount; ++i)
             if (!coverage.test(i)) std::cerr << "Not yet covered " << i + 1 << std::endl;

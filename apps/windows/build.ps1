@@ -50,6 +50,8 @@ if (@($sources | Group-Object { [IO.Path]::GetFileNameWithoutExtension($_) } |
         Where-Object { $_.Count -gt 1 }).Count) { throw 'Duplicate Windows object basename.' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    & node.exe "$PSScriptRoot/tests/exports.mjs" "$include/pet_core.h" $dll
+    if ($LASTEXITCODE) { throw 'Inconsistent Windows core ABI.' }
     & node.exe "$PSScriptRoot/icon.mjs" "$assets/starmoon/portrait.png" "$obj/PetVerse.ico"
     if ($LASTEXITCODE) { throw 'Could not pack the starmoon application icon.' }
     & node.exe --experimental-sqlite "$PSScriptRoot/tests/profile.mjs" $obj
