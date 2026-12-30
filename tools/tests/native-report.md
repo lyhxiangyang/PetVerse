@@ -1,11 +1,31 @@
-# PetVerse 0.16.0 构建 18 双端原生自测证据
+# PetVerse 0.17.0 构建 19 双端原生自测证据
 
 在项目根目录使用项目指定版本的 Node。所有回放只使用隐藏的测试面板、自有窗口的离屏实绘、合成输入与临时档案。禁止截取桌面。报告和图像不得包含个人档案、领养实例编号、路径或原始输入。
 
 - `npm run test:tools` 运行 Node 工具测试，`python3 -B -m unittest discover -s tools/tests -v` 验证双包六件、许可与里程碑防护。均使用独立临时目录或模拟调用，不启动应用。
-- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.15.0（17）与备份 0.14.0（16）的升级、交换失败恢复和重试，保留构建 1–16 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。两版角色包完全相同时也不得混淆应用版本。验证旧库、新库的合成文件和修改时间均未变化，未建的新库保持缺失。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
+- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.16.0（18）与备份 0.15.0（17）的升级、交换失败恢复和重试，保留构建 1–17 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。两版角色包完全相同时也不得混淆应用版本。验证旧库、新库的合成文件和修改时间均未变化，未建的新库保持缺失。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
 - `node tools/test-star-extension.mjs <PetVerse 可执行文件>` 使用本次构建的测试程序，每次只调用 `--self-test-pack DIR OUT`。原生测试脚本已接入此项。
 - `node tools/check-native-report.mjs` 只读本次平台回放。先核对 `dist/pack-test/a` 与 `dist/pack-test/b`，再核对 macOS 的 `dist/mac-selftest/results.json` 或 Windows 唯一的 `dist/windows-test/*/report.json`。Windows 同目录的 `results.json` 必须与 `report.json` 逐字节相同，根目录仍为 33 张 PNG。上述合成测试不能代替原生回放。
+
+## 管理菜单与键盘操作
+
+正式单伙伴模式的主报告须有独立的顶层对象 `management`，只收下表中的 20 项。可从 `tools/check-native-report.mjs` 导入 `checkManagement(report.management)` 和 `checkManagementImages(directory, mac)` 单独复核。旧多实例的 `companions.menu_switch`、作者预览的 `manual` 回放、单独的帮助图或开发报告都无法替代正式验收。
+
+| 字段 | 实测要求 |
+| --- | --- |
+| `items` | 有序字符串数组 `["查看身份卡…", "改名…", "设置", "暂停自主活动", "手势帮助", "找回桌宠", "退出 PetVerse"]`。宿主须另验退出前仅一道分隔线，设置为唯一子菜单。Windows 只剥离助记键 |
+| `packs` | 有序数组 `["starmoon", "qingya"]` |
+| `timeout_ms` | 数字 12000。独立键盘列表须核验 11999 毫秒与 12000 毫秒的边界及主动结束跟踪 |
+| `menu_play_samples`、`help_play_samples` | 各为数字 0。按来源统计单纯开关管理菜单或阅读帮助引发的玩法采样。静态空场总采样也须为零，另验窗沿安全重验 |
+| `resume`、`tray`、`preview`、`hidden`、`no_play` | 暂停与恢复、系统入口、临时预览、隐藏状态、拒绝行为指令 |
+| `keyboard`、`focus`、`cancel`、`stale` | 关闭帮助后复核资格、原生焦点与按钮属性、取消与旧会话拒绝 |
+| `capability`、`invite`、`manual_zero`、`jump`、`bubble`、`rhythm` | 按真实能力裁剪、发起和回应击掌、仅有表演的临时包可从原索引 0 播放、定向跳跃、吹泡泡和学节奏 |
+
+最后三行共 15 项，须由对应原生断言通过后写入布尔真值。`focus` 只证明进程内焦点链与状态转移。纯键盘从静止进入帮助不能保证赶上约三秒的接掌时段。读屏、系统托盘、应用间切换及真实键鼠仍须另验。
+
+主报告旁的 `management/` 恰好四张帮助首屏。文件名前缀分别为 `star-` 和 `qingya-`。macOS 的 `308.png`、`636.png` 对应 308 × 446 和 636 × 478 点，按原生自测的固定双倍绘制，分别为 616 × 892、1272 × 956 像素。Windows 的 `100.png`、`150.png` 分别为 524 × 426、786 × 639 像素。目录与图片不收链接。每张至多 8 MiB，解码前核对尺寸，校验 RGBA8、CRC 和解压长度。
+
+两条验收路径都用正式头像核对角色和位置，检查书签、标题、正文、键盘操作、关闭及确认按钮的可见像素。正文须有各自的部位说明，不能仅替换头像或放大低分辨率副本。额外档位、真实控件几何、文案与可访问名称放在同级 `management-extra/`，按宿主的原生读回和人工复核验收。图像检查不做文字识别。完整主报告保留其余回放与原生存储门槛。
 
 ## 乘窗、接放、摇摆与学节奏
 
@@ -85,7 +105,7 @@
 | --- | --- |
 | `api`、`events` | 数字 1、102 |
 | `sizes`、`packs` | 有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
-| `menu`、`hold`、`fixed` | 菜单独立于跨窗能力，按住松开、拖出再入、重复按键与固定大小激活 |
+| `menu`、`hold`、`fixed` | 键盘操作列表的吹泡泡入口独立于跨窗能力，按住松开、拖出再入、重复按键与固定大小激活 |
 | `wind`、`wheel`、`pop`、`timing`、`stale` | 按钮送风，拒绝旧滚动和惯性，待风 2399 毫秒可送、2400 毫秒自破。旧轮回调无权关闭面板，旧面板令牌不能影响新面板 |
 | `interrupt`、`focus`、`reduced`、`mirror`、`privacy`、`exclusive` | 失焦、失撑、取消、按下帧命中、焦点、减弱档位和静止截止、左右朝向、隐私与鼓面互斥 |
 
@@ -122,12 +142,12 @@
 
 ## 正式领养
 
-两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.16.0。两个角色包沿用各自独立的版本号。
+两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.17.0。两个角色包沿用各自独立的版本号。
 
 | 字段 | 取值与实测要求 |
 | --- | --- |
 | `mode` | 数字 3，对应正式单伙伴模式 `PV_OPEN_SINGLE` |
-| `packs` | 两个字符串组成的有序数组。第一项为星月 0.14.0 的 `fb6c7cf4-b606-4283-8bf0-b0661dcdba05`，第二项为晴芽 1.5.0 的 `75e07656-3743-44e9-9d76-f0a1153be1d3` |
+| `packs` | 两个字符串组成的有序数组。第一项为星月 0.14.0 的 `fb6c7cf4-b606-4283-8bf0-b0661dcdba05`，第二项为晴芽 1.6.0 的 `75e07656-3743-44e9-9d76-f0a1153be1d3` |
 | `initial_empty`、`cancel_clean`、`can_repick`、`keyboard` | 空档初始未选，取消不领养，确认前可改选，未选时回车无效 |
 | `default_names`、`custom_names`、`reopened`、`preferences` | 两位伙伴分库验证默认名与自定义名。同版重启直接恢复原包、实例、昵称和偏好，核对 96 / 104 两档大小及主动交流默认关闭和授权开关 |
 | `single_only`、`wrong_pack_rejected`、`preview_isolated`、`silent_start` | 正式菜单、直接命令和核心均禁止二领与切换，拒绝调包和错包重开，同素材外部预览隔离，全屏或锁定时安静等待 |
@@ -144,7 +164,7 @@
 
 | 字段 | 实测要求 |
 | --- | --- |
-| `schema`、`store_version` | 数字 7、4。SINGLE 使用 PV16 的 `profiles-0.16.sqlite3`，与 PV15 及更早版本、LOCAL 隔离。换版从空档开始。同版重开恢复原身份和习惯，清除阶段、票与拍子。错版返回 −17，不改旧档 |
+| `schema`、`store_version` | 数字 7、4。SINGLE 使用 PV17 的 `profiles-0.17.sqlite3`，与 PV16 及更早版本、LOCAL 隔离。换版从空档开始。同版重开恢复原身份和习惯，清除阶段、票与拍子。错版返回 −17，不改旧档 |
 | `distinct_instances`、`same_pack`、`reopened_active` | 两个独立且稳定的领养身份，重开恢复当前伙伴，均为布尔真 |
 | `state_isolated`、`stale_input_rejected`、`preview_isolated` | 个人状态隔离、拒绝旧输入、临时预览隔离，均为布尔真 |
 | `menu_switch`、`framework_speech` | 通过真实菜单切换，实显取自框架，均为布尔真 |
@@ -154,6 +174,8 @@
 Windows 的 `abi` 为数字 2。两端都使用全新的 v4 测试库，拒绝旧的 `upgraded` 字段。最后一步要求根字段 `native_store` 严格等于布尔值 `true`。宿主需通过原生系统 SQLite 打开核心创建的合成库，检查双实例关联、持锁时撤权与切换保护、解锁恢复以及旧库和损坏库拒绝。Wine 缺少系统 SQLite 时保留原始 `false`，校验器会在其它证据检查完后报错。兼容层回放不能据此声称原生 Windows 通过。
 
 ## 角色包回放
+
+晴芽 1.6.0 的 `idle.play`（1202）依次为 `raindrop`、`canopy`，动作号 30、27。其 `idle.wave`（1208）依次为 `wave`、`post`，动作号 8、32。逐帧用实际动作号在 `bindings(m).variants(key)` 中核验归属、逻辑格和物理格。`event(key)` 仅返回首项。星月保留单值 10、25。晴芽撑伞共 2300 毫秒，站姿过渡为 4 格、每秒 50 格，首拍 100 毫秒中原画占 20 毫秒。递信共 2480 毫秒，过渡为 4 格、每秒 24 格，首拍余 63 毫秒。相同正面姿态之间直接显示首格。包内表演顺序只用于作者预览和独立回归，正式管理菜单不列出表演。
 
 星月、晴芽使用 schema 7，两组几何清单保留 schema 6，`id` 取对应清单的 `packId`。四个固定 UUID 各不相同。按清单先解析专属绑定、命名反应与显式默认，再核对物理格。星月 86 段动作按清单索引加一编号，原序 26 段中的邀请和回应分别为 20、21，27–32 仍复用原图格，33–43 核对接放、乘窗、摇摆与回演，44–64 补齐旧事件，65–70 为自主升空和短跳，71–80 为窗沿、角落和跨窗，81–84 依次为异部位接龙、同部位接龙、安静重逢和活泼重逢，85–86 为送风与自破。击掌由框架插入首项，再接包内五个表演短名。
 

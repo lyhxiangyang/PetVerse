@@ -30,7 +30,7 @@ function stamp(image, role, left, top, side) {
   }
 }
 
-export function managementPage(role, variant, backing = 1, { face = role, text = role } = {}) {
+export function managementPage(role, variant, backing = 2, { face = role, text = role } = {}) {
   const mac = variant > 150, narrow = variant === 308;
   const scale = mac ? backing : variant / 100;
   const px = n => Math.round(n * scale);
@@ -72,7 +72,7 @@ export function managementPage(role, variant, backing = 1, { face = role, text =
   return image;
 }
 
-export function managementPictures(mac = true, scale = 1) {
+export function managementPictures(mac = true, scale = 2) {
   const files = new Map();
   for (const role of ['star', 'qingya']) for (const variant of mac ? [308, 636] : [100, 150]) {
     files.set(role + '-' + variant + '.png', encode(managementPage(role, variant, scale)));

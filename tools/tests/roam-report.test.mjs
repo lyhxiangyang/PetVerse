@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { decode, encode, surface, tile } from '../../assets/tools/png.mjs';
 import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from '../check-native-report.mjs';
+import { bindings, read } from '../native-pack.mjs';
 import { ledge, pictures, roam, scaleCell, sourceCells } from './roam-fixtures.mjs';
 
 function folder(t, group, originals) {
@@ -122,6 +123,33 @@ for (const [group, report, validate, verify, count] of [
   });
 
   if (group === 'roam') {
+    test('晴芽的两组自主变体逐动作号验原地画格，换成星月、过渡或空格不能通过', t => {
+      const dir = folder(t, group, originals);
+      const file = join(dir, 'qingya-rest.png');
+      const source = atlas('qingya'), m = read('assets/qingya/manifest.json');
+      const { variants } = bindings(m);
+      for (const [key, codes] of [['idle.play', [30, 27]], ['idle.wave', [8, 32]]]) {
+        const actions = variants(key);
+        assert.deepEqual(actions.map(action => m.actions.indexOf(action) + 1), codes);
+        for (const action of actions) for (const index of new Set(action.frames)) {
+          writeFileSync(file, encode(scaleCell(tile(source, index), 104, true)));
+          verify(dir);
+        }
+      }
+      for (const index of [96, 220, 221, 222, 223]) {
+        writeFileSync(file, encode(scaleCell(tile(source, index), 104)));
+        assert.throws(() => verify(dir), /qingya-rest/);
+      }
+      writeFileSync(file, originals.get('qingya-rest.png'));
+      for (const name of ['star-rest.png', 'qingya-rise.png']) {
+        for (const index of [76, 114]) {
+          writeFileSync(join(dir, name), encode(scaleCell(tile(source, index), 96)));
+          assert.throws(() => verify(dir), new RegExp(name));
+        }
+        writeFileSync(join(dir, name), originals.get(name));
+      }
+    });
+
     test('与原地活动轮廓相近的其他实格仍须拒绝', t => {
       const dir = folder(t, group, originals);
       for (const [name, pack, similar] of [

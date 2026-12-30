@@ -119,9 +119,10 @@ export function checkManagementImages(directory, mac = true) {
     'expected a management directory without a link');
   const files = new Set(readdirSync(directory));
   const evidence = {};
-  let backing;
   for (const variant of mac ? [308, 636] : [100, 150]) {
     const page = mac ? pages[variant] : pages.windows;
+    // checkGuide renders both Mac cards explicitly at 2x, even on 1x displays.
+    const scale = mac ? 2 : variant / 100;
     let peer;
     for (const role of ['star', 'qingya']) {
       const name = role + '-' + variant + '.png';
@@ -130,12 +131,8 @@ export function checkManagementImages(directory, mac = true) {
         const file = join(directory, name);
         assert.equal(lstatSync(file).nlink, 1, 'unexpected link');
         const image = decode(readRegular(file, 8), false, (w, h) => {
-          const scale = mac ? backing ?? w / page.size[0] : variant / 100;
-          assert.ok((!mac || scale === 1 || scale === 2) &&
-            w === scale * page.size[0] && h === scale * page.size[1], 'unexpected dimensions or scale');
-          if (mac) backing = scale;
+          assert.ok(w === scale * page.size[0] && h === scale * page.size[1], 'unexpected dimensions or scale');
         });
-        const scale = image.width / page.size[0];
         const mean = checkPortrait(image, role, page.face, scale, mac);
         region(image, mac ? [46, 12, 20, 50] : [406, 8, 26, 54], scale, 'bookmark');
         region(image, mac ? [84, 52, 106, 33] : [102, 34, 120, 30], scale, 'title');

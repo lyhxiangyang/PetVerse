@@ -1,5 +1,6 @@
 // Synthetic evidence only. Never read or patch the reports produced by a native run.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -272,6 +273,18 @@ test('宿主和锁文件为 0.17.0，星月与晴芽分别为 0.14.0 和 1.6.0',
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
     assert.equal(item.version, '0.17.0');
+  }
+  for (const [pack, digest] of [
+    ['starmoon', 'a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677'],
+    ['qingya', '54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2'],
+  ]) {
+    const manifest = readFileSync(join('assets', pack, 'manifest.json'));
+    assert.equal(createHash('sha256').update(manifest).digest('hex'), digest, pack);
+    const images = JSON.parse(manifest).sha256;
+    for (const name of ['atlas.png', 'portrait.png']) {
+      assert.equal(createHash('sha256').update(readFileSync(join('assets', pack, name))).digest('hex'),
+        images[name], pack + '/' + name);
+    }
   }
 });
 
@@ -653,6 +666,13 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     const file = join(dir, 'management', mac ? 'qingya-308.png' : 'qingya-150.png');
     unlinkSync(file);
     assert.throws(() => check({ native_store: false }), /missing management image/);
+    if (process.platform !== 'win32') {
+      const main = join(dir, mac ? 'results.json' : 'report.json');
+      const saved = join(dir, 'saved.json');
+      renameSync(main, saved);
+      symlinkSync(saved, main);
+      assert.throws(() => checkDefault(main, mac), /regular native report/);
+    }
   });
 
   test(name + ' 主报告顶层须有完整 roam，兼容层也须在存储校验前核验八张图', t => {

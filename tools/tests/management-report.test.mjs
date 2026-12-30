@@ -71,15 +71,16 @@ function enlarged(image, scale) {
   return encode(result);
 }
 
-test('Mac 两版整套同为 1x 或 2x，Windows 必须同时有原生 100% 和 150% 栅格', t => {
-  const mac = fixture(t, true), retina = fixture(t, true, managementPictures(true, 2)), win = fixture(t, false);
-  for (const [group, scales] of [[mac, [1, 1, 1, 1]], [retina, [2, 2, 2, 2]], [win, [1, 1, 1.5, 1.5]]]) {
+test('Mac 两版必须按宿主固定 2x 实绘，Windows 必须同时有原生 100% 和 150% 栅格', t => {
+  const mac = fixture(t, true), single = fixture(t, true, managementPictures(true, 1)), win = fixture(t, false);
+  for (const [group, scales] of [[mac, [2, 2, 2, 2]], [win, [1, 1, 1.5, 1.5]]]) {
     assert.deepEqual(Object.values(group.verify()).map(page => page.scale), scales);
   }
-  mac.reject('qingya-636.png', retina.pages.get('qingya-636.png'), /scale/);
-  retina.reject('star-308.png', enlarged(decode(macPages.get('star-308.png')), 2), /raster scale/);
+  assert.throws(single.verify, /scale/);
+  mac.reject('qingya-636.png', single.pages.get('qingya-636.png'), /scale/);
+  mac.reject('star-308.png', enlarged(decode(single.pages.get('star-308.png')), 2), /raster scale/);
   win.reject('star-150.png', enlarged(decode(winPages.get('star-100.png')), 1.5), /raster scale/);
-  for (const [group, name, bad] of [[mac, 'star-308.png', [[307, 446], [308, 445], [616, 446], [924, 1338]]],
+  for (const [group, name, bad] of [[mac, 'star-308.png', [[615, 892], [616, 891], [616, 446], [924, 1338]]],
     [win, 'star-100.png', [[523, 426], [524, 425], [655, 533], [1048, 852]]],
     [win, 'star-150.png', [[524, 426], [786, 638], [785, 639]]]]) {
     for (const [w, h] of bad) group.reject(name, encode(surface(w, h)), /dimensions/);
@@ -96,8 +97,8 @@ for (const mac of [true, false]) {
       for (const role of ['star', 'qingya']) {
         const name = role + '-' + variant + '.png', other = role === 'star' ? 'qingya' : 'star';
         reject(name, pages.get(other + '-' + variant + '.png'), /portrait/);
-        reject(name, encode(managementPage(role, variant, 1, { face: other })), /portrait/);
-        const copy = managementPage(role, variant, 1, { text: other });
+        reject(name, encode(managementPage(role, variant, 2, { face: other })), /portrait/);
+        const copy = managementPage(role, variant, 2, { text: other });
         copy.data.writeUInt32BE(0x000000ff, 4 * (copy.width * 200 + 60));
         reject(name, encode(copy, { filtered: true }), /repeated help text/);
       }
@@ -122,9 +123,10 @@ for (const mac of [true, false]) {
     ];
     for (const [x, y, w, h, pattern] of regions) {
       const page = decode(pages.get(first));
-      for (let row = y; row < y + h; row++) {
-        const start = 4 * (row * page.width + x);
-        page.data.fill(255, start, start + 4 * w);
+      const scale = mac ? 2 : 1;
+      for (let row = y * scale; row < (y + h) * scale; row++) {
+        const start = 4 * (row * page.width + x * scale);
+        page.data.fill(255, start, start + 4 * w * scale);
       }
       reject(first, encode(page), pattern);
     }

@@ -303,6 +303,8 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(preview.CURRENT, ("0.17.0", "19"))
         self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), preview.CURRENT)
         self.assertEqual(info["CFBundleIdentifier"], preview.BUNDLE_ID)
+        self.assertEqual(len(preview.MANAGED_BUILDS), 19)
+        self.assertEqual([pack.version for pack in preview.BUILTINS.values()], ["0.14.0", "1.6.0"])
 
     def test_cli_accepts_explicit_app_and_checks_both_project_packs(self) -> None:
         src = make_app_bundle(self.root / "manual", self.assets_dir)
@@ -539,11 +541,12 @@ class PreviewInstallerTests(unittest.TestCase):
     def test_reject_unknown_or_changed_managed_app_and_backup(self) -> None:
         current = make_app_bundle(self.root / "v19", self.assets_dir)
         rec = MockVerifiers()
-        for case in ("unknown", "newer", "state", "changed", "foreign-backup", "bad-schema", "bad-json"):
+        for case in ("unknown", "newer", "wrong-build", "state", "changed", "foreign-backup", "bad-schema", "bad-json"):
             with self.subTest(case=case):
+                version, build = {"unknown": ("0.5.0", "5"), "newer": ("0.18.0", "20"),
+                                  "wrong-build": ("0.17.0", "6")}.get(case, ("0.5.0", "6"))
                 old = make_app_bundle(self.root / case, self.assets_dir,
-                                      short_version="0.17.0" if case == "newer" else "0.5.0",
-                                      bundle_version="5" if case == "unknown" else "6")
+                                      short_version=version, bundle_version=build)
                 self.seed_managed(old)
                 state = self.state_dir / "state.json"
                 if case == "state":
