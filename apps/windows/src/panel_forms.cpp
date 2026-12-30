@@ -331,15 +331,15 @@ void Panel::formLabels(HDC dc) {
             fits &= label(dc, PlayTips::beat, 102, 102, 142, 19, 13, listen, FW_NORMAL, DT_LEFT, 11);
         }
         if (tips.travel()) {
-            // The bookmark ends at y=77. Full-width manual tips start below
-            // it. The original body text still owns both pages, unchanged.
+            // Reserve the complete bookmark area through y=93. These two
+            // rows use the former decorative strip above the page heading.
             fits &= label(dc, PlayTips::jump, 275, 34, 124, 18, 13, ink, FW_SEMIBOLD, DT_CENTER, 11);
             fits &= label(dc, PlayTips::stay, 275, 52, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
             fits &= label(dc, PlayTips::grab, 275, 70, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
-            fits &= label(dc, L"右键「一起玩」相邻窗沿可选方向跳", 277, 88, 222, 18, 12,
+            fits &= label(dc, L"右键「一起玩」相邻窗沿可选方向跳", 277, 94, 222, 16, 12,
                           detail, FW_NORMAL, DT_CENTER, 11);
             if (assets_.blowsBubbles)
-                fits &= label(dc, L"空格吹泡泡，松开送风", 277, 106, 222, 18, 12,
+                fits &= label(dc, L"空格吹泡泡，松开送风", 277, 110, 222, 16, 12,
                               detail, FW_NORMAL, DT_CENTER, 11);
         } else if (assets_.blowsBubbles) {
             // Keep clear of the spine at 262 and the bookmark at 404,
