@@ -16,7 +16,7 @@ bool App::jumpBusy() const {
     return !ledge_.enabled() || !assets_.crossesWindows || !core_.support() ||
            !frame_.adopted || frame_.paused || frame_.reduced || visibility_.hidden() ||
            changing_ || syncing_ || quitting_ || exitStarted_ || gesture_.held() || gesture_.waiting() ||
-           drum_.window() || echoBusy_ || speechBusy_ || prompt_.window() || feedback_ ||
+           blowing() || drum_.window() || echoBusy_ || speechBusy_ || prompt_.window() || feedback_ ||
            panel_.view() != View::Hidden || (!testing_ && GetCapture());
 }
 

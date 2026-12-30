@@ -47,7 +47,12 @@ unsigned eventCount(Capability capability) {
         check(capability(code) == PV_CAP_DIRECT, "missing direct chain event");
         ++n;
     }
-    check(n == 100, "event table");
+    check(n == 100, "chain event table");
+    for (unsigned code : {PV_EVT_BUBBLE_LIFT, PV_EVT_BUBBLE_POP}) {
+        check(capability(code) == PV_CAP_DIRECT, "missing direct bubble event");
+        ++n;
+    }
+    check(n == 102, "event table");
     return n;
 }
 

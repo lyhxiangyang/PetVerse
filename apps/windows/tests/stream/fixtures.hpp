@@ -54,6 +54,7 @@ struct Pack {
     std::unique_ptr<PvPack, decltype(&pv_pack_close)> handle{nullptr, pv_pack_close};
     PvPackInfo info{};
     ChainGeometry geometry;
+    BlowGeometry blow;
     explicit Pack(const char* path) {
         std::ifstream in(path, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -65,6 +66,8 @@ struct Pack {
                               static_cast<uint32_t>(bytes.size()), &pack, &info, error, sizeof(error)), error);
         handle.reset(pack);
         unsigned cap = 0;
+        check(!pv_pack_capability(pack, PV_EVT_BUBBLE_LIFT, &cap), "bubble capability");
+        if (cap == PV_CAP_DIRECT) blow = chain_art::projectBubbles(bytes);
         for (unsigned event : {PV_EVT_CHAIN_PAIR, PV_EVT_CHAIN_REPEAT}) {
             check(!pv_pack_capability(pack, event, &cap), "chain capability");
             if (cap == PV_CAP_DIRECT) { geometry = chain_art::project(bytes); break; }

@@ -52,7 +52,7 @@ struct ChainEvidence {
     std::set<int> sizes;
     std::bitset<4> answers;
     void report(std::ostream& out, bool member = true) const {
-        check(api == 1 && events == 100 && packs == std::vector<std::string>{"starmoon", "qingya"} &&
+        check(api == 1 && events == 102 && packs == std::vector<std::string>{"starmoon", "qingya"} &&
                 sizes == std::set<int>{96,104} && answers.all() &&
                 std::all_of(checks.begin(), checks.end(), [](const auto& item) { return item.complete(); }),
                 "incomplete chain evidence");

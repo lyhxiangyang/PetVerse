@@ -54,7 +54,7 @@ public:
                 const std::filesystem::path& output)
         : pack_(pack), profile_(path, "ledge"),
           ctx_(openSession(profile_.path.string(), pack.handle.get(), PV_OPEN_SINGLE), pv_close),
-          epoch_(epochOf(ctx_.get())), atlas_(atlas), output_(output), rain(pack.info.clip_count == 95) {
+          epoch_(epochOf(ctx_.get())), atlas_(atlas), output_(output), rain(pack.info.clip_count == 97) {
         check(!pv_life_sync(ctx_.get(), 1704099600000LL, 0, 0), "ledge clock");
         check(!pv_command(ctx_.get(), epoch_, id(size == 96 ? Command::Small : Command::Large)), "ledge size");
         pv_bounds(ctx_.get(), 0, 0, 1000, 720);

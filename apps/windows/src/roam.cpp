@@ -8,7 +8,7 @@ bool App::canRoam() const {
            formal() && !menuHandoff_ &&
            !visibility_.hidden() && !changing_ && !syncing_ && !inMenu_ && !contextPress_ &&
            !exitStarted_ && !quitting_ && !body_.inside() && !hover_.inside() &&
-           !gesture_.held() && !gesture_.waiting() && !echoBusy_ && !drum_.window() &&
+           !gesture_.held() && !gesture_.waiting() && !echoBusy_ && !drum_.window() && !blowing() &&
            !prompt_.window() && !feedback_ && panel_.view() == View::Hidden;
 }
 
@@ -93,7 +93,7 @@ WindowSnapshot App::sampleWindows(bool corner, bool* permitted) {
 bool App::refreshWindows(Sample reason) {
     if (reason == Sample::Verify || reason == Sample::Cross || reason == Sample::CrossLate)
         return refreshLedge(reason);
-    if (reason == Sample::Passive && !drum_.window() &&
+    if (reason == Sample::Passive && !drum_.window() && !blowing() &&
         (inMenu_ || gesture_.held() || gesture_.waiting() ||
          panel_.view() != View::Hidden || prompt_.window())) resetPlay();
     const auto binding = epoch_;

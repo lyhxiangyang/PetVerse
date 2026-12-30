@@ -1,5 +1,6 @@
 #pragma once
 #include "chain_geometry.hpp"
+#include "blow_geometry.hpp"
 #include <charconv>
 #include <locale>
 #include <sstream>
@@ -104,6 +105,33 @@ public:
         return list;
     }
 };
+
+// No ability inference here. Call only for a pair the core already
+// accepted as direct, dedicated clips. Resolve their cells from those bytes.
+inline BlowGeometry projectBubbles(std::string_view bytes) {
+    BlowGeometry result;
+    const Value root(bytes);
+    const auto cells = root.field("cellMap").items();
+    const auto physical = [&](Value tile) {
+        return cells.empty() ? tile.index() : cells.at(tile.index()).index();
+    };
+    const auto actions = root.field("actions").items();
+    const auto events = root.field("events");
+    std::size_t i = 0;
+    for (const auto key : {"bubble.lift", "bubble.pop"}) {
+        const auto name = events.field(key).id();
+        const auto it = std::find_if(actions.begin(), actions.end(), [&](Value action) {
+            return action.field("id").id() == name;
+        });
+        if (it == actions.end()) throw std::runtime_error("missing bubble artwork");
+        const auto frames = it->field("frames").items();
+        const auto reduced = it->field("reduced");
+        result.clips.at(i++) = {physical(frames.at(0)), physical(frames.at(1)),
+                                physical(reduced ? reduced : frames.at(0))};
+    }
+    result.available = true;
+    return result;
+}
 
 inline ChainGeometry project(std::string_view bytes) {
     ChainGeometry geometry;

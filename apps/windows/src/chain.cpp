@@ -53,7 +53,7 @@ void App::syncChain() {
     if (!chain_.watching()) return;
     const bool allowed = !changing_ && !syncing_ && !visibility_.hidden() && !quitting_ &&
         !exitStarted_ && !inMenu_ && !contextPress_ && !menuHandoff_ && !gesture_.held() &&
-        !gesture_.waiting() && !drum_.window() && !prompt_.window() && panel_.view() == View::Hidden;
+        !gesture_.waiting() && !blowing() && !drum_.window() && !prompt_.window() && panel_.view() == View::Hidden;
     if (chain_.sync(core_, frame_, lastTick_, allowed,
                     [this](const auto& hint, bool initial) { return paintChain(hint, initial); },
                     [this] { return awake(); }, [this] { return clickTime(); })) {

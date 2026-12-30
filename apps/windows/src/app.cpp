@@ -33,6 +33,7 @@ App::~App() {
     if (displayNotification_) UnregisterPowerSettingNotification(displayNotification_);
     if (shellNotification_) shellNotifications(false);
     setHand(false);
+    blow_.close();
     drum_.close();
     panel_.close();
     tray(false);
@@ -205,7 +206,7 @@ void App::schedule() {
     const Time current = now();
     const Time delay = nextWake(current);
     const bool precise = delay && (drum_.state_.phase == PV_ECHO_PAUSING ||
-                                  drum_.state_.phase == PV_ECHO_REPLAYING);
+                                  drum_.state_.phase == PV_ECHO_REPLAYING || blow_.precise());
     if (!testing_) {
         const auto id = timerId(tickTimer);
         if (!delay) KillTimer(pet_, id);
@@ -255,6 +256,7 @@ void App::stepAt(Awake sample, bool advance) {
     advanceFrame(sample, advance);
     if (!frame_.adopted || visibility_.hidden()) return;
     syncEcho();
+    syncBlow();
     const auto current = static_cast<Time>(sample);
     render();
     syncChain();
@@ -384,7 +386,7 @@ void App::hover(Point point, WPARAM buttons) {
     }
     if (hover_.inside()) return;
     if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
-        feedback_ || gesture_.waiting() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
+        feedback_ || gesture_.waiting() || blowing() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
         hover_.ignore(point);
         return;
     }
@@ -414,6 +416,7 @@ void App::press(Point point) {
         hideChain();
         animation_ = {};
     } else if (marker_) hideChain();
+    closeBlow();
     closeEcho(); // CLOSE retains the ticket taken from the displayed frame.
     if ((support && core_.support() != support) || visibility_.hidden()) {
         core_.cancel(ticket);
@@ -616,12 +619,13 @@ void App::quit() {
 }
 
 void App::command(Epoch epoch, Command code) {
-    if (!current(epoch) || code == Command::JumpLeft || code == Command::JumpRight) return;
+    if (!current(epoch) || code == Command::Blow || code == Command::JumpLeft || code == Command::JumpRight) return;
     resetChain();
     if (code == Command::Echo) {
         echoInput(epoch, 0, PV_ECHO_OPEN);
         return;
     }
+    closeBlow();
     if (drum_.window()) closeEcho();
     if (!core_.multi() && (code == Command::Another || code == Command::ConfirmAnother ||
                            code == Command::Adopt)) return;
@@ -755,15 +759,20 @@ HMENU App::menu() const {
         item(list, Command::Echo, L"学节奏…(&B)");
         if (!canOpenEcho()) EnableMenuItem(list, id(Command::Echo), MF_BYCOMMAND | MF_GRAYED);
     }
-    if (assets_.crossesWindows) {
+    if (assets_.crossesWindows || assets_.blowsBubbles) {
         Menu jumps(CreatePopupMenu(), DestroyMenu);
         require(!!jumps, "jump menu");
-        for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
+        if (assets_.crossesWindows) for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
             const auto direction = jumpDirection(id(code));
             const UINT flags = MF_STRING | ((inMenu_ && (jumpOffer_.directions & direction)) ? 0u : MF_GRAYED);
             require(AppendMenuW(jumps.get(), flags, id(code),
                                 code == Command::JumpLeft ? L"向左跳(&L)" : L"向右跳(&R)") != 0,
                     "jump direction");
+        }
+        if (assets_.blowsBubbles) {
+            item(jumps.get(), Command::Blow, L"吹泡泡…(&B)");
+            if (!(inMenu_ ? blowOffered_ : canOpenBlow()))
+                EnableMenuItem(jumps.get(), id(Command::Blow), MF_BYCOMMAND | MF_GRAYED);
         }
         submenu(jumps, L"一起玩(&J)");
     }
@@ -838,10 +847,13 @@ void App::beginMenu() {
     menuHandoff_ = true;
     setRoam(false);
     cancelJump();
+    closeBlow();
     closeEcho();
     inMenu_ = true;
     ++menuSerial_;
+    menuStarted_ = awake();
     menuEpoch_ = epoch_;
+    blowOffered_ = false;
     if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
     cancel();
@@ -853,6 +865,7 @@ void App::beginMenu() {
         // Account for any remaining pre-menu time under BUSY before OPEN.
         const auto delta = consumeAwake(lastTick_, awake(), core_.support() != 0);
         frame_ = core_.step(delta);
+        blowOffered_ = canOpenBlow();
         offerJump();
         frame_ = core_.step();
         render();
@@ -862,7 +875,7 @@ void App::beginMenu() {
 }
 
 bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
-    if (!current(epoch) || jumpDirection(choice)) return false;
+    if (!current(epoch) || jumpDirection(choice) || choice == static_cast<unsigned>(id(Command::Blow))) return false;
     if (!core_.multi() && (choice >= companionBase || choice == static_cast<unsigned>(id(Command::Another)) ||
                            choice == static_cast<unsigned>(id(Command::ConfirmAnother)) ||
                            choice == static_cast<unsigned>(id(Command::Adopt)))) return false;
@@ -914,10 +927,14 @@ bool App::endMenu(Epoch epoch, Ticket serial, unsigned choice) {
     lastTick_ = awake();
     animation_ = {};
     if (core_.support()) step();
-    const bool dispatched = picked || (!jump && choice && dispatch(epoch, choice, contact));
+    const bool blow = choice == static_cast<unsigned>(id(Command::Blow));
+    const bool offered = std::exchange(blowOffered_, false);
+    if (blow) menuHandoff_ = false;
+    const bool dispatched = blow ? offered && openBlow(epoch, serial) :
+                            picked || (!jump && choice && dispatch(epoch, choice, contact));
     roster_.clear();
     menuHandoff_ = false;
-    if (!quitting_ && current(epoch) && !drum_.window()) step();
+    if (!quitting_ && current(epoch) && !drum_.window() && !blowing()) step();
     return dispatched;
 }
 
@@ -1038,6 +1055,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (releasing_ || (trackingPopup_ && !lp && !gesture_.held())) break;
         [[fallthrough]];
     case WM_CANCELMODE:
+        closeBlow();
+        [[fallthrough]];
     case WM_KILLFOCUS:
     case WM_MBUTTONDOWN:
     case WM_XBUTTONDOWN:
@@ -1046,6 +1065,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         break;
     case WM_ACTIVATEAPP:
         if (!wp) {
+            closeBlow(true);
             if (cancelJump() && !inMenu_ && !quitting_) step();
             cancel();
         }
@@ -1069,6 +1089,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         menuHandoff_ = true;
         setRoam(false);
         cancelJump();
+        closeBlow();
         closeEcho();
         resetPlay();
         withdrawSpeech();

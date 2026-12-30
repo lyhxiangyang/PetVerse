@@ -319,7 +319,12 @@ void Panel::formLabels(HDC dc) {
     } else {
         label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
         label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
-        if (assets_.crossesWindows) {
+        if (assets_.blowsBubbles) {
+            label(dc, L"右键「一起玩」", 265, 38, 179, 21, 14, ink, FW_SEMIBOLD);
+            label(dc, L"吹泡泡，松开空格后送风", 265, 59, 179, 20, 13, detail);
+            if (assets_.crossesWindows)
+                label(dc, L"相邻窗沿可选方向跳", 265, 79, 179, 19, 12, detail);
+        } else if (assets_.crossesWindows) {
             label(dc, L"右键「一起玩」", 280, 41, 120, 24, 15, ink, FW_SEMIBOLD);
             label(dc, L"相邻窗沿可选方向跳", 278, 67, 124, 22, 13, detail);
         } else if (assets_.visitsWindows) {

@@ -2,6 +2,7 @@
 
 #include "prompt.hpp"
 #include "drum.hpp"
+#include "blow_panel.hpp"
 #include "menu_state.hpp"
 #include "ledge.hpp"
 #include "chain.hpp"
@@ -31,6 +32,8 @@ class App {
     friend struct PromptTest;
     friend class Prompt;
     friend class Drum;
+    friend class BlowPanel;
+    friend struct BlowTest;
     friend struct PlayTest;
     friend struct RoamTest;
     friend struct LedgeTest;
@@ -42,6 +45,13 @@ class App {
     Panel panel_;
     Prompt prompt_;
     Drum drum_;
+    BlowPanel blow_;
+    bool blowBusy_ = false;
+    bool blowOffered_ = false;
+    Awake menuStarted_ = 0;
+    bool blowing() const { return blowBusy_ || blow_.window(); }
+    bool testFocusDenied_ = false;
+    std::optional<Time> testBlowMessage_;
     bool echoBusy_ = false;
     bool echoClosing_ = false;
     Deadline speech_;
@@ -181,6 +191,11 @@ class App {
     void advanceFrame(Awake sample, bool advance);
     void stepAt(Awake sample, bool advance = false);
     void step(bool advance = false) { stepAt(awake(), advance); }
+    bool canOpenBlow() const;
+    bool openBlow(Epoch epoch, Ticket serial);
+    bool blowInput(BlowStamp stamp, unsigned op);
+    void closeBlow(bool lostFocus = false);
+    void syncBlow();
     bool canOpenEcho() const;
     bool echoInput(Epoch epoch, Ticket token, unsigned op);
     void syncEcho();

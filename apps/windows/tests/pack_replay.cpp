@@ -147,6 +147,12 @@ struct PackReplay {
                 GetMenuState(root, id(Command::JumpLeft), MF_BYCOMMAND) == UINT(-1) &&
                 GetMenuState(root, id(Command::JumpRight), MF_BYCOMMAND) == UINT(-1),
                 "preview gained a jump menu or a desktop source");
+        const bool blowMenu = GetMenuState(root, id(Command::Blow), MF_BYCOMMAND) != UINT(-1);
+        const bool bubbleBound = core.capability(PV_EVT_BUBBLE_LIFT) == PV_CAP_DIRECT &&
+                                  core.capability(PV_EVT_BUBBLE_POP) == PV_CAP_DIRECT;
+        PvBubbleState bubbleInfo{};
+        require(blowMenu == bubbleBound && !core.bubble(app.epoch_, 0, 0, PV_BUBBLE_STATE, bubbleInfo) &&
+                ((bubbleInfo.flags & PV_BUBBLE_AVAILABLE) != 0) == bubbleBound, "pack bubble capability");
         const bool echoMenu = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND) != UINT(-1);
         const bool bound = core.supports(PV_EVT_ECHO_FIRST) && core.supports(PV_EVT_ECHO_SECOND) &&
                            core.supports(PV_EVT_ECHO_THIRD);

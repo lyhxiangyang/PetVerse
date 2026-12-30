@@ -286,12 +286,12 @@ struct PlayTest {
             const bool rain = packId == bundledPacks[1].id;
             require(packId == pack.id && (rain || packId == bundledPacks[0].id), "play pack identity");
             const auto& info = core.info();
-            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.4.0" : L"0.13.0"), "play version");
-            require(info.clip_count == (rain ? 95U : 84U), "play clip count");
-            require(info.rows == 16U && info.columns == (rain ? 14U : 16U) &&
+            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.5.0" : L"0.14.0"), "play version");
+            require(info.clip_count == (rain ? 97U : 86U), "play clip count");
+            require(info.logical_count == (rain ? 224U : 262U) && info.rows == 16U && info.columns == (rain ? 14U : 16U) &&
                     info.physical_count == (rain ? 224U : 256U), "play atlas geometry");
             for (unsigned i = 0; i < info.physical_count; ++i)
-                require(core.used(i) == (i < (rain ? 214U : 255U)), "bundled play grid");
+                require(core.used(i) == (i < (rain ? 220U : 256U)), "bundled play grid");
             evidence.api = core.echoVersion();
             evidence.events = test::playEventCount([&](unsigned code) { return core.capability(code); });
             evidence.packs.push_back(utf8(pack.folder));

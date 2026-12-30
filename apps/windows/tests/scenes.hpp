@@ -11,8 +11,8 @@ namespace pv {
 // these ranges. Some actions share cells, including two transition cells.
 constexpr unsigned starts[]{0, 4, 8, 18, 25, 30, 34, 42, 47, 55, 63, 71, 79, 87, 95,
                             103, 111, 119, 127, 135, 141, 147, 159, 171, 183, 195, 207};
-constexpr unsigned legacyActions = 32, priorActions = 43, actionCount = 84, firstTransition = 207, transitionTiles = 8;
-constexpr unsigned physicalTiles = 255, tileCount = 261, actionTiles = tileCount - transitionTiles + 4;
+constexpr unsigned legacyActions = 32, priorActions = 43, actionCount = 86, firstTransition = 207, transitionTiles = 8;
+constexpr unsigned physicalTiles = 256, tileCount = 262, actionTiles = tileCount - transitionTiles + 4;
 inline unsigned actionIndex(unsigned tag) { return tag - 1; }
 inline bool transitionCell(unsigned tile) { return tile >= firstTransition && tile < firstTransition + transitionTiles; }
 inline bool transition(const Frame& frame) { return frame.has(PV_FLAG_TRANSITION); }
@@ -51,7 +51,7 @@ inline void checkFrame(const Frame& f) {
         return;
     }
     if (f.action > priorActions) {
-        // 44..84 in the bundled star manifest. Include reduced cells and
+        // 44..86 in the bundled star manifest. Include reduced cells and
         // check the event even where the new reaction borrows older art.
         struct Binding {
             unsigned event;
@@ -81,6 +81,8 @@ inline void checkFrame(const Frame& f) {
             {PV_EVT_CHAIN_PAIR, {113, 259, 100, 95}}, {PV_EVT_CHAIN_REPEAT, {150, 260, 152, 136, 95}},
             {PV_EVT_REUNION_CALM, {136, 100, 160, 162, 164, 167, 169, 95}},
             {PV_EVT_REUNION_PLAY, {137, 139, 138, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194}},
+            {PV_EVT_BUBBLE_LIFT, {261, 60, 59, 224, 95}},
+            {PV_EVT_BUBBLE_POP, {204, 203, 195, 95}},
         };
         static_assert(std::size(bindings) == actionCount - priorActions);
         const auto& binding = bindings[f.action - priorActions - 1];

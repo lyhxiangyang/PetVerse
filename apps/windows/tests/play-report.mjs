@@ -54,7 +54,7 @@ for (const name of names) {
 console.log('PASS  Windows play report and four distinct native controls');
 
 assert.deepEqual(report.roam, {
-  api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   flight: true, hop: true, stay: true, depart: true, fallback: true,
   stale: true, blocked: true, privacy: true, edges: true, answers: true,
 });
@@ -91,7 +91,7 @@ checkSprites('roam', ['climb', 'hang', 'rest', 'rise']);
 console.log('PASS  Windows roam report and eight distinct transparent sprites');
 
 assert.deepEqual(report.ledge, {
-  api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
   jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
 });

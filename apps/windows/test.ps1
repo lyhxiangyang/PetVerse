@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.14.0' -or $version.ProductVersion -ne '0.14.0' -or
-    $version.FilePrivatePart -ne 16 -or $version.ProductPrivatePart -ne 16) {
+if ($version.FileVersion -ne '0.15.0' -or $version.ProductVersion -ne '0.15.0' -or
+    $version.FilePrivatePart -ne 17 -or $version.ProductPrivatePart -ne 17) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -61,7 +61,7 @@ $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
-    $report.actions -ne 84 -or $report.tiles -ne 257 -or $report.physical_tiles -ne 255 -or
+    $report.actions -ne 86 -or $report.tiles -ne 258 -or $report.physical_tiles -ne 256 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or
     $report.pointer_delay_ms -ne 0 -or $report.hover_gate_ms -ne 200 -or
     $report.glide_tail_pt.Count -ne 4 -or $report.glide_last_quarter.Count -ne 4 -or

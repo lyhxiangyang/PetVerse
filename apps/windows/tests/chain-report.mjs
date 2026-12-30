@@ -8,7 +8,7 @@ import { decode, tile } from '../../../assets/tools/png.mjs';
 
 export function checkChainReport(chain, attacks = false) {
   assert.deepEqual(chain, {
-    api: 1, events: 100, packs: ['starmoon', 'qingya'], sizes: [96, 104],
+    api: 1, events: 102, packs: ['starmoon', 'qingya'], sizes: [96, 104],
     pair: true, repeat: true, expiry: true, timing: true, interrupt: true, hover: true,
     rewards: true, reduced: true, mirror: true, hit: true, reunion: true, answers: true, privacy: true,
   });

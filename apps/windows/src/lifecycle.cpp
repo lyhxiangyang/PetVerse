@@ -131,6 +131,7 @@ void App::settleBoundary(bool freezing) {
 }
 
 void App::sync(bool find, Visibility target) {
+    blowOffered_ = false;
     resetChain();
     retireRoam();
     resetPlay();

@@ -7,6 +7,7 @@ namespace pv {
 bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& name) {
     if (!current(epoch) || !epoch || !core_.multi() || preview_ || visibility_.hidden() ||
         exitStarted_ || gesture_.held() || speechBusy_) return false;
+    closeBlow();
     settleBoundary();
     const auto clock = calendar();
     const auto result = !clock.reliable || !core_.sync(clock, visibility_.mask()) ?
@@ -32,6 +33,8 @@ void App::resetCompanion() {
     foregroundNotifications(false);
     tray(false);
     dispatched_ = nullptr;
+    blow_.close();
+    blowOffered_ = false;
     drum_.close();
     prompt_.close();
     panel_.close();

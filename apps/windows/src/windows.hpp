@@ -39,6 +39,7 @@ using std::min;
 
 #include "desktop.hpp"
 #include "chain_geometry.hpp"
+#include "blow_geometry.hpp"
 
 namespace pv {
 namespace fs = std::filesystem;
@@ -202,6 +203,7 @@ class Core {
     decltype(&pv_proactive_event) proEvent_ = bind<decltype(&pv_proactive_event)>("pv_proactive_event");
     decltype(&pv_proactive_text) line_ = bind<decltype(&pv_proactive_text)>("pv_proactive_text");
     decltype(&pv_proactive_preview) example_ = bind<decltype(&pv_proactive_preview)>("pv_proactive_preview");
+    decltype(&pv_bubble) bubble_ = bind<decltype(&pv_bubble)>("pv_bubble");
     decltype(&pv_echo) echo_ = bind<decltype(&pv_echo)>("pv_echo");
     decltype(&pv_play_reset) reset_ = bind<decltype(&pv_play_reset)>("pv_play_reset");
     decltype(&pv_roam_scene) scene_ = bind<decltype(&pv_roam_scene)>("pv_roam_scene");
@@ -211,6 +213,7 @@ class Core {
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     ChainGeometry chainGeometry_;
+    BlowGeometry blowGeometry_;
     void* session_ = nullptr;
     unsigned mode_ = 0;
     bool transient_ = true;
@@ -228,10 +231,15 @@ public:
                     PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION &&
                     bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
                     PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION &&
-                    ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION, "pet_core.dll ABI mismatch");
+                    ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION &&
+                    bubbleVersion() == PV_BUBBLE_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
+    unsigned bubbleVersion() { return bind<decltype(&pv_bubble_api_version)>("pv_bubble_api_version")(); }
+    int bubble(Epoch epoch, Ticket token, unsigned round, unsigned op, PvBubbleState& state) const {
+        return bubble_(session_, epoch, token, round, op, &state);
+    }
     unsigned echoVersion() { return bind<decltype(&pv_echo_api_version)>("pv_echo_api_version")(); }
     unsigned ledgeVersion() { return bind<decltype(&pv_ledge_api_version)>("pv_ledge_api_version")(); }
     unsigned chainVersion() { return bind<decltype(&pv_chain_api_version)>("pv_chain_api_version")(); }
@@ -253,6 +261,7 @@ public:
     }
     bool multi() const { return mode_ == PV_OPEN_LOCAL; }
     unsigned mode() const { return mode_; }
+    const BlowGeometry& blowGeometry() const { return blowGeometry_; }
     const ChainGeometry& chainGeometry() const { return chainGeometry_; }
     const PvPackInfo& info() const { return info_; }
     bool used(unsigned index) const { return used_(pack_, index) != 0; }

@@ -119,7 +119,7 @@ struct Assets : Portrait {
     void loadSpeech(const Core& core);
     unsigned welcomeBubble = 0;
     bool canPat = false;
-    bool visitsWindows = false, crossesWindows = false;
+    bool visitsWindows = false, crossesWindows = false, blowsBubbles = false;
     Assets(Core& core, const fs::path& folder, const char* expectedId = nullptr);
     ~Assets() {
         if (icon) DestroyIcon(icon);
