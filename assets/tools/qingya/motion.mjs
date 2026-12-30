@@ -148,7 +148,7 @@ export function motion(frames) {
       id: 'canopy', frames: [sitBack, kneel, fold, across, crouch, close, touchDown,
         close, crouch, across, fold, kneel, sitBack, seated],
       ms: [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
-      reduced: touchDown, pose: 'front'
+      reduced: touchDown, pose: 'front', autoJoin: { limit: 4, fps: 48 }
     },
     {
       id: 'nap', frames: [rub, yawn, hug, knees, sleepy, doze, sleep, doze, wake, knees, hug],
@@ -169,7 +169,7 @@ export function motion(frames) {
     },
     {
       id: 'post', frames: post, ms: [230, 220, 340, 360, 250, 320, 190, 205, 365],
-      reduced: post[2], pose: 'front', manualJoin: { limit: 4, fps: 24 }
+      reduced: post[2], pose: 'front', autoJoin: { limit: 4, fps: 24 }, manualJoin: { limit: 4, fps: 24 }
     },
     {
       id: 'stomp', frames: splash, ms: [90, 120, 110, 60, 95, 100, 110, 140, 350],
@@ -403,7 +403,7 @@ export function motion(frames) {
     'ledge.blocked': 'brake',
     'ledge.adjust': 'balance',
     'idle.look': 'glance',
-    'idle.play': 'raindrop',
+    'idle.play': ['raindrop', 'canopy'],
     'idle.rest': 'nap',
     'idle.stretch': 'stretch',
     'chat.greet': 'wave',
@@ -424,7 +424,7 @@ export function motion(frames) {
     'echo.third': 'echo.third',
     'reunion.play': reunionPlay.id,
     'idle.hop': 'stomp',
-    'idle.wave': 'wave',
+    'idle.wave': ['wave', 'post'],
     'answer.tidy': 'idle.tidy',
     'answer.roll': 'idle.roll',
     'answer.surprise': 'idle.surprise',

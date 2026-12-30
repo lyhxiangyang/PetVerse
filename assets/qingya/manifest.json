@@ -1,7 +1,7 @@
 {
   "schema": 7,
   "packId": "75e07656-3743-44e9-9d76-f0a1153be1d3",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "displayName": "晴芽",
   "defaultName": "晴芽",
   "cell": 256,
@@ -211,7 +211,11 @@
       "frames": [76, 75, 74, 73, 72, 71, 70, 71, 72, 73, 74, 75, 76, 77],
       "ms": [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
       "reduced": 70,
-      "pose": "front"
+      "pose": "front",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 48
+      }
     },
     {
       "id": "nap",
@@ -271,6 +275,10 @@
       "ms": [230, 220, 340, 360, 250, 320, 190, 205, 365],
       "reduced": 116,
       "pose": "front",
+      "autoJoin": {
+        "limit": 4,
+        "fps": 24
+      },
       "manualJoin": {
         "limit": 4,
         "fps": 24
@@ -727,7 +735,10 @@
     "ledge.blocked": "brake",
     "ledge.adjust": "balance",
     "idle.look": "glance",
-    "idle.play": "raindrop",
+    "idle.play": [
+      "raindrop",
+      "canopy"
+    ],
     "idle.rest": "nap",
     "idle.stretch": "stretch",
     "chat.greet": "wave",
@@ -748,7 +759,10 @@
     "echo.third": "echo.third",
     "reunion.play": "reunion.play",
     "idle.hop": "stomp",
-    "idle.wave": "wave",
+    "idle.wave": [
+      "wave",
+      "post"
+    ],
     "answer.tidy": "idle.tidy",
     "answer.roll": "idle.roll",
     "answer.surprise": "idle.surprise",
