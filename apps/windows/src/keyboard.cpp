@@ -21,7 +21,7 @@ bool App::keyboardEligible() const {
         panel_.window() || trackingPopup_ || management_ || gesture_.held() || gesture_.waiting() ||
         gesture_.ticket() || contextPress_ || prompt_.window() || speechBusy_ || echoBusy_ ||
         drum_.window() || blowing() || play_.active() || play_.press.ticket || discardedPlay_ ||
-        feedback_ || (!testing_ && GetCapture())) return false;
+        feedback_ || (testing_ ? testCaptured_ : GetCapture() != nullptr)) return false;
     if (!testing_) {
         DWORD cloaked = 0;
         if (!IsWindowVisible(pet_) || MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) != screen_.id ||
@@ -53,6 +53,7 @@ void App::keyFocus(HWND control) {
 }
 
 void App::openKeyboard() {
+    if (testing_) testHandoff_ = "source";
     const auto source = panel_.window();
     const auto generation = panel_.generation_;
     if (!source || panel_.view() != View::Help || panel_.epoch_ != epoch_ || inMenu_ ||
@@ -77,6 +78,7 @@ void App::openKeyboard() {
     keys_.window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT,
         keyboardClass, L"键盘操作", WS_POPUP | WS_CLIPCHILDREN,
         screen_.work.left, screen_.work.top, 0, 0, pet_, nullptr, instance, this);
+    if (testing_) testHandoff_ = "create";
     if (keys_.window) {
         if (testing_) keys_.focus = keys_.window;
         else {
@@ -90,6 +92,9 @@ void App::openKeyboard() {
     if (keysFocused() && source == panel_.window() && generation == panel_.generation_ &&
         panel_.view() == View::Help && current(keys_.epoch)) dismiss();
     if (generation != panel_.generation_ || IsWindow(source) || !keyboardEligible() || inMenu_) {
+        if (testing_) testHandoff_ = keys_.cancelled ? "interrupted" : !keys_.window ? "window" :
+            !keysFocused() ? "focus" : IsWindow(source) ? "help still open" :
+            generation != panel_.generation_ ? "generation" : "after-close eligibility";
         closeKeys();
         menuHandoff_ = false;
         if (!quitting_ && !exitStarted_ && !visibility_.hidden()) step();
@@ -110,7 +115,12 @@ void App::openKeyboard() {
     frame_ = core_.step();
     render();
     schedule();
-    const bool ready = keyboardLive() && populateKeyboard() && keyboardLive();
+    if (testing_) testHandoff_ = "before populate";
+    const bool live = keyboardLive();
+    if (testing_ && live) testHandoff_ = "populate";
+    const bool populated = live && populateKeyboard();
+    const bool ready = populated && keyboardLive();
+    if (testing_ && populated) testHandoff_ = ready ? "ready" : "after populate";
     keys_.opening = false;
     const auto age = awake() - menuStarted_;
     if (!ready || age >= keyboardLifetime || (!testing_ &&
@@ -324,6 +334,7 @@ LRESULT CALLBACK App::keysProcedure(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             (msg == WM_KILLFOCUS && !IsChild(window, reinterpret_cast<HWND>(wp))) ||
             (msg == WM_KEYDOWN && wp == VK_ESCAPE) || msg == WM_CLOSE || msg == WM_CANCELMODE ||
             msg == WM_CAPTURECHANGED || msg == WM_DPICHANGED || msg == WM_DISPLAYCHANGE) {
+            if (app->testing_) app->testInterruption_ = msg;
             app->interruptMenu();
             return 0;
         }

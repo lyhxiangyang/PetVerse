@@ -101,7 +101,11 @@ class App {
     using Menu = std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)>;
     Menu management_{nullptr, DestroyMenu};
     bool menuInvalid_ = false;
+    Menu testLastMenu_{nullptr, DestroyMenu};
     unsigned testMenuReturn_ = 0;
+    const char* testHandoff_ = nullptr;
+    UINT testInterruption_ = 0;
+    bool testCaptured_ = false;
     unsigned testPlaySamples_ = 0;
     MenuTouch menuTouch_;
     struct Keyboard {

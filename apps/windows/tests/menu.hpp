@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../src/app.hpp"
+#include <sstream>
 
 namespace pv::test {
 void saveGuide(Panel& panel, PlayTips tips, const fs::path& folder, const std::string& prefix);
@@ -34,12 +35,29 @@ struct KeyboardTest {
         const auto button = GetDlgItem(help, id(Command::Keyboard));
         require(help && app.panel_.view() == View::Help && button && !IsWindowVisible(help) &&
                 !app.keys_.window && app.testPlaySamples_ == samples, "help sampled play");
+        const auto generation = app.menuSerial_;
+        app.testHandoff_ = "button";
+        app.testInterruption_ = 0;
         SendMessageW(button, BM_CLICK, 0, 0);
         app.check();
         const auto window = app.keys_.window;
-        require(!IsWindow(help) && !app.panel_.window() && app.panel_.view() == View::Hidden &&
-                window && !IsWindowVisible(window) && app.inMenu_ && app.keyboardLive() &&
-                !app.roamReady_ && app.keys_.focus == GetDlgItem(window, id(Command::Open)), "keyboard handoff");
+        const auto first = window ? GetDlgItem(window, id(Command::Open)) : nullptr;
+        if (IsWindow(help) || app.panel_.window() || app.panel_.view() != View::Hidden ||
+            !window || IsWindowVisible(window) || !app.inMenu_ || !app.keyboardLive() ||
+            app.roamReady_ || !first || app.keys_.focus != first || generation + 1 != app.menuSerial_) {
+            std::ostringstream log;
+            log << "keyboard handoff at " << app.testHandoff_ << " help=" << IsWindow(help)
+                << " panel=" << app.panel_.window() << " view=" << static_cast<int>(app.panel_.view())
+                << " keys=" << window << " visible=" << (window && IsWindowVisible(window))
+                << " busy=" << app.inMenu_ << '/' << app.menuHandoff_ << " live=" << app.keyboardLive()
+                << " roam=" << app.roamReady_ << " serial=" << generation << '/' << app.menuSerial_
+                << '/' << app.keys_.serial << " epoch=" << app.epoch_ << '/' << app.keys_.epoch
+                << " focus=" << app.keys_.focus << '/' << first << " cancel=" << app.testInterruption_
+                << " pressed=" << app.gesture_.held() << '/' << app.gesture_.waiting() << '/'
+                << app.contextPress_ << " prompt=" << app.prompt_.window() << " active=" << app.play_.active()
+                << " discarded=" << app.discardedPlay_ << " effect=" << app.feedback_;
+            throw std::runtime_error(log.str());
+        }
         return window;
     }
     static std::vector<test::MenuItem> items(const App& app) {

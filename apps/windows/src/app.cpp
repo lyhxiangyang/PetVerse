@@ -915,6 +915,7 @@ bool App::endMenu(Epoch epoch, Ticket serial, unsigned choice) {
             accepted = (target.flags & PV_INSTANCE_ACTIVE) || changeCompanion(epoch, target.instance_id);
         }
     } else if (accepted) command(epoch, static_cast<Command>(choice));
+    if (testing_) testLastMenu_ = std::move(original);
     roster_.clear();
     menuHandoff_ = false;
     if (!quitting_ && current(epoch) && !drum_.window() && !blowing()) step();
