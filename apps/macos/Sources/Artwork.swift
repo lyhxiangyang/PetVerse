@@ -74,6 +74,7 @@ final class Artwork {
     private var sprites: [UInt32: Sprite] = [:]
     private var cacheOrder: [UInt32] = []
     private var pixelSide = 0
+    private(set) var supportedScales = Set<CGFloat>()
 
     private static func portrait(_ pack: CharacterPack, in directory: PackDirectory) throws -> NSImage {
         let photo = try pack.image(in: directory, atlas: false)
@@ -104,6 +105,7 @@ final class Artwork {
         }
         try pack.chainArt?.validate(crop: crop)
         try pack.bubbleArt?.validate(crop: crop)
+        for scale: CGFloat in [1, 2] where supportsCompanion(scale: scale) { supportedScales.insert(scale) }
         for event in CharacterPack.ledgeEvents where pack.supports(event) {
             guard let pair = pack.ledgePair(event), let a = crop(pair[0]), let b = crop(pair[1]) else {
                 throw PetError.pack("窗沿动作 \(event) 缺少独立画格。")
@@ -140,6 +142,19 @@ final class Artwork {
         let cell = Int(pack.info.cell), columns = Int(pack.info.columns), p = Int(physical)
         let rect = CGRect(x: (p % columns) * cell, y: (p / columns) * cell, width: cell, height: cell)
         return atlas.cropping(to: rect)
+    }
+
+    private func supportsCompanion(scale: CGFloat) -> Bool {
+        guard !pack.baseCells.isEmpty, pack.supports(PV_EVT_TOUCH_PAT) else { return false }
+        for physical in pack.baseCells {
+            guard let image = crop(physical) else { return false }
+            for size: CGFloat in [96, 104] {
+                guard let sprite = Sprite(tile: image, side: Int(size * scale)),
+                      sprite.supportsCue(size: size, left: false),
+                      sprite.supportsCue(size: size, left: true) else { return false }
+            }
+        }
+        return true
     }
 
     func sprite(physical: UInt32, pixels: Int) -> Sprite? {

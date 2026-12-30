@@ -70,6 +70,7 @@ final class Engine {
     var preview: Bool { mode == PV_OPEN_PREVIEW }
     var allowsMultiple: Bool { persistent && mode == PV_OPEN_LOCAL }
     private(set) var speech: FrameworkSpeech
+    private(set) var companionAbilities: UInt32 = 0
     private(set) var epoch: UInt64 = 0
     var menuLabels: [String] { speech.performances }
     let uptime: () -> TimeInterval
@@ -142,9 +143,19 @@ final class Engine {
     /// The framework supplies role-specific help only after opt-in.
     func enableChain() -> Bool {
         guard art.pack.chainArt != nil, chain(PV_CHAIN_ENABLE) != nil,
-              let copy = FrameworkSpeech(handle: handle, pack: art.pack, mode: mode) else { return false }
+              let copy = FrameworkSpeech(handle: handle, pack: art.pack, mode: mode,
+                                         abilities: companionAbilities) else { return false }
         speech = copy
         return true
+    }
+
+    func enableCompanion(_ mask: UInt32) {
+        let op = preview ? PV_COMPANION_FIXTURE : PV_COMPANION_ENABLE
+        guard let state = companion(op, arg: mask), state.enabled & ~mask == 0 else { return }
+        companionAbilities = state.enabled
+        if let copy = FrameworkSpeech(handle: handle, pack: art.pack, mode: mode, abilities: state.enabled) {
+            speech = copy
+        }
     }
 
     /// Calendar boundaries never advance animation. A busy store still accepts

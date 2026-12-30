@@ -3,7 +3,7 @@ import SQLite3
 
 extension SelfTest {
     /// Compare with a second ABI client that never opts in. Both handles
-    /// reopen independent copies of the *same* closed synthetic PV15 file.
+    /// reopen independent copies of the *same* closed synthetic PV16 file.
     func chainIdle(_ role: Builtin, in temp: URL) throws {
         let f = TalkFixture(), clock = f.clock
         let file = temp.appendingPathComponent("clock-\(role.directory).sqlite3")

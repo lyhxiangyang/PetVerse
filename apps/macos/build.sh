@@ -35,9 +35,9 @@ if ! /usr/bin/nm -gUj "$library" > "$scratch/symbols" 2> "$scratch/nm.log"; then
   exit 1
 fi
 sed -nE 's/^_(pv_[a-z0-9_]+)$/\1/p' "$scratch/symbols" | LC_ALL=C sort > "$scratch/library"
-if [[ "$(LC_ALL=C sort -u "$scratch/header" | wc -l)" -ne 53 ]] ||
+if [[ "$(LC_ALL=C sort -u "$scratch/header" | wc -l)" -ne 55 ]] ||
    ! diff -u "$scratch/header" "$scratch/library"; then
-  echo "核心库与头文件的 53 个公开入口不一致。" >&2
+  echo "核心库与头文件的 55 个公开入口不一致。" >&2
   exit 1
 fi
 bundle="$scratch/PetVerse.app"
