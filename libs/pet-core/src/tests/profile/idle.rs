@@ -237,30 +237,66 @@ fn first_cell_is_sampled_on_every_rotation_of_the_60hz_clock_after_stand() {
 
 #[test]
 fn interrupting_a_play_neither_restarts_it_nor_charges_another_turn() {
-    for (at, action, turns) in [(51_202, 32, 3), (96_210, 27, 5)] {
-        for cmd in [5, 9, 11] {
-            let (file, h) = seeded(QINGYA, 20, 96);
-            let f = h.step(at);
-            assert_eq!(f.base.action, action);
-            let id = identity(h.0);
-            h.command(cmd); // pause, reduce motion, open chat
-            assert_ne!(h.step(0).input_stamp, f.input_stamp);
-            assert_eq!(h.probe(&f, 0.5, 0.5), 0);
-            assert_eq!(h.step(60_000).event, 1000);
-            let ms = at + 60_000;
-            finish(&file, h, ms, turns);
-            let path = CString::new(file.0.to_str().unwrap()).unwrap();
-            let h = Replay(TestPack::new(QINGYA).open(&path, SINGLE).unwrap());
-            assert_eq!(identity(h.0), id);
-            assert_eq!(unsafe { pv_life_sync(h.0, T + i64::from(ms), 0, 0) }, 0);
-            h.bounds();
-            let first = h.step(0);
-            assert_eq!(
-                (first.event, first.base.paused != 0, first.base.reduced != 0),
-                (1000, cmd == 5, cmd == 9)
-            );
-            assert_eq!(h.probe(&f, 0.5, 0.5), 0);
-            finish(&file, h, ms, turns);
+    for (seed, at, target, turns, from_stand) in [
+        (20, 51_202, (1208, 32), 3, false),
+        (20, 96_210, (1202, 27), 5, false),
+        // Last millisecond of the fourth join cell, before the original first frame.
+        (6, 3079, (1202, 27), 1, true),
+        (4, 3166, (1208, 32), 1, true),
+    ] {
+        for size in [96, 104] {
+            for cmd in [5, 9, 11] {
+                let (file, h) = seeded(QINGYA, seed, size);
+                if from_stand {
+                    h.command(4);
+                    assert_eq!(h.step(0).event, 1002);
+                }
+                let f = h.step(at);
+                let energy = h.life().energy;
+                assert_eq!((f.event, f.base.action), target);
+                assert_eq!(f.flags & TRANSITION != 0, from_stand);
+                if from_stand {
+                    assert_eq!((f.base.tile, f.physical, f.base.next_ms), (5, 5, 1));
+                    assert_eq!(energy, 68); // 75 + 1 at rest - 8 for one Play
+                }
+                let id = identity(h.0);
+                h.command(cmd); // pause, reduce motion, open chat
+                let cancelled = h.step(0);
+                assert_ne!(cancelled.input_stamp, f.input_stamp);
+                assert_eq!(cancelled.flags & TRANSITION, 0);
+                assert_eq!(cancelled.event, if cmd == 11 { 1127 } else { 1000 });
+                assert_eq!(h.probe(&f, 0.5, 0.5), 0);
+                assert_eq!(h.life().energy, energy);
+                let mut wait = 60_000;
+                if from_stand {
+                    // The original first frame was due one millisecond later.
+                    assert_eq!(h.step(1).event, cancelled.event);
+                    wait -= 1;
+                }
+                assert_eq!(h.step(wait).event, 1000);
+                assert_eq!(h.life().energy, energy);
+                let ms = at + 60_000;
+                finish(&file, h, ms, turns);
+                let path = CString::new(file.0.to_str().unwrap()).unwrap();
+                let h = Replay(TestPack::new(QINGYA).open(&path, SINGLE).unwrap());
+                assert_eq!(identity(h.0), id);
+                assert_eq!(unsafe { pv_life_sync(h.0, T + i64::from(ms), 0, 0) }, 0);
+                h.bounds();
+                let first = h.step(0);
+                assert_eq!(
+                    (first.event, first.base.paused != 0, first.base.reduced != 0),
+                    (1000, cmd == 5, cmd == 9)
+                );
+                assert_eq!(first.base.size, f64::from(size));
+                assert_eq!(first.flags & TRANSITION, 0);
+                assert_eq!(h.life().energy, energy);
+                assert_eq!(h.probe(&f, 0.5, 0.5), 0);
+                finish(&file, h, ms, turns);
+                println!(
+                    "size={size} seed={seed} at={at} target={target:?} tile={} next={} cmd={cmd} restart={} turns={turns} energy={energy}",
+                    f.physical, f.base.next_ms, first.event
+                );
+            }
         }
     }
 }
