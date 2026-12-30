@@ -97,8 +97,9 @@ impl Pet {
         let prefs = self.profile.prefs;
         let age = self.now - self.since;
         let scene = self.ledge_frame();
-        let cue = self
-            .cue
+        let outcome = self.bubble_cue();
+        let cue = outcome
+            .or(self.cue)
             .or_else(|| self.play_cue())
             .or_else(|| scene.map(|(cue, _)| cue));
         let (event, key) = match cue {
@@ -114,13 +115,14 @@ impl Pet {
             .min(self.hover_deadline())
             .min(self.reaction_at())
             .min(self.play_deadline())
+            .min(self.growth_deadline())
             .min(self.ledge_deadline())
             .min(self.chain.deadline())
             .saturating_sub(self.now);
         let mut clock = age;
         let mut still = prefs.reduced || (borrowed && key == self.pack.base());
         match self.mode {
-            Mode::Still(_) if !self.autonomous() || self.echo.is_some() => still = true,
+            Mode::Still(_) if !self.autonomous() || self.panel.is_some() => still = true,
             Mode::PatReturn => {
                 still = true;
                 next = next.min(42);
@@ -170,7 +172,9 @@ impl Pet {
         }
         let mut join = false;
         let mut tile = clip.reduced;
-        if let Some(cue) = cue {
+        // Reduced bubble outcomes keep their event and full duration, but
+        // display only the representative tile with no beat wake-ups.
+        if let Some(cue) = cue.filter(|_| outcome.is_none() || !prefs.reduced) {
             let (index, delay) = clip.beat(self.now - cue.start);
             tile = clip.frames[index];
             next = next.min(cue.end - self.now);

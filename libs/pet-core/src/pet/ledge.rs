@@ -81,7 +81,7 @@ impl Pet {
             && self.area.valid()
             && !self.roam.pressed
             && !self.speaking
-            && self.echo.is_none()
+            && self.panel.is_none()
             && self.reunion_at.is_none()
             && !self.roam.surveying()
     }

@@ -1,11 +1,18 @@
 //! Transient drawings sampled on the simulation clock. Window geometry,
 //! the held origin and release velocity remain owned by motion.
-use super::{Cue, Event, Mode, Pet, Support};
+use super::{Cue, Event, Mode, Pet, Support, Transition, bubble::Bubble, echo::Echo};
 
 const CHECK: u64 = 320;
 const EXPIRE: u64 = 601;
 const COOL: u64 = 3_000;
 const EPS: f64 = 1e-9;
+
+// One manual activity can own Still at a time. Both use the same gate and
+// all mode changes, host interruptions and autonomous policies see it.
+pub(super) enum Panel {
+    Echo(Echo),
+    Bubble(Bubble),
+}
 
 #[derive(Default)]
 pub(super) struct Ride {
@@ -180,13 +187,42 @@ impl Stroke {
 }
 
 impl Pet {
+    pub(super) fn can_open_panel(&self) -> bool {
+        self.panel.is_none()
+            && self.area.valid()
+            && self.area.right - self.area.left >= self.size()
+            && self.area.bottom - self.area.top >= self.size()
+            && !self.silent
+            && !self.profile.prefs.paused
+            && !self.chat
+            && !self.speaking
+            && matches!(self.mode, Mode::Still(_) | Mode::Hover { .. })
+    }
+
+    pub(super) fn open_panel(&mut self, panel: Panel) {
+        self.interrupt();
+        self.hovering = false;
+        self.routine.face_front();
+        self.begin(Mode::Still(Event::Front), Transition::default());
+        self.panel = Some(panel);
+    }
+
+    // A pending press on the visible frame must survive dismissal, even
+    // through the single/double-click decision. Never interrupt here.
+    pub(super) fn close_panel(&mut self) {
+        if self.panel.take().is_some() {
+            self.routine.rest(self.now);
+        }
+    }
+
     pub fn cancel_ride(&mut self) {
         self.ride.cancel(self.now);
         self.ride.sampled = None;
     }
 
     pub(super) fn cancel_play(&mut self) {
-        self.close_echo();
+        self.dismissed_bubble = None;
+        self.close_panel();
         self.cancel_ride();
         self.swing.stroke = None;
         if self.cue.is_some_and(|cue| cue.event == Event::DragSwing) {
@@ -195,17 +231,22 @@ impl Pet {
     }
 
     pub(super) fn play_deadline(&self) -> u64 {
-        let ride = self.ride.deadline(self.now);
-        self.echo
-            .as_ref()
-            .map_or(ride, |echo| echo.deadline(self.now))
+        match &self.panel {
+            Some(Panel::Echo(echo)) => echo.deadline(self.now),
+            Some(Panel::Bubble(bubble)) => bubble.deadline(&self.pack),
+            None => self.ride.deadline(self.now),
+        }
     }
 
     pub(super) fn advance_play(&mut self) {
         if self.ride.deadline(self.now) <= self.now {
             self.ride.cancel(self.now);
         }
-        self.advance_echo();
+        match self.panel {
+            Some(Panel::Echo(_)) => self.advance_echo(),
+            Some(Panel::Bubble(_)) => self.advance_bubble(),
+            None => (),
+        }
     }
 
     pub(super) fn play_cue(&self) -> Option<Cue> {
@@ -231,7 +272,7 @@ impl Pet {
             || self.pending.is_some()
             || self.reunion_at.is_some()
             || self.speaking
-            || self.echo.is_some()
+            || self.panel.is_some()
             || self.current_transition().is_some()
         {
             return self.ride.cancel(self.now);

@@ -19,7 +19,7 @@ const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_pack_api_version() -> u32 {
-    5
+    6
 }
 
 #[unsafe(no_mangle)]
@@ -441,10 +441,7 @@ impl Session {
 
     fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
         let pet = self.pet.as_mut()?;
-        let f = pet.display();
-        if !pet.matches_press(f, displayed) {
-            return None;
-        }
+        let f = pet.press_frame(displayed)?;
         let direct = matches!(press, Press::Body(..));
         let touch = match press {
             Press::Accept if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
@@ -472,6 +469,7 @@ impl Session {
             support: pet.support(),
         });
         // A miss must never cancel a reunion or change speech timing.
+        pet.consume_press_frame();
         pet.chain_press(token, touch, &f, other);
         pet.roam_press(true);
         pet.hover(false);

@@ -136,7 +136,7 @@ fn part_entry(event: Event) -> bool {
         // own parameters and are traversed separately below.
         ChatOpen | Part | Manual | LedgeHide | LedgeReveal | LedgeBalance | LedgeFish
         | LedgeNap | CornerNest | CrossPoint | CrossReady | CrossAir | CrossLand | ChainPair
-        | ChainRepeat => false,
+        | ChainRepeat | BubbleLift | BubblePop => false,
         RoamFlyReady | RoamHopReady | Front | Rest | Stand | Walk | Run | Land | LandEntry
         | LandPlaceLedge | LandCatchLedge | LandClimb | LandHard | LandGlide | LandSoft
         | LandThrow | Pat | Hover | InviteTimeout | ReunionCalm | ReunionPlay | IdleLook
@@ -275,8 +275,9 @@ impl Pack {
         let mut parts = motion::Names::new();
         let zones = geometry(groups, &mut parts)?;
         let compiled = bindings::compile(m, &clips, &parts)?;
-        for event in Event::ALL.into_iter().filter(|e| e.ledge() || e.chain()) {
+        for event in Event::ALL.into_iter().filter(|e| e.dedicated()) {
             if let Some(binding) = compiled.events[event as usize] {
+                check(!event.bubble() || schema == 7, BAD)?;
                 let frames = &clips[binding.clip].frames;
                 check(
                     cells[frames[0] as usize] != cells[frames[1] as usize]

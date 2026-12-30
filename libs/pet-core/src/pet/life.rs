@@ -111,7 +111,7 @@ impl Pet {
     pub fn can_reunite(&self) -> bool {
         self.autonomous()
             && !self.chain.active()
-            && self.echo.is_none()
+            && self.panel.is_none()
             && !self.roam.surveying()
             && (self.has_motion(Event::ReunionCalm) || self.has_motion(Event::ReunionPlay))
             && self.now >= self.routine.quiet_until

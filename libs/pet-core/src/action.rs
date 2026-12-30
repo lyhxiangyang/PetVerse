@@ -136,9 +136,19 @@ events! {
     CrossLand = 1714 => "cross.land",
     ChainPair = 1801 => "chain.pair",
     ChainRepeat = 1802 => "chain.repeat",
+    BubbleLift = 1901 => "bubble.lift",
+    BubblePop = 1902 => "bubble.pop",
 }
 
 impl Event {
+    pub fn bubble(self) -> bool {
+        matches!(self, Self::BubbleLift | Self::BubblePop)
+    }
+
+    pub fn dedicated(self) -> bool {
+        self.ledge() || self.chain() || self.bubble()
+    }
+
     pub fn chain(self) -> bool {
         matches!(self, Self::ChainPair | Self::ChainRepeat)
     }

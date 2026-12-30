@@ -1,5 +1,6 @@
 //! Per-session simulation. Movement and semantic deadlines advance only
 //! here. Inputs issue commands, rendering only samples the resulting state.
+pub(crate) mod bubble;
 pub(crate) mod chain;
 mod display;
 pub(crate) mod echo;
@@ -22,7 +23,7 @@ use crate::store::{LifeRecord, Preferences, Profile};
 use crate::transition::{Gait, Transition};
 use crate::windows::{Contact, PvWindow, Support, Windows};
 use motion::{Cause, Cue};
-use play::{Ride, Swing};
+use play::{Panel, Ride, Swing};
 use roam::LiftLoss;
 
 use std::sync::Arc;
@@ -95,7 +96,8 @@ pub(crate) struct Pet {
     cue: Option<Cue>,
     ride: Ride,
     swing: Swing,
-    echo: Option<echo::Echo>,
+    panel: Option<Panel>,
+    dismissed_bubble: Option<crate::PvFrameEx>,
     entering: bool,
     left: bool,
     x: f64,
@@ -167,7 +169,8 @@ impl Pet {
             cue: None,
             ride: Ride::default(),
             swing: Swing::default(),
-            echo: None,
+            panel: None,
+            dismissed_bubble: None,
             left: true,
             x: 0.,
             y: 0.,
@@ -754,7 +757,7 @@ impl Pet {
             Mode::Still(_) if self.chain.active() => u64::MAX,
             Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
             Mode::Roam(route, _) => self.since + route.duration_ms(),
-            Mode::Still(_) if self.speaking || self.echo.is_some() || self.roam.surveying() => {
+            Mode::Still(_) if self.speaking || self.panel.is_some() || self.roam.surveying() => {
                 u64::MAX
             }
             Mode::Still(_) if self.autonomous() => self
@@ -795,6 +798,9 @@ impl Pet {
         self.check_cross_step(target);
         if elapsed_ms > 150 {
             self.stop_lift(LiftLoss::Stale);
+        }
+        if elapsed_ms > 0 {
+            self.dismissed_bubble = None;
         }
         while self.now < target {
             if matches!(self.mode, Mode::Roam(_, expires) if expires <= self.now) {

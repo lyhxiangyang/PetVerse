@@ -1,6 +1,6 @@
 //! Session-local drum panel. Only step advances the clock. The input API
 //! and renderer share the same absolute beat boundaries, even after a stall.
-use super::{Cue, Event, Mode, Pet, Transition};
+use super::{Cue, Event, Panel, Pet};
 use crate::{Handle, INTERNAL, INVALID, REJECTED, Session, api::next_token, with_epoch};
 
 pub(crate) const OPEN: u32 = 1;
@@ -104,40 +104,10 @@ impl Echo {
 }
 
 impl Pet {
-    fn can_open_echo(&self) -> bool {
-        self.echo.is_none()
-            && self.area.valid()
-            && self.area.right - self.area.left >= self.size()
-            && self.area.bottom - self.area.top >= self.size()
-            && !self.silent
-            && !self.profile.prefs.paused
-            && !self.chat
-            && !self.speaking
-            && matches!(self.mode, Mode::Still(_) | Mode::Hover { .. })
-    }
-
-    fn open_echo(&mut self, token: u64) {
-        self.interrupt();
-        self.hovering = false;
-        self.routine.face_front();
-        self.begin(Mode::Still(Event::Front), Transition::default());
-        self.echo = Some(Echo {
-            token,
-            round: Round::Listening,
-            idle_at: self.now + IDLE,
-        });
-    }
-
-    // Do not interrupt here. A press against the panel's last visible pet
-    // frame may still be waiting for its single/double-click decision.
-    pub(super) fn close_echo(&mut self) {
-        if self.echo.take().is_some() {
-            self.routine.rest(self.now);
-        }
-    }
-
     pub(super) fn advance_echo(&mut self) {
-        let Some(echo) = &mut self.echo else { return };
+        let Some(Panel::Echo(echo)) = &mut self.panel else {
+            return;
+        };
         match echo.round {
             Round::First(last) | Round::Second { last, .. } if self.now - last > MAX => {
                 echo.round = Round::Listening;
@@ -146,13 +116,15 @@ impl Pet {
                 echo.round = Round::Ready;
                 echo.idle_at = self.now + IDLE;
             }
-            _ if self.now >= echo.idle_at => self.close_echo(),
+            _ if self.now >= echo.idle_at => self.close_panel(),
             _ => (),
         }
     }
 
     pub(super) fn echo_cue(&self) -> Option<Cue> {
-        let echo = self.echo.as_ref()?;
+        let Panel::Echo(echo) = self.panel.as_ref()? else {
+            return None;
+        };
         if self.profile.prefs.reduced {
             return None;
         }
@@ -180,10 +152,10 @@ impl Session {
             if p.profile.prefs.reduced {
                 flags |= REDUCED;
             }
-            if let Some(echo) = &p.echo {
+            if let Some(Panel::Echo(echo)) = &p.panel {
                 return echo.state(p.now, flags);
             }
-            if flags & AVAILABLE != 0 && p.can_open_echo() && !self.pending_touch() {
+            if flags & AVAILABLE != 0 && p.can_open_panel() && !self.pending_touch() {
                 flags |= CAN_OPEN;
             }
         }
@@ -198,18 +170,24 @@ impl Session {
             STATE => (),
             OPEN if self.echo_state().flags & CAN_OPEN != 0 => {
                 let token = next_token().ok_or(INTERNAL)?;
-                self.pet.as_mut().ok_or(REJECTED)?.open_echo(token);
+                let p = self.pet.as_mut().ok_or(REJECTED)?;
+                p.open_panel(Panel::Echo(Echo {
+                    token,
+                    round: Round::Listening,
+                    idle_at: p.now + IDLE,
+                }));
                 self.check_speech();
             }
             TAP | CLOSE => {
                 let p = self.pet.as_mut().ok_or(REJECTED)?;
-                let echo = p
-                    .echo
-                    .as_mut()
-                    .filter(|e| e.token == token)
-                    .ok_or(REJECTED)?;
+                let Some(Panel::Echo(echo)) = &mut p.panel else {
+                    return Err(REJECTED);
+                };
+                if echo.token != token {
+                    return Err(REJECTED);
+                }
                 if op == CLOSE {
-                    p.close_echo();
+                    p.close_panel();
                 } else if !echo.tap(p.now) {
                     return Err(REJECTED);
                 }

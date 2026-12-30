@@ -97,7 +97,7 @@ impl Pet {
             && !self.hovering
             && self.pending.is_none()
             && !self.speaking
-            && self.echo.is_none()
+            && self.panel.is_none()
             && self.reunion_at.is_none()
             && matches!(
                 self.mode,

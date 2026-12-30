@@ -32,6 +32,7 @@ enum Role {
     Base,
     Ledge,
     Chain,
+    Bubble,
     Motion,
     Show,
     Offer,
@@ -46,6 +47,7 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         CrossAir => (Role::Ledge, 450),
         CrossLand => (Role::Ledge, 350),
         ChainPair | ChainRepeat => (Role::Chain, 1800),
+        BubbleLift | BubblePop => (Role::Bubble, 1800),
         RoamFlyReady | RoamHopReady => {
             check(
                 clip.duration == 620,
@@ -78,7 +80,7 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         | Manual | IdleLook | IdlePlay | IdleRest | IdleHop | IdleTidy | IdleStretch | IdleRoll
         | IdleWave | IdleSurprise => (Role::Show, 60000),
     };
-    if matches!(role, Role::Ledge | Role::Chain) {
+    if event.dedicated() {
         let min = match event {
             ChainPair | ChainRepeat => 550,
             LedgeFish | LedgeNap | CornerNest => 800,
@@ -86,10 +88,10 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
             _ => 300,
         };
         let first = clip.beat(0).1;
-        let (range, second) = if event.chain() {
-            (60..=180, 80)
-        } else {
-            (40..=100, 40)
+        let (range, second) = match role {
+            Role::Chain => (60..=180, 80),
+            Role::Bubble => (80..=1800, 80),
+            _ => (40..=100, 40),
         };
         check(
             clip.duration >= min
@@ -100,7 +102,7 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
                 && clip.auto_join.is_none()
                 && clip.manual_join.is_none()
                 && clip.mirror,
-            Error(-6, "invalid ledge or chain animation"),
+            Error(-6, "invalid dedicated animation"),
         )?;
     }
     let loop_ok = match event {
@@ -179,8 +181,7 @@ impl<'a> Resolver<'a> {
         )?;
         let assigned = role(event, &self.clips[key])?;
         check(
-            self.roles[key]
-                .is_none_or(|r| r == assigned && !matches!(r, Role::Ledge | Role::Chain)),
+            self.roles[key].is_none_or(|r| r == assigned && !event.dedicated()),
             Error(-6, "incompatible clip reuse"),
         )?;
         self.roles[key] = Some(assigned);
@@ -188,7 +189,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn resolve(&mut self, event: Event, value: &Value, kind: Capability) -> Result<Binding> {
-        if event.ledge() || event.chain() {
+        if event.dedicated() {
             check(kind == Capability::Direct && value.is_string(), BAD)?;
             let key = self.clip(value)?;
             check(!self.reactions.values().any(|r| r.0 == key), BAD)?;
@@ -287,6 +288,10 @@ fn invitation(events: &Events, clips: &[Clip]) -> Result<Option<OfferTiming>> {
 fn validate_dependencies(events: &Events) -> Result<()> {
     let has = |e: Event| events[e as usize].is_some();
     check(has(Front), Error(-5, "missing pose.base"))?;
+    check(
+        has(BubbleLift) == has(BubblePop),
+        Error(-6, "incomplete bubble group"),
+    )?;
     check(
         has(LedgeHide) == has(LedgeReveal)
             && has(CrossReady) == has(CrossAir)

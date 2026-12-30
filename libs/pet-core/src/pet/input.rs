@@ -7,6 +7,21 @@ use crate::action::{Commit, Fx, OfferTiming, RewardKind};
 use crate::pack::{MenuTarget, Touch};
 
 impl Pet {
+    pub(crate) fn press_frame(&self, displayed: &crate::PvFrameEx) -> Option<crate::PvFrameEx> {
+        let current = self.display();
+        if self.matches_press(current, displayed) {
+            return Some(current);
+        }
+        // Focus can leave the bubble panel just before the pet receives
+        // its press. Never hit-test that last overlay using the base zones.
+        self.dismissed_bubble
+            .filter(|last| last.input_stamp == self.input_stamp && last.matches_press(displayed))
+    }
+
+    pub(crate) fn consume_press_frame(&mut self) {
+        self.dismissed_bubble = None;
+    }
+
     /// Explicit interruptions invalidate pending input. Normal animation
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
@@ -23,7 +38,7 @@ impl Pet {
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
             && !self.chain.active()
-            && self.echo.is_none()
+            && self.panel.is_none()
             && (self.has_motion(Event::Hover) || self.pack.offer.is_some() || self.can_roam())
             && matches!(
                 self.mode,
@@ -35,7 +50,7 @@ impl Pet {
     }
 
     pub fn hover(&mut self, inside: bool) {
-        if inside == self.hovering || self.echo.is_some() || self.chain.active() {
+        if inside == self.hovering || self.panel.is_some() || self.chain.active() {
             return;
         }
         // Crossing a visible body is only a candidate. A confirmed

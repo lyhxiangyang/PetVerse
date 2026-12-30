@@ -92,7 +92,7 @@ void pv_release_2d(void *ctx, double vx, double vy);
 #define PV_CMD_RUN         16u
 int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 
-#define PV_PACK_API_VERSION       5u
+#define PV_PACK_API_VERSION       6u
 #define PV_PACK_SCHEMA            7u  /* also reads 6, info.schema reports input */
 #define PV_PACK_MAX_JSON          1048576u
 #define PV_PACK_MAX_PNG           33554432u  /* each file */
@@ -243,6 +243,8 @@ int32_t pv_command(void *ctx, uint64_t epoch, uint32_t command);
 #define PV_EVT_CROSS_LAND                    1714u
 #define PV_EVT_CHAIN_PAIR                    1801u
 #define PV_EVT_CHAIN_REPEAT                  1802u
+#define PV_EVT_BUBBLE_LIFT                   1901u
+#define PV_EVT_BUBBLE_POP                    1902u
 
 /* Semantic flags. Never derive behavior from base.action, tile or clip. */
 #define PV_FLAG_IDLE              0x00000001u  /* resting mode */
@@ -555,6 +557,51 @@ uint32_t pv_echo_api_version(void);
  * On error out is cleared. Discard it and re-read STATE for the live UI.
  * Never close a newer panel in response to an old callback. */
 int32_t pv_echo(void *ctx, uint64_t epoch, uint64_t token, uint32_t op, PvEchoState *out);
+
+#define PV_BUBBLE_API_VERSION    1u
+#define PV_BUBBLE_OPEN           1u
+#define PV_BUBBLE_BEGIN          2u
+#define PV_BUBBLE_RELEASE        3u
+#define PV_BUBBLE_FIXED          4u
+#define PV_BUBBLE_WIND           5u
+#define PV_BUBBLE_RESET          6u
+#define PV_BUBBLE_CLOSE          7u
+#define PV_BUBBLE_STATE          8u
+
+#define PV_BUBBLE_CLOSED         0u
+#define PV_BUBBLE_IDLE           1u
+#define PV_BUBBLE_BLOWING        2u
+#define PV_BUBBLE_WAIT_WIND      3u
+#define PV_BUBBLE_LIFTING        4u
+#define PV_BUBBLE_POPPING        5u
+#define PV_BUBBLE_READY          6u
+
+#define PV_BUBBLE_AVAILABLE      1u
+#define PV_BUBBLE_CAN_OPEN       2u
+#define PV_BUBBLE_CAN_BLOW       4u
+#define PV_BUBBLE_CAN_WIND       8u
+#define PV_BUBBLE_REDUCED       16u
+#define PV_BUBBLE_HOLD_EXPIRED  32u
+
+typedef struct PvBubbleState {
+    uint64_t token;                               /* 0, zero when closed */
+    uint32_t round, phase, size_permille, flags;   /* 8,12,16,20 */
+} PvBubbleState;                                  /* 24 bytes */
+
+uint32_t pv_bubble_api_version(void);
+/* STATE (pure read) and OPEN take token=round=0. OPEN returns a fresh
+ * token and round 0. CLOSE is panel-wide, taking this token and round 0.
+ * All other commands require the originating token and exact round.
+ * BEGIN and FIXED increment round on success. RESET cancels BLOWING or
+ * WAIT_WIND only. Advance awake time once before input and step(0) after.
+ * At 5 s a hold expires without release. WIND must arrive within [0,2400)
+ * ms of RELEASE or FIXED. IDLE and READY close after 12 s. Probe the
+ * displayed pet before dismissal. Invalid arguments -1, stale epoch -14,
+ * stale panel/round or inapplicable -7, internal error -8. Errors clear out.
+ * Re-read STATE and discard stale input. Never promote RESET to CLOSE. */
+int32_t pv_bubble(void *ctx, uint64_t epoch, uint64_t token, uint32_t round,
+                  uint32_t op, PvBubbleState *out);
+
 /* Synchronous host boundary only (e.g. display/Space change, blocked
  * geometry sample). Cancels play and skips ride detection on the next
  * pv_windows, preserving physics, press tickets, cooldown and any swing

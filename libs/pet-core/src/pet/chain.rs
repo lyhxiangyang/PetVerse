@@ -118,7 +118,7 @@ impl Pet {
         if !matches!(self.mode, Mode::Still(Event::Front))
             || self.chat
             || self.speaking
-            || self.echo.is_some()
+            || self.panel.is_some()
             || self.ledge_busy()
             || self.roam.surveying()
             || self.roam.pressed
@@ -180,7 +180,7 @@ impl Pet {
         let stage = self.chain.stage;
         self.rest();
         if let Stage::First(rule) = stage {
-            if self.roam.pressed || self.speaking || self.echo.is_some() || self.chat {
+            if self.roam.pressed || self.speaking || self.panel.is_some() || self.chat {
                 return;
             }
             let ready = self.now.max(self.transition.end());
