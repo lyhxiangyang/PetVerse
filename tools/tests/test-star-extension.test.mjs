@@ -17,8 +17,11 @@ const sneeze = [189, 189, 189, 189, 189, 191, 191, 191, 191, 192, 192, 192, 192,
 const pat = [206, 18, 18, 18, 18, 20, 20, 20, 20, 21, 21, 21, 21, 21, 21];
 const wave = [134, 134, 134, 134, 134, 136, 136, 136, 137, 138, 138, 139, 139, 139, 139];
 const menu = ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷嚏'];
+const mac = process.platform === 'darwin';
+const platform = (schema, version) => mac ? { schema, version, ledge_error_104_pt: 0 } : { speech_queries: 0 };
 const common = {
-  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 11, rows: 23, baseline: 250,
+  ...platform(7, '0.13.0'),
+  passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 16, rows: 16, baseline: 250,
   welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
   alpha_hit: true, corner_passthrough: true, samples_ms: samples, ledge_error_pt: 0,
   proactive_available: false, proactive_options: 0, proactive_wake: 0, examples_drawn: 1,
@@ -33,25 +36,49 @@ const reports = {
     reduced_tiles: Array(15).fill(139), face_clip: 'h.sneeze', face_tiles: sneeze, zone_clip: 'h.wave', zone_tiles: wave,
   },
   minimal: {
-    ...common, id: 'fdf438e6-f6fa-4b49-8fc1-3de0fed70e15', default_name: '单帧', menu: [], menu_tiles: [],
+    ...common, ...platform(7, '1.0.0'), id: 'fdf438e6-f6fa-4b49-8fc1-3de0fed70e15', default_name: '单帧', menu: [], menu_tiles: [],
     menu_clip: '', reduced_tiles: [], hold_tile: 94,
   },
 };
 reports.variants = { ...reports.original, id: '4c007f98-3612-45ea-82be-2f8e270a72c8', default_name: '小跳' };
 reports.solo = {
-  ...reports.minimal, id: '9206a0aa-1b23-4b82-af52-d41702ee47c8', default_name: '色块',
+  ...reports.minimal, ...platform(6, '1.0.0'), id: '9206a0aa-1b23-4b82-af52-d41702ee47c8', default_name: '色块',
   cell: 128, columns: 3, rows: 1, baseline: 112, hold_tile: 0,
 };
 reports.bridge = { ...reports.solo, id: '1c2a3bb2-6ba8-476b-a236-0d14e30bf1f2' };
 
+const chainCases = ['leftChain', 'repeatOnly', 'oldChain', 'partialChain', 'openEdge', 'shadowed',
+  'defaultPart', 'ordinaryHole', 'reducedHole', 'equalBeats'];
+function chainReport(pair, desktop) {
+  const touched = [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
+  const report = {
+    ...reports.solo, id: 'e290b1b3-fd6e-4aa1-9eda-386ff917b92c', default_name: '纸船', rows: 2,
+    face_clip: 'touch', face_tiles: touched, zone_clip: 'touch', zone_tiles: touched, end_clip: 'base',
+  };
+  if (!desktop) return { ...report, speech_queries: 0, chain_probes: pair ? 2 : 1 };
+  Object.assign(report, {
+    schema: 7, version: '1.0.0', ledge_error_104_pt: 0, face_flipped: false, zone_flipped: false,
+    turned_zone_flipped: true, turned_zone_clip: 'touch', turned_zone_tiles: touched,
+    opposite_clip: 'base', reunion_clip: '',
+  });
+  for (const probe of ['face', 'zone', 'turned_zone']) {
+    report[probe + '_clips'] = samples.map(t => t < 400 ? 'touch' : 'base');
+    report[probe + '_next_ms'] = samples.map(t => t === 400 ? (probe === 'face' && !pair ? 0 : 6000) :
+      [60, 180, 320, 400].find(end => end > t) - t);
+  }
+  return report;
+}
+reports.leftChain = chainReport(true, mac);
+reports.repeatOnly = chainReport(false, mac);
+
 test('星月只追加片段、部位、事件绑定和表演，不更换身份、素材、话术或时钟', () => {
   const { valid } = starCases();
   assert.deepEqual(valid.original, star);
-  assert.equal(star.schema, 6);
-  assert.equal(star.version, '0.12.0');
-  assert.equal(star.actions.length, 80);
+  assert.equal(star.schema, 7);
+  assert.equal(star.version, '0.13.0');
+  assert.equal(star.actions.length, 84);
   const extended = structuredClone(valid.wave);
-  assert.equal(extended.actions.length, 81);
+  assert.equal(extended.actions.length, 85);
   const action = extended.actions.pop();
   assert.equal(action.id, 'h.wave');
   assert.equal(action.reduced, 140);
@@ -83,7 +110,7 @@ test('改名换序的作者包只绑定短跳，两个玩耍变体保持顺序�
   for (const key of ledgeKeys) assert.throws(() => event(key), /missing event/);
 });
 
-test('六份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
+test('八份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
   for (const [stage, report] of Object.entries(reports)) {
     checkStarReport(stage, report);
     const reject = (key, wrong) => assert.throws(() => checkStarReport(stage, { ...report, [key]: wrong }),
@@ -99,6 +126,25 @@ test('六份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照�
       if (!values) continue;
       reject(key, [...values, 0]);
       for (const i of values.keys()) reject(key, values.with(i, String(values[i])));
+    }
+  }
+});
+
+test('左向作者包按两端实际回放字段核对已呈现提示、镜像、承托和预览权限', () => {
+  for (const stage of ['leftChain', 'repeatOnly']) {
+    const pair = stage === 'leftChain';
+    for (const darwin of [false, true]) {
+      const report = chainReport(pair, darwin);
+      const verify = changes => checkStarReport(stage, { ...report, ...changes }, darwin);
+      verify({});
+      const bad = darwin ? {
+        schema: 6, ledge_error_104_pt: 1e-4, face_flipped: true, turned_zone_flipped: false,
+        zone_next_ms: report.zone_next_ms.with(-1, 0), face_next_ms: report.face_next_ms.with(-1, pair ? 0 : 6000),
+        turned_zone_clips: report.turned_zone_clips.with(14, 'touch'), reunion_clip: 'touch',
+      } : { speech_queries: 1, chain_probes: pair ? 1 : 2 };
+      for (const [key, value] of Object.entries(bad)) {
+        assert.throws(() => verify({ [key]: value }), new RegExp(stage + ' ' + key));
+      }
     }
   }
 });
@@ -120,7 +166,7 @@ function fakeHost(t, intercept) {
       scratch ??= options.cwd;
       assert.equal(options.cwd, scratch);
       const stage = basename(out);
-      const scene = ['solo', 'bridge', 'sameArt', 'mirrorArt'].includes(stage);
+      const scene = ['solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases].includes(stage);
       assert.equal(pack, join(scratch, scene ? 'author-' + stage : 'starmoon'));
       const m = read(join(pack, 'manifest.json'));
       const result = intercept({ stage, m, pack, out });
@@ -180,7 +226,7 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
     }
   });
   assert.deepEqual(runs, ['original', 'wave', 'minimal', 'variants', ...Object.keys(changes),
-    'partialEcho', 'shortSwing', ...Object.keys(mutations), 'solo', 'bridge', 'sameArt', 'mirrorArt']);
+    'partialEcho', 'shortSwing', ...Object.keys(mutations), 'solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases]);
 });
 
 test('最小作者包独立直绑，坏图对照保留真摘要和不同物理格，仅改变第二拍画面', t => {
@@ -209,7 +255,7 @@ test('最小作者包独立直绑，坏图对照保留真摘要和不同物理�
 
 test('坏包必须明确拒绝，成功、崩溃、超时或仍产报告都不通过', t => {
   for (const invalid of ['schema4', 'schema5', 'partialEcho', 'shortSwing', 'partialFly', 'longDown',
-    'duplicateIdle', 'partialCross', 'aliasedLedge', 'sameArt', 'mirrorArt']) {
+    'duplicateIdle', 'partialCross', 'aliasedLedge', 'sameArt', 'mirrorArt', 'reducedHole', 'partialChain']) {
     assert.throws(() => fakeHost(t, ({ stage }) => stage === invalid && { status: 0 }),
       new RegExp(invalid + ' --self-test-pack'));
   }

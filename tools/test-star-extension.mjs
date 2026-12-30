@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkBuiltinEvents } from './builtin-events.mjs';
+import { authorChain, chainStages, checkChainPreview } from './chain-preview.mjs';
 import { bindings, checkPreview, fields, ledgeKeys, read, samples, speech, starId } from './native-pack.mjs';
 import { authorScene } from './ledge-preview.mjs';
 import { checkPackExit } from './pack-progress.mjs';
@@ -135,11 +136,18 @@ export function starCases() {
 }
 
 // Also usable on unchanged native replay reports supplied for independent review.
-export function checkStarReport(stage, report) {
+export function checkStarReport(stage, report, mac = process.platform === 'darwin') {
   const author = stage === 'solo' || stage === 'bridge';
-  const m = author ? authorScene(stage).manifest : starCases().valid[stage];
+  const chain = stage === 'leftChain' || stage === 'repeatOnly';
+  const m = chain ? authorChain(stage).manifest : author ? authorScene(stage).manifest : starCases().valid[stage];
   assert.ok(m, 'unknown replay');
   checkPreview(report, m, stage + ' ');
+  if (mac) {
+    fields(report, { schema: m.schema, version: m.version }, stage + ' ');
+    const error = report.ledge_error_104_pt;
+    assert.ok(Number.isFinite(error) && error >= 0 && error <= 1e-6, stage + ' ledge_error_104_pt');
+  } else fields(report, { speech_queries: 0 }, stage + ' ');
+  if (chain) return checkChainPreview(report, stage, mac);
   if (stage === 'minimal' || author) {
     fields(report, { menu: [], menu_clip: '', menu_tiles: [], reduced_tiles: [], hold_tile: m.actions[0].frames[0] },
       stage + ' ');
@@ -209,12 +217,12 @@ export function testStarExtension(exe, run = spawnSync) {
 
     for (const [stage, m] of Object.entries(valid)) replay(stage, m);
     for (const [stage, m] of Object.entries(invalid)) replay(stage, m, 1);
-    for (const stage of ['solo', 'bridge', 'sameArt', 'mirrorArt']) {
+    for (const stage of ['solo', 'bridge', 'sameArt', 'mirrorArt', ...chainStages]) {
       const dir = join(temp, 'author-' + stage);
       mkdirSync(dir);
-      const { manifest, files } = authorScene(stage);
+      const { manifest, files } = chainStages.includes(stage) ? authorChain(stage) : authorScene(stage);
       for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, name), bytes);
-      replay(stage, manifest, stage === 'solo' || stage === 'bridge' ? 0 : 1, dir);
+      replay(stage, manifest, ['solo', 'bridge', 'leftChain', 'repeatOnly'].includes(stage) ? 0 : 1, dir);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -226,6 +234,7 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   testStarExtension(resolve(process.argv[2]));
   console.log('PASS  星月菜单 6 → 7，挥挥爪菜单与点区 15 次采样、减弱关键帧与脸部喷嚏通过。' +
     '原包、扩展、单帧、变体、独立钓星与无指向跨窗包共用框架问候。' +
-    '拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入、错配图集、残组、同图与仅镜像两拍。');
+    '左向同动作双部位与仅重复接龙通过。拒绝旧格式、缺拍、过短摇摆、飞跳配置错误、重复变体、注入、' +
+    '错配图集、残组、同图与仅镜像两拍、错区、默认部位及普通或减弱底姿的透明锚点。');
   console.log(testQingya(resolve(process.argv[2])));
 }

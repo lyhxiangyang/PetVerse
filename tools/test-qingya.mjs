@@ -73,7 +73,7 @@ function checkReplay(report, mac, pack) {
   }, '晴芽 ');
   if (mac) {
     fields(report, {
-      version: m.version, menu_first_clips: manual.map(a => a.id),
+      schema: m.schema, version: m.version, menu_first_clips: manual.map(a => a.id),
       greet_clip: event('chat.greet').id, can_walk: true, can_run: true,
     }, '晴芽 ');
     const error = report.ledge_error_104_pt;

@@ -4,12 +4,12 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, fields, ledgeKeys, qingyaId, read, starId } from './native-pack.mjs';
+import { bindings, chainKeys, fields, ledgeKeys, qingyaId, read, starId } from './native-pack.mjs';
 
 export function checkRoam(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a roam object');
   const required = {
-    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     flight: true, hop: true, stay: true, depart: true, fallback: true,
     stale: true, blocked: true, privacy: true, edges: true, answers: true,
   };
@@ -20,7 +20,7 @@ export function checkRoam(actual) {
 export function checkLedge(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a ledge object');
   const required = {
-    api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+    api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
     fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
     jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
   };
@@ -109,7 +109,17 @@ function reference(pack) {
     hang: physical([event('edge.hang')]), rest: physical(autonomy),
   };
   const ledge = Object.fromEntries(ledgeKeys.map(key => [key.split('.')[1], physical([event(key)])]));
-  const result = { cells, roam, ledge };
+  // Chains need a full-resolution, unflipped reference. Retain only the
+  // handful of relevant crops, never the full decoded atlas.
+  const crop = i => tile(atlas, m.cellMap?.[i] ?? i, m.cell);
+  const base = event('pose.base');
+  const poses = [...new Set([...base.frames, base.reduced])].map(crop);
+  const chain = chainKeys.map(key => {
+    const kind = key.split('.')[1];
+    const { at, mark } = m.chains.find(r => (r.from === r.to) === (kind === 'repeat'));
+    return { kind, at, mark, poses, end: crop(event(key).reduced) };
+  });
+  const result = { cells, roam, ledge, chain };
   references.set(pack, result);
   return result;
 }
@@ -146,3 +156,4 @@ function checkImages(directory, group) {
 
 export const checkRoamImages = directory => checkImages(directory, 'roam');
 export const checkLedgeImages = directory => checkImages(directory, 'ledge');
+export const chainArt = pack => reference(pack).chain;
