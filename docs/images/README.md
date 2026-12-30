@@ -4,6 +4,7 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
+| `companion/` 的八张首页图和两张试玩图 | Mac AppKit 和 Wine 下 Win32 的同名 `companion/` 输出 | 两位伙伴的泡泡、三点、亮圈和已收两拍，换向后仍从左往右填亮 |
 | `adoption/welcome.png` | macOS 的 `adoption/welcome.png` | 两张原画完整，均未预选，确认按钮禁用 |
 | `adoption/qingya.png` | Windows 的 `adoption/qingya.png` | 勾选晴芽、昵称留空提示、暂不能更换提示与领养按钮一致 |
 | `chain/{star,qingya}-{pair,repeat}-{hint,end}.png` | macOS 的 `chain/` | 两位伙伴各两种接法，提示在可点部位上，收尾的第二拍清晰可辨 |
@@ -39,6 +40,18 @@
 | `windows-rename.png`、`windows-help.png` | Windows 的 `rename.png`、`help.png` | 昵称输入、图鉴双栏和末行位置 |
 
 维护者在对应平台运行 `npm ci` 和 `npm test`。Mac 默认目录为 `dist/mac-selftest/`，Windows 以测试日志输出的 `dist/windows-test/<运行标识>/` 为准。仅选取表中的图片，不上传用户桌面、真实昵称或数据库。
+
+### 0.16.0 的身体提示
+
+构建 18 的隔离自测用虚构档案和合成输入，按实际位置绘制角色与提示。下列透明 PNG 均从对应端的 `companion/` 原样复制，保留文件名。未截取桌面，也未裁切、翻转或重绘。
+
+| 用途和来源 | 朝向 | 实际尺寸 | 对照图 |
+| --- | --- | --- | --- |
+| [首页](../../README.md#碰泡泡跟它敲三拍) · Mac AppKit 离屏实绘 | 星月朝右 | 104 × 104 逻辑点，2 倍，208 × 208 像素 | [泡泡](companion/star-bubble-right.png) · [邀拍](companion/star-invite-right.png) · [亮圈](companion/star-listen-right.png) · [两拍](companion/star-two-right.png) |
+| 首页 · Mac AppKit 离屏实绘 | 晴芽朝左 | 104 × 104 逻辑点，2 倍，208 × 208 像素 | [泡泡](companion/qingya-bubble-left.png) · [邀拍](companion/qingya-invite-left.png) · [亮圈](companion/qingya-listen-left.png) · [两拍](companion/qingya-two-left.png) |
+| [试玩清单](../desktop-playtest.md#跟着身体上的提示玩) · Win32 在 Wine 下的隐藏窗口实绘 | 星月朝左、晴芽朝右 | 104 × 104 逻辑点，96 DPI，104 × 104 像素 | [星月两拍](companion/star-two-left.png) · [晴芽两拍](companion/qingya-two-right.png) |
+
+先按[原生报告要求](../ci.md)核对每端两包、双向、四态各 16 张原图，再选图。用 `companion-extra/trace.json`（Mac）和 `companion-extra/frames.csv`（Windows）核对阶段、朝向、实格与尺寸。检查泡泡有弧光，邀拍只有三点，开始听拍时圈内三点空心，收到两拍时左、中两点填亮。逐张比对源图与文档图的 SHA-256。隔离实绘只展示当时的画面，真实设备上的点击、缩放和焦点另验。
 
 ### 0.15.0 的吹泡泡
 

@@ -155,6 +155,7 @@ void Core::configure(const fs::path& file) {
         throw std::runtime_error(error);
     require(pack_ && (info_.schema == PV_PACK_SCHEMA || info_.schema == 6) && info_.menu_count <= PV_PACK_MAX_MENU,
             "invalid pack result");
+    baseCells_ = chain_art::baseCells({reinterpret_cast<const char*>(manifest.data()), manifest.size()});
     const bool lift = capability(PV_EVT_BUBBLE_LIFT) == PV_CAP_DIRECT;
     const bool pop = capability(PV_EVT_BUBBLE_POP) == PV_CAP_DIRECT;
     require(lift == pop, "incomplete bubble bindings");

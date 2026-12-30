@@ -13,19 +13,19 @@ const assets = process.env.PV_EXCHANGE || join(root, 'assets');
 const sources = ['schema', 'life', 'proactive'].map(file =>
   readFileSync(join(store, file + '.rs'), 'utf8').replaceAll('\r\n', '\n')).join('\n');
 assert.match(sources, /const VERSION: i64 = 4;/);
-assert.ok(sources.includes('i32::from_be_bytes(*b"PV15")'), 'missing SINGLE mode marker');
+assert.ok(sources.includes('i32::from_be_bytes(*b"PV16")'), 'missing SINGLE mode marker');
 const tables = ['identity', 'pack', 'pet', 'pet_life', 'app_state', 'pet_proactive'].map(table => {
   const statement = sources.match(new RegExp('"(CREATE TABLE ' + table + ' [(][^"]+?[)] STRICT)"'));
   assert.ok(statement, 'Missing v4 schema for ' + table);
   return statement[1];
 });
 
-function fixture(name, packId, version, digest, seed, energy, single) {
+function fixture(name, packId, version, digest, seed, energy, single, play = false) {
   const target = join(process.argv[2], name + '.sqlite3');
   const db = new DatabaseSync(':memory:');
   const instance = '10000000-0000-4000-8000-000000000001';
   db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=4;');
-  if (single) db.exec('PRAGMA application_id=0x50563135;');
+  if (single) db.exec('PRAGMA application_id=0x50563136;');
   for (const statement of tables) db.exec(statement);
   db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
   db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
@@ -38,6 +38,12 @@ function fixture(name, packId, version, digest, seed, energy, single) {
     VALUES (?,1,NULL,1,0,0,?,0,0,?,0,0,0,0)`).run(instance, energy, seed);
   db.prepare('INSERT INTO pet_proactive VALUES (?,1,0,0,0,0,zeroblob(512),zeroblob(56),NULL)').run(instance);
   db.prepare('INSERT INTO app_state VALUES (1,?,1)').run(instance);
+  if (play) {
+    // Initial traits for the shared public replay. Never set position, a
+    // game, a deadline, a facing or any other session state.
+    assert.equal(db.prepare('UPDATE pet SET mood=85,habit=12').run().changes, 1);
+    assert.equal(db.prepare('UPDATE pet_life SET play_habit=12').run().changes, 1);
+  }
   const life = db.prepare('SELECT * FROM pet_life').get();
   assert.equal(Object.keys(life).length, 28);
   assert.deepEqual(Object.values(life).slice(14), Array(14).fill(0));
@@ -49,7 +55,7 @@ function fixture(name, packId, version, digest, seed, energy, single) {
   db.close();
   const bytes = readFileSync(target);
   assert.equal(bytes.readUInt32BE(60), 4);
-  assert.equal(bytes.readUInt32BE(68), single ? 0x50563135 : 0);
+  assert.equal(bytes.readUInt32BE(68), single ? 0x50563136 : 0);
 }
 
 for (const [folder, id, expected] of [
@@ -63,4 +69,6 @@ for (const [folder, id, expected] of [
   if (folder === 'starmoon') fixture('test-profile', id, version, digest, -42, 75, false);
   for (const seed of [4, 19]) fixture(folder + '-' + seed, id, version, digest, seed, 75, true);
   fixture(folder + '-tired', id, version, digest, 19, 20, true);
+  for (const seed of [4, 15])
+    fixture(folder + '-play-' + seed, id, version, digest, seed, 90, true, true);
 }

@@ -47,6 +47,7 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
 
     echoBusy_ = true;
     if (opening) {
+        cancelGroundPlay();
         resetChain();
         withdrawSpeech();
         stopFeedback();

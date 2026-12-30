@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.15.0' -or $version.ProductVersion -ne '0.15.0' -or
-    $version.FilePrivatePart -ne 17 -or $version.ProductPrivatePart -ne 17) {
+if ($version.FileVersion -ne '0.16.0' -or $version.ProductVersion -ne '0.16.0' -or
+    $version.FilePrivatePart -ne 18 -or $version.ProductPrivatePart -ne 18) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -75,7 +75,7 @@ if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.firstFloorActivityMs -le 0 -or $report.clockTestMs -ne 360000 -or
     $report.PSObject.Properties['upgraded'] -or $report.reopens -ne 3 -or $report.pngs -ne $previews.Count) { throw 'Incomplete self-test report.' }
 & node.exe "$PSScriptRoot/tests/play-report.mjs" $output "$root/dist/win"
-if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge, chain or bubble report or native previews.' }
+if ($LASTEXITCODE) { throw 'Invalid Windows play, roam, ledge, chain, bubble or companion report or native previews.' }
 & node.exe "$PSScriptRoot/tests/blow-report.mjs" $output
 if ($LASTEXITCODE) { throw 'Bubble evidence accepted a malformed report or image.' }
 $adoption = $report.adoption
@@ -357,6 +357,29 @@ try {
             }
         }
         if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between chain variants.' }
+    }
+
+    # Exercise FIXTURE on isolated PREVIEW bindings. None of these packs
+    # supports travel. The ability shown on the book comes from the DLL.
+    $variants = Join-Path $scratch 'companion-packs'
+    & node.exe "$PSScriptRoot/tests/companion-packs.mjs" $variants
+    if ($LASTEXITCODE) { throw 'Cannot prepare isolated companion packs.' }
+    $masks = @{ onlyBubble = 2; onlyRhythm = 4; noPat = 0; noAnchor = 0; neither = 0; legacy = 0 }
+    foreach ($name in $masks.Keys) {
+        $target = Join-Path $scratch "companion-$name"
+        Invoke-HiddenPetTest -Arguments @('--self-test-pack', "$variants/$name", $target) -Evidence $target
+        $result = Get-Content -LiteralPath "$target/report.json" -Raw | ConvertFrom-Json
+        if (-not $result.passed -or $result.speech_queries -or $result.proactive_wake -or $result.menu.Count) {
+            throw "Unexpected signal or menu in isolated companion pack $name."
+        }
+        $mask = $masks[$name]
+        foreach ($scale in '96', '144', '192', 'narrow') {
+            $path = Join-Path $target "companion-extra/pack-help-$mask-$scale.png"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "Wrong companion help capability or missing image for $name."
+            }
+        }
+        if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed between companion variants.' }
     }
 
     # Dedicated optional schema 7 actions, including a legal shared opening.

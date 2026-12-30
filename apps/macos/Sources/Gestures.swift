@@ -9,6 +9,11 @@ struct PetGesture {
 
         static let synthetic = Limits(doubleClick: 0.5, movement: 6)
 
+        static func companionWindow(_ seconds: TimeInterval) -> UInt32? {
+            guard seconds > 0, seconds <= 2 else { return nil }
+            return UInt32(ceil(seconds * 1000))
+        }
+
         @MainActor static func system() -> Self {
             // AppKit's press recognizer defaults to the system double-click
             // movement tolerance, in screen points. A pan alone fires on jitter.
@@ -28,6 +33,7 @@ struct PetGesture {
         let limits: Limits
         let isSecond: Bool
         var touch: TouchTicket?
+        var withdrawn = false
         var dragging = false
         var samples = PointerSamples()
     }
@@ -41,6 +47,17 @@ struct PetGesture {
     var pendingTouch: TouchTicket? { pending?.touch }
     var isDown: Bool { press != nil }
     var dragging: Bool { press?.dragging == true }
+    var holdsPose: Bool { press?.withdrawn == false && !dragging }
+
+    /// Keep ownership of the physical down for a later drag. A lost,
+    /// expired or slipped beat must never become an ordinary delayed tap.
+    mutating func withdraw(_ ticket: TouchTicket) {
+        if press?.touch == ticket {
+            press?.touch = nil
+            press?.withdrawn = true
+        }
+        if pendingTouch == ticket { pending = nil }
+    }
 
     mutating func down(at point: CGPoint, origin: CGPoint, time: TimeInterval,
                        clickCount: Int, limits: Limits, touch: TouchTicket? = nil) -> Result {
@@ -72,7 +89,8 @@ struct PetGesture {
         return .drag(CGPoint(x: point.x - held.offset.x, y: point.y - held.offset.y))
     }
 
-    mutating func up(at point: CGPoint, time: TimeInterval) -> Result {
+    mutating func up(at point: CGPoint, time: TimeInterval, releasedAt: TimeInterval? = nil,
+                     immediate: Bool = false) -> Result {
         guard var held = press else { return .none }
         press = nil
         if held.dragging {
@@ -80,8 +98,10 @@ struct PetGesture {
             return .release(held.samples.velocity)
         }
         if held.isSecond { return .chat }
+        if held.withdrawn { return .none }
         guard time.isFinite else { held.touch.map(discard); return .none }
-        pending = (time + held.limits.doubleClick, held.touch)
+        if immediate { return held.touch.map(Result.touch) ?? .none }
+        pending = ((releasedAt ?? time) + held.limits.doubleClick, held.touch)
         return .none
     }
 

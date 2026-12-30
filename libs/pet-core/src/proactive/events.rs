@@ -61,6 +61,7 @@ impl Session {
                 remaining: TICKET_MS,
                 hold: 0,
             });
+            p.prepare_speech();
             return Ok(());
         }
         // Validate the exact ticket and transition before any side effects.

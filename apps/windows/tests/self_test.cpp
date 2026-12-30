@@ -8,6 +8,7 @@
 #include "answers.hpp"
 #include "chain_cases.hpp"
 #include "blow_cases.hpp"
+#include "ground_cases.hpp"
 #include "life.hpp"
 #include "dialogue.hpp"
 #include "menu.hpp"
@@ -192,6 +193,36 @@ struct Evidence {
 };
 
 } // namespace
+
+void test::saveGuide(Panel& panel, PlayTips tips, const fs::path& folder, const std::string& prefix) {
+    const auto title = caption(panel.window());
+    const auto basic = title.find(L"碰泡泡帮它托起。");
+    const auto rhythm = title.find(L"看它敲完，轻点一下，再在亮圈里敲三下。");
+    const auto jump = title.find(L"它会自己跳到邻窗。起跳前摸摸就留下。跳起后还能拖住它。");
+    const auto manual = title.find(L"右键");
+    require(panel.view() == View::Help && !IsWindowVisible(panel.window()) &&
+            (basic != std::wstring::npos) == tips.bubble() &&
+            (rhythm != std::wstring::npos) == tips.rhythm() &&
+            (jump != std::wstring::npos) == tips.travel() &&
+            (!tips.enabled || std::min({basic, rhythm, jump}) < manual) &&
+            (tips.enabled != 7 || title.find(L"碰泡泡帮它托起。看它敲完，轻点一下，再在亮圈里敲三下。") !=
+                                   std::wstring::npos), "missing or unsupported guide hints");
+    fs::create_directories(folder);
+    for (unsigned dpi : {96u, 144u, 192u, 0u}) {
+        const auto area = dpi ? Area{0,0,1400,1100} : Area{0,0,380,400};
+        panel.position({nullptr, area, {dpi ? dpi : 192u}}, {}, 0);
+        RECT rect{};
+        require(GetWindowRect(panel.window(), &rect) && rect.left >= 0 && rect.top >= 0 &&
+                rect.right <= area.right && rect.bottom <= area.bottom, "guide overflow");
+        // On a narrow display the existing reading control remains available.
+        if (dpi && tips.enabled == 7)
+            require(!FindWindowExW(panel.window(), nullptr, L"Edit", nullptr), "bundled guide no longer fits");
+        const auto path = folder / (prefix + "-help-" + std::to_string(tips.enabled) + "-" +
+                                    (dpi ? std::to_string(dpi) : "narrow") + ".png");
+        require(!fs::exists(path), "duplicate guide evidence");
+        savePanel(panel, path);
+    }
+}
 
 // All synthetic messages are addressed directly to this hidden application.
 // No input injection API, desktop pixel source, foreground switch or real clock.
@@ -1792,6 +1823,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "ledge_flow.hpp"
 #include "chain_flow.hpp"
 #include "blow_flow.hpp"
+#include "ground_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1802,6 +1834,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
     const auto bubbles = BlowTest::run(profiles.root, output / L"bubble");
+    const auto companion = GroundPlayTest::run(profiles.root, output);
     const auto roam = RoamTest::run(profiles.root, output / L"roam");
     const auto ledges = LedgeTest::run(profiles.root, output / L"ledge");
     const auto chains = ChainTest::run(profiles.root, output / L"chain", roam);
@@ -1936,6 +1969,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     ledges.report(report);
     chains.report(report);
     bubbles.report(report);
+    companion.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore

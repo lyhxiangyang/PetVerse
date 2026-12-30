@@ -1,10 +1,25 @@
 import Foundation
 
+extension PvLedgeState {
+    var valid: Bool {
+        guard reserved == 0, (phase == PV_LEDGE_PHASE_IDLE) == (token == 0),
+              phase == PV_LEDGE_PHASE_AIR || phase == PV_LEDGE_PHASE_POINT || contact_ms == 0 else { return false }
+        let one = directions == PV_LEDGE_DIR_LEFT || directions == PV_LEDGE_DIR_RIGHT
+        switch phase {
+        case PV_LEDGE_PHASE_IDLE, PV_LEDGE_PHASE_CORNER: return directions == 0
+        case PV_LEDGE_PHASE_MENU: return one || directions == (PV_LEDGE_DIR_LEFT | PV_LEDGE_DIR_RIGHT)
+        case PV_LEDGE_PHASE_POINT: return one && (1...600).contains(contact_ms)
+        case PV_LEDGE_PHASE_POINT_DUE, PV_LEDGE_PHASE_READY, PV_LEDGE_PHASE_DUE, PV_LEDGE_PHASE_AIR: return one
+        default: return false
+        }
+    }
+}
+
 extension Engine {
     var ledgeState: PvLedgeState? {
         var state = PvLedgeState()
         guard pv_ledge(handle, epoch, 0, PV_LEDGE_STATE, nil, 0, &state) == PV_PACK_OK,
-              state.reserved == 0, (state.phase == PV_LEDGE_PHASE_IDLE) == (state.token == 0)
+              state.valid
         else { return nil }
         return state
     }
@@ -17,7 +32,7 @@ extension Engine {
         }
         // Even a refused command may have moved the support. Discard its
         // cleared output. Never retry an old operation with a newer token.
-        guard step(0), result == PV_PACK_OK, state.reserved == 0 else {
+        guard step(0), result == PV_PACK_OK, state.valid else {
             _ = ledgeState
             return nil
         }
@@ -36,15 +51,26 @@ extension PvFrameEx {
 }
 
 extension RoamScene {
+    struct Approach {
+        let token: UInt64
+        let start, deadline: TimeInterval
+        let due: UInt32
+        let automatic: Bool
+    }
+
+    func reconcileApproach(_ engine: Engine) {
+        if let approach, engine.ledgeState?.token != approach.token { self.approach = nil }
+    }
+
     // The one-shot corner deadline shares the animation clock. A corner
     // never issues a geometry request, even when coverage is uncertain.
     func verify(_ engine: Engine, on desktop: Desktop, display: Desktop.Display,
                 interrupting: Bool, deadline: TimeInterval?) {
         guard let state = engine.ledgeState else { return }
         let corner = state.phase == PV_LEDGE_PHASE_CORNER
-        let limit = (corner ? deadline : launchDeadline) ?? -.infinity
-        guard !interrupting, corner || state.phase == PV_LEDGE_PHASE_DUE,
-              engine.uptime() <= limit + 0.150 else {
+        let limit = (corner ? deadline : approach?.deadline) ?? -.infinity
+        guard !interrupting, corner || (state.phase == approach?.due && state.token == approach?.token),
+              engine.uptime() <= (limit + 0.150).nextUp else {
             engine.cancelLedge(token: state.token)
             return
         }
@@ -53,7 +79,7 @@ extension RoamScene {
             else { engine.cancelLedge(token: state.token) }
         } else {
             _ = observe(engine, on: desktop, display: display, operation: PV_LEDGE_VERIFY,
-                        token: state.token, expires: limit + 0.150)
+                        token: state.token, expires: (limit + 0.150).nextUp)
         }
     }
 
@@ -67,18 +93,30 @@ extension RoamScene {
             return nil
         }
         let origin = engine.epoch
-        let start = engine.uptime()
+        let start = sample?.start ?? engine.uptime()
         let rows = capture(engine, desktop, display, using: sample)
         guard engine.matches(origin), let current = engine.ledgeState, before.token == current.token,
               before.phase == current.phase else { return nil }
         let end = engine.uptime()
-        guard let rows, end >= start, end <= expires else {
+        defer { reconcileApproach(engine) }
+        guard let rows, end >= start, end <= (start + 0.100).nextUp, end <= expires else {
             engine.ledge(PV_LEDGE_MISS, token: before.token)
             return nil
         }
         let reply = engine.ledge(operation, token: token, rows: rows)
-        if reply?.phase == PV_LEDGE_PHASE_READY && (operation == PV_LEDGE_LEFT || operation == PV_LEDGE_RIGHT) {
-            launchDeadline = end + 0.420
+        if operation == PV_LEDGE_VERIFY { verifiedAt = end }
+        // The sample that created a stage starts its clock. Support checks
+        // and zero steps never renew either stage, even on an identical pose.
+        if let reply, reply.token != before.token {
+            if operation == PV_LEDGE_SAMPLE && reply.phase == PV_LEDGE_PHASE_POINT {
+                approach = Approach(token: reply.token, start: end, deadline: end + Double(reply.contact_ms)/1000,
+                                    due: PV_LEDGE_PHASE_POINT_DUE, automatic: true)
+            } else if reply.phase == PV_LEDGE_PHASE_READY &&
+                        (operation == PV_LEDGE_LEFT || operation == PV_LEDGE_RIGHT ||
+                         (operation == PV_LEDGE_VERIFY && before.phase == PV_LEDGE_PHASE_POINT_DUE)) {
+                approach = Approach(token: reply.token, start: end, deadline: end + 0.420,
+                                    due: PV_LEDGE_PHASE_DUE, automatic: operation == PV_LEDGE_VERIFY)
+            }
         }
         return reply
     }

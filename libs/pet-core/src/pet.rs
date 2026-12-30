@@ -2,6 +2,7 @@
 //! here. Inputs issue commands, rendering only samples the resulting state.
 pub(crate) mod bubble;
 pub(crate) mod chain;
+pub(crate) mod companion;
 mod display;
 pub(crate) mod echo;
 #[cfg(test)]
@@ -110,6 +111,7 @@ pub(crate) struct Pet {
     roam: roam::Roam,
     ledge: ledge::Ledge,
     chain: chain::Chain,
+    companion: companion::Companion,
     last_accrual: u64,
     pub last_decision: u64,
     pub silent: bool,
@@ -123,6 +125,7 @@ pub(crate) struct Pet {
     pub pack: Arc<Pack>,
     pub(super) chat: bool,
     speaking: bool,
+    speech_prepared: bool,
 }
 
 impl Pet {
@@ -152,6 +155,7 @@ impl Pet {
         let mut pet = Self {
             ledge: ledge::Ledge::default(),
             chain: chain::Chain::default(),
+            companion: companion::Companion::default(),
             roam: roam::Roam::new(routine.traits.curiosity),
             routine,
             profile,
@@ -191,6 +195,7 @@ impl Pet {
             input_stamp: crate::api::next_token().unwrap_or(0),
             chat: false,
             speaking: false,
+            speech_prepared: false,
         };
         pet.routine.refresh_mind(pet.profile.mood);
         if let Some(area) = bounds {
@@ -259,6 +264,7 @@ impl Pet {
         if let Some(old) = self.support {
             if let Some((support, x)) = self.windows.follow(old, self.area, self.size(), self.x) {
                 if old != support || self.x != x {
+                    self.clear_withdrawn();
                     self.reset_chain();
                 }
                 let dx = support.window.left - old.window.left;
@@ -492,7 +498,7 @@ impl Pet {
         match self.mode {
             Mode::Held => (),
             Mode::Roam(..) => self.stop_lift(LiftLoss::Reset),
-            Mode::Air(_, _, Cause::CrossReset) => self.drop(0., true, Cause::CrossReset),
+            Mode::Air(f, _, Cause::CrossReset) => self.drop(0., f.manual, Cause::CrossReset),
             Mode::Air(f, ..) => self.drop(0., f.manual, Cause::Reset),
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => self.drop(0., true, Cause::Reset),
             _ => {
@@ -730,7 +736,19 @@ impl Pet {
         if self.start_reunion() {
             return;
         }
-        match self.routine.decide(self.now, &self.profile) {
+        let eligible = self.ground_opportunity();
+        let decision = self
+            .routine
+            .decide_with(self.now, &self.profile, |routine| {
+                eligible
+                    && self
+                        .companion
+                        .offer(self.now, &self.profile, routine, &self.pack)
+            });
+        if self.companion.active() {
+            self.renew_stamp();
+        }
+        match decision {
             Decision::Wait => (),
             Decision::Pose(action) => self.set_mode(Mode::Still(action)),
             Decision::Trip(action) => self.start_trip(action, false),
@@ -754,6 +772,7 @@ impl Pet {
         match self.mode {
             Mode::Prepare(_) => u64::MAX,
             Mode::Cross(air) => self.since + air.end(self.floor()),
+            Mode::Still(_) if self.companion.active() => self.companion.end(),
             Mode::Still(_) if self.chain.active() => u64::MAX,
             Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
             Mode::Roam(route, _) => self.since + route.duration_ms(),
@@ -914,6 +933,9 @@ impl Pet {
                 Mode::Land(_) if next == boundary => {
                     self.settle();
                     self.start_visit();
+                }
+                Mode::Still(_) if self.companion.active() && next == boundary => {
+                    self.advance_companion()
                 }
                 Mode::Still(_)
                     if next == boundary

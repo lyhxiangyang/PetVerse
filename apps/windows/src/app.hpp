@@ -6,6 +6,7 @@
 #include "menu_state.hpp"
 #include "ledge.hpp"
 #include "chain.hpp"
+#include "companion.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -38,6 +39,7 @@ class App {
     friend struct RoamTest;
     friend struct LedgeTest;
     friend struct ChainTest;
+    friend struct GroundPlayTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
@@ -77,6 +79,12 @@ class App {
     HWND effect_ = nullptr;
     Surface sprite_;
     Surface sparkle_;
+    GroundPlay play_;
+    HWND cueWindow_ = nullptr;
+    Surface cueArt_;
+    bool discardedPlay_ = false;
+    Limits testLimits_{500, 2, 2, 4, 4};
+    std::optional<Time> testMessage_;
     ChainBridge chain_;
     HWND marker_ = nullptr;
     Point markerOrigin_{};
@@ -154,7 +162,9 @@ class App {
     Time now() const { return static_cast<Time>(awake()); }
     Time clickTime() const { return testing_ ? now() : GetTickCount(); }
     Calendar calendar() const { return testing_ ? testCalendar_ : systemCalendar(); }
-    Time eventTime() const { return testing_ ? now() : static_cast<Time>(GetMessageTime()); }
+    Time eventTime() const { return testing_ ? testMessage_.value_or(now()) : static_cast<Time>(GetMessageTime()); }
+    Limits limits() const;
+    Time doubleClickMs() const { return testing_ ? testLimits_.doubleMs : GetDoubleClickTime(); }
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wp, LPARAM lp);
     static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
     LRESULT handle(HWND window, UINT message, WPARAM wp, LPARAM lp);
@@ -176,6 +186,16 @@ class App {
     bool formal() const;
     bool jumpBusy() const;
     void bindLedge();
+    void bindGroundPlay();
+    bool supportedBody();
+    bool playAllowed();
+    void hideCue();
+    bool paintCue(const PvCompanionState& s);
+    void syncGroundPlay();
+    bool cancelGroundPlay(bool keepGrip = false);
+    void settlePlayPress(Awake sample);
+    void releasePlay(Point point, Awake sample, Time sent);
+    bool beginPlay(Point point, Awake sample, Time sent, Limits thresholds);
     void bindChain();
     void resetChain();
     void hideChain();

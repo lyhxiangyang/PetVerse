@@ -68,11 +68,11 @@ impl Pet {
     pub fn roam_enabled(&mut self, enabled: bool) {
         if self.roam.enabled != enabled {
             self.accrue();
-            self.roam.enabled = enabled;
             if !enabled {
                 self.pause_scene();
                 self.cancel_survey();
             }
+            self.roam.enabled = enabled;
         }
     }
 
@@ -91,6 +91,7 @@ impl Pet {
     fn available(&self) -> bool {
         self.roam.enabled
             && !self.roam.pressed
+            && !self.companion.active()
             && self.can_roam()
             && self.autonomous()
             && Survey::fits(self.area, self.size(), self.has_motion(Event::RoamFlyReady))

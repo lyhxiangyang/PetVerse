@@ -55,6 +55,12 @@ final class PetView: NSView {
     var tile: UInt32 { displayed.tile }
     var offerHint = ""
     private(set) var facingLeft = false
+    private(set) var paintedCue: CompanionCue?
+    var cue: CompanionCue? {
+        didSet {
+            if cue != oldValue { paintedCue = nil; needsDisplay = true }
+        }
+    }
     private(set) var awaitingHighFive = false {
         didSet {
             guard oldValue != awaitingHighFive else { return }
@@ -95,6 +101,7 @@ final class PetView: NSView {
         guard sprite !== self.sprite || left != facingLeft else { return }
         self.sprite = sprite
         facingLeft = left
+        paintedCue = nil
         needsDisplay = true
     }
 
@@ -117,6 +124,10 @@ final class PetView: NSView {
             context.fill(bounds)
         }
         context.restoreGState()
+        // Draw in screen order even on a mirrored sprite. Source-atop
+        // preserves the original alpha, including every transparent hole.
+        cue?.draw(in: context, size: bounds.width, left: facingLeft)
+        paintedCue = cue
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -131,9 +142,14 @@ final class PetView: NSView {
     /// Convert the AppKit origin only. Rust unmirrors the displayed press.
     func touch(at local: CGPoint, engine: Engine) -> TouchTicket? {
         guard containsBody(local) else { return nil }
+        let (u, v) = normalized(local)
+        return engine.probe(displayed, u: u, v: v)
+    }
+
+    func normalized(_ local: CGPoint) -> (Double, Double) {
         let u = (local.x - bounds.minX) / bounds.width
         let v = min(CGFloat(1).nextDown, (bounds.maxY - local.y) / bounds.height)
-        return engine.probe(displayed, u: u, v: v)
+        return (u, v)
     }
 
     private func track(_ event: NSEvent) {

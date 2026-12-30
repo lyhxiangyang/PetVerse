@@ -7,6 +7,7 @@
 #include "sample_clock.hpp"
 #include "ledge_clock.hpp"
 #include "chain_clock.hpp"
+#include "companion_clock.hpp"
 
 #include <array>
 #include <cstring>
@@ -20,6 +21,7 @@ void checkPortable() {
     test::sampleClock();
     test::ledgeClock();
     test::chainClock();
+    test::companionClock();
     test::rejectDuplicateBeats();
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);

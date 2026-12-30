@@ -55,6 +55,16 @@ struct Pack {
     PvPackInfo info{};
     ChainGeometry geometry;
     BlowGeometry blow;
+    std::vector<unsigned> base;
+    unsigned capability(unsigned event) const {
+        unsigned kind = 0;
+        check(pv_pack_capability(handle.get(), event, &kind) == PV_PACK_OK, "portable capability");
+        return kind;
+    }
+    bool supports(unsigned event) const {
+        const auto kind = capability(event);
+        return kind == PV_CAP_DIRECT || kind == PV_CAP_DEFAULT;
+    }
     explicit Pack(const char* path) {
         std::ifstream in(path, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -65,6 +75,7 @@ struct Pack {
         check(!pv_pack_create(reinterpret_cast<const uint8_t*>(bytes.data()),
                               static_cast<uint32_t>(bytes.size()), &pack, &info, error, sizeof(error)), error);
         handle.reset(pack);
+        base = chain_art::baseCells(bytes);
         unsigned cap = 0;
         check(!pv_pack_capability(pack, PV_EVT_BUBBLE_LIFT, &cap), "bubble capability");
         if (cap == PV_CAP_DIRECT) blow = chain_art::projectBubbles(bytes);

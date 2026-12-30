@@ -4,7 +4,7 @@ import AppKit
 /// already verified session to the desktop, without reopening it or replaying chat.
 @MainActor
 final class LocalLaunch: NSObject {
-    static let profileName = "profiles-0.15.sqlite3"
+    static let profileName = "profiles-0.16.sqlite3"
     private let root: URL
     private let file: URL
     private let fixedDisplay: Desktop?

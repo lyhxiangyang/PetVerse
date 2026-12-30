@@ -1,5 +1,18 @@
 import AppKit
 
+/// Isolated replays may drive the actual selectors with a synthetic clock
+/// and the state of their own capture. Only a live window uses the run loop.
+@MainActor
+struct DesktopTimers {
+    let schedule: (Timer, TimeInterval) -> Void
+    let released: () -> Bool
+
+    static var system: Self {
+        Self(schedule: { timer, _ in RunLoop.main.add(timer, forMode: .common) },
+             released: { NSEvent.pressedMouseButtons & 1 == 0 })
+    }
+}
+
 @MainActor
 final class DesktopController: NSObject, PetInput {
     struct Surface<View: NSView> {
@@ -17,10 +30,13 @@ final class DesktopController: NSObject, PetInput {
     let feedback = Feedback()
     let offscreen: Bool
     private let testLimits: PetGesture.Limits
+    private let timers: DesktopTimers?
     private let smoke: SmokeProbe?
     private let readWindows: RoamScene.Query
     private let roam: RoamScene?
     private var ledgeEnabled = false
+    lazy var companion = CompanionSession(app: self)
+    var doubleClick: TimeInterval { offscreen ? testLimits.doubleClick : NSEvent.doubleClickInterval }
     var menuVisit: MenuVisit?
     private var inputDepth = 0
     private let coverage: (CGRect) -> WindowSnapshot.Result
@@ -28,7 +44,11 @@ final class DesktopController: NSObject, PetInput {
         let start = now
         let snapshot = coverage(desktop.flip(display.frame))
         let gate = desktop.gate(on: display, snapshot: snapshot)
-        roam?.clearDisplay = snapshot.complete && gate == PV_PRO_UNAVAILABLE && now >= start && now <= start + 0.100
+        if let roam {
+            roam.clearDisplay = snapshot.complete && gate == PV_PRO_UNAVAILABLE && now >= start && now <= start + 0.100
+            let session = signals.session()
+            roam.desktopSafe = roam.clearDisplay && (session == PV_PRO_UNAVAILABLE || session == PV_PRO_CLEAR)
+        }
         return gate == PV_PRO_BLOCKED
     }
     private let signals: ProactiveSignals
@@ -122,13 +142,15 @@ final class DesktopController: NSObject, PetInput {
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
          testWindows: ((CGRect) -> [PvWindow])? = nil,
          testScene: RoamScene.Query? = nil,
-         testLimits: PetGesture.Limits = .synthetic) {
+         testLimits: PetGesture.Limits = .synthetic, testTimers: DesktopTimers? = nil,
+         previewFixture: Bool = false) {
         self.engine = engine
         self.testLimits = testLimits
         gesture = PetGesture(discard: engine.cancel)
         self.smoke = smoke
         panel = PetPanel(view: pet)
         offscreen = testDesktop != nil
+        timers = offscreen ? testTimers : .system
         // Presentation is independent of access to live observations. A temporary
         // pack may show a user-requested example with all signal sources inert.
         if offscreen || smoke != nil { presentProactive = testPresenter ?? { _ in } }
@@ -136,7 +158,7 @@ final class DesktopController: NSObject, PetInput {
         if offscreen || smoke != nil || engine.mode != PV_OPEN_SINGLE || !engine.frame.hasPet {
             signals = testSignals ?? ProactiveSignals()
             readWindows = testScene ?? { WindowSnapshot.Result(windows: testWindows?($0) ?? [], reliable: true) }
-            if offscreen, smoke == nil, engine.mode == PV_OPEN_SINGLE, let testScene {
+            if offscreen, smoke == nil, engine.mode == PV_OPEN_SINGLE || (engine.preview && previewFixture), let testScene {
                 roam = RoamScene(query: testScene, session: testSignals?.session ?? { PV_PRO_UNAVAILABLE })
             } else { roam = nil }
             coverage = testSnapshot ?? { WindowSnapshot.Result(windows: testCoverage?($0) ?? [], reliable: true) }
@@ -183,8 +205,10 @@ final class DesktopController: NSObject, PetInput {
 
     func start(recover: Bool = false) {
         if roam != nil && CharacterPack.ledgeEvents.contains(where: art.pack.supports) {
-            ledgeEnabled = engine.ledge(offscreen ? PV_LEDGE_FIXTURE : PV_LEDGE_ENABLE) != nil
+            ledgeEnabled = engine.ledge(engine.preview ? PV_LEDGE_FIXTURE : PV_LEDGE_ENABLE) != nil
         }
+        // A ground-only pack can play without a single 17xx binding.
+        if roam != nil { companion.bind(ledge: ledgeEnabled, interval: doubleClick) }
         if engine.mode == PV_OPEN_SINGLE { inactiveSession = signals.session() == PV_PRO_BLOCKED }
         if !offscreen {
             if smoke?.active != true { menuBar = installStatusItem() }
@@ -263,7 +287,7 @@ final class DesktopController: NSObject, PetInput {
         guard !dormant, engine.frame.hasPet else { stopClock(); return }
         chain.bind()
         echo.reconcile()
-        updateRoam()
+        updateRoam(freeze: advancedAt != nil)
         // The open/pick calls own menu-time geometry.
         if !trackingMenu {
             if windowInterval != nil {
@@ -292,6 +316,7 @@ final class DesktopController: NSObject, PetInput {
         }
         let pixels = Int((state.size * panel.backingScaleFactor).rounded())
         guard let sprite = art.sprite(physical: state.physical, pixels: pixels) else {
+            companion.interrupt()
             chain.reset()
             stopClock()
             return
@@ -324,6 +349,17 @@ final class DesktopController: NSObject, PetInput {
         let wasVisible = chain.visible
         chain.reconcile(available: !busy && proactive.panel == nil && smoke == nil)
         if chain.visible != wasVisible { animationDeadline = nil }
+        if companion.enabled {
+            if companion.state?.active == true && !safeForCompanion {
+                companion.interrupt()
+            } else {
+                companion.reconcile(at: advancedAt ?? lastStep)
+            }
+            if engine.frame.poseChanged(since: state) {
+                render(advancedAt: advancedAt)
+                return
+            }
+        }
         if !keepClock || !ticking { startClock(advancedAt: advancedAt) }
     }
 
@@ -332,7 +368,7 @@ final class DesktopController: NSObject, PetInput {
         tick = nil
     }
 
-    private var canAnimate: Bool { smoke?.active == true || panel.occlusionState.contains(.visible) }
+    private var canAnimate: Bool { offscreen || smoke?.active == true || panel.occlusionState.contains(.visible) }
 
     // Resolve a tap against the pose that was clicked, even at either end
     // of the invitation. Ledge samples can still interrupt a pending tap.
@@ -342,7 +378,11 @@ final class DesktopController: NSObject, PetInput {
 
     // Hold the pressed pose, but keep following its support while the
     // button is down and while an accepted invitation awaits confirmation.
-    private var poseFrozen: Bool { (gesture.isDown && !gesture.dragging) || resolvingHighFive }
+    private var poseFrozen: Bool { (gesture.holdsPose && companion.press == nil) || resolvingHighFive }
+
+    private var safeForCompanion: Bool {
+        !dormant && roam?.desktopSafe == true && roam?.environmentOK() == true
+    }
 
     private var windowInterval: TimeInterval? {
         if engine.frame.sampledFlight { return nil }
@@ -398,6 +438,7 @@ final class DesktopController: NSObject, PetInput {
             return menuVisit?.expiry.map { max(0.001, $0 - now) }
         }
         var deadline = poseFrozen ? .infinity : (animationDeadline ?? .infinity)
+        if let cue = companion.deadline { deadline = min(deadline, cue) }
         if let hint = chain.deadline { deadline = min(deadline, hint) }
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
@@ -409,7 +450,8 @@ final class DesktopController: NSObject, PetInput {
     private func startClock(advancedAt: TimeInterval? = nil) {
         stopClock()
         guard !dormant else { return }
-        lastStep = advancedAt ?? now
+        let anchor = advancedAt ?? (companion.state?.active == true ? lastStep : now)
+        lastStep = max(anchor, roam?.approach?.start ?? -.infinity, roam?.verifiedAt ?? -.infinity)
         if advancedAt == nil { animationDeadline = nil }
         if engine.frame.next_ms == 0 || poseFrozen {
             animationDeadline = nil
@@ -425,12 +467,12 @@ final class DesktopController: NSObject, PetInput {
     func scheduleWake() {
         stopClock()
         proactive.schedule(from: engine.stationarySince ?? lastStep)
-        guard !offscreen, canAnimate, let interval = nextWake else { return }
+        guard let timers, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: engine.epoch, repeats: false)
         timer.tolerance = interval >= 0.2 && !playing && !chain.visible ? 0.015 : 0.001
         tick = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, interval)
     }
 
     @objc private func advance(_ source: Timer) {
@@ -463,6 +505,7 @@ final class DesktopController: NSObject, PetInput {
             // fallback. Do not send pv_windows again in the very same wake.
             lastSnapshot = time
         }
+        if let verifiedAt = roam.verifiedAt { lastSnapshot = verifiedAt }
         return true
     }
 
@@ -484,7 +527,10 @@ final class DesktopController: NSObject, PetInput {
     @discardableResult
     private func updateRoam(freeze: Bool = false) -> Bool {
         guard let roam, engine.epoch != 0 else { return false }
-        let ready = !busy && inputDepth == 0 && !handVisible && hoverPoint == nil &&
+        // Keep an existing survey alive until its mandatory final read.
+        // Unknown coverage denies that read with FAILED, never with stale rows.
+        let safe = roam.desktopSafe || (engine.frame.preparingLift && roam.ready(for: engine))
+        let ready = safe && !busy && inputDepth == 0 && !handVisible && hoverPoint == nil &&
             proactive.panel == nil && engine.frame.paused == 0 && engine.frame.reduced == 0
         guard roam.ready(for: engine) != ready else { return false }
         // A press has already probed the displayed frame. Never advance it
@@ -492,7 +538,8 @@ final class DesktopController: NSObject, PetInput {
         if !freeze && !dormant && !poseFrozen && !trackingMenu {
             let time = now
             let dt = Engine.elapsed(from: engine.stationarySince ?? lastStep, to: time)
-            if dt > 0 && !advanceEngine(dt, at: time, interrupting: !ready) { return false }
+            let manual = roam.approach?.automatic == false
+            if dt > 0 && !advanceEngine(dt, at: time, interrupting: !ready && !manual) { return false }
             lastStep = time
         }
         roam.allow(ready, engine: engine)
@@ -525,7 +572,16 @@ final class DesktopController: NSObject, PetInput {
     // A command may close one surface and open another synchronously.
     // Keep the whole hand-off busy, including nested callbacks.
     func beginInput(freeze: Bool = false, petPress: Bool = false) {
-        if !petPress { interruptChain() }
+        if !petPress {
+            // A command can arrive with a physical button still held.
+            // Release the watchdog synchronously, even if the command
+            // also suppresses every future animation wake.
+            if companion.press != nil { cancelGesture() }
+            else {
+                companion.interrupt()
+                interruptChain()
+            }
+        }
         if !trackingMenu { invalidateJump() }
         inputDepth += 1
         if updateRoam(freeze: freeze) && !freeze && !dormant {
@@ -560,6 +616,7 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         if time < lastStep {
+            companion.interrupt()
             bubble.cancel()
             chain.reset()
             if ledgeEnabled, let state = engine.ledgeState { engine.ledge(PV_LEDGE_MISS, token: state.token) }
@@ -581,7 +638,7 @@ final class DesktopController: NSObject, PetInput {
             guard advanceEngine(dt, at: time) else { stopClock(); return }
         }
         if talkDue && prior.next_ms == 0 { engine.settleIdle() }
-        if due && !before { refreshWindows() }
+        if due && !before && (lastSnapshot ?? 0) < time { refreshWindows() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
@@ -601,7 +658,7 @@ final class DesktopController: NSObject, PetInput {
             guard advanceEngine(Engine.elapsed(from: lastStep, to: time), at: time) else { return false }
         }
         lastStep = time
-        if engine.support != 0 { refreshWindows() }
+        if engine.support != 0 && roam?.verifiedAt == nil { refreshWindows() }
         return !sync || engine.sync(hostFlags)
     }
 
@@ -616,7 +673,7 @@ final class DesktopController: NSObject, PetInput {
         lastStep = time
         animationDeadline = nil
         if opening { resetPointer() }
-        if engine.support != 0 { refreshWindows() }
+        if engine.support != 0 && roam?.verifiedAt == nil { refreshWindows() }
         return time
     }
 
@@ -636,6 +693,7 @@ final class DesktopController: NSObject, PetInput {
     // Only synchronous host boundaries invalidate the entire play context.
     // Individual button callbacks use the panel's original token instead.
     private func resetPlay() {
+        companion.interrupt()
         bubble.detach()
         echo.detach()
         engine.resetPlay()
@@ -681,6 +739,7 @@ final class DesktopController: NSObject, PetInput {
         } else {
             engine.cancelLedge()
         }
+        roam?.reconcileApproach(engine)
     }
 
     func trackMenu(_ open: Bool) {
@@ -778,7 +837,7 @@ final class DesktopController: NSObject, PetInput {
         // Settle the previous pose at the event time. The first 200 ms do
         // not change the pose, but they can shorten the very next deadline.
         if now > lastStep { advanceFrame(allowDelivery: false) }
-        if hit, handVisible, engine.frame.has(PV_FLAG_HOVER_ELIGIBLE),
+        if hit, handVisible, companion.state?.active != true, engine.frame.has(PV_FLAG_HOVER_ELIGIBLE),
            pet.containsBody(localPoint(screenPoint)) {
             hoverPoint = screenPoint
             engine.send(.pointerEnter)
@@ -789,7 +848,9 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint) {
+        let time = now
         guard !dormant, engine.frame.hasPet, currentInput(event) else { return }
+        if let press = companion.press, event.timestamp < press.stamp { return }
         guard desktop.displays.contains(where: { $0.frame.contains(screenPoint) }) else {
             cancelGesture()
             return
@@ -822,9 +883,19 @@ final class DesktopController: NSObject, PetInput {
             // Snapshot the displayed pixels before leaving hover or changing time.
             // Even a press without a single-click ticket may start a drag.
             if gesture.isDown { cancelGesture(); return }
+            let limits = offscreen ? testLimits : PetGesture.Limits.system()
+            let second = event.clickCount >= 2 && gesture.deadline.map { event.timestamp < $0 } == true
+            if !second, companion.press != nil, let deadline = gesture.deadline {
+                if time.nextUp >= deadline { settleClick(at: time) }
+                else { companion.interrupt() }
+            }
             let wasShown = chain.visible
             chain.beforeDown(timestamp: event.timestamp)
-            let touch = pet.touch(at: local, engine: engine)
+            let join = gesture.deadline == nil && companion.enabled && safeForCompanion
+                ? companion.begin(at: local, event: event, now: time, lastStep: lastStep, interval: limits.doubleClick)
+                : nil
+            let touch = join ?? pet.touch(at: local, engine: engine)
+            if join == nil && !second { companion.interrupt() }
             chain.afterDown(touch)
             // Only after the displayed press is locked may we charge the
             // interval since the last wake (up to six seconds on a still).
@@ -833,7 +904,7 @@ final class DesktopController: NSObject, PetInput {
             defer { endInput() }
             bubble.close()
             echo.close()
-            engine.resetPlay()
+            if join == nil { engine.resetPlay() }
             proactive.dismiss()
             endHover()
             singleClick?.invalidate()
@@ -841,21 +912,44 @@ final class DesktopController: NSObject, PetInput {
             releaseFlash?.invalidate()
             stopClock()
             let result = gesture.down(at: point, origin: desktop.flip(panel.frame).origin, time: event.timestamp,
-                                      clickCount: event.clickCount, limits: offscreen ? testLimits : .system(), touch: touch)
+                                      clickCount: event.clickCount, limits: limits, touch: touch)
+            if second { companion.interrupt() }
             perform(result, cursor: point)
             guard gesture.isDown else { return }
-            if engine.frame.poseChanged(since: pet.displayed) { render(advancedAt: lastStep) }
+            if join != nil {
+                settleCompanion(at: time)
+                render(advancedAt: time)
+            } else if engine.frame.poseChanged(since: pet.displayed) { render(advancedAt: lastStep) }
             pet.pressed = true
             pet.displayIfNeeded()
             if engine.support != 0 { startClock() }
             watchCapture(true)
         case .leftMouseDragged:
             perform(gesture.move(to: point, time: event.timestamp), cursor: point)
+            if companion.press?.listen == true && !companion.inside(localPoint(screenPoint)) {
+                companion.discardPress()
+            }
         case .leftMouseUp:
             guard gesture.isDown else { return }
             watchCapture(false)
             // Include a coalesced final movement even if no drag was delivered.
             perform(gesture.move(to: point, time: event.timestamp), cursor: point, finalSample: true)
+            if !gesture.dragging && !gesture.holdsPose {
+                _ = gesture.up(at: point, time: event.timestamp)
+                if companion.state?.active == true { settleCompanion(at: time) }
+                render(advancedAt: lastStep)
+                return
+            }
+            if !gesture.dragging, let press = companion.press {
+                settleCompanion(at: time)
+                companion.release(at: localPoint(screenPoint), event: event, now: time)
+                let result = gesture.up(at: point, time: event.timestamp, releasedAt: time, immediate: press.listen)
+                if case .touch(let ticket) = result { companion.commit(ticket) }
+                else if gesture.deadline != nil { scheduleSingleClick() }
+                pet.pressed = false
+                render(advancedAt: time)
+                return
+            }
             let result = gesture.up(at: point, time: event.timestamp)
             if result == .none {
                 if chain.pressing != nil { settleChainTime() }
@@ -879,6 +973,7 @@ final class DesktopController: NSObject, PetInput {
             commit(ticket)
         case .chat: showInteraction()
         case .drag(let origin):
+            companion.interrupt()
             if chain.pressing != nil { chain.reset() }
             updateHand(at: nil)
             pet.pressed = false
@@ -912,6 +1007,7 @@ final class DesktopController: NSObject, PetInput {
 
     @objc func cancelGesture() {
         let prior = engine.frame
+        companion.interrupt()
         interruptChain()
         invalidateJump()
         if menuVisit?.wantsBubble == true { menuVisit?.cancelBubble() }
@@ -943,19 +1039,19 @@ final class DesktopController: NSObject, PetInput {
     func watchCapture(_ pressed: Bool) {
         captureCheck?.invalidate()
         captureCheck = nil
-        guard pressed, !offscreen else { return }
+        guard pressed, let timers else { return }
         missedUp = false
         let timer = Timer(timeInterval: 0.12, target: self, selector: #selector(checkCapture),
                           userInfo: engine.epoch, repeats: true)
         captureCheck = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, 0.12)
     }
 
     @objc private func checkCapture(_ source: Timer) {
         guard captureCheck === source, let origin = source.userInfo as? UInt64, accepts(origin) else { return }
         // Check the button only while our own view has an active capture. Two
         // misses avoid racing a pending mouse-up in the run loop.
-        let up = NSEvent.pressedMouseButtons & 1 == 0
+        let up = timers?.released() == true
         if up && missedUp {
             if let drum = echo.view?.drum, drum.mouseHeld { drum.lostCapture() }
             else { cancelGesture() }
@@ -964,11 +1060,11 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func clearPressSoon() {
-        guard !offscreen else { pet.pressed = false; return }
+        guard let timers else { pet.pressed = false; return }
         let timer = Timer(timeInterval: 0.07, target: self, selector: #selector(clearPress),
                           userInfo: engine.epoch, repeats: false)
         releaseFlash = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, 0.07)
     }
 
     @objc private func clearPress(_ source: Timer) {
@@ -978,11 +1074,12 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func scheduleSingleClick() {
-        guard !offscreen, let deadline = gesture.deadline else { return }
-        let timer = Timer(timeInterval: max(0.001, deadline - now), target: self,
+        guard let timers, let deadline = gesture.deadline else { return }
+        let wait = max(0.001, deadline - now)
+        let timer = Timer(timeInterval: wait, target: self,
                           selector: #selector(singleClickDue), userInfo: engine.epoch, repeats: false)
         singleClick = timer
-        RunLoop.main.add(timer, forMode: .common)
+        timers.schedule(timer, wait)
     }
 
     @objc private func singleClickDue(_ source: Timer) {
@@ -1000,8 +1097,41 @@ final class DesktopController: NSObject, PetInput {
             refreshWindows()
             if gesture.deadline == nil { render(); return }
         }
+        // Absolute uptime and up + interval can differ by one floating-point
+        // step at exactly the same millisecond (notably with a 0.9 s setting).
+        if let press = companion.press, gesture.pendingTouch == press.ticket,
+           let deadline = gesture.deadline, time.nextUp >= deadline {
+            let target = now
+            settleCompanion(at: target)
+            if target.nextUp >= deadline, case .touch(let ticket) = gesture.settle(at: max(target, deadline)) {
+                companion.commit(ticket)
+            }
+            render(advancedAt: target)
+            return
+        }
         if case .touch(let ticket) = gesture.settle(at: time) { commit(ticket) }
         else if proactive.active { scheduleWake() }
+    }
+
+    /// Withdraw just this lease. A late mouse-up cannot settle a newer
+    /// ticket, and the same physical button may still become a drag.
+    func withdraw(_ ticket: TouchTicket) {
+        if gesture.pendingTouch == ticket {
+            singleClick?.invalidate()
+            singleClick = nil
+        }
+        gesture.withdraw(ticket)
+        pet.pressed = false
+    }
+
+    private func settleCompanion(at time: TimeInterval) {
+        guard safeForCompanion, time >= lastStep,
+              advanceEngine(Engine.elapsed(from: lastStep, to: time), at: time) else {
+            companion.interrupt()
+            return
+        }
+        lastStep = time
+        animationDeadline = nil
     }
 
     private func commit(_ ticket: TouchTicket) {
@@ -1403,7 +1533,7 @@ final class DesktopController: NSObject, PetInput {
     @objc private func refreshDisplays() { updateDisplays(offscreen ? desktop : .current()) }
 
     @objc func backingChanged() {
-        if chain.pressing != nil { cancelGesture() }
+        if chain.pressing != nil || companion.press != nil { cancelGesture() }
         beginInput(freeze: true)
         defer { endInput() }
         proactive.dismiss()
@@ -1436,7 +1566,7 @@ final class DesktopController: NSObject, PetInput {
     @objc func checkCoverage() {
         guard !stopped, !unavailable, let display else { return }
         if ledgeEnabled && !dormant && engine.support != 0 &&
-            (menuVisit?.offer != nil || engine.ledgeState?.phase == PV_LEDGE_PHASE_READY) {
+            (menuVisit?.offer != nil || roam?.approach != nil) {
             // This notification already needs a screen-wide list. Reuse it
             // once, so an observed change cannot disappear before PICK.
             let start = now
@@ -1449,6 +1579,8 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         let covered = isCovered(display, on: desktop)
+        if roam?.desktopSafe == false && !dormant && companion.state?.active == true { cancelGesture() }
+        if !covered { roamChanged() }
         guard covered != fullScreen else { proactive.environmentChanged(); return }
         if covered {
             fullScreen = true

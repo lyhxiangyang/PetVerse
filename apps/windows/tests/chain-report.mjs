@@ -25,14 +25,14 @@ export function checkChainReport(chain, attacks = false) {
   }
 }
 
-function premultiply(bytes) {
+export function premultiply(bytes) {
   const result = Buffer.from(bytes);
   for (let i = 0; i < result.length; i += 4)
     for (let c = i; c < i + 3; ++c) result[c] = Math.round(bytes[c] * bytes[i + 3] / 255);
   return result;
 }
 
-function reference(image, physical) {
+export function reference(image, physical) {
   const src = premultiply(tile(image, physical, 256).data);
   const out = Buffer.alloc(104 * 104 * 4);
   for (let y = 0; y < 104; ++y) for (let x = 0; x < 104; ++x) {

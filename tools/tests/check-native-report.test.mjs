@@ -12,6 +12,7 @@ import { bindings, checkBuiltinPlay } from '../native-pack.mjs';
 import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs';
 import { bubble, bubblePictures } from './bubble-fixtures.mjs';
 import { chain, chainPictures } from './chain-fixtures.mjs';
+import { companion, companionPictures } from './companion-fixtures.mjs';
 import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -58,7 +59,7 @@ const play = {
   echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
 };
 const common = {
-  companions, adoption, play, roam, ledge, chain, bubble, native_store: true,
+  companions, adoption, play, roam, ledge, chain, bubble, companion, native_store: true,
   bubbles, proactive, physical_tiles: 256, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
@@ -217,6 +218,7 @@ const roamPngs = pictures();
 const ledgePngs = pictures(sourceCells('ledge'));
 const chainPngs = chainPictures();
 const beatPngs = bubblePictures();
+const cuePngs = companionPictures();
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -237,7 +239,8 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'play'));
   const playFile = name => join(dir, 'play', name + '.png');
   playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
-  for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs], ['chain', chainPngs], ['bubble', beatPngs]]) {
+  for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs], ['chain', chainPngs],
+    ['bubble', beatPngs], ['companion', cuePngs]]) {
     mkdirSync(join(dir, group));
     for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
   }
@@ -261,16 +264,16 @@ function fixture(t, mac) {
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.15.0，星月与晴芽分别为 0.14.0 和 1.5.0', () => {
+test('宿主和锁文件为 0.16.0，星月与晴芽分别为 0.14.0 和 1.5.0', () => {
   assert.equal(star.version, '0.14.0');
   assert.equal(qingya.version, '1.5.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.15.0');
+    assert.equal(item.version, '0.16.0');
   }
 });
 
-test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble API 1，102 个非零事件与 53 个入口', () => {
+test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble、Companion API 1，102 个非零事件与 55 个入口', () => {
   const header = readFileSync('libs/contracts/pet_core.h', 'utf8');
   const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(0x[0-9a-fA-F]+|\d+)u\b/gm)]
     .map(([, name, code]) => [name, Number(code)]));
@@ -284,7 +287,7 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble API 1，102
   assert.deepEqual([macros.PV_FLAG_LEDGE_DUE, macros.PV_FLAG_CROSS_AIR], [0x200000, 0x400000]);
   for (const [prefix, names, start] of [
     ['', 'STATE ENABLE FIXTURE RESET SAMPLE MISS OPEN LEFT RIGHT VERIFY AIR CANCEL', 1],
-    ['PHASE_', 'IDLE MENU READY DUE AIR CORNER', 0], ['DIR_', 'LEFT RIGHT', 1],
+    ['PHASE_', 'IDLE MENU READY DUE AIR CORNER POINT POINT_DUE', 0], ['DIR_', 'LEFT RIGHT', 1],
   ]) {
     for (const [i, name] of names.split(' ').entries()) {
       const key = 'PV_LEDGE_' + prefix + name;
@@ -316,6 +319,14 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble API 1，102
   }
   assert.match(header, /^uint32_t pv_bubble_api_version\(void\);/m);
   assert.match(header, /^int32_t pv_bubble\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t round,\s+uint32_t op, PvBubbleState \*out\);/m);
+  assert.equal(macros.PV_COMPANION_API_VERSION, companion.api);
+  assert.deepEqual(['STATE', 'ENABLE', 'FIXTURE', 'CANCEL', 'PRESS'].map(s => macros['PV_COMPANION_' + s]), range(1, 6));
+  assert.deepEqual(['CROSS', 'BUBBLE', 'RHYTHM'].map(s => macros['PV_COMPANION_' + s]), [1, 2, 4]);
+  const phases = ['IDLE', 'BUBBLE_OFFER', 'BUBBLE_HELD', 'BUBBLE_LIFT', 'BUBBLE_POP', 'RHYTHM_DEMO',
+    'RHYTHM_OFFER', 'RHYTHM_HELD', 'RHYTHM_LISTEN', 'RHYTHM_REPLY'];
+  assert.deepEqual(phases.map(s => macros['PV_COMPANION_PHASE_' + s]), range(0, 10));
+  assert.match(header, /^uint32_t pv_companion_api_version\(void\);/m);
+  assert.match(header, /^int32_t pv_companion\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t op,\s+uint32_t arg, const PvFrameEx \*displayed, double u, double v,\s+PvCompanionState \*out\);/m);
   const events = Object.keys(macros).filter(name => name.startsWith('PV_EVT_') && name !== 'PV_EVT_NONE');
   assert.equal(events.length, chain.events);
   assert.equal(new Set(events.map(key => macros[key])).size, chain.events);
@@ -330,7 +341,7 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble API 1，102
   assert.deepEqual([macros.PV_FLAG_SCENE_DUE, macros.PV_FLAG_ROAM_AIR], [0x80000, 0x100000]);
   assert.match(header, /^int32_t pv_roam_scene\(void \*ctx, uint64_t epoch, uint32_t op, const PvWindow \*windows, uint32_t count\);/m);
   const api = new Set([...header.matchAll(/^\w+\s+(pv_\w+)\(/gm)].map(match => match[1]));
-  assert.equal(api.size, 53);
+  assert.equal(api.size, 55);
   const names = `
     version close name bounds windows roam_scene support drag cancel_drag release_2d command
     pack_api_version pack_create pack_is_bundled pack_uses_tile pack_close pack_text pack_capability
@@ -338,7 +349,7 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble API 1，102
     reply_ex step_v2 perform probe_touch_v2 probe_intent commit_touch cancel_touch echo_api_version echo
     play_reset life_api_version life_sync life_snapshot proactive_api_version proactive_state proactive_set
     proactive_event proactive_text proactive_preview ledge_api_version ledge ledge_pair chain_api_version chain
-    bubble_api_version bubble`.trim().split(/\s+/);
+    bubble_api_version bubble companion_api_version companion`.trim().split(/\s+/);
   assert.deepEqual(api, new Set(names.map(name => 'pv_' + name)));
 });
 
@@ -689,6 +700,23 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     assert.equal(beatPngs.size, 8);
     for (const [file, data] of beatPngs) {
       const path = join(dir, 'bubble', file);
+      unlinkSync(path);
+      assert.throws(() => check({ native_store: false }), new RegExp(file));
+      writeFileSync(path, data);
+    }
+    assert.throws(() => check({ native_store: false }), /native_store/);
+  });
+
+  test(name + ' 独立核对 companion 顶层字段和十六张图，兼容层也须先验图再拒绝非原生存储', t => {
+    const { dir, check } = fixture(t, mac);
+    assert.throws(() => check({ companion: undefined, nested: { companion } }), /companion object/);
+    assert.throws(() => check({ companion: companions }), /companion\.api/);
+    for (const key of Object.keys(companion)) {
+      assert.throws(() => check({ companion: { ...companion, [key]: false } }), new RegExp('companion\\.' + key));
+    }
+    assert.equal(cuePngs.size, 16);
+    for (const [file, data] of cuePngs) {
+      const path = join(dir, 'companion', file);
       unlinkSync(path);
       assert.throws(() => check({ native_store: false }), new RegExp(file));
       writeFileSync(path, data);

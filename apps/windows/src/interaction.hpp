@@ -80,6 +80,12 @@ inline Time consumeAwake(Awake& last, Awake sample, bool advance) {
     return advance ? static_cast<Time>(std::min<Awake>(delta, UINT32_MAX)) : 0;
 }
 
+// Queue timestamps have a different epoch and wrap at 2^32 ms. They
+// establish order only, never elapsed time for a Companion phase.
+inline bool localTime(Time sent, Time first, Time now) {
+    return sent - first <= UINT32_MAX / 2 && now - sent <= UINT32_MAX / 2;
+}
+
 struct Vector {
     double x, y;
 };
@@ -195,10 +201,13 @@ public:
 
     // There is no CS_DBLCLKS dependency. The second press reserves the first
     // click, but only its release opens chat. Dragging cancels the whole pair.
+    bool pairs(Point p, Time now) const {
+        return waiting_ && now - began_ <= limits_.doubleMs &&
+               std::abs(p.x - origin_.x) <= limits_.doubleX &&
+               std::abs(p.y - origin_.y) <= limits_.doubleY;
+    }
     Ticket down(Point p, Time now, Limits limits, Ticket touch) {
-        second_ = waiting_ && now - began_ <= limits_.doubleMs &&
-                  std::abs(p.x - origin_.x) <= limits_.doubleX &&
-                  std::abs(p.y - origin_.y) <= limits_.doubleY;
+        second_ = pairs(p, now);
         // 先取出上次独立单击的分区。下一次按下可能发生在计时器消息之前。
         const auto previous = waiting_ && !second_ ? touch_ : 0;
         touch_ = second_ ? 0 : touch;

@@ -48,10 +48,19 @@ final class CharacterPack {
     let info: PvPackInfo
     let chainArt: ChainArt?
     let bubbleArt: BlowClips?
+    let baseCells: Set<UInt32>
 
     static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
               pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 6, PV_PACK_SCHEMA == 7,
+              pv_companion_api_version() == PV_COMPANION_API_VERSION, PV_COMPANION_API_VERSION == 1,
+              MemoryLayout<PvCompanionState>.size == 32, MemoryLayout<PvCompanionState>.stride == 32,
+              MemoryLayout<PvCompanionState>.offset(of: \.token) == 0,
+              MemoryLayout<PvCompanionState>.offset(of: \.ticket) == 8,
+              MemoryLayout<PvCompanionState>.offset(of: \.phase) == 16,
+              MemoryLayout<PvCompanionState>.offset(of: \.enabled) == 20,
+              MemoryLayout<PvCompanionState>.offset(of: \.left_ms) == 24,
+              MemoryLayout<PvCompanionState>.offset(of: \.count) == 28,
               pv_bubble_api_version() == PV_BUBBLE_API_VERSION, PV_BUBBLE_API_VERSION == 1,
               MemoryLayout<PvBubbleState>.size == 24, MemoryLayout<PvBubbleState>.stride == 24,
               MemoryLayout<PvBubbleState>.offset(of: \.token) == 0,
@@ -128,6 +137,7 @@ final class CharacterPack {
         }
         handle = compiled
         info = layout
+        baseCells = Self.baseCells(in: json, layout: layout)
         if let role {
             guard info.schema == 7, chainArt != nil, bubbleArt != nil, pv_pack_is_bundled(handle) == 1,
                   text(PV_TEXT_ID) == role.rawValue,

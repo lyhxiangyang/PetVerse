@@ -138,7 +138,7 @@ void tag(g::Graphics& c, g::Bitmap& portrait) {
     line(c, 0x85afa0, 1.5f, {{292, 90}, {381, 90}});
 }
 
-void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip) {
+void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip, const PlayTips& tips) {
     Path binding(0, 0);
     cover(binding, View::Help);
     c.Clear(color(0x342f57));
@@ -171,7 +171,9 @@ void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip) {
     dot(c, 64, 69, 30, 30, 0xeee5ff);
     drawPortrait(c, portrait, 36, 41, 56);
     glint(c, 35, 56, 6, 0xf49938);
-    for (const float x : {78.f, 186.f, 338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
+    dot(c, 78, 111, 13, 13, 0xeee5ff);
+    if (!tips.rhythm()) dot(c, 186, 111, 13, 13, 0xeee5ff);
+    if (!tips.travel()) for (const float x : {338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
     if (hasTip) return; // Reserve this space even for a bubble-only preview.
     moon(c, 322, 65, 16);
     line(c, 0xe4a248, 1, {{342, 75}, {357, 56}, {381, 72}});
@@ -271,10 +273,11 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Identity) return identityArt(c);
     if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
-    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows || assets_.blowsBubbles);
+    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows || assets_.blowsBubbles, assets_.tips);
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
+            if (!adopt && ((i == 1 && assets_.tips.rhythm()) || (i >= 2 && assets_.tips.travel()))) continue;
             const float x = adopt ? static_cast<float>(76 + 88 * i) : centers[i];
             if (!i && !assets_.canPat) glint(c, x, adopt ? 361.f : 111.f, 7, adopt ? 0xffdf97 : 0x66448c);
             else symbol(c, i, x, adopt ? 361.f : 111.f, color(adopt ? 0xffdf97 : 0x66448c));
@@ -317,9 +320,28 @@ void Panel::formLabels(HDC dc) {
                               DT_CENTER | DT_WORDBREAK, 11);
         }
     } else {
-        label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
-        label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
-        if (assets_.blowsBubbles) {
+        const auto& tips = assets_.tips;
+        const int topName = tips.rhythm() ? 34 : 40;
+        label(dc, assets_.displayName, 102, topName, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
+        const auto listen = rgb(0x64488f);
+        bool fits = label(dc, tips.bubble() ? PlayTips::lift : L"手势与互动", 102, topName + 30, 142,
+                          19, 13, listen, FW_NORMAL, DT_LEFT, 11);
+        if (tips.rhythm()) {
+            fits &= label(dc, PlayTips::watch, 102, 83, 142, 19, 13, listen, FW_NORMAL, DT_LEFT, 11);
+            fits &= label(dc, PlayTips::beat, 102, 102, 142, 19, 13, listen, FW_NORMAL, DT_LEFT, 11);
+        }
+        if (tips.travel()) {
+            // Reserve the complete bookmark area through y=93. These two
+            // rows use the former decorative strip above the page heading.
+            fits &= label(dc, PlayTips::jump, 275, 34, 124, 18, 13, ink, FW_SEMIBOLD, DT_CENTER, 11);
+            fits &= label(dc, PlayTips::stay, 275, 52, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
+            fits &= label(dc, PlayTips::grab, 275, 70, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
+            fits &= label(dc, L"右键「一起玩」相邻窗沿可选方向跳", 277, 94, 222, 16, 12,
+                          detail, FW_NORMAL, DT_CENTER, 11);
+            if (assets_.blowsBubbles)
+                fits &= label(dc, L"空格吹泡泡，松开送风", 277, 110, 222, 16, 12,
+                              detail, FW_NORMAL, DT_CENTER, 11);
+        } else if (assets_.blowsBubbles) {
             // Keep clear of the spine at 262 and the bookmark at 404,
             // with room for a third line above the icons at 98.
             const int top = assets_.crossesWindows ? 34 : 41;
@@ -339,6 +361,7 @@ void Panel::formLabels(HDC dc) {
         }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         label(dc, L"互动与设置", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
+        if (testing_ && tips.enabled) require(fits, "companion tip overflow in help book");
         paragraph(dc, assets_.help, 29, 155, 212, 182, 15);
         label(dc, L"找回伙伴", 29, 349, 212, 21, 13, rgb(0x824438), FW_BOLD);
         label(dc, L"单击任务栏通知区域的头像。", 29, 369, 212, 23, 13, detail);

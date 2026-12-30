@@ -25,6 +25,8 @@ std::wstring menuText(const std::wstring& text) {
 }
 } // namespace
 
+Limits App::limits() const { return testing_ ? testLimits_ : inputLimits(screen_.scale); }
+
 App::~App() {
     quitting_ = true;
     foregroundNotifications(false);
@@ -37,6 +39,7 @@ App::~App() {
     drum_.close();
     panel_.close();
     tray(false);
+    if (cueWindow_) DestroyWindow(cueWindow_);
     if (marker_) DestroyWindow(marker_);
     if (effect_) DestroyWindow(effect_);
     if (pet_) DestroyWindow(pet_);
@@ -49,6 +52,7 @@ void App::start() {
     prompt_.owner_ = this;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
+    bindGroundPlay();
     visibility_.fullscreen = !visibility_.noScreen && fullscreen();
     awaitingDesktop_ = testing_ ? !testSignals_.unlocked : !inputDesktopActive();
     visibility_.locked = awaitingDesktop_;
@@ -151,7 +155,7 @@ void App::render() {
     if (visibility_.hidden()) return;
     const auto scale = screen_.scale;
     const int side = scale.pixels(frame_.size);
-    const bool pressed = gesture_.held() && !gesture_.dragging();
+    const bool pressed = gesture_.held() && !gesture_.dragging() && !play_.press.ticket && !discardedPlay_;
     const bool left = frame_.facing_left != 0;
     const Point point{scale.pixels(frame_.x), scale.pixels(frame_.y)};
     const bool moved = origin_.x != point.x || origin_.y != point.y;
@@ -194,18 +198,23 @@ bool App::pendingHighFive() const {
 
 Time App::nextWake(Time current) const {
     if (!frame_.adopted || visibility_.hidden() || inMenu_) return 0;
-    if (gesture_.held() && !gesture_.dragging())
+    if (gesture_.held() && !gesture_.dragging() && !play_.press.ticket && !discardedPlay_)
         return windows_.delay(current, 0, core_.support() != 0, false);
     const auto speech = earlier(speech_.remaining(current), safety_.remaining(current));
     const Time frameDelay = pendingHighFive() ? 0 : earlier(animation_.remaining(current), speech);
-    const Time delay = chain_.visible() ? earlier(frameDelay, chain_.delay(awake())) : frameDelay;
+    Time delay = chain_.visible() ? earlier(frameDelay, chain_.delay(awake())) : frameDelay;
+    if (offering(play_.phase) || listening(play_.phase)) {
+        const auto age = current - static_cast<Time>(lastTick_);
+        delay = earlier(delay, age < 50 ? 50 - age : 1);
+    }
+    if (play_.press.ticket) delay = earlier(delay, play_.press.delay(awake()));
     return windows_.delay(current, delay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
 void App::schedule() {
     const Time current = now();
     const Time delay = nextWake(current);
-    const bool precise = delay && (drum_.state_.phase == PV_ECHO_PAUSING ||
+    const bool precise = delay && (play_.active() || drum_.state_.phase == PV_ECHO_PAUSING ||
                                   drum_.state_.phase == PV_ECHO_REPLAYING || blow_.precise());
     if (!testing_) {
         const auto id = timerId(tickTimer);
@@ -233,9 +242,12 @@ void App::serviceTimer() {
 void App::advanceFrame(Awake sample, bool advance) {
     dismissedBlow_ = false;
     const bool pressed = gesture_.held() && !gesture_.dragging();
-    const auto delta = consumeAwake(lastTick_, sample,
-                                    advance && !inMenu_ && !pressed && !pendingHighFive() && !visibility_.hidden());
-    if (!canRoam()) setRoam(false); // input and visibility beat a due departure
+    const bool running = play_.active() || discardedPlay_;
+    const auto delta = consumeAwake(lastTick_, sample, (advance || running) && !inMenu_ &&
+                                    (!pressed || running) && !pendingHighFive() && !visibility_.hidden());
+    const bool safe = playAllowed();
+    if (!safe) cancelGroundPlay();
+    if (!canRoam() || !safe) setRoam(false); // input and visibility beat a due departure
     const auto ledge = (gesture_.waiting() || pressed) ? core_.support() : 0;
     if (visibility_.hidden() || inMenu_ || (gesture_.held() && !ledge)) {
         frame_ = core_.step(delta);
@@ -252,7 +264,8 @@ void App::advanceFrame(Awake sample, bool advance) {
     }
     // Settle the entire blocked interval before arming. A zero read is
     // necessary even when the same tile now has a different deadline.
-    if (setRoam(canRoam())) frame_ = core_.step();
+    if (play_.press.ticket) settlePlayPress(sample);
+    if (setRoam(safe && canRoam())) frame_ = core_.step();
 }
 
 void App::stepAt(Awake sample, bool advance) {
@@ -263,6 +276,7 @@ void App::stepAt(Awake sample, bool advance) {
     syncBlow();
     const auto current = static_cast<Time>(sample);
     render();
+    syncGroundPlay();
     syncChain();
     animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
@@ -320,6 +334,12 @@ bool App::touch(Ticket ticket) {
 bool App::resolveClick() {
     if (!testing_) KillTimer(pet_, timerId(clickTimer));
     if (!gesture_.waiting()) return false;
+    if (play_.press.ticket) {
+        const auto sample = awake();
+        if (!play_.press.confirm || sample < play_.press.confirm) return false;
+        stepAt(sample, true);
+        return !gesture_.waiting() && play_.active();
+    }
     const auto delay = gesture_.delay(clickTime());
     if (delay) {
         if (!testing_) require(SetTimer(pet_, timerId(clickTimer), delay, nullptr) != 0, "click timer");
@@ -384,12 +404,13 @@ void App::hover(Point point, WPARAM buttons) {
         return;
     }
     if (!inMenu_ && !visibility_.hidden() && trackLeave()) setHand(true);
+    const bool watching = play_.active();
     if (tracking_ && body_.enter(point) && setRoam(false)) {
         // Actual local body contact also cancels preparation for a pack
         // that has no hover reaction. A fly-by never cancels lift in air.
         step(true);
     }
-    if (hover_.inside()) return;
+    if (watching || play_.active() || hover_.inside()) return;
     if (!frame_.has(PV_FLAG_HOVER_ELIGIBLE) || inMenu_ || visibility_.hidden() ||
         feedback_ || gesture_.waiting() || blowing() || drum_.window() || echoBusy_ || panel_.view() != View::Hidden) {
         hover_.ignore(point);
@@ -405,14 +426,28 @@ void App::hover(Point point, WPARAM buttons) {
 }
 
 void App::press(Point point) {
+    const auto sample = awake();
+    if (discardedPlay_) cancel();
     if (inMenu_ || visibility_.hidden() || !frame_.adopted || gesture_.held() || !hit(point)) return;
     // Capture intent on the displayed frame before a leave, tick, or a prior
     // independent tap can change its zone or invitation phase.
     const auto grip = origin_;
     const auto support = core_.support();
     const auto messageTime = eventTime();
+    const auto thresholds = limits();
+    if (play_.active() && beginPlay(point, sample, messageTime, thresholds)) return;
+    const bool reserved = play_.press.ticket && gesture_.waiting();
     if (chain_.visible()) chain_.beforeProbe(core_, awake(), messageTime);
-    const auto ticket = core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
+    const auto ticket = reserved && gesture_.pairs(point, messageTime) ? Ticket{} :
+        core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
+    if (reserved) {
+        // Retain the original system pairing window for a second down.
+        // Its UP (or a drag) still follows the ordinary gesture path.
+        if (sample >= play_.press.confirm && !gesture_.pairs(point, messageTime)) stepAt(sample, true);
+        else core_.cancel(gesture_.take());
+        play_.press = {};
+    }
+    cancelGroundPlay(); // always probe the actually displayed ordinary frame first
     if (chain_.watching()) {
         // A successful probe owns any pairing now. No reset or step before
         // that probe, even if the local deadline was earlier than the core.
@@ -446,10 +481,9 @@ void App::press(Point point) {
             return;
         }
     }
-    const auto limits = testing_ ? Limits{500, 2, 2, 4, 4} : inputLimits(screen_.scale);
     const auto time = messageTime;
     const auto pending = gesture_.ticket();
-    const auto previous = gesture_.down(point, time, limits, ticket);
+    const auto previous = gesture_.down(point, time, thresholds, ticket);
     if (gesture_.second()) {
         core_.cancel(pending);
         core_.cancel(ticket);
@@ -478,8 +512,14 @@ void App::move(Point point, bool finalSample) {
         cancel();
         return;
     }
+    if (play_.press.beat()) {
+        const companion_art::Body body{sprite_.width(), frame_.size, frame_.facing_left != 0};
+        if (!body.inside({point.x - origin_.x, point.y - origin_.y})) play_.press.leftCircle = true;
+    }
     const bool wasDragging = gesture_.dragging();
     if (gesture_.move(point) && !wasDragging) {
+        if (play_.press.ticket) cancelGroundPlay(true);
+        discardedPlay_ = false;
         core_.cancel(gesture_.take());
         setHand(false);
         stopFeedback();
@@ -530,10 +570,16 @@ void App::releaseCapture() {
 }
 
 void App::release(Point point) {
+    const auto sample = awake();
+    const auto sent = eventTime();
     const auto binding = epoch_;
     if (!gesture_.held()) return;
     move(point, true);
     if (!current(binding) || !gesture_.held()) return;
+    if (play_.press.ticket || discardedPlay_) {
+        releasePlay(point, sample, sent);
+        return;
+    }
     const auto action = gesture_.up();
     releaseCapture();
     if (action == Release::Drop) {
@@ -548,6 +594,8 @@ void App::release(Point point) {
 }
 
 void App::cancel() {
+    const bool played = cancelGroundPlay();
+    discardedPlay_ = false;
     const bool marked = chain_.visible() != 0;
     resetChain();
     const bool context = std::exchange(contextPress_, false);
@@ -566,11 +614,12 @@ void App::cancel() {
         }
         core_.cancelDrag();
     }
-    if (interrupted || context || marked) step();
+    if (interrupted || context || marked || played) step();
 }
 
 void App::show(Epoch epoch, View view) {
     if (!current(epoch)) return;
+    cancelGroundPlay();
     resetChain();
     withdrawSpeech();
     if (panel_.view() == view) {
@@ -625,6 +674,7 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch) || code == Command::Blow || code == Command::JumpLeft || code == Command::JumpRight) return;
+    cancelGroundPlay();
     resetChain();
     if (code == Command::Echo) {
         echoInput(epoch, 0, PV_ECHO_OPEN);
@@ -849,6 +899,7 @@ HMENU App::menu() const {
 
 void App::beginMenu() {
     blockJump_ = (contextPress_ && blockJump_) || jumpBusy();
+    cancelGroundPlay();
     menuHandoff_ = true;
     setRoam(false);
     cancelJump();
@@ -1042,6 +1093,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         press(pointerPosition());
         return 0;
     case WM_MOUSEMOVE:
+        // Queued motion or UP from before this PRESS cannot move, drop or
+        // cancel a newer hold, even across the DWORD message clock wrap.
+        if (gesture_.held() && play_.press.ticket &&
+            !localTime(eventTime(), play_.press.message, clickTime())) return 0;
         if (!gesture_.held()) hover(pointerPosition(), wp);
         else if (wp & MK_LBUTTON) move(pointerPosition());
         else cancel();
@@ -1052,6 +1107,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         leaveHover(true);
         return 0;
     case WM_LBUTTONUP:
+        if (play_.press.ticket && !localTime(eventTime(), play_.press.message, clickTime())) return 0;
         release(pointerPosition());
         return 0;
     case WM_CAPTURECHANGED:
@@ -1076,7 +1132,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE && chain_.watching()) cancel();
+        if (wp == VK_ESCAPE && (chain_.watching() || play_.active())) cancel();
         if (wp == VK_ESCAPE && ledge_.enabled()) {
             if (cancelJump() && !inMenu_) step();
         }
@@ -1091,6 +1147,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONDOWN:
         if (inMenu_) { cancelJump(); return 0; }
         blockJump_ = jumpBusy();
+        cancelGroundPlay();
         menuHandoff_ = true;
         setRoam(false);
         cancelJump();
@@ -1130,7 +1187,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             resolveClick();
         } else if (wp == timerId(effectTimer)) {
             feedback();
-        } else if (wp == timerId(tickTimer) && (!gesture_.held() || gesture_.dragging() || core_.support())) {
+        } else if (wp == timerId(tickTimer) && (!gesture_.held() || gesture_.dragging() || core_.support() ||
+                                                   play_.press.ticket || discardedPlay_)) {
             timer_ = {};
             step(true);
         }

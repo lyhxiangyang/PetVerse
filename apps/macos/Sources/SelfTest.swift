@@ -17,6 +17,7 @@ final class SelfTest {
     var facts: [String: Any] = [:]
     var liveTiles: [Int: CGImage] = [:]
     var performanceTiles: [Int: CGImage] = [:]
+    var companionSamples = [CompanionSample]()
     private var observedActions = Set<UInt32>()
     private(set) var assertions = 0
     private var sequence = 0
@@ -54,13 +55,26 @@ final class SelfTest {
             return
         }
         let storage = Engine.Storage.file(temp.appendingPathComponent("伙伴档案.sqlite3"))
-        // NSApplication has no event loop here to drain autoreleased hidden
-        // panels and bitmaps. Bound each suite before the WindowServer probe.
+        // The command-line verifier has no NSApplication event loop. Exercise
+        // the owned WindowServer layers before the long batch of panel replays.
+        // The probe needs only the manifest (including the transition cells)
+        // and the real companion frames. Neither collects first-action samples.
+        try autoreleasepool { try test.testManifest(in: temp) }
+        try autoreleasepool { try test.testCompanion(in: temp) }
+        try autoreleasepool {
+            // Native clicks used to run after the action-coverage assertion.
+            // Keep them out of that set and the replay's event clock.
+            let native = SelfTest(art: test.art, output: output)
+            native.fixtureCells = test.fixtureCells
+            native.companionSamples = test.companionSamples
+            try native.testNativeHit(in: temp)
+            test.includeAssertions(from: native)
+            try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
+        }
         try autoreleasepool { try test.testAdoption(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try autoreleasepool { try test.testCompanions(in: temp) }
         try autoreleasepool { try test.testProactive(in: temp) }
-        try autoreleasepool { try test.testManifest(in: temp) }
         try test.testWindowFilter()
         try autoreleasepool { try test.testWindows(native: false, in: temp) }
         try test.testGeometryAndInput()
@@ -93,12 +107,27 @@ final class SelfTest {
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
         try autoreleasepool { try test.testTransitions(in: temp) }
-        try test.testNativeHit()
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
 
     #if PETVERSE_DEV
+    static func runCompanionOnly(output: URL) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try autoreleasepool { try suite.testSyntheticVisit(in: temp) }
+        try autoreleasepool { try suite.testCompanion(in: temp) }
+        try autoreleasepool { try suite.testAdoption(in: temp) }
+        try autoreleasepool { try suite.testRoam(in: temp) }
+        try autoreleasepool { try suite.testLedge(in: temp) }
+        try autoreleasepool { try suite.testBlow(in: temp) }
+        try suite.finish("companion-dev.json")
+    }
+
     /// Only unordered panels and synthetic geometry. This route never
     /// substitutes for the complete native hit and compatibility suite.
     static func runBubbleOnly(output: URL) throws {

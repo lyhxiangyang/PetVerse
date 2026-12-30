@@ -17,7 +17,7 @@ const WIDE: PvWindow = PvWindow {
     bottom: 600.,
 };
 
-fn send(h: &Host, token: u64, op: u32, rows: &[PvWindow]) -> (i32, PvLedgeState) {
+pub(super) fn send(h: &Host, token: u64, op: u32, rows: &[PvWindow]) -> (i32, PvLedgeState) {
     let mut out = PvLedgeState::default();
     let data = if rows.is_empty() {
         std::ptr::null()
@@ -43,7 +43,7 @@ fn send(h: &Host, token: u64, op: u32, rows: &[PvWindow]) -> (i32, PvLedgeState)
     (rc, out)
 }
 
-fn state(h: &Host) -> PvLedgeState {
+pub(super) fn state(h: &Host) -> PvLedgeState {
     let (rc, out) = send(h, 0, 1, &[]);
     assert_eq!(rc, 0);
     out

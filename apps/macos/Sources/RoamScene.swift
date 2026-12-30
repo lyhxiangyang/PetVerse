@@ -37,8 +37,10 @@ final class RoamScene {
     var age: UInt32 = 0
     private(set) var covered = false
 
-    var launchDeadline: TimeInterval?
+    var approach: Approach?
+    var verifiedAt: TimeInterval?
     var clearDisplay = false
+    var desktopSafe = false
     let environmentOK: () -> Bool
 
     init(query: @escaping Query, session: @escaping () -> UInt32) {
@@ -55,11 +57,13 @@ final class RoamScene {
         guard engine.epoch != 0, ready != self.ready(for: engine) else { return }
         if engine.scene(ready ? PV_ROAM_READY : PV_ROAM_BUSY) {
             readyEpoch = ready ? engine.epoch : nil
+            reconcileApproach(engine)
         }
     }
 
     func invalidate(_ engine: Engine) {
-        launchDeadline = nil
+        approach = nil
+        verifiedAt = nil
         engine.ledge(PV_LEDGE_RESET)
         allow(false, engine: engine)
         if engine.frame.has(PV_FLAG_ROAM_AIR) { engine.scene(PV_ROAM_FAILED) }
@@ -80,9 +84,10 @@ final class RoamScene {
         }
         // UNAVAILABLE means a reliable full-screen exclusion on macOS,
         // where no permission-free Focus verdict exists. UNKNOWN fails shut.
-        let valid = gate == PV_PRO_UNAVAILABLE && result.complete && environmentOK()
+        let valid = gate == PV_PRO_UNAVAILABLE && result.complete && environmentOK() &&
+            (!engine.frame.preparingLift || desktopSafe)
         let end = engine.uptime()
-        clearDisplay = valid && end >= start && end <= start + 0.100
+        clearDisplay = valid && end >= start && end <= (start + 0.100).nextUp
         return clearDisplay ? rows : nil
     }
 
@@ -94,6 +99,8 @@ final class RoamScene {
     func advance(_ engine: Engine, by dt: UInt32, on desktop: Desktop, display: Desktop.Display,
                  interrupting: Bool, deadline: TimeInterval?) -> Bool {
         covered = false
+        verifiedAt = nil
+        defer { reconcileApproach(engine) }
         let airborne = engine.frame.sampledFlight
         if engine.frame.has(PV_FLAG_CROSS_AIR) && dt > 0 {
             checkCross(engine, dt: dt, desktop: desktop, display: display)

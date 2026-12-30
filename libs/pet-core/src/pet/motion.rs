@@ -299,6 +299,7 @@ impl Pet {
     }
 
     pub(super) fn land(&mut self, manual: bool, event: Event) {
+        self.companion.landed(self.now, self.support.is_none());
         self.y = self.support.map_or(self.floor(), |s| s.y);
         self.adjusted = false;
         if self.support.is_some() {

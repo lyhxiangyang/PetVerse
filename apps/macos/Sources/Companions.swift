@@ -85,7 +85,7 @@ struct FrameworkSpeech {
     let performances: [String]
     let help, compact, pat, accept, offer: String
 
-    init?(handle: UnsafeMutableRawPointer, pack: CharacterPack, mode: UInt32) {
+    init?(handle: UnsafeMutableRawPointer, pack: CharacterPack, mode: UInt32, abilities: UInt32 = 0) {
         var bubble: UInt32 = 0
         func read(_ field: UInt32, _ index: UInt32 = 0) -> String {
             var bytes = [CChar](repeating: 0, count: Int(PV_SPEECH_TEXT_CAPACITY))
@@ -97,15 +97,23 @@ struct FrameworkSpeech {
         guard !text.isEmpty, let style = BubbleStyle(code: bubble) else { return nil }
         welcome = Dialogue(text: text, style: style)
         choices = ReplyKind.allCases.map { read(PV_SPEECH_CHAT_LABEL, $0.rawValue) }
-        var guide = read(PV_SPEECH_HELP)
-        guard !guide.isEmpty else { return nil }
+        let instructions = read(PV_SPEECH_HELP)
+        guard !instructions.isEmpty else { return nil }
+        var guide = ""
+        if abilities & PV_COMPANION_BUBBLE != 0 { guide += "碰泡泡帮它托起。" }
+        if abilities & PV_COMPANION_RHYTHM != 0 { guide += "看它敲完，轻点一下，再在亮圈里敲三下。" }
+        if abilities & PV_COMPANION_CROSS != 0 {
+            guide += "指向邻窗后，它有时会自己跳过去。起跳前摸摸它，它就会留下。半空中也能拖住它。"
+        }
+        guide += instructions
         if pack.bubbleArt != nil {
             guide += "右键选「一起玩」里的「吹泡泡…」。按住空格或「吹泡泡」，松开后在面板内滚一下，或点「送风」。轻点会吹出小泡，按回车可以吹出中泡。用 Tab 切换按钮，按 Esc 关闭。"
         }
         if mode == PV_OPEN_PREVIEW {
             help = guide + "临时预览不读取真实窗口，伙伴也不会自行上窗。"
         } else if mode == PV_OPEN_SINGLE && pack.supports(PV_EVT_ROAM_FLY_UP) && pack.supports(PV_EVT_ROAM_HOP_UP) {
-            help = guide + "伙伴有时会自己飞上窗沿，遇到低窗会跳上去，歇一会儿再下来。手动放稳后的五分钟内，伙伴不会主动离开窗沿。窗沿宽时，它会钓星或打盹，挤了会躲一躲。在桌角，它会给自己搭个窝。邻窗近而稳时，右键或点菜单栏，打开「一起玩」选「向左跳」或「向右跳」。方向变灰时请等一等。指向邻窗后也要等你选，它才会跳过去。选择「暂停自主活动」或「减弱动效」可停止这些活动。"
+            guide += "伙伴有时会自己飞上窗沿，遇到低窗会跳上去，歇一会儿再下来。手动放稳后的五分钟内，伙伴不会主动离开窗沿。窗沿宽时，它会钓星或打盹，挤了会躲一躲。在桌角，它会给自己搭个窝。"
+            help = guide + "邻窗近而稳时，右键或点菜单栏，打开「一起玩」选「向左跳」或「向右跳」。方向变灰时请等一等。选择「暂停自主活动」或「减弱动效」可停止这些活动。"
         } else {
             help = guide
         }

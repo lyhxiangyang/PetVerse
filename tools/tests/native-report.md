@@ -1,9 +1,9 @@
-# PetVerse 0.15.0 构建 17 双端原生自测证据
+# PetVerse 0.16.0 构建 18 双端原生自测证据
 
 在项目根目录使用项目指定版本的 Node。所有回放只使用隐藏的测试面板、自有窗口的离屏实绘、合成输入与临时档案。禁止截取桌面。报告和图像不得包含个人档案、领养实例编号、路径或原始输入。
 
 - `npm run test:tools` 运行 Node 工具测试，`python3 -B -m unittest discover -s tools/tests -v` 验证双包六件、许可与里程碑防护。均使用独立临时目录或模拟调用，不启动应用。
-- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.14.0（16）与备份 0.13.0（15）的升级、交换失败恢复和重试，保留构建 1–15 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。验证旧库、新库的合成文件和修改时间均未变化。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
+- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.15.0（17）与备份 0.14.0（16）的升级、交换失败恢复和重试，保留构建 1–16 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。两版角色包完全相同时也不得混淆应用版本。验证旧库、新库的合成文件和修改时间均未变化，未建的新库保持缺失。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
 - `node tools/test-star-extension.mjs <PetVerse 可执行文件>` 使用本次构建的测试程序，每次只调用 `--self-test-pack DIR OUT`。原生测试脚本已接入此项。
 - `node tools/check-native-report.mjs` 只读本次平台回放。先核对 `dist/pack-test/a` 与 `dist/pack-test/b`，再核对 macOS 的 `dist/mac-selftest/results.json` 或 Windows 唯一的 `dist/windows-test/*/report.json`。Windows 同目录的 `results.json` 必须与 `report.json` 逐字节相同，根目录仍为 33 张 PNG。上述合成测试不能代替原生回放。
 
@@ -13,7 +13,7 @@
 
 | 字段 | 要求 |
 | --- | --- |
-| `api`、`events` | Echo API 1，保留 `play.events = 98`。宿主另须核对 ABI 2、Pack API 6、Life 1、Proactive 2、Ledge 1、Chain 1、Bubble 1 与全部 53 个入口 |
+| `api`、`events` | Echo API 1，保留 `play.events = 98`。宿主另须核对 ABI 2、Pack API 6、Life 1、Proactive 2、Ledge 1、Chain 1、Bubble 1、Companion 1 与全部 55 个入口 |
 | `sizes`、`packs` | 有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
 | `ride`、`brake` | 同窗平移、转向、按真实运动镜像、停稳收势与失撑抢占 |
 | `catch`、`place`、`swing`、`release` | 空中接住、轻放与下降接窗、同次提起最多摇摆一次、释放速度与轨迹对照 |
@@ -95,9 +95,34 @@
 
 `bubble-panel/` 另存原生控件离屏图，目视复核 idle、blowing、wind、lift、pop 和紧凑布局的中文提示、三个按钮、焦点框与启用状态。面板图不能代替八张动作图，动作图不能证明输入时序。主报告仍须通过最后的 `native_store` 检查。
 
+## 自主跨窗、碰泡泡与敲三拍
+
+从 `tools/check-native-report.mjs` 导入 `checkCompanion(report.companion)` 与 `checkCompanionImages(directory, mac = true)`。主报告必须另有顶层 `companion`，与原多实例字段 `companions` 分开。恰好 24 项，前四项严格核对类型、值和顺序，以下其余 20 项均须由原生回放逐项断言并写入布尔真值。
+
+| 字段 | 实测要求 |
+| --- | --- |
+| `api`、`events`、`sizes`、`packs` | 数字 1、102，有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
+| `autonomous`、`cross`、`return`、`pat`、`catch` | 由自主活动发起，指向、准备两次独立复验，着岸、回地面、起飞前摸停与空中接住 |
+| `lift`、`pop`、`demo`、`listen`、`replay` | 托起、自破、三拍示范、加入及圈内收拍、按两次松手间隔回敲 |
+| `double`、`drag`、`timing`、`stale`、`interrupt` | 双击、拖动、按住计时、跨期确认、过期消息与旧票拒绝、中断撤图 |
+| `exclusive`、`capability`、`mirror`、`privacy`、`reduced` | 旧入口互斥、单项及缺能力回放、双向对照、输入隔离和减弱动效 |
+
+传入主报告旁的 `companion/` 目录。只收 `{star,qingya}-{bubble,invite,listen,two}-{right,left}.png` 这 16 张完整的 104 点透明合成图。目录与文件不得为链接，每张为普通 RGBA8 文件，至多 8 MiB，校验 CRC 和解压长度。Windows 传 `false`，只收 104 像素。macOS 整套可为 104 或 208 像素。逐块识别原生双倍图、单倍整图重复放大及单倍身体叠双倍提示。整批画布、身体和提示各自的倍率须一致。返回的 `pixels`、`sprite`、`cue` 分别报告三者的像素边长，`frames` 按文件名列出比对得到的物理格。
+
+按正式包 `pose.base` 的全部物理格核对 96、104 点、两种倍率和朝向下的承托。左上为原点，圆心在宽的 55%（`right`）或 45%（`left`）、高的 72%。半径 10 点圆内每个像素中心的参考透明度至少为 8，实图须保持原透明度。圆外对照当前朝向的真实基础格，逐像素比较预乘 RGBA 在黑白底上的差异及总误差。透明区的非零覆盖仅接受可由 macOS 原格缩放滤波解释的边缘。不同宿主取样时刻可以不同。
+
+| 状态 | 取图与复核 |
+| --- | --- |
+| `bubble` | 出现约 1 秒，浅青弧、淡紫下缘、左上高光、暗描边，内层仍透出原画 |
+| `invite` | 示范结束，三粒分开的暖色小点，轮廓随点轻跳 |
+| `listen` | 刚进入听拍，外侧亮圈和三颗空心点 |
+| `two` | 收到两拍，按屏幕从左到右填亮前两颗。镜像只翻身体。晴芽衣扣本身的黄色不能代替亮点 |
+
+在同级 `companion-extra/` 另存实际事件、物理格、逻辑尺寸、倍率、阶段时间、合成输入与补充实图。用双尺寸、双向、深浅底和三拍回演等证据交叉核对。主图不依赖提交者的轨迹推断原画。静态图只能验证取样画面，点透、手势时序、独立复验及存储仍须在原生路径实测。专项验图不能替代完整主报告与末项 `native_store`。
+
 ## 正式领养
 
-两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.15.0。两个角色包沿用各自独立的版本号。
+两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.16.0。两个角色包沿用各自独立的版本号。
 
 | 字段 | 取值与实测要求 |
 | --- | --- |
@@ -119,7 +144,7 @@
 
 | 字段 | 实测要求 |
 | --- | --- |
-| `schema`、`store_version` | 数字 7、4。SINGLE 使用 PV15 的 `profiles-0.15.sqlite3`，与 PV14 及更早版本、LOCAL 隔离。同版重开须恢复，错版返回 −17，不改旧档 |
+| `schema`、`store_version` | 数字 7、4。SINGLE 使用 PV16 的 `profiles-0.16.sqlite3`，与 PV15 及更早版本、LOCAL 隔离。换版从空档开始。同版重开恢复原身份和习惯，清除阶段、票与拍子。错版返回 −17，不改旧档 |
 | `distinct_instances`、`same_pack`、`reopened_active` | 两个独立且稳定的领养身份，重开恢复当前伙伴，均为布尔真 |
 | `state_isolated`、`stale_input_rejected`、`preview_isolated` | 个人状态隔离、拒绝旧输入、临时预览隔离，均为布尔真 |
 | `menu_switch`、`framework_speech` | 通过真实菜单切换，实显取自框架，均为布尔真 |

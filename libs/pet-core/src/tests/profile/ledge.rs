@@ -41,7 +41,7 @@ const WIDE: PvWindow = PvWindow {
 };
 
 // Bind the file first so Replay closes SQLite before directory cleanup, even on unwind.
-fn seeded(data: &[u8], seed: i64, size: u32) -> (FileDb, Replay) {
+pub(super) fn seeded(data: &[u8], seed: i64, size: u32) -> (FileDb, Replay) {
     let file = FileDb::new();
     let path = CString::new(file.0.to_str().unwrap()).unwrap();
     let pack = TestPack::new(data);

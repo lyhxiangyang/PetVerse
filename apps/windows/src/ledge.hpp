@@ -29,14 +29,33 @@ struct JumpOffer {
 // replacement token to a retry.
 class LedgeBridge {
     Epoch epoch_ = 0;
-    Ticket preparing_ = 0;
-    Awake due_ = 0;
+    struct Stage {
+        Ticket token = 0;
+        Awake due = 0;
+    };
+    Stage point_, ready_;
+
+    // Only a newly accepted sample or menu choice owns a new deadline.
+    // Regular support checks cannot move either of the two launch gates.
+    void observe(const PvLedgeState& s, unsigned op, Awake completed) {
+        if (s.token != point_.token) point_ = {};
+        if (s.token != ready_.token) ready_ = {};
+        if (op == PV_LEDGE_SAMPLE && s.phase == PV_LEDGE_PHASE_POINT && !point_.token)
+            point_ = {s.token, completed + s.contact_ms};
+        if ((op == PV_LEDGE_LEFT || op == PV_LEDGE_RIGHT || op == PV_LEDGE_VERIFY) &&
+            s.phase == PV_LEDGE_PHASE_READY && !ready_.token)
+            ready_ = {s.token, completed + 420};
+    }
 
     static void validate(const PvLedgeState& s) {
-        if (s.reserved || s.phase > PV_LEDGE_PHASE_CORNER ||
+        const bool one = s.directions == PV_LEDGE_DIR_LEFT || s.directions == PV_LEDGE_DIR_RIGHT;
+        const bool none = s.phase == PV_LEDGE_PHASE_IDLE || s.phase == PV_LEDGE_PHASE_CORNER;
+        if (s.reserved || s.phase > PV_LEDGE_PHASE_POINT_DUE ||
             (!s.token != (s.phase == PV_LEDGE_PHASE_IDLE)) ||
-            (s.directions & ~(PV_LEDGE_DIR_LEFT | PV_LEDGE_DIR_RIGHT)) ||
-            (s.phase != PV_LEDGE_PHASE_AIR && s.contact_ms))
+            (none ? s.directions != 0 : s.phase == PV_LEDGE_PHASE_MENU ?
+                !s.directions || s.directions > (PV_LEDGE_DIR_LEFT | PV_LEDGE_DIR_RIGHT) : !one) ||
+            (s.phase == PV_LEDGE_PHASE_POINT ? !s.contact_ms || s.contact_ms > 600 :
+                s.phase != PV_LEDGE_PHASE_AIR && s.contact_ms))
             throw std::runtime_error("invalid ledge state");
     }
 
@@ -62,19 +81,20 @@ public:
     }
 
     template<class Session>
-    bool send(Session& core, unsigned op, Ticket token = 0, const WindowSnapshot* list = nullptr) {
+    bool send(Session& core, unsigned op, Ticket token = 0, const WindowSnapshot* list = nullptr,
+              Awake completed = 0) {
         if (!enabled()) return false;
         PvLedgeState result{};
         const int status = core.ledge(epoch_, token, op, list, result);
         if (status == PV_PACK_OK) {
             validate(result);
-            if (result.token != preparing_) preparing_ = due_ = 0;
+            observe(result, op, completed);
             return true;
         }
         if (result.token || result.phase || result.directions || result.contact_ms || result.reserved ||
             (status != PV_PACK_REJECTED && status != PV_PACK_INVALID_ARG && status != PV_STALE_EPOCH))
             throw std::runtime_error("ledge command");
-        if (status != PV_STALE_EPOCH) (void)state(core);
+        if (status != PV_STALE_EPOCH) observe(state(core), PV_LEDGE_STATE, 0);
         return false;
     }
 
@@ -112,12 +132,10 @@ public:
             return false;
         }
         const auto op = choice == static_cast<unsigned>(id(Command::JumpLeft)) ? PV_LEDGE_LEFT : PV_LEDGE_RIGHT;
-        if (!send(core, op, s.token, &list)) return false;
+        if (!send(core, op, s.token, &list, now)) return false;
         const auto ready = state(core);
         if (ready.phase != PV_LEDGE_PHASE_READY || ready.token == s.token ||
             ready.directions != jumpDirection(choice)) throw std::runtime_error("ledge pick");
-        preparing_ = ready.token;
-        due_ = now + 420;
         return true;
     }
 
@@ -125,15 +143,25 @@ public:
     bool verify(Session& core, PvLedgeState request, const WindowSnapshot& list, Awake now, Awake deadline) {
         const bool corner = request.phase == PV_LEDGE_PHASE_CORNER;
         const auto live = state(core);
-        if ((!corner && request.phase != PV_LEDGE_PHASE_DUE) ||
-            request.token != live.token || request.phase != live.phase) return false;
-        if (!corner) deadline = std::min(deadline, due_);
-        if (!list.reliable() || (!corner && preparing_ != request.token) ||
+        const bool point = request.phase == PV_LEDGE_PHASE_POINT_DUE;
+        if ((!corner && !point && request.phase != PV_LEDGE_PHASE_DUE) ||
+            request.token != live.token || request.phase != live.phase ||
+            request.directions != live.directions) return false;
+        const auto stage = point ? point_ : ready_;
+        if (!corner) deadline = stage.due;
+        if (!list.reliable() || (!corner && stage.token != request.token) ||
             (now > deadline && now - deadline > 150)) {
             send(core, PV_LEDGE_MISS, request.token);
             return false;
         }
-        return send(core, PV_LEDGE_VERIFY, request.token, corner ? nullptr : &list);
+        if (!send(core, PV_LEDGE_VERIFY, request.token, corner ? nullptr : &list, now)) return false;
+        if (!corner) {
+            const auto result = state(core);
+            if (result.phase != (point ? PV_LEDGE_PHASE_READY : PV_LEDGE_PHASE_AIR) ||
+                result.token == request.token || result.directions != request.directions)
+                throw std::runtime_error("ledge verification");
+        }
+        return true;
     }
 };
 

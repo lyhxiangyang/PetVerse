@@ -119,7 +119,10 @@ enum PetVerse {
                 PackStage.mark(.artwork)
                 let art = try Artwork(directory: directory(1))
                 PackStage.mark(.activation)
-                if !app.setActivationPolicy(.prohibited) { PackStage.mark(.policyRejected) }
+                guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else {
+                    PackStage.mark(.policyRejected)
+                    throw PetError.test("角色包回放无法禁止前台激活")
+                }
                 PackStage.mark(.launch)
                 app.finishLaunching()
                 try SelfTest(art: art, output: directory(2)).testPack()
@@ -128,6 +131,11 @@ enum PetVerse {
             case "--character-pack" where args.count == 2:
                 preview = try Artwork(directory: directory(1))
             #if PETVERSE_DEV
+            case "--self-test-companion" where args.count == 2:
+                guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else { throw PetError.test("DEV 无法禁止前台激活") }
+                app.finishLaunching()
+                try SelfTest.runCompanionOnly(output: directory(1))
+                return
             case "--self-test-bubble" where args.count == 2:
                 guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else { throw PetError.test("DEV 无法禁止前台激活") }
                 app.finishLaunching()
@@ -136,7 +144,9 @@ enum PetVerse {
             #endif
             case "--self-test", "--self-test-windows":
                 guard args.count <= 2 else { throw PetError.pack("自测参数不能混用。") }
-                _ = app.setActivationPolicy(.prohibited)
+                guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else {
+                    throw PetError.test("自测无法禁止前台激活")
+                }
                 app.finishLaunching()
                 let output = args.count == 2 ? try directory(1)
                     : FileManager.default.temporaryDirectory.appendingPathComponent("PetVerse-preview-\(UUID())")

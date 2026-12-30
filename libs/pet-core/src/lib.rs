@@ -73,6 +73,11 @@ struct Session {
 
 impl Session {
     fn step(&mut self, ms: u32) -> PvFrameEx {
+        // Handing a fresh frame to the host supersedes the synchronous
+        // old-frame exception, even on a zero-time redraw.
+        if let Some(pet) = &mut self.pet {
+            pet.clear_withdrawn();
+        }
         if ms != 0 {
             let pressed = self.pending_touch();
             if let Some(pet) = &mut self.pet {

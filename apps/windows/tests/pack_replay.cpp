@@ -276,6 +276,28 @@ struct PackReplay {
                 greetBubble == PV_BUBBLE_CLOUD, "framework greeting");
     }
 
+    void guide() {
+        // Separate synthetic preview, never the normal external-pack route.
+        // Ask for actual capabilities and check the panel on a fresh binding.
+        core.open(L":memory:", PV_OPEN_PREVIEW);
+        App app(core, assets, true, true);
+        start(app);
+        PvCompanionState s{};
+        require(!assets.tips.enabled && !app.play_.enabled() && !app.ledge_.enabled() &&
+                !core.companion(app.epoch_, 0, PV_COMPANION_STATE, 0, nullptr, 0, 0, s) && !s.enabled,
+                "normal preview enabled companion");
+        const auto mask = companionOptions(core, false, app.supportedBody(), app.doubleClickMs());
+        require(!core.companion(app.epoch_, 0, PV_COMPANION_FIXTURE, mask, nullptr, 0, 0, s) &&
+                !(s.enabled & ~mask) && !s.token, "fixture guide mask");
+        assets.tips.enabled = s.enabled;
+        app.command(app.epoch_, Command::Help);
+        test::saveGuide(app.panel_, assets.tips, output / L"companion-extra", "pack");
+        app.command(app.epoch_, Command::Dismiss);
+        require(!app.testReads_ && !app.testSignals_.reads && !app.testSignals_.gates &&
+                !app.testSignals_.readers && !app.tray_, "fixture accessed desktop");
+        app.check();
+    }
+
     void run() {
         inspect();
         Sequence normal, reduced;
@@ -285,6 +307,7 @@ struct PackReplay {
         const auto face = replay(0, false, L"face.png", .43, .42);
         const auto zone = replay(0, false, nullptr, .32, .72);
         bubbles();
+        guide();
         const auto& info = core.info();
         std::ofstream out(output / L"report.json", std::ios::binary);
         out << std::boolalpha << std::setprecision(14)

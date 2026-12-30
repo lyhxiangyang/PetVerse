@@ -9,6 +9,7 @@ impl Pet {
             || self.silent
             || self.profile.prefs.paused
             || self.chain.active()
+            || self.companion.active()
             || self.chat
             || self.panel.is_some()
             || self.hovering
@@ -47,7 +48,14 @@ impl Pet {
             )
     }
 
+    // A pending paint owns priority over a new Companion performance.
+    // Unlike a visible message it never freezes ordinary motion or life.
+    pub fn prepare_speech(&mut self) {
+        self.speech_prepared = true;
+    }
+
     pub fn begin_speech(&mut self) {
+        self.speech_prepared = false;
         self.cancel_ride();
         self.speaking = true;
     }
@@ -78,6 +86,7 @@ impl Pet {
 
     // Do not interrupt a new press or disturb other modes and their clocks.
     pub fn end_speech(&mut self) {
+        self.speech_prepared = false;
         if !std::mem::take(&mut self.speaking) {
             return;
         }

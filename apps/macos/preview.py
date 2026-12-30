@@ -35,15 +35,15 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.15.0", "17")
-SELF_TEST_TIMEOUT = 180  # Full isolated replay, including bubble, chain and ledge scenarios.
+CURRENT = ("0.16.0", "18")
+SELF_TEST_TIMEOUT = 180  # Full isolated replay, including Companion and the older scenarios.
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
                    ("0.7.0", "8"), ("0.7.0", "9"), ("0.8.0", "10"), ("0.9.0", "11"),
                    ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"), ("0.13.0", "15"),
-                   ("0.14.0", "16"), CURRENT}
+                   ("0.14.0", "16"), ("0.15.0", "17"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -307,6 +307,13 @@ def _validate_bubble(bubble: object) -> None:
                                              "stale", "interrupt", "focus", "reduced", "mirror", "privacy", "exclusive"))
 
 
+def _validate_companion(companion: object) -> None:
+    _validate_replay("companion", companion, 102, (
+        "autonomous", "cross", "return", "pat", "catch", "lift", "pop", "demo", "listen", "replay",
+        "double", "drag", "timing", "stale", "interrupt", "exclusive", "capability", "mirror", "privacy", "reduced",
+    ))
+
+
 def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
     # Reuse the project's bounded RGBA decoder, including CRC, alpha, contrast
     # and pairwise visual comparisons. Never run a script from the candidate.
@@ -316,9 +323,9 @@ def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
         result = subprocess.run(["node", str(checker), str(out_dir)], cwd=out_dir.parent, env=env,
                                 capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PreviewError("无法运行 adoption、play、roam、ledge、chain 和 bubble 验图工具，请检查项目所需的 Node.js。") from exc
+        raise PreviewError("无法运行 adoption、play、roam、ledge、chain、bubble 和 companion 验图工具，请检查项目所需的 Node.js。") from exc
     if result.returncode != 0:
-        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain 或 bubble 实绘证据未通过校验。")
+        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain、bubble 或 companion 实绘证据未通过校验。")
 
 
 def default_run_self_test(app_path: Path) -> None:
@@ -420,6 +427,7 @@ def default_run_self_test(app_path: Path) -> None:
         _validate_ledge(report.get("ledge"))
         _validate_chain(report.get("chain"))
         _validate_bubble(report.get("bubble"))
+        _validate_companion(report.get("companion"))
         _validate_images(out_dir, sandbox)
 
 

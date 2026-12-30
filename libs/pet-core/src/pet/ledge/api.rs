@@ -27,6 +27,8 @@ pub(crate) const PHASE_READY: u32 = 2;
 pub(crate) const PHASE_DUE: u32 = 3;
 pub(crate) const PHASE_AIR: u32 = 4;
 pub(crate) const PHASE_CORNER: u32 = 5;
+pub(crate) const PHASE_POINT: u32 = 6;
+pub(crate) const PHASE_POINT_DUE: u32 = 7;
 pub(crate) const DIR_LEFT: u32 = 1;
 pub(crate) const DIR_RIGHT: u32 = 2;
 
@@ -55,7 +57,7 @@ impl PvLedgeState {
             ENABLE | FIXTURE if self.phase == PHASE_IDLE => Ok(false),
             SAMPLE | OPEN if self.phase != PHASE_AIR => Ok(true),
             LEFT | RIGHT if self.phase == PHASE_MENU => Ok(true),
-            VERIFY if self.phase == PHASE_DUE => Ok(true),
+            VERIFY if matches!(self.phase, PHASE_DUE | PHASE_POINT_DUE) => Ok(true),
             VERIFY if self.phase == PHASE_CORNER => Ok(false),
             AIR if self.phase == PHASE_AIR => Ok(true),
             CANCEL if !matches!(self.phase, PHASE_IDLE | PHASE_AIR) => Ok(false),

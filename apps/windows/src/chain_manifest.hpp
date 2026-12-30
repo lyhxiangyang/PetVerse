@@ -106,6 +106,28 @@ public:
     }
 };
 
+// Ground invitations need only the base clip. They have no dependency on
+// touch zones, chain artwork, a window visit or either manual panel.
+inline std::vector<unsigned> baseCells(std::string_view bytes) {
+    const Value root(bytes);
+    const auto cells = root.field("cellMap").items();
+    const auto binding = root.field("events").field("pose.base");
+    const auto name = binding.object() ?
+        root.field("reactions").field(binding.field("reaction").id()).field("clip").id() : binding.id();
+    std::vector<unsigned> result;
+    for (const auto clip : root.field("actions").items()) {
+        if (clip.field("id").id() != name) continue;
+        auto frames = clip.field("frames").items();
+        if (const auto reduced = clip.field("reduced")) frames.push_back(reduced);
+        for (const auto tile : frames)
+            result.push_back(cells.empty() ? tile.index() : cells.at(tile.index()).index());
+        break;
+    }
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+}
+
 // No ability inference here. Call only for a pair the core already
 // accepted as direct, dedicated clips. Resolve their cells from those bytes.
 inline BlowGeometry projectBubbles(std::string_view bytes) {

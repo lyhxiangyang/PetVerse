@@ -40,6 +40,22 @@ fn probe(path: &CStr) -> PvIdentity {
 impl<'a> Host<'a> {
     // seed == 0 observes first entry itself, before any reopen.
     pub fn open(s: &Suite<'a>, scene: &str, seed: i64, adopted: i64, utc: i64) -> Self {
+        Self::fixture(s, scene, seed, adopted, utc, None)
+    }
+
+    pub fn companion(s: &Suite<'a>, scene: &str, seed: i64, energy: u32, width: u32) -> Self {
+        assert!(seed > 0);
+        Self::fixture(s, scene, seed, T, T, Some((energy, width)))
+    }
+
+    fn fixture(
+        s: &Suite<'a>,
+        scene: &str,
+        seed: i64,
+        adopted: i64,
+        utc: i64,
+        companion: Option<(u32, u32)>,
+    ) -> Self {
         let file = FileDb::new();
         let path = CString::new(file.0.to_str().unwrap()).unwrap();
         assert_eq!(probe(&path), PvIdentity::default());
@@ -86,25 +102,53 @@ impl<'a> Host<'a> {
                         .unwrap(),
                     1
                 );
+                if let Some((energy, _)) = companion {
+                    assert_eq!(
+                        tx.execute("UPDATE pet SET mood=85, habit=12", []).unwrap(),
+                        1
+                    );
+                    assert_eq!(
+                        tx.execute("UPDATE pet_life SET play_habit=12, energy=?1", [energy])
+                            .unwrap(),
+                        1
+                    );
+                }
                 tx.commit().unwrap();
             }
             assert_eq!(probe(&path), owner);
             h.ctx = s.book.pack.open(&path, SINGLE).unwrap();
             assert_eq!(identity(h.ctx).instance_id, owner.instance_id);
             h.sync(0);
-            // The original adoption can have either mind. Stay outside
-            // hysteresis at both 75 starting and 100 rested energy so it
-            // cannot influence even a 45-minute pre-roll after reopening.
             let life = h.life();
-            assert!(life.activity <= 32 || life.activity >= 60);
-            assert_eq!(life.mind, u32::from(life.activity >= 60));
+            if let Some((energy, _)) = companion {
+                let drive = life.activity * 2 + 85 + energy;
+                assert!(energy <= 24 || !(230..260).contains(&drive));
+                assert_eq!(
+                    (life.energy, life.mood, life.calm_habit, life.play_habit),
+                    (energy, 85, 0, 12)
+                );
+                assert_eq!(
+                    life.mind,
+                    if energy <= 24 {
+                        2
+                    } else {
+                        u32::from(drive >= 260)
+                    }
+                );
+                assert_eq!((life.quiet_left_ms, life.reward_left_ms), (0, 0));
+            } else {
+                // The original adoption can have either mind. Stay outside
+                // hysteresis even on a 45-minute pre-roll after reopening.
+                assert!(life.activity <= 32 || life.activity >= 60);
+                assert_eq!(life.mind, u32::from(life.activity >= 60));
+            }
         }
         // First-entry drop is created by the first valid bounds. Resizing
         // an already airborne actor would instead produce ordinary land.
         if s.size == 104 {
             h.cmd(8);
         }
-        h.bounds(1000.);
+        h.bounds(companion.map_or(1000., |(_, width)| width.into()));
         assert_eq!(h.frame().base.size, h.size);
         h
     }

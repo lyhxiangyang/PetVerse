@@ -4,6 +4,7 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkBlow } from './blow-report.mjs';
+import { checkCompanion } from './companion-report.mjs';
 import { checkChainImages, checkChainReport } from './chain-report.mjs';
 import { decode } from '../../../assets/tools/png.mjs';
 
@@ -104,3 +105,5 @@ checkChainImages(join(root, 'chain'), process.argv[3] ?? process.env.PV_EXCHANGE
   fileURLToPath(new URL('../../../assets', import.meta.url)), true);
 
 checkBlow(root, report);
+checkCompanion(root, report.companion, process.argv[3] ?? process.env.PV_EXCHANGE ??
+  fileURLToPath(new URL('../../../assets', import.meta.url)));

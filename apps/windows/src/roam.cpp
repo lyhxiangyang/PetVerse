@@ -21,6 +21,7 @@ bool App::setRoam(bool ready) {
 }
 
 void App::retireRoam() {
+    cancelGroundPlay();
     setRoam(false);
     jumpOffer_ = {};
     if (ledge_.enabled() && !exitStarted_) {
@@ -102,7 +103,10 @@ bool App::refreshWindows(Sample reason) {
     WindowSnapshot list;
     if (reason == Sample::Late) list.fail();
     else list = sampleWindows(false, reason == Sample::Passive ? &permitted : nullptr);
-    if (!current(binding) || visibility_.hidden() || ledge_.state(core_).token != state.token) return false;
+    const auto completed = awake();
+    if (!current(binding) || visibility_.hidden() || syncing_) return false;
+    const auto live = ledge_.state(core_);
+    if (live.token != state.token || live.phase != state.phase) return false;
     if (testing_) {
         if (reason == Sample::Ground) ++testGround_;
         if (reason == Sample::Air) ++testAir_;
@@ -111,7 +115,7 @@ bool App::refreshWindows(Sample reason) {
     }
     if (reason == Sample::Passive) {
         if (ledge_.enabled() && core_.support() && permitted)
-            return ledge_.send(core_, PV_LEDGE_SAMPLE, 0, &list);
+            return ledge_.send(core_, PV_LEDGE_SAMPLE, 0, &list, completed);
         if (ledge_.enabled() && !permitted) ledge_.send(core_, PV_LEDGE_MISS, state.token);
         // Failed observations preserve support but must clear stale
         // collision targets during free fall or on release.

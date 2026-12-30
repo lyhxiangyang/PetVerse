@@ -106,7 +106,10 @@ std::optional<Monitor> App::monitorAt(Point point) const {
 void App::refreshVisibility() {
     if (visibility_.sleeping() || !pet_) return;
     if (visibility_.noScreen || visibility_.fullscreen != fullscreen()) sync(false, visibility_);
-    else if (speechEnabled_ && !speechBusy_ && (prompt_.ticket() || speechBlocked_)) {
+    else if (play_.active() && !playAllowed()) {
+        cancelGroundPlay();
+        step(true);
+    } else if (speechEnabled_ && !speechBusy_ && (prompt_.ticket() || speechBlocked_)) {
         serviceSpeech(false, true);
         schedule();
     }

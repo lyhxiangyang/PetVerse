@@ -70,11 +70,13 @@ bool App::refreshLedge(Sample reason) {
     const auto request = ledge_.state(core_);
     const bool verify = reason == Sample::Verify;
     const bool corner = request.phase == PV_LEDGE_PHASE_CORNER;
-    if (verify ? (!corner && request.phase != PV_LEDGE_PHASE_DUE) :
+    if (verify ? (!corner && request.phase != PV_LEDGE_PHASE_DUE &&
+                  request.phase != PV_LEDGE_PHASE_POINT_DUE) :
                  request.phase != PV_LEDGE_PHASE_AIR) return false;
     WindowSnapshot list;
     if (reason == Sample::CrossLate || (verify && !canRoam())) list.fail();
     else list = sampleWindows(corner);
+    const auto completed = awake();
     if (!current(binding) || visibility_.hidden() || syncing_) return false;
     const auto live = ledge_.state(core_);
     if (live.phase != request.phase || live.token != request.token) return false;
@@ -86,8 +88,8 @@ bool App::refreshLedge(Sample reason) {
     }
     if (verify) {
         if (!canRoam()) list.fail();
-        if (!corner) windows_.sampled(now());
-        return ledge_.verify(core_, request, list, awake(), stepDeadline_);
+        if (!corner) windows_.sampled(static_cast<Time>(completed));
+        return ledge_.verify(core_, request, list, completed, stepDeadline_);
     }
     if (!list.reliable()) {
         ledge_.send(core_, PV_LEDGE_MISS, request.token);
