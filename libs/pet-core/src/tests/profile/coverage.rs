@@ -5,6 +5,7 @@ mod bubble;
 mod chain;
 mod companion;
 mod host;
+mod idle;
 mod ledge;
 mod motion;
 mod raster;

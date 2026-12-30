@@ -88,6 +88,11 @@ impl Book {
         };
         assert_eq!(source["sha256"]["atlas.png"], atlas);
         assert_eq!(source["schema"], 7);
+        if name == "qingya" {
+            assert_eq!(source["version"], "1.6.0");
+            assert_eq!(source["events"]["idle.play"], json!(["raindrop", "canopy"]));
+            assert_eq!(source["events"]["idle.wave"], json!(["wave", "post"]));
+        }
         assert!(matches!(source["facing"].as_str(), Some("left" | "right")));
         assert_eq!(source["defaults"], json!({}));
         let pack = TestPack::new(bytes);
@@ -149,7 +154,11 @@ impl Book {
         } else {
             &m["events"][key]
         };
-        if let Some(r) = binding["reaction"].as_str() {
+        // Seed 19 must still witness the original raindrop and wave.
+        // The extra two turns have their own independent idle suite.
+        if self.name == "qingya" && matches!(code, 1202 | 1208) {
+            &binding[0]
+        } else if let Some(r) = binding["reaction"].as_str() {
             &m["reactions"][r]["clip"]
         } else {
             binding
@@ -198,6 +207,25 @@ impl Host<'_> {
         let m = &self.book.source;
         let action = &m["actions"][f.clip as usize];
         assert_eq!(action["id"], clip);
+        if (1201..=1209).contains(&code) {
+            assert_eq!(self.scene, "idle");
+            assert_eq!(action["frames"][0], f.base.tile);
+            let before = samples[..first]
+                .iter()
+                .rev()
+                .find(|s| s.frame.event != code)
+                .unwrap();
+            let after = run.iter().find(|s| s.frame.event != code).unwrap();
+            assert!(matches!(before.frame.event, 1000 | 1001));
+            assert_eq!(
+                after.frame.event,
+                if matches!(code, 1201 | 1203) {
+                    before.frame.event
+                } else {
+                    1000
+                }
+            );
+        }
         if matches!(code, 1019 | 1020 | 1401..=1412 | 1801 | 1802 | 1901 | 1902)
             || self.scene.starts_with("chain.")
         {

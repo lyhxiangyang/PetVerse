@@ -3,7 +3,7 @@
 //   node tools/event-coverage.mjs atlas
 //   node tools/event-coverage.mjs collect <new-directory>
 //   node tools/event-coverage.mjs index <existing-rust-jsonl-directory>
-//   node tools/event-coverage.mjs verify <directory> [baseline-directory]  (0.15, 0.14 or 0.13)
+//   node tools/event-coverage.mjs verify <directory> [baseline-directory]  (0.16, 0.15, 0.14 or 0.13)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,7 +11,8 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, tile } from '../assets/tools/png.mjs';
-import { checkCompanion } from './companion-coverage.mjs';
+import { bindings } from './native-pack.mjs';
+import { checkCompanion, verifyPlays } from './companion-coverage.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = path => readFileSync(join(root, path));
@@ -54,7 +55,7 @@ function atlas(pack) {
   assert.equal(m.cell, 256);
   assert(['right', 'left'].includes(m.facing));
   assert.deepEqual([m.version, m.columns, m.rows, m.actions.length], pack === 'starmoon'
-    ? ['0.14.0', 16, 16, 86] : ['1.5.0', 14, 16, 97]);
+    ? ['0.14.0', 16, 16, 86] : ['1.6.0', 14, 16, 97]);
   assert.equal(Object.keys(m.events).length, 104);
   assert.deepEqual(m.defaults, {});
   const png = read(dir + 'atlas.png');
@@ -68,7 +69,7 @@ function atlas(pack) {
   const count = pack === 'starmoon' ? 256 : 220;
   assert.equal(sha(raw), pack === 'starmoon'
     ? 'a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677'
-    : '72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50');
+    : '54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2');
   for (let i = 0; i < m.rows * m.columns; i++) {
     const pixels = tile(image, i).data;
     if (i < (pack === 'starmoon' ? 253 : 202)) original.update(pixels);
@@ -185,7 +186,25 @@ function atlas(pack) {
     }
     return rendered.get(key);
   }
-  const book = { pack, m, count, manifest: sha(raw), alpha, change, raster };
+  const book = { core: '0.17.0', pack, m, count, manifest: sha(raw), alpha, change, raster };
+  const { variants } = bindings(m);
+  for (const [event, codes] of pack === 'starmoon' ? [[1202, [10]], [1208, [25]]]
+    : [[1202, [30, 27]], [1208, [8, 32]]]) {
+    const actions = variants(wire.get(event));
+    assert.deepEqual(actions.map(a => m.actions.indexOf(a) + 1), codes);
+    for (const a of actions) for (const size of [96, 104]) {
+      for (const [i, t] of a.frames.entries()) if (i) {
+        assert(change(size, physical(m, t), physical(m, a.frames[i - 1])) > 0, a.id + ' beat ' + i);
+      }
+    }
+  }
+  if (pack === 'qingya') {
+    for (const [code, fps, ms, beat] of [[27, 50, 2300, 100], [32, 24, 2480, 230]]) {
+      const a = m.actions[code - 1];
+      assert.deepEqual(a.autoJoin, { limit: 4, fps });
+      assert.deepEqual([a.ms[0], ends(a).at(-1), a.pose], [beat, ms, 'front']);
+    }
+  }
   checkAnchors(book);
   console.log(pack, sha(png), count, 'visible unique cells');
   return book;
@@ -635,7 +654,7 @@ function show(record, row, action, mode) {
   const beats = ends(action);
   const duration = beats.at(-1);
   const outcome = bubble.has(event);
-  const cap = outcome ? duration : isReturn(event) ? 2200 : event === 1014 ? Infinity : 2000;
+  const cap = outcome ? duration : isReturn(event) ? 2200 : event === 1014 ? Infinity : event === 1018 ? 3000 : 2000;
   assert(!action.loop && duration <= cap);
   assert(end >= start + duration && end <= start + duration + (clock === 'next' ? 0 : 16));
   if (outcome) assert.equal(end, start + duration);
@@ -1088,6 +1107,175 @@ function bubbleTrace(book, { size }, trial, left, reduced) {
   bubbleControl(book, size, trial.control, left, reduced, fixed, ends(popAction).at(-1));
 }
 
+// Seed 19 still owes every original animation, including both original
+// first variants. The narrow work area prevents movement while it waits.
+function checkIdleRow(book, record, row, prior = false) {
+  const { event, frames, index, start, end } = row;
+  const { clock, trial, size } = record;
+  const star = book.pack === 'starmoon';
+  const starts = star ? [3598, 176859, 60271, 383381, 40673, 99807, 458074, 513374, 22096]
+    : prior ? [3598, 176859, 60271, 402587, 40673, 99807, 458694, 496047, 22096]
+      : [3598, 533027, 60271, 176859, 40673, 99807, 402587, 458663, 22096];
+  const origin = starts[event - 1201];
+  const lead = star ? [63, 42, 0, 0, 84, 84, 0, 42, 42][event - 1201] : 0;
+  const action = book.m.actions[index];
+  const cuts = ends(action);
+  const atOrAfter = t => clock === 'next' || [0, 16, 33].includes(t % 50) ? t : t + tick(t);
+  assert.equal(trial.scene, 'idle');
+  assert.deepEqual(trial.fixture, { seed: 19, adopt: utc, open: utc });
+  assert.deepEqual([row.clip, row.name], [[book.m.events[wire.get(event)]].flat()[0], wire.get(event)]);
+  assert.equal(action.id, row.clip);
+  assert.equal(start, atOrAfter(origin + lead), 'first visible idle beat');
+  assert.equal(end, atOrAfter(origin + cuts.at(-1)), 'idle duration');
+  const seen = new Set();
+  let now = start;
+  for (const f of frames) {
+    const age = now - origin;
+    const beat = cuts.findIndex(t => t > age);
+    assert(beat >= 0);
+    const wait = cuts[beat] - age;
+    assert.equal(f.at, now);
+    assert.equal(f.next_ms, wait);
+    assert.equal(f.ms, clock === 'next' ? wait : tick(now));
+    assert.equal(f.tile, action.frames[beat], action.id + ' beat ' + beat);
+    assert.equal(f.physical, physical(book.m, f.tile));
+    assert.equal(f.left, frames[0].left);
+    assert.equal(f.flags, 0x700e0);
+    assert.equal(f.support, 'none');
+    assert.equal(f.x, 0);
+    assert.equal(f.y, 720 - size);
+    seen.add(beat);
+    now += f.ms;
+  }
+  assert.equal(now, end);
+  assert.equal(seen.size, action.frames.length);
+}
+
+// The first observation is immediately after setup (398 ms for placement).
+// No menu, synthetic event, skipped prefix or unrecorded contact is allowed.
+const idleCases = [['empty', 20], ['placed', 20], ['stand', 12], ['stand', 4]];
+function idleSession(book, size, phase, record, scene, seed) {
+  const { ticks, rasters, ...meta } = record;
+  const { m } = book;
+  const stand = scene === 'stand', placed = scene === 'placed';
+  const floor = 720 - size;
+  const end = stand ? seed === 12 ? 5300 : 5480 : 300000;
+  const calls = [{ at: 0, op: 'life_sync', data: [utc, 0] }];
+  if (size === 104) calls.push({ at: 0, op: 'command', data: 8 });
+  calls.push({ at: 0, op: 'bounds', data: [0, 0, 1000, 720] });
+  if (placed) calls.push({ at: 0, op: 'drag', data: [400, floor] }, { at: 48, op: 'drag', data: [400, floor] },
+    { at: 48, op: 'release_2d', data: [0, 0] });
+  if (stand) calls.push({ at: 0, op: 'command', data: 4 });
+  assert.deepEqual(meta, { format: 1, core: book.core, pack: 'qingya', manifest: book.manifest,
+    atlas: m.sha256['atlas.png'], size, phase, origin: placed ? 398 : 0,
+    trial: { fixture: { seed, adopt: utc, open: utc }, scene, inputs: calls, rows: [] } });
+  const cells = new Set();
+  const zones = Object.keys(m.zones).sort();
+  const [activity, curiosity] = { 20: [97, 26], 12: [72, 48], 4: [84, 91] }[seed];
+  let now = 0;
+  const samples = ticks.map((row, i) => {
+    assert.equal(row.length, 5);
+    const [at, position, frame, support, life] = row;
+    assert.equal(at, now);
+    assert.equal(position.length, 3);
+    const [x, y, extent] = position;
+    assert.equal(extent, size);
+    assert(x >= 0 && x <= 1000 - size && y === floor && support === 0);
+    assert.equal(frame.length, 14);
+    const [action, tile, flip, next, mood, adopted, paused, reduced, cell, clip, flags, zone, event, reserved] = frame;
+    assert(frame.every(Number.isSafeInteger) && flip >= 0 && flip <= 1 && next > 0);
+    assert(mood === 65 && adopted === 1 && !paused && !reduced && !reserved);
+    assert(action === clip + 1 && m.actions[clip]);
+    const a = m.actions[clip];
+    const path = !!(flags & transition);
+    const pose = event >= 1000 && event <= 1002;
+    assert.equal(flags, 0x7c0e0 | Number(pose) | (event === 1002 ? 2 : 0) | (path ? transition : 0));
+    assert.equal(zone, path ? 0 : zones.indexOf(a.zones) + 1);
+    assert([m.events[wire.get(event)]].flat().includes(a.id), 'event/action mismatch');
+    assert((path ? m.transitions.path : a.frames).includes(tile));
+    assert.equal(cell, physical(m, tile));
+    cells.add(cell * 2 + flip);
+    if (placed) assert.equal(x, 400);
+    if (stand) {
+      assert.equal(x, ticks[0][1][0]);
+      assert.equal(event, at < 3000 ? 1002 : at === end ? 1000 : seed === 12 ? 1202 : 1208);
+    } else {
+      assert([1000, 1001].includes(event) || event >= 1201 && event <= 1209 ||
+        !placed && [1003, 1004, 1126].includes(event));
+    }
+    const energy = life[5], mind = life[8];
+    assert(Number.isInteger(energy) && energy >= 0 && energy <= 100 && [0, 1, 2].includes(mind));
+    assert.deepEqual(life, [1, 1, activity, curiosity, 65, energy, 0, 0, mind, 0, placed ? end - at : 0, 0]);
+    assert.equal(at === end, i === ticks.length - 1);
+    now += Math.min(end - at, phase === null ? next : tick(at + phase));
+    return { at, x, y, tile, cell, clip, event, flags, next, flip, support };
+  });
+  assert.deepEqual(rasters, [...cells].sort((a, b) => a - b).map(key =>
+    [key >> 1, key & 1, book.raster(size, key >> 1, key & 1).sha]));
+  assert.equal(samples[0].event, stand ? 1002 : 1000);
+  assert.equal(samples.at(-1).event, 1000);
+  assert.equal(ticks[0][4][5], 75);
+  assert.equal(ticks.at(-1)[4][5], stand ? 68 : placed ? 100 : 33);
+  const turns = verifyPlays(book, wire, samples, seed, phase === null ? 0 : 16, stand);
+  const onsets = stand ? [3000] : placed ? [21035, 40239, 77740, 96230, 152266, 207772, 245625, 263842]
+    : [3000, 21645, 51202, 65706, 96210, 110879, 140391, 155075, 199592, 213802, 246405, 260634, 290039];
+  assert.deepEqual(turns.map(t => t.start), onsets);
+  const variants = turns.filter(t => [27, 32].includes(t.action));
+  if (stand) {
+    const t = variants[0];
+    assert.equal(t.end, end);
+    const slot = [null, 0, 16, 33].indexOf(phase);
+    assert.equal(t.first, (seed === 12 ? [3080, 3083, 3084, 3083] : [3167, 3183, 3167, 3167])[slot]);
+    // Counterfactual only. 4/48 would hide the first cell at p0 and p33.
+    if (seed === 12 && phase !== null) {
+      const at48 = samples.some(f => f.at >= 3000 + Math.ceil(4000 / 48) && f.at < 3100);
+      assert.equal(at48, phase === 16);
+    }
+  } else {
+    assert.deepEqual(variants.map(t => [t.from, t.action]), placed ? [[1000, 32], [1000, 27]]
+      : [[1001, 32], [1000, 27], [1000, 32], [1001, 27]]);
+  }
+  return { scene, seed, phase, end, ticks: ticks.length, turns };
+}
+
+function checkIdle(book, size, phase, raw) {
+  const data = raw.toString();
+  assert(data.endsWith('\n'));
+  const records = data.slice(0, -1).split('\n').map(line => JSON.parse(line));
+  assert.equal(records.length, idleCases.length);
+  const verify = (r, i) => idleSession(book, size, phase, r, ...idleCases[i]);
+  const trials = records.map(verify);
+  const rejected = [];
+  function corrupt(name, i, edit) {
+    const r = structuredClone(records[i]);
+    edit(r);
+    assert.notDeepEqual(r, records[i], name);
+    assert.throws(() => verify(r, i), assert.AssertionError, name);
+    rejected.push(name);
+  }
+  const play = r => r.ticks.filter(t => t[0] >= 3000 && t[0] < r.ticks.at(-1)[0] && !(t[2][10] & transition));
+  const cell = (t, tile) => { t[2][1] = tile; t[2][8] = tile; };
+  corrupt('menu', 0, r => { r.trial.inputs.push({ at: 51202, op: 'perform', data: 3 }); });
+  corrupt('manual displacement', 1, r => { r.ticks[1][1][0]++; });
+  corrupt('false stand', 2, r => { r.trial.inputs.pop(); });
+  corrupt('missing first beat', 2, r => { r.ticks.splice(r.ticks.indexOf(play(r)[0]), 1); });
+  corrupt('same tile later beat', 2, r => { play(r)[0][2][3] = 150; });
+  corrupt('old join', 2, r => { r.ticks.find(t => t[0] === 3000)[2][3] = 21; });
+  corrupt('wrong join order', 3, r => { cell(r.ticks.find(t => t[0] === 3000), 3); });
+  corrupt('reordered legal tiles', 3, r => {
+    const a = play(r).find(t => t[2][1] === 115), b = play(r).find(t => t[2][1] === 116);
+    cell(a, 116);
+    cell(b, 115);
+  });
+  corrupt('wrong owner', 2, r => { cell(play(r)[0], 114); });
+  corrupt('forged raster', 2, r => { r.rasters[0][2] = r.rasters[1][2]; });
+  corrupt('wrong physical', 3, r => { play(r)[0][2][8]++; });
+  corrupt('no return', 3, r => { r.ticks.pop(); });
+  corrupt('early end', 2, r => { r.ticks.at(-1)[0]--; });
+  corrupt('skipped rotation', 0, r => { r.ticks.find(t => t[2][0] === 27)[2][0] = 30; });
+  return { sha256: sha(raw), trials, rejected };
+}
+
 function verifyRow(book, record, row, mode = 0) {
   const { m } = book;
   const { trial, size, clock } = record;
@@ -1098,6 +1286,7 @@ function verifyRow(book, record, row, mode = 0) {
   const first = frames[0];
   assert.equal(row.life.flags & 4, 0);
   if (event === 1115) assert.equal(row.start, 245);
+  if (event >= 1201 && event <= 1209) checkIdleRow(book, record, row);
   if (isReturn(event)) reunion(record, row);
   assert([0, 1].includes(first.left));
   let at = row.start;
@@ -1151,6 +1340,12 @@ function verifyRow(book, record, row, mode = 0) {
   if (event === 1018 || event === 1016 && param.via === 'menu') {
     const play = trial.inputs.findLast(i => i.at <= row.start && i.op === 'perform');
     assert.equal(play.data, param.menu);
+    if (event === 1018) {
+      assert.equal(trial.scene, 'manual');
+      assert.equal(play.at, row.start);
+      assert.equal(play.at, 848 + 3000 * (param.menu - 1));
+      show(record, row, m.actions[index], mode);
+    }
   }
   if (roam(event)) {
     const fresh = trial.inputs.filter(i => i.op === 'roam_scene' && i.data.op === 3);
@@ -1272,7 +1467,7 @@ function check(book, records, size, clock) {
   for (const [line, record] of records.entries()) {
     assert.deepEqual([record.format, record.pack, record.size, record.clock, record.manifest, record.atlas],
       [1, book.pack, size, clock, book.manifest, book.m.sha256['atlas.png']]);
-    assert.equal(record.core, '0.16.0');
+    assert.equal(record.core, book.core);
     const { inputs, rows: cases } = record.trial;
     assert(inputs.length && cases.length);
     let at = 0;
@@ -1284,6 +1479,14 @@ function check(book, records, size, clock) {
     try {
       verifyTrace(book.m, record);
       const { scene } = record.trial;
+      if (scene === 'idle') {
+        assert.deepEqual(cases.map(r => r.event), [1000, 1001, 1201, 1202, 1203, 1204, 1205, 1206, 1207, 1208, 1209, 1002]);
+        assert.deepEqual(inputs.filter(i => i.at >= 848), [
+          { op: 'bounds', at: 848, data: [0, 0, size, 720] },
+          { op: 'command', at: 848, data: 3 },
+          { op: 'command', at: 603548, data: 4 }
+        ]);
+      }
       const other = companions(book, record, line + 1);
       const newScene = scene.startsWith('bubble.');
       if (newScene) bubbles.push(other);
@@ -1439,6 +1642,27 @@ function negatives(book, records) {
   assert.equal(names.length, 64);
   bubbleNegatives(book, record.size, corrupt);
   assert.equal(names.length, 94);
+  corrupt('idle-wrong-seed', 'idle', t => { t.fixture.seed++; });
+  corrupt('idle-from-menu', 'idle', t => { t.inputs.splice(-1, 0, { op: 'perform', at: 500000, data: 1 }); });
+  corrupt('idle-reordered', 'idle', t => { [t.rows[3], t.rows[4]] = [t.rows[4], t.rows[3]]; });
+  corrupt('idle-next', 'idle', t => { row(t, 1208).frames[1].next_ms++; });
+  corrupt('idle-late', 'idle', t => {
+    const r = row(t, 1202);
+    r.end -= r.frames.pop().ms;
+  });
+  corrupt('manual-wrong-beat', 'manual', t => { row(t, 1018).frames.at(-1).next_ms++; });
+  // A complete real manual clip with matching event/clip/action numbers
+  // on every frame cannot satisfy an original seed-19 idle obligation.
+  for (const [event, clip] of [[1202, 'canopy'], [1208, 'post']]) {
+    corrupt('substituted-' + event, 'idle', t => {
+      const candidate = records.find(r => r.trial.scene === 'manual').trial.rows
+        .find(r => r.clip === (book.pack === 'qingya' ? clip : 'play.roll'));
+      const copy = structuredClone(candidate);
+      for (const f of copy.frames) f.event = event;
+      Object.assign(row(t, event), copy, { event, name: wire.get(event), param: null });
+    });
+  }
+  assert.equal(names.length, 102);
   return names;
 }
 
@@ -1499,6 +1723,139 @@ function bubbleNegatives(book, size, corrupt) {
   fixed('missing-side', t => { t.rows.pop(); });
 }
 
+// Only these Qingya observations can differ after the four-to-six Play
+// rotation. Check both sides before projecting the changed fields out.
+// The input operations, side, clips, rendered beats and controls still
+// have to match the original baseline. Originals are never edited.
+function comparable(book, record, prior) {
+  if (book.pack !== 'qingya' || !['idle', 'B35', 'nap'].includes(record.trial.scene)) return record;
+  const copy = structuredClone(record);
+  const { trial, size, clock } = copy;
+  const small = size === 96, exact = clock === 'next';
+  if (trial.scene === 'idle') {
+    for (const row of trial.rows.filter(r => [1202, 1204, 1207, 1208].includes(r.event))) {
+      checkIdleRow(book, copy, row, prior);
+      assert.equal(row.life.quiet_ms, Math.max(0, 300598 - row.start));
+      assert.equal(row.different_ms, row.frames.find(f => f.tile !== row.frames[0].tile).at - row.start);
+      // Each clock sees every beat, but may sample it a different number
+      // of times. Compare all remaining ABI fields once per beat.
+      const beats = [];
+      for (const { at, ms, next_ms, ...frame } of row.frames) {
+        if (beats.at(-1)?.tile === frame.tile) assert.deepEqual(frame, beats.at(-1));
+        else beats.push(frame);
+      }
+      row.frames = beats;
+      delete row.start;
+      delete row.end;
+      delete row.different_ms;
+      delete row.life.quiet_ms;
+    }
+  } else if (trial.scene === 'B35') {
+    // Free travel before the fixed topic can change x and rest credit.
+    const seed = trial.fixture.seed;
+    const [x, energy, reply] = (prior ? {
+      11: [small ? 818.2 : 151.86666667, 100, 100], 1: [241.72, 100, 100], 18: [264.72, 99, 100]
+    } : {
+      11: [small ? 768.28 : 132.88666667, 94, 94], 1: [128.24, 98, 99], 18: [299.82666667, 100, 100]
+    })[seed];
+    for (const t of [trial, trial.reduced].filter(Boolean)) {
+      const row = t.rows[0];
+      assert.deepEqual([row.param.energy, row.life.energy], [energy, t === trial ? reply : energy]);
+      delete row.param.energy;
+      delete row.life.energy;
+      for (const f of row.frames) {
+        near(f.x, x);
+        delete f.x;
+      }
+    }
+  } else {
+    // Each digest covers the ordered [time,event] activity pre-roll only.
+    // First difference at 3000: 1204 (stomp) -> 1207 (roll), seed 20.
+    const history = one(trial, 'activity').data;
+    const traces = prior ? [
+      '94cca1f705f7a6a57df80b2e99a777a6c8dd606c92f18352093bc72e17c19483',
+      'be2cbf48bb78d63aec44067d2ba0c56b9840b3cbc59463e960ca10ca53ba964b',
+      'ac79ac3dba0cec6cc3a5d590d7d938acd36194655cc1c5018a5dfdf469b383cc',
+      '7aab616110d2e9d4c5dbe382f0114312982c7f8b878620df5fbd69895a6f804a'
+    ] : [
+      'ac89ef6edb0ecbda3f6a045c88397bf3c5799aca858dd3d85d212a48deb173ce',
+      '9be3868d23fcb6da75137e9e4e8e88bf865ff8447e05fa3dd28b9844031635f8',
+      '60f5746a982f1aed62f336c026c7da31b40f4ccdbfd5a2acbd90ea48fdb16545',
+      'a979301bcd70be08d67d66c7a648504dd5bd5b7f5e1d229965c14787a78d897a'
+    ];
+    assert.equal(sha(JSON.stringify(history.events)), traces[(small ? 0 : 2) + Number(!exact)]);
+    delete history.events;
+    const calls = inputs(trial, 'ledge');
+    near(calls[0].data.x, prior ? small ? 135.12 : 231.7 : small ? 140.72 : 222.81666667);
+    delete calls[0].data.x;
+    const finish = one(trial, 'visit_end').data;
+    const rest = prior ? 1201 : 1203;
+    const cut = prior ? exact ? 120418 : 120433 : exact ? 124078 : 124083;
+    const resume = prior ? exact ? 133414 : 133416 : exact ? 133622 : 133633;
+    assert.deepEqual(finish.events, [[116398, 1000], [119398, rest], [cut, 1000],
+      [124598, 1705], [exact ? 125738 : 125750, 1000], [resume, 1001]]);
+    delete finish.events;
+    for (const { at, data } of calls) if (at >= 119398 && at < 124078) {
+      assert.deepEqual([data.event, data.flags], at < cut ? [rest, 508128] : [1000, 508129]);
+      delete data.event;
+      delete data.flags;
+    }
+    const lastPose = calls.find(c => c.at === 133598);
+    assert.equal(lastPose.data.event, lastPose.at >= resume ? 1001 : 1000);
+    delete lastPose.data.event;
+    const states = [one(trial, 'settled').data, ...trial.rows.map(r => r.life), finish, one(trial, 'reopen').data];
+    assert.deepEqual(states.map(s => s.energy), prior ? [19, 19, 26, 35, 36] : [18, 18, 41, 47, 48]);
+    for (const s of states) delete s.energy;
+  }
+  return copy;
+}
+
+const oldQingya = '72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50';
+
+function compareNatural(directory, book, name, size, clock, data, current) {
+  const raw = readFileSync(join(directory, 'companion', name));
+  const index = JSON.parse(readFileSync(join(directory, 'companion', 'index.json')))[name];
+  const baseline = { ...book, core: '0.16.0' };
+  const star = book.pack === 'starmoon';
+  if (!star) {
+    baseline.manifest = oldQingya;
+    baseline.m = { ...book.m, version: '1.5.0',
+      events: { ...book.m.events, 'idle.play': 'raindrop', 'idle.wave': 'wave' } };
+  }
+  const previous = checkCompanion(baseline, wire, size, clock, raw);
+  assert.deepEqual(index, { sha256: sha(raw), ...previous });
+  const parse = b => b.toString().trimEnd().split('\n').map(line => JSON.parse(line));
+  const old = parse(raw);
+  for (const [i, record] of parse(data).entries()) {
+    const before = old[i];
+    if (star) {
+      assert.deepEqual(before, { ...record, core: baseline.core });
+      continue;
+    }
+    const { ticks, rasters, ...fields } = record;
+    const { ticks: prior, rasters: oldRasters, ...oldFields } = before;
+    assert.deepEqual(oldFields, { ...fields, manifest: baseline.manifest, core: baseline.core });
+    const k = ticks.findIndex(t => t[0] === 3000);
+    assert(k > 0);
+    assert.deepEqual(prior.slice(0, k), ticks.slice(0, k));
+    const first = t => [t[0], t[3][12], t[3][0]];
+    const echo = record.fixture.seed === 15;
+    assert.deepEqual(first(prior[k]), echo ? [3000, 1202, 30] : [3000, 1204, 33]);
+    assert.deepEqual(first(ticks[k]), echo ? [3000, 1208, 8] : [3000, 1208, 32]);
+    // Compare relative inputs after the changed offer. Both sides have
+    // already passed their own absolute schedule, rasters and Play checks.
+    const invariant = t => {
+      const { events, draws, cells, first, end, invite, deadline, inputs, demo, reply, ...common } = t;
+      if (!echo) return { ...common, first, end, invite, deadline, inputs };
+      return { ...common, window: deadline - invite,
+        relative: inputs.map(times => times.map(at => at - deadline)) };
+    };
+    assert.deepEqual(invariant(previous.trials[i]), invariant(current.trials[i]));
+  }
+  console.log(name, star ? '0.16 Companion: 10 sessions identical' :
+    '0.16 Companion: 10 first differences at 3000 ms, seed 4 stomp -> post, seed 15 raindrop -> wave');
+}
+
 // 672f5bb emits 75 trials per file. Recompare the entire ordered prefix,
 // including nested controls, input times and raster digests. Only these
 // three fields of the file envelope changed when the new art was added.
@@ -1529,22 +1886,26 @@ function compare14(name, records, old, index, rejected) {
 // Compare raw legacy traces from an independently verified checkout.
 // Against 0.13 only the two welcomes and Qingya's three restaged replies
 // can change pictures. B07 and B11 share one of those replies.
-function compareLegacy(directory, name, records, result) {
+function compareLegacy(directory, book, name, input, result, data, natural) {
+  const records = input.map(r => comparable(book, r, false));
   const { rejected } = result;
   const { pack, size, clock, platform } = records[0];
   const raw = readFileSync(join(directory, name));
   const index = JSON.parse(readFileSync(join(directory, 'index.json')))[name];
   assert.equal(index.sha256, sha(raw));
-  const old = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
+  const old = raw.toString().trimEnd().split('\n').map(line => comparable(book, JSON.parse(line), true));
   if (index.events === 102) {
-    // 0.16 adds no wire events. With Companion off, every old input,
-    // reduced comparison, nested control and rendered sample must survive.
-    assert.deepEqual(index, { ...result, sha256: sha(raw) });
+    const core = old[0].core;
+    assert(['0.15.0', '0.16.0'].includes(core));
+    if (core === '0.16.0') compareNatural(directory, book, name, size, clock, data, natural);
+    assert.deepEqual(index, { ...result, rejected: rejected.slice(0, 94), sha256: sha(raw) });
     assert.equal(old.length, records.length);
+    const manifest = pack === 'starmoon' ? book.manifest : oldQingya;
     for (const [i, prior] of old.entries()) {
-      assert.deepEqual(prior, { ...records[i], core: '0.15.0' }, name + ':' + (i + 1) + ' changed since 0.15');
+      assert.deepEqual(prior, { ...records[i], core, manifest }, name + ':' + (i + 1) + ' ' + prior.trial.scene);
     }
-    console.log(name, '0.15 matched', old.length, 'trials,', index.rows.length, 'observations');
+    console.log(name, core, old.length, 'trials,', index.rows.length, 'observations,', pack === 'starmoon'
+      ? 'all frames identical' : 'checked rotation timing in idle, B35 and nap. All other trials identical.');
     return;
   }
   if (index.events === 100) return compare14(name, records, old, index, rejected);
@@ -1581,6 +1942,30 @@ function compareLegacy(directory, name, records, result) {
   console.log(name, '0.13 matched arrivals', arrivals, 'restaged', restaged, 'unchanged frames', identicalFrames);
 }
 
+// The independent 0.17 C client and the in-crate test must agree on
+// every captured scene, even old partial observations (e.g. a moving
+// throw) with no single clip deadline. Freeze that ordered transcript
+// here as a final check against splicing or re-indexing edited evidence.
+// Omit platform metadata and round fractional geometry to a micropoint.
+const transcripts = {
+  'starmoon-96-next.jsonl': 'ef98bf785f9441c592233d8293a1862a3dbb30571b0fb603d511eaef6e15573e',
+  'starmoon-96-60hz.jsonl': 'fc523b7ac669c5c8fc1c13f4d59371a6f06737956bbf564e7cee983f8619813f',
+  'starmoon-104-next.jsonl': '3604dafaee756387819a7c2a2e799bfd0cda7c6ba2168bce26836ee0a7c10bd7',
+  'starmoon-104-60hz.jsonl': 'aa4c022832aad8bfe6aaeb768e0b6fc6f06da49e83cccb09d34f7bc74f7f3692',
+  'qingya-96-next.jsonl': 'ef9cd4b1127879efd48850caddcd93e4bfb09ca48993d8d698e46722d8906cb3',
+  'qingya-96-60hz.jsonl': 'e65076d93ae9c55b03b9c88799c88ec9b8a35ea456b07eb7dd71f23b334558d5',
+  'qingya-104-next.jsonl': '961253c509bad5225c89e67ed92e4ea93370f08486cc28866f349a94e97131b1',
+  'qingya-104-60hz.jsonl': 'ce53bfd2bebf3f44edbb5e8299416dd75f22e7fd270ec45bc90f224d18aeac92',
+};
+
+function checkTranscript(name, records, companion) {
+  const trials = records.map(r => r.trial);
+  const sessions = companion.toString().trimEnd().split('\n').map(line => JSON.parse(line).ticks);
+  const canonical = JSON.stringify([trials, sessions], (_, n) =>
+    typeof n === 'number' && !Number.isInteger(n) ? +n.toFixed(6) : n);
+  assert.equal(sha(canonical), transcripts[name], name + ' ordered public input and frame transcript');
+}
+
 function main([cmd, path, baseline, ...more]) {
   assert(['atlas', 'verify', 'index', 'collect'].includes(cmd) && more.length === 0 &&
     (cmd === 'atlas' ? !path : path) && (!baseline || cmd === 'verify'),
@@ -1597,20 +1982,34 @@ function main([cmd, path, baseline, ...more]) {
     assert.equal(run.status, 0, 'SINGLE replay failed');
   }
   const report = {};
+  let reduced = 0, reducedRows = 0, paused = 0;
   const natural = {};
+  const idle = {};
   for (const pack of packs) {
     const book = atlas(pack);
     if (cmd === 'atlas') continue;
+    if (pack === 'qingya') for (const size of [96, 104]) for (const phase of [null, 0, 16, 33]) {
+      const name = ['qingya', size, phase === null ? 'next' : 'p' + phase].join('-') + '.jsonl';
+      idle[name] = checkIdle(book, size, phase, readFileSync(join(out, 'idle', name)));
+    }
     for (const size of [96, 104]) for (const clock of ['next', '60hz']) {
       const name = [pack, size, clock].join('-') + '.jsonl';
       const raw = readFileSync(join(out, name));
       const records = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
       const result = check(book, records, size, clock);
+      for (const { trial } of records) {
+        if (trial.reduced?.rows.length) {
+          reduced++;
+          reducedRows += trial.reduced.rows.length;
+        }
+        if (trial.paused) paused++;
+      }
       const rejected = negatives(book, records);
       report[name] = { sha256: sha(raw), ...result, rejected };
-      if (baseline) compareLegacy(baseline, name, records, report[name]);
       const data = readFileSync(join(out, 'companion', name));
       natural[name] = { sha256: sha(data), ...checkCompanion(book, wire, size, clock, data) };
+      checkTranscript(name, records, data);
+      if (baseline) compareLegacy(baseline, book, name, records, report[name], data, natural[name]);
       console.log(name, result.events, 'events,', result.required, 'required cases,', result.rows.length,
         'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)),
         'controls rejected', rejected.length);
@@ -1624,19 +2023,27 @@ function main([cmd, path, baseline, ...more]) {
   assert.equal(results.reduce((sum, r) => sum + previous(r.rows).length, 0), 2336);
   assert.equal(total, 1920);
   assert.equal(results.reduce((sum, r) => sum + r.rows.length, 0), 2400);
+  assert.deepEqual([reduced, reducedRows, paused], [320, 384, 32]);
+  console.log('Normal observations 2400, reduced sessions/rows', reduced, reducedRows, 'paused', paused);
   const extra = Object.values(natural);
   assert.equal(extra.flatMap(r => r.trials).length, 80);
   const controls = extra.flatMap(r => r.rejected);
   assert.equal(controls.length, 256);
   const companion = join(out, 'companion');
-  const files = Object.keys(natural);
-  if (cmd === 'verify') files.push('index.json');
-  assert.deepEqual(readdirSync(companion).sort(), files.sort());
-  for (const [dir, content] of [[out, report], [companion, natural]]) {
+  for (const [dir, content] of [[out, report], [companion, natural], [join(out, 'idle'), idle]]) {
+    if (dir !== out) {
+      const files = Object.keys(content);
+      if (cmd === 'verify') files.push('index.json');
+      assert.deepEqual(readdirSync(dir).sort(), files.sort());
+    }
     const index = join(dir, 'index.json');
     if (cmd !== 'verify') writeFileSync(index, JSON.stringify(content) + '\n', { flag: 'wx' });
     else assert.deepEqual(JSON.parse(readFileSync(index)), content);
   }
+  const sessions = Object.values(idle).flatMap(r => r.trials);
+  assert.equal(sessions.length, 32);
+  console.log('Qingya: 32 continuous idle sessions,', sessions.flatMap(t => t.turns).length,
+    'Play turns, controls rejected', Object.values(idle).flatMap(r => r.rejected).length);
   console.log('Companion 1: 80 autonomous trials in a separate matrix, controls rejected', controls.length);
   console.log('Checked both clocks, both sizes, both packs and', total, 'required cases.');
 }

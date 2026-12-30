@@ -33,7 +33,7 @@ function envelope(book, size, clock, record, scene, left) {
   const width = pair || left ? 1000 : 400;
   const seed = scene === 'demo' || scene === 'reply' ? 15 : 4;
   assert.deepEqual(fields, {
-    format: 1, api: 1, core: '0.16.0', pack: book.pack, manifest: book.manifest, atlas: book.m.sha256['atlas.png'],
+    format: 1, api: 1, core: book.core, pack: book.pack, manifest: book.manifest, atlas: book.m.sha256['atlas.png'],
     size, clock, scene, left,
     fixture: { adopt: awake, open: awake, seed, rng: seed, energy: 90, mood: 85, play: 12, habit: 12,
       bounds: [0, 0, width, 720], sizeCommand: size === 104 ? 8 : 0 },
@@ -196,6 +196,68 @@ function groupsBy(samples, key) {
   return groups;
 }
 
+// One Play selection consumes one turn, including when two consecutive
+// turns have the same event code. Group by the actual action as well.
+const playCodes = [1202, 1204, 1207, 1208];
+export function verifyPlays(book, wire, samples, seed, slack, stand = false) {
+  const { m } = book;
+  const slots = playCodes.flatMap(event => [m.events[wire.get(event)]].flat().map(id =>
+    [event, m.actions.findIndex(a => a.id === id) + 1]));
+  const star = book.pack === 'starmoon';
+  assert.deepEqual(slots, star ? [[1202, 10], [1204, 19], [1207, 24], [1208, 25]]
+    : m.version === '1.5.0' ? [[1202, 30], [1204, 33], [1207, 67], [1208, 8]]
+      : [[1202, 30], [1202, 27], [1204, 33], [1207, 67], [1208, 8], [1208, 32]]);
+  const groups = groupsBy(samples, f => f.event + '/' + f.clip);
+  const turns = [];
+  for (const [i, group] of groups.entries()) {
+    const f = group[0];
+    if (!playCodes.includes(f.event)) continue;
+    assert(i > 0 && i + 1 < groups.length, 'truncated Play');
+    const from = groups[i - 1].at(-1);
+    const after = groups[i + 1][0];
+    const action = f.clip + 1;
+    assert.deepEqual([f.event, action], slots[(seed + 1 + turns.length) % slots.length], 'Play rotation');
+    assert(stand ? from.event === 1002 : [1000, 1001].includes(from.event));
+    assert.equal(after.event, 1000, 'missing natural return');
+    assert.equal(after.clip, m.actions.findIndex(a => a.id === m.events['pose.base']));
+    const a = m.actions[f.clip];
+    const path = star ? ({ 19: [207, 208, 209, 210], 24: [], 25: [209], 10: [207, 208] })[action]
+      : stand ? [0, 3, 4, 5] : [];
+    const lead = path.map((_, j) => Math.ceil((j + 1) * 1000 / a.autoJoin.fps));
+    let total = 0;
+    const beats = a.frames.map((_, j) => a.ms ? (total += a.ms[j]) : Math.ceil((j + 1) * 1000 / a.fps));
+    // Transitions consume the beginning of the first beat. They do not
+    // shift the clip's deadline, even when the same tile recurs later.
+    const start = f.at + f.next - (lead[0] ?? beats[0]);
+    const end = start + beats.at(-1);
+    assert(start > from.at && f.at - start >= 0 && f.at - start <= slack);
+    assert(after.at >= end && after.at - end <= slack, 'Play duration');
+    const visited = [];
+    let first;
+    for (const sample of group) {
+      const age = sample.at - start;
+      const j = lead.findIndex(cut => cut > age);
+      const k = beats.findIndex(cut => cut > age);
+      assert(k >= 0, 'overlong Play');
+      assert.equal(!!(sample.flags & join), j >= 0, 'wrong join');
+      assert.equal(sample.tile, j >= 0 ? path[j] : a.frames[k], a.id + ' beat at ' + age);
+      assert.equal(sample.next, (j >= 0 ? lead[j] : beats[k]) - age, a.id + ' next_ms at ' + age);
+      assert.equal(sample.cell, physical(m, sample.tile));
+      assert.equal(sample.flip, f.flip);
+      assert.equal(sample.x, from.x);
+      assert.equal(sample.y, from.y);
+      assert.equal(sample.support, from.support);
+      if (j < 0) first ??= sample.at;
+      visited.push(j < 0 ? k : j - path.length);
+    }
+    assert.deepEqual(changes(visited), [...path.map((_, j) => j - path.length), ...a.frames.keys()],
+      a.id + ' skipped or reordered beat');
+    assert(first - start >= (lead.at(-1) ?? 0) && first - start < beats[0]);
+    turns.push({ from: from.event, event: f.event, action, start, first, end, returned: after.at });
+  }
+  return turns;
+}
+
 function performance(book, record, group, start, beats, end) {
   const { size, clock } = record;
   const slack = clock === 'next' ? 0 : 16;
@@ -228,7 +290,7 @@ function ground(book, record, samples) {
   const help = scene === 'lift' || scene === 'reply';
   const slack = clock === 'next' ? 0 : 16;
   // Calibrated first opportunity of these published seeds and bounds.
-  const first = bubble ? 50367 : pack === 'starmoon' ? 51848 : 67146;
+  const first = bubble ? 50367 : pack === 'starmoon' ? 51848 : book.core === '0.16.0' ? 67146 : 83067;
   const invite = first + (bubble ? 0 : 1120);
   const deadline = invite + (bubble ? 4000 : 4500);
   const down = deadline - 1;
@@ -515,6 +577,10 @@ function schedule(record, samples, boundaries) {
 function verify(book, wire, size, clock, record, scene, left) {
   const { width, seed } = envelope(book, size, clock, record, scene, left);
   const samples = frames(book, wire, record, width, seed);
+  const plays = verifyPlays(book, wire, samples, seed, clock === 'next' ? 0 : 16);
+  const expected = scene === 'cross' ? 4 : seed === 15 && book.pack === 'qingya' ? 3 : 2;
+  assert.equal(plays.length, expected);
+  assert.equal(plays[0].start, 3000);
   const { details, boundaries } = scene === 'cross' ? across(book, record, samples) : ground(book, record, samples);
   const calls = schedule(record, samples, boundaries);
   return { scene, left, seed, ...details, ...calls, draws: samples.filter(f => f.dt).length,
