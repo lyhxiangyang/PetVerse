@@ -201,6 +201,7 @@ public:
     void record(const char* label) {
         const auto s = game();
         draw(s);
+        if (output_.empty()) return;
         const auto name = std::string(pack_.info.clip_count == 97 ? "qingya-" : "star-") + label +
             "-" + std::to_string(static_cast<int>(frame_.size)) + "-" +
             (frame_.facing_left ? "left" : "right") + "-" + std::to_string(scale_.dpi);
@@ -208,7 +209,6 @@ public:
                   << frame_.physical << " supported=" << support() << " phase=" << s.phase
                   << " left=" << s.left_ms << " count=" << s.count << " reward=" << life().reward_left_ms
                   << " verifies=" << verifies_ << '\n';
-        if (output_.empty()) return;
         for (std::size_t i = 0; i < sprite_.size(); ++i) sprite_[i] = chain_art::over(layer_[i], sprite_[i]);
         std::ofstream file(output_ / (name + ".bgra"), std::ios::binary);
         file.write(reinterpret_cast<const char*>(sprite_.data()), static_cast<std::streamsize>(sprite_.size() * 4));
@@ -259,9 +259,14 @@ inline void groundStreams(const Pack& star, const Pack& rain, const std::filesys
                 bodyShow(d, rhythm, left, join, 500, join);
             }
             for (bool rhythm : {false, true}) for (unsigned ms : {200u, 900u}) {
-                GroundStream d(*pack, atlas, file(rhythm), art, size, left ? 1000 : 400, ms,
-                               ms == 200 ? 120u : 144u);
-                bodyShow(d, rhythm, left, true, ms, false);
+                // Run each interval at both scales. Only the 900 ms captures
+                // correspond to the native scaled book of frames. A shorter
+                // confirmation can legitimately show another pose.base cell.
+                const auto captures = ms == 900 ? art : std::filesystem::path{};
+                for (unsigned dpi : {120u, 144u}) {
+                    GroundStream d(*pack, atlas, file(rhythm), captures, size, left ? 1000 : 400, ms, dpi);
+                    bodyShow(d, rhythm, left, true, ms, false);
+                }
             }
         }
     }
