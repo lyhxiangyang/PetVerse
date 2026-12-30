@@ -295,6 +295,8 @@ typedef struct PvPack PvPack;  /* immutable, opaque */
 #define PV_LEDGE_PHASE_DUE       3u
 #define PV_LEDGE_PHASE_AIR       4u
 #define PV_LEDGE_PHASE_CORNER    5u
+#define PV_LEDGE_PHASE_POINT     6u  /* Companion CROSS only */
+#define PV_LEDGE_PHASE_POINT_DUE 7u
 #define PV_LEDGE_DIR_LEFT        1u
 #define PV_LEDGE_DIR_RIGHT       2u
 
@@ -309,14 +311,18 @@ uint32_t pv_ledge_api_version(void);
  * the exact originating token (MISS in IDLE uses zero). On error, out is
  * cleared. Read STATE again but never retry an old callback on a new ticket.
  * SAMPLE replaces pv_windows for support. OPEN, LEFT/RIGHT, VERIFY in DUE
- * and AIR also take fresh, reliable, full rows (0..255, <=100 ms capture).
+ * or POINT_DUE and AIR also take fresh, reliable, full rows (0..255, <=100 ms capture).
  * Otherwise pass NULL,0. MISS reports failed capture, not a reliable empty
  * table. Keep ROAM_BUSY through menu selection. Cancel on dismissal, scene
  * change or expiry (12 s awake), do not advance through menu tracking.
  * Reply synchronously to LEDGE_DUE within 150 ms with VERIFY (CORNER takes
  * no rows). In CROSS_AIR send AIR BEFORE stepping when age+dt >=80 ms or
  * (contact_ms > 0 && dt >= contact_ms). Zero means no predicted window.
- * Report MISS on dt >150 ms. Re-read step(0) after input. */
+ * Report MISS on dt >150 ms. Re-read step(0) after input.
+ * Autonomous POINT reports remaining contact_ms (1..600), then POINT_DUE
+ * needs VERIFY to enter READY with a NEW token. READY lasts 420 ms, then
+ * DUE needs its own fresh VERIFY. Anchor each deadline once at sample end.
+ * Handle DUE before SAMPLE. BUSY withdraws autonomous preflight only. */
 int32_t pv_ledge(void *ctx, uint64_t epoch, uint64_t token, uint32_t op,
                  const PvWindow *rows, uint32_t count, PvLedgeState *out);
 /* First two physical cells for a directly bound 17xx clip. Check visible
@@ -372,6 +378,53 @@ typedef struct PvFrameEx {
     uint32_t event, reserved;  /* 72, 76 (zero) */
     uint64_t input_stamp;      /* 80, opaque */
 } PvFrameEx;
+
+#define PV_COMPANION_API_VERSION       1u
+#define PV_COMPANION_STATE             1u
+#define PV_COMPANION_ENABLE            2u
+#define PV_COMPANION_FIXTURE           3u
+#define PV_COMPANION_CANCEL            4u
+#define PV_COMPANION_PRESS             5u
+
+#define PV_COMPANION_CROSS             1u
+#define PV_COMPANION_BUBBLE            2u
+#define PV_COMPANION_RHYTHM            4u
+
+#define PV_COMPANION_PHASE_IDLE           0u
+#define PV_COMPANION_PHASE_BUBBLE_OFFER   1u
+#define PV_COMPANION_PHASE_BUBBLE_HELD    2u
+#define PV_COMPANION_PHASE_BUBBLE_LIFT    3u
+#define PV_COMPANION_PHASE_BUBBLE_POP     4u
+#define PV_COMPANION_PHASE_RHYTHM_DEMO    5u
+#define PV_COMPANION_PHASE_RHYTHM_OFFER   6u
+#define PV_COMPANION_PHASE_RHYTHM_HELD    7u
+#define PV_COMPANION_PHASE_RHYTHM_LISTEN  8u
+#define PV_COMPANION_PHASE_RHYTHM_REPLY   9u
+
+typedef struct PvCompanionState {
+    uint64_t token, ticket;                    /* 0, 8 */
+    uint32_t phase, enabled, left_ms, count;   /* 16, 20, 24, 28 */
+} PvCompanionState;                            /* 32 bytes */
+
+uint32_t pv_companion_api_version(void);
+/* STATE is a pure read. ENABLE (adopted SINGLE) or FIXTURE (adopted
+ * synthetic :memory: PREVIEW) once per epoch. arg = verified ability mask,
+ * intersected with pack support. Only CROSS needs prior Ledge opt-in.
+ * Read crossings via pv_ledge. CANCEL and PRESS use the current nonzero
+ * phase token. Otherwise token=0. STATE and CANCEL require arg=0.
+ * Only PRESS takes displayed and normalized [0,1) u,v, after alpha hit.
+ * Otherwise pass NULL,0,0. Required out is cleared on error. Only a
+ * successful PRESS returns a nonzero ticket for commit/cancel_touch.
+ * OFFER: arg = ceil(system double click ms), 1..2000. Press before the
+ * absolute deadline, then settle <=100 ms of awake time. Keep stepping
+ * through HELD. Release within 600 ms, commit after double click routing.
+ * LISTEN: arg=0, press and release inside the drawn circle. Settle time
+ * through release before immediate commit. Never extend the deadline.
+ * Keep OFFER/LISTEN wakes <=50 ms. BUSY alone preserves ground play.
+ * CANCEL on hard interruptions. Never rebind an old callback or ticket. */
+int32_t pv_companion(void *ctx, uint64_t epoch, uint64_t token, uint32_t op,
+                     uint32_t arg, const PvFrameEx *displayed, double u, double v,
+                     PvCompanionState *out);
 
 #define PV_CHAIN_API_VERSION      1u
 #define PV_CHAIN_STATE            0u
@@ -440,7 +493,8 @@ int32_t pv_pack_capability(const PvPack *pack, uint32_t event, uint32_t *kind);
  * probe a local profile from preview. Use a literal path, no URI or :memory:. */
 int32_t pv_local_identity(const char *path, PvIdentity *out);
 
-/* SINGLE is the product mode. It accepts either bundled pack and a file
+/* SINGLE uses profiles-0.16.sqlite3 (application_id PV16, user_version 4).
+ * It accepts either bundled pack and a file
  * path. Open only after explicit choice or to restore the probed identity.
  * Verify the requested PV_TEXT_ID and both PNGs before opening. Check
  * pv_identity again before life_sync. Reject a changed binding. The first
