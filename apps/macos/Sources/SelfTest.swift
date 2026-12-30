@@ -108,6 +108,7 @@ final class SelfTest {
         defer { try? fm.removeItem(at: temp) }
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try autoreleasepool { try suite.testSyntheticVisit(in: temp) }
         try autoreleasepool { try suite.testCompanion(in: temp) }
         try autoreleasepool { try suite.testAdoption(in: temp) }
         try autoreleasepool { try suite.testRoam(in: temp) }

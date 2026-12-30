@@ -62,7 +62,10 @@ extension SelfTest {
         engine.bounds(desktop.flip(desktop.displays[0].usable))
         try expect(engine.save(name: "", renaming: false), "承托回放无法领养")
         var reads = 0
-        let app = DesktopController(engine: engine, testDesktop: desktop, testScene: { area in
+        // A fresh SINGLE scene also needs an explicitly available synthetic
+        // session. Never substitute real session or idle observations here.
+        let source = TalkFixture()
+        let app = DesktopController(engine: engine, testDesktop: desktop, testSignals: source.signals, testScene: { area in
             reads += 1
             let rows = read(area)
             return .init(windows: rows, reliable: rows.count == 1 && rows[0].id == target.id)
@@ -79,9 +82,30 @@ extension SelfTest {
         }
         try expect(lift && engine.support == target.id && clock.unixMS - start <= 60_000 &&
                    (3...60).contains(reads) && abs(engine.frame.y + art.pack.foot(engine.frame.size) - target.top) < 0.01 &&
-                   !app.panel.isVisible && !NSApp.isActive, "自有窗没有按时自主接住或采样过密")
+                   !app.panel.isVisible && !NSApp.isActive && source.gateReads > 0 && source.idleReads == 0,
+                   "自有窗没有按时自主接住或采样过密，t=\(clock.unixMS-start) reads=\(reads) lift=\(lift) support=\(engine.support)")
+        print("window visit t=\(clock.unixMS-start) reads=\(reads) lift=\(lift) support=\(engine.support)")
         _ = try capturePose(app)
     }
+
+    private var virtualWindowsDesktop: Desktop {
+        Desktop(top: 800, displays: [
+            .init(id: 4, frame: CGRect(x: -1200, y: 800, width: 1200, height: 800),
+                  usable: CGRect(x: -1200, y: 850, width: 1200, height: 710))
+        ])
+    }
+
+    #if PETVERSE_DEV
+    /// The unordered first half of the window test, with the same negative
+    /// origin, target, and unseeded adoption. No WindowServer ordering.
+    func testSyntheticVisit(in temp: URL) throws {
+        let desktop = virtualWindowsDesktop
+        let area = desktop.flip(desktop.displays[0].usable)
+        let rect = CGRect(x: area.midX.rounded() - 214, y: area.midY.rounded(), width: 460, height: 150)
+        let target = PvWindow(id: 41, rect: rect)
+        try testWindowVisit(in: temp, desktop: desktop, target: target, read: { _ in [target] })
+    }
+    #endif
 
     /// Run the same release, clock and support logic with simulated geometry
     /// or with WindowServer geometry restricted to two owned window IDs.
@@ -89,10 +113,7 @@ extension SelfTest {
         let desktop = native ? Desktop(top: 720, displays: [
             .init(id: 1, frame: CGRect(x: 0, y: 0, width: 960, height: 720),
                   usable: CGRect(x: 0, y: 0, width: 960, height: 720))
-        ]) : Desktop(top: 800, displays: [
-            .init(id: 4, frame: CGRect(x: -1200, y: 800, width: 1200, height: 800),
-                  usable: CGRect(x: -1200, y: 850, width: 1200, height: 710))
-        ])
+        ]) : virtualWindowsDesktop
         let screen = try require(desktop.displays.first, "需要 macOS 图形会话")
         let area = desktop.flip(screen.usable)
         let original = CGRect(x: area.midX.rounded() - 214, y: area.midY.rounded(), width: 460, height: 150)
