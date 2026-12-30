@@ -13,7 +13,7 @@ const assets = process.env.PV_EXCHANGE || join(root, 'assets');
 const sources = ['schema', 'life', 'proactive'].map(file =>
   readFileSync(join(store, file + '.rs'), 'utf8').replaceAll('\r\n', '\n')).join('\n');
 assert.match(sources, /const VERSION: i64 = 4;/);
-assert.ok(sources.includes('i32::from_be_bytes(*b"PV15")'), 'missing SINGLE mode marker');
+assert.ok(sources.includes('i32::from_be_bytes(*b"PV16")'), 'missing SINGLE mode marker');
 const tables = ['identity', 'pack', 'pet', 'pet_life', 'app_state', 'pet_proactive'].map(table => {
   const statement = sources.match(new RegExp('"(CREATE TABLE ' + table + ' [(][^"]+?[)] STRICT)"'));
   assert.ok(statement, 'Missing v4 schema for ' + table);
@@ -25,7 +25,7 @@ function fixture(name, packId, version, digest, seed, energy, single) {
   const db = new DatabaseSync(':memory:');
   const instance = '10000000-0000-4000-8000-000000000001';
   db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=4;');
-  if (single) db.exec('PRAGMA application_id=0x50563135;');
+  if (single) db.exec('PRAGMA application_id=0x50563136;');
   for (const statement of tables) db.exec(statement);
   db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
   db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
@@ -49,7 +49,7 @@ function fixture(name, packId, version, digest, seed, energy, single) {
   db.close();
   const bytes = readFileSync(target);
   assert.equal(bytes.readUInt32BE(60), 4);
-  assert.equal(bytes.readUInt32BE(68), single ? 0x50563135 : 0);
+  assert.equal(bytes.readUInt32BE(68), single ? 0x50563136 : 0);
 }
 
 for (const [folder, id, expected] of [

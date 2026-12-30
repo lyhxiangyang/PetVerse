@@ -24,6 +24,9 @@ bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& n
 
 void App::resetCompanion() {
     changing_ = true;
+    hideCue();
+    play_ = {};
+    discardedPlay_ = false;
     hideChain();
     chain_ = {};
     const auto next = core_.identity().epoch;
@@ -94,6 +97,7 @@ void App::resetCompanion() {
     changing_ = false;
     bindChain();
     bindLedge();
+    bindGroundPlay();
     step();
     if (!testing_) foregroundNotifications(true);
     updateSpeech(true);

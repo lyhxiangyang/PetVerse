@@ -52,10 +52,6 @@ struct BlowStamp {
     }
 };
 
-inline bool localTime(Time sent, Time first, Time now) {
-    return sent - first <= UINT32_MAX / 2 && now - sent <= UINT32_MAX / 2;
-}
-
 // Use only the queue's DWORD input clock for provenance. No scroll history,
 // no driver heuristics and no translation into simulation time.
 class WindFilter {

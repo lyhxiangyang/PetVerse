@@ -210,6 +210,8 @@ class Core {
     decltype(&pv_ledge) ledge_ = bind<decltype(&pv_ledge)>("pv_ledge");
     decltype(&pv_ledge_pair) pair_ = bind<decltype(&pv_ledge_pair)>("pv_ledge_pair");
     decltype(&pv_chain) chain_ = bind<decltype(&pv_chain)>("pv_chain");
+    decltype(&pv_companion) companion_ = bind<decltype(&pv_companion)>("pv_companion");
+    std::vector<unsigned> baseCells_;
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     ChainGeometry chainGeometry_;
@@ -232,7 +234,8 @@ public:
                     bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
                     PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION &&
                     ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION &&
-                    bubbleVersion() == PV_BUBBLE_API_VERSION, "pet_core.dll ABI mismatch");
+                    bubbleVersion() == PV_BUBBLE_API_VERSION &&
+                    companionVersion() == PV_COMPANION_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
@@ -240,6 +243,14 @@ public:
     int bubble(Epoch epoch, Ticket token, unsigned round, unsigned op, PvBubbleState& state) const {
         return bubble_(session_, epoch, token, round, op, &state);
     }
+    unsigned companionVersion() {
+        return bind<decltype(&pv_companion_api_version)>("pv_companion_api_version")();
+    }
+    int companion(Epoch epoch, Ticket token, unsigned op, unsigned arg, const PvFrameEx* shown,
+                  double u, double v, PvCompanionState& out) const {
+        return companion_(session_, epoch, token, op, arg, shown, u, v, &out);
+    }
+    const std::vector<unsigned>& baseCells() const { return baseCells_; }
     unsigned echoVersion() { return bind<decltype(&pv_echo_api_version)>("pv_echo_api_version")(); }
     unsigned ledgeVersion() { return bind<decltype(&pv_ledge_api_version)>("pv_ledge_api_version")(); }
     unsigned chainVersion() { return bind<decltype(&pv_chain_api_version)>("pv_chain_api_version")(); }

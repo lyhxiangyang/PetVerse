@@ -339,7 +339,7 @@ void Panel::formLabels(HDC dc) {
         }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         label(dc, L"互动与设置", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
-        paragraph(dc, assets_.help, 29, 155, 212, 182, 15);
+        paragraph(dc, assets_.joinHelp + assets_.help, 29, 155, 212, 182, 15);
         label(dc, L"找回伙伴", 29, 349, 212, 21, 13, rgb(0x824438), FW_BOLD);
         label(dc, L"单击任务栏通知区域的头像。", 29, 369, 212, 23, 13, detail);
     }

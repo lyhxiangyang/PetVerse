@@ -114,7 +114,9 @@ struct Assets : Portrait {
     PixelCache<std::tuple<unsigned, unsigned, int, int, bool, int, bool>> balloons;
     Atlas atlas;
     HICON icon = nullptr;
-    std::wstring welcome, help, compact;
+    std::wstring welcome, help, compact, joinHelp;
+    unsigned checkedDpi = 0;
+    bool bodySupported = false;
     std::array<std::wstring, 3> choices{};
     void loadSpeech(const Core& core);
     unsigned welcomeBubble = 0;

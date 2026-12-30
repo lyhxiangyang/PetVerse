@@ -8,7 +8,12 @@ namespace pv {
 
 static_assert(PV_ABI_VERSION == 2 && PV_PACK_SCHEMA == 7 && PV_PACK_API_VERSION == 6 &&
               PV_LIFE_API_VERSION == 1 && PV_PROACTIVE_API_VERSION == 2 && PV_ECHO_API_VERSION == 1 &&
-              PV_LEDGE_API_VERSION == 1 && PV_CHAIN_API_VERSION == 1 && PV_BUBBLE_API_VERSION == 1);
+              PV_LEDGE_API_VERSION == 1 && PV_CHAIN_API_VERSION == 1 && PV_BUBBLE_API_VERSION == 1 &&
+              PV_COMPANION_API_VERSION == 1);
+static_assert(sizeof(PvCompanionState) == 32 && offsetof(PvCompanionState, token) == 0 &&
+              offsetof(PvCompanionState, ticket) == 8 && offsetof(PvCompanionState, phase) == 16 &&
+              offsetof(PvCompanionState, enabled) == 20 && offsetof(PvCompanionState, left_ms) == 24 &&
+              offsetof(PvCompanionState, count) == 28);
 static_assert(sizeof(PvBubbleState) == 24 && offsetof(PvBubbleState, token) == 0 &&
               offsetof(PvBubbleState, round) == 8 && offsetof(PvBubbleState, phase) == 12 &&
               offsetof(PvBubbleState, size_permille) == 16 && offsetof(PvBubbleState, flags) == 20);

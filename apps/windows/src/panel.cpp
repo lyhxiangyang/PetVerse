@@ -197,6 +197,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
                                                     L"手势帮助") : L"本地互动";
     if (view == View::Help && assets_.blowsBubbles)
         title += L"。右键「一起玩」选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡";
+    if (view == View::Help && !assets_.joinHelp.empty()) title += L"。" + assets_.joinHelp;
     const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOPMOST |
                         (view == View::Adoption ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
     window_ = CreateWindowExW(style, panelClass, title.c_str(), WS_POPUP | WS_SYSMENU | WS_CLIPCHILDREN,
