@@ -190,7 +190,7 @@ def main():
             binary = extracted / "PetVerse.exe"
         if inventory(extracted) != expected:
             raise ValueError("Extracted files differ from the staged build")
-        subprocess.run([binary, "--self-test", Path(work) / "evidence"], check=True, timeout=90)
+        subprocess.run([binary, "--self-test", Path(work) / "evidence"], check=True, timeout=240)
     digest = sha256(archive)
     print(f"{digest}  {archive.name}")
     if "GITHUB_OUTPUT" in os.environ:

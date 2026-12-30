@@ -1,13 +1,15 @@
-"""Check only the resource copy in temporary directories. Never stage or archive an app."""
+"""Check desktop assets and post-extraction tests without staging or archiving an app."""
 
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools import milestone
 
@@ -16,7 +18,46 @@ PACKS = {"starmoon": ("fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.14.0"),
          "qingya": ("75e07656-3743-44e9-9d76-f0a1153be1d3", "1.5.0")}
 FILES = ("manifest.json", "atlas.png", "portrait.png")
 with patch.dict(sys.modules, milestone=milestone):
-    copy_builtin_packs = runpy.run_path(str(ROOT / "tools/package-desktop.py"))["copy_builtin_packs"]
+    desktop = runpy.run_path(str(ROOT / "tools/package-desktop.py"))
+copy_builtin_packs = desktop["copy_builtin_packs"]
+
+
+class DesktopSelfTest(unittest.TestCase):
+    def test_extracted_host_must_pass(self):
+        for platform, target, host in (
+            ("darwin", "aarch64-apple-darwin", "PetVerse.app/Contents/MacOS/PetVerse"),
+            ("win32", "x86_64-pc-windows-msvc", "PetVerse.exe"),
+        ):
+            for error in (None, subprocess.CalledProcessError(1, host), subprocess.TimeoutExpired(host, 240)):
+                with self.subTest(platform=platform, error=error), tempfile.TemporaryDirectory() as work:
+                    self.check_host(platform, target, host, Path(work), error)
+
+    def check_host(self, platform, target, host, work, error):
+        main = desktop["main"]
+        extracted = work / "extracted"
+        self_test = Mock(side_effect=error)
+        digest = Mock()
+        # Both simulated extractors create only the destination directory.
+        archive = Mock(extractall=Path.mkdir)
+
+        def run(args, **kwargs):
+            if args[0] == "ditto":
+                args[-1].mkdir()
+            elif args[0] != "codesign":
+                self.assertTrue(extracted.is_dir())
+                self_test(args, **kwargs)
+
+        rust = f"release: 1.86.0\nhost: {target}"
+        with patch.dict(main.__globals__, sys=Mock(platform=platform), os=Mock(environ={}),
+                        guard=Mock(return_value=("v1.2.3", "a" * 40)), stage=Mock(),
+                        output=Mock(side_effect=[rust, "arm64"]), subprocess=Mock(run=run),
+                        tempfile=Mock(TemporaryDirectory=lambda **kwargs: nullcontext(work)),
+                        zipfile=Mock(ZipFile=lambda *args: nullcontext(archive)), sha256=digest, print=Mock()):
+            with self.assertRaises(type(error)) if error else nullcontext():
+                main()
+        self_test.assert_called_once_with([extracted / host, "--self-test", work / "evidence"],
+                                          check=True, timeout=240)
+        self.assertEqual(digest.call_count, 0 if error else 1)
 
 
 class DesktopAssets(unittest.TestCase):
