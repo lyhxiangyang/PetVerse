@@ -109,7 +109,7 @@ fn edges(h: &mut Host, right: bool) {
     h.watch(1200, &[1113]);
 }
 
-fn perch(h: &mut Host) {
+pub(super) fn perch(h: &mut Host) {
     h.drag(400., 240.);
     h.windows(&[A]);
     let foot = h.foot();

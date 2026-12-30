@@ -1,6 +1,7 @@
 //! Official-pack witnesses. Only the initial seed of a *closed*, newly
 //! adopted synthetic database is fixed. From open to close this host can
 //! see exactly what a C client can see. No scheduler or event injection.
+mod bubble;
 mod chain;
 mod host;
 mod ledge;
@@ -85,13 +86,18 @@ impl Suite<'_> {
         } else {
             215
         };
-        assert_eq!(directions.len(), 197);
+        assert_eq!(directions.iter().filter(|(id, _)| *id < 1900).count(), 197);
+        assert_eq!(directions.len(), 201);
         assert_eq!(details.iter().filter(|(id, ..)| *id < 1700).count(), old);
         assert_eq!(
             details.iter().filter(|(id, ..)| *id < 1800).count(),
             old + 20
         );
-        assert_eq!(details.len(), old + 24);
+        assert_eq!(
+            details.iter().filter(|(id, ..)| *id < 1900).count(),
+            old + 24
+        );
+        assert_eq!(details.len(), old + 28);
         let clock = if self.display { "60hz" } else { "next" };
         let name = format!("{}-{}-{clock}", self.book.name, self.size);
         if let Some(dir) = std::env::var_os("PV_EVENT_COVERAGE") {
@@ -135,6 +141,7 @@ fn replay(name: &'static str, bytes: &[u8]) {
             roam::run(&mut suite);
             ledge::run(&mut suite);
             chain::run(&mut suite);
+            bubble::run(&mut suite);
             suite.finish();
         }
     }

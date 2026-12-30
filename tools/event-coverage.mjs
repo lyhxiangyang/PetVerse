@@ -3,7 +3,7 @@
 //   node tools/event-coverage.mjs atlas
 //   node tools/event-coverage.mjs collect <new-directory>
 //   node tools/event-coverage.mjs index <existing-rust-jsonl-directory>
-//   node tools/event-coverage.mjs verify <directory> [verified-0.13-directory]
+//   node tools/event-coverage.mjs verify <directory> [verified-0.14-or-0.13-directory]
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,12 +24,15 @@ for (const [, key, code] of header.matchAll(/^#define PV_EVT_(\w+)\s+(\d+)u/gm))
   assert(!wire.has(+code));
   wire.set(+code, name);
 }
-assert.equal(wire.size, 100);
+assert.equal(wire.size, 102);
+assert.equal([...wire.keys()].filter(id => id < 1900).length, 100);
 const roam = id => id >= 1601 && id <= 1606;
 const ledge = new Set([1701, 1702, 1703, 1704, 1705, 1706, 1711, 1712, 1713, 1714]);
 const chain = new Set([1801, 1802]);
-assert.deepEqual(new Set([...wire.keys()].filter(id => id >= 1700)), new Set([...ledge, ...chain]));
+const bubble = new Set([1901, 1902]);
+assert.deepEqual(new Set([...wire.keys()].filter(id => id >= 1700)), new Set([...ledge, ...chain, ...bubble]));
 assert.deepEqual([...chain].map(id => wire.get(id)), ['chain.pair', 'chain.repeat']);
+assert.deepEqual([...bubble].map(id => wire.get(id)), ['bubble.lift', 'bubble.pop']);
 const lines = JSON.parse(read('libs/pet-core/src/speech/zh-CN.json')).proactive.lines;
 const invites = lines.filter(l => l.invite);
 assert.equal(lines.length, 36);
@@ -50,7 +53,8 @@ function atlas(pack) {
   assert.equal(m.cell, 256);
   assert(['right', 'left'].includes(m.facing));
   assert.deepEqual([m.version, m.columns, m.rows, m.actions.length], pack === 'starmoon'
-    ? ['0.13.0', 16, 16, 84] : ['1.4.0', 14, 16, 95]);
+    ? ['0.14.0', 16, 16, 86] : ['1.5.0', 14, 16, 97]);
+  assert.equal(Object.keys(m.events).length, 104);
   assert.deepEqual(m.defaults, {});
   const png = read(dir + 'atlas.png');
   assert.equal(sha(png), m.sha256['atlas.png']);
@@ -59,13 +63,15 @@ function atlas(pack) {
   assert.deepEqual([image.width, image.height], [m.columns * m.cell, m.rows * m.cell]);
   const distinct = new Set();
   const original = createHash('sha256');
-  const count = pack === 'starmoon' ? 255 : 214;
+  const v14 = createHash('sha256');
+  const count = pack === 'starmoon' ? 256 : 220;
   assert.equal(sha(raw), pack === 'starmoon'
-    ? '52ba2b67e1a89f0037faba6e0f2fb727c0eef0493b2b6a0018d940f110f4d3d3'
-    : '5d24adb6a09a6de320a31952817051ff67aceae48c5909f18be04c28af737909');
+    ? 'a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677'
+    : '72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50');
   for (let i = 0; i < m.rows * m.columns; i++) {
     const pixels = tile(image, i).data;
     if (i < (pack === 'starmoon' ? 253 : 202)) original.update(pixels);
+    if (i < (pack === 'starmoon' ? 255 : 214)) v14.update(pixels);
     const flipped = Buffer.alloc(pixels.length);
     let visible = 0;
     for (let p = 0; p < pixels.length; p += 4) {
@@ -88,6 +94,10 @@ function atlas(pack) {
   assert.equal(original.digest('hex'), pack === 'starmoon'
     ? '0fcc6b65ce7184f1948675da39ffff65c40ede28c1d300cf2729e5158303ce06'
     : '052bacdbbcf609e6331067fe43666d334b73ad0f16dea347c1eac799e83d4437');
+  // All 0.14 cells in 672f5bb, including the two chain endings.
+  assert.equal(v14.digest('hex'), pack === 'starmoon'
+    ? '9d26c21c9a45b4e7ba48a4668224b0f613bcec4fa879feadd48e3ab8d8501a1b'
+    : '352d4af6d3d9dac4262bc3f5a25c778e6d0b0bdd5ecfc64fb17a04892965a9d1');
   const offset = (c, x, y) => ((Math.floor(c / m.columns) * 256 + y) * image.width + c % m.columns * 256 + x) * 4;
   const alpha = (c, x, y) => image.data[offset(c, x, y) + 3];
   const cache = new Map();
@@ -125,6 +135,24 @@ function atlas(pack) {
   }
   for (const action of m.actions) {
     for (const t of action.frames) assert(physical(m, t) < count, 'blank or missing logical tile ' + t);
+  }
+  const endings = m.actions.slice(-2);
+  for (const [i, action] of endings.entries()) {
+    const name = wire.get(1901 + i);
+    assert.equal(action.id, name);
+    assert.equal(m.events[name], name);
+    assert.deepEqual(Object.keys(action).sort(), ['frames', 'id', 'ms', 'reduced']);
+    assert(action.frames.length >= 2 && action.frames.includes(action.reduced));
+    assert(action.ms[0] >= 80 && action.ms[1] >= 80);
+    const duration = ends(action).at(-1);
+    assert(duration >= 300 && duration <= 1800);
+    const [a, b] = action.frames.map(t => physical(m, t));
+    assert.notEqual(a, b);
+    for (const size of [96, 104]) assert(change(size, a, b) > 0, name + ' first pair');
+  }
+  for (const size of [96, 104]) for (const key of ['reduced', 0, 1]) {
+    const [a, b] = endings.map(e => physical(m, key === 'reduced' ? e.reduced : e.frames[key]));
+    assert(change(size, a, b) > 0, 'indistinguishable bubble outcomes');
   }
   for (const [i, event] of [...ledge].entries()) {
     const name = wire.get(event);
@@ -605,20 +633,24 @@ function show(record, row, action, mode) {
   const { start, end, frames, event } = row;
   const beats = ends(action);
   const duration = beats.at(-1);
-  const cap = isReturn(event) ? 2200 : event === 1014 ? Infinity : 2000;
+  const outcome = bubble.has(event);
+  const cap = outcome ? duration : isReturn(event) ? 2200 : event === 1014 ? Infinity : 2000;
   assert(!action.loop && duration <= cap);
   assert(end >= start + duration && end <= start + duration + (clock === 'next' ? 0 : 16));
+  if (outcome) assert.equal(end, start + duration);
   for (const f of frames) {
     const age = f.at - start;
     const i = beats.findIndex(b => b > age);
     assert(i >= 0);
     assert.equal(f.tile, mode === 9 ? action.reduced : action.frames[i], 'beat at ' + age);
-    assert.equal(f.next_ms, mode === 9 ? Math.min(250, duration - age) : beats[i] - age);
+    const still = outcome ? duration - age : Math.min(250, duration - age);
+    assert.equal(f.next_ms, mode === 9 ? still : beats[i] - age);
     assert.equal(f.ms, Math.min(cap - age, clock === 'next' ? f.next_ms : tick(f.at)));
     assert.equal(f.support, 'none');
     assert.equal(f.x, frames[0].x);
     assert.equal(f.y, frames[0].y);
-    if (chain.has(event) || isReturn(event)) assert.equal(f.zones, 0);
+    if (chain.has(event) || isReturn(event) || outcome) assert.equal(f.zones, 0);
+    if (outcome) assert.equal(f.flags, 0x7c0c1, 'idle, tappable, unblocked base under cue');
   }
 }
 
@@ -824,6 +856,237 @@ function chainTrace(book, { size, clock }, trial, event, left, mode, control = '
   assert.equal(n, trial.inputs.length);
 }
 
+// Replay the ordered semantic API transcript against an independent
+// clock. Input, output state, render start and wake must all agree.
+// Neither a late frame nor a different round can supply an ending.
+const OPEN = 1, BEGIN = 2, RELEASE = 3, FIXED = 4, WIND = 5, RESET = 6, CLOSE = 7, STATE = 8;
+const CLOSED = 0, IDLE = 1, BLOWING = 2, WAIT = 3, LIFTING = 4, POPPING = 5, READY = 6;
+
+function bubbleHost(m, size, trial, left, reduced) {
+  const pose = ends(m.actions.find(a => a.id === m.events['pose.base']));
+  let n = 0, at = 0, opened = 0, panel = 0;
+  function take(op) {
+    const input = trial.inputs[n++];
+    assert(input && input.op === op, trial.scene + ' expected ' + op + ' #' + n);
+    assert.equal(input.at, at, op + ' awake ms');
+    return input.data;
+  }
+  const advance = ms => { at += ms; };
+  const sync = mask => assert.deepEqual(take('life_sync'), [utc + at, mask]);
+  const bounds = () => assert.deepEqual(take('bounds'), [0, 0, 1000, 720]);
+  assert.deepEqual(trial.fixture, { seed: 19, adopt: utc, open: utc });
+  sync(0);
+  if (size === 104) assert.equal(take('command'), 8);
+  bounds();
+  const [x, y] = take('drag');
+  const vx = (left ? -8 : 8) * size * 5 / 6;
+  near(x, 450 - vx * 0.048);
+  near(y, 720 - size - size / 3);
+  advance(48);
+  assert.deepEqual(take('drag'), [450, y]);
+  const release = take('release_2d');
+  near(release[0], vx);
+  assert.equal(release[1], 0);
+  advance(800);
+  if (reduced) assert.equal(take('command'), 9);
+
+  let live;
+  function expect(phase, round, size, next, expired = false) {
+    // Outside play, the ordinary pose loop resumes, capped by the next
+    // routine decision. The reduced idle pose has no scheduled draw.
+    if (phase === CLOSED) {
+      const age = (at - opened) % pose.at(-1);
+      next = reduced ? 0 : Math.min(2000, pose.find(t => t > age) - age);
+    }
+    const flags = 1 | [2, 4, 0, 8, 0, 0, 4][phase] | (reduced ? 16 : 0) | (expired ? 32 : 0);
+    const event = phase === LIFTING ? 1901 : phase === POPPING ? 1902 : 1000;
+    live = { state: [phase ? panel : 0, round, phase, size, flags], event, next_ms: next };
+  }
+  function send(op, round = 0, rc = 0, token = panel) {
+    if (op === OPEN) {
+      opened = at;
+      panel++;
+      expect(IDLE, 0, 0, 12000);
+    }
+    if (op === CLOSE && !rc) expect(CLOSED, 0, 0);
+    assert.deepEqual(take('bubble'), { op, panel: [STATE, OPEN].includes(op) ? 0 : token,
+      round, rc, ...live }, trial.scene + ' bubble input #' + n + ' at ' + at);
+  }
+  function growth(round, age) {
+    const units = reduced ? age < 600 ? 250 : age < 1200 ? 600 : 1000
+      : 250 + Math.floor(750 * Math.max(0, Math.min(1420, age - 180)) / 1420);
+    const next = reduced ? [600, 1200, 5000].find(t => age < t) - age
+      : age < 180 ? 180 - age : age < 1600 ? Math.min(1600 - age, 33) : 5000 - age;
+    expect(BLOWING, round, units, next);
+  }
+  function hold(round, duration) {
+    const start = at;
+    for (const age of new Set([179, 180, 599, 600, 1199, 1200, 1599, 1600, duration])) {
+      if (age > duration) continue;
+      at = start + age;
+      growth(round, age);
+      send(STATE);
+    }
+  }
+  return { time: () => at, take, advance, sync, bounds, expect, send, growth, hold,
+    done: () => assert.equal(n, trial.inputs.length, 'unexpected extra input') };
+}
+
+function bubbleControl(book, size, trial, left, reduced, fixed, popMs) {
+  assert(trial && trial.scene === (fixed ? 'stale' : 'expired'));
+  assert.deepEqual(trial.rows, []);
+  const { advance, expect, send, growth, hold, take, done } = bubbleHost(book.m, size, trial, left, reduced);
+  send(OPEN);
+  if (fixed) {
+    expect(WAIT, 1, 600, 2400);
+    send(FIXED);
+    advance(2399);
+    expect(IDLE, 1, 0, 12000);
+    send(RESET, 1);
+    expect(WAIT, 2, 600, 2400);
+    send(FIXED, 1);
+    send(WIND, 1, -7);
+    send(RESET, 1, -7);
+    send(CLOSE, 2, -1);
+    send(CLOSE);
+    send(OPEN);
+    expect(WAIT, 1, 600, 2400);
+    send(FIXED);
+    send(CLOSE, 0, -7, 1);
+    send(WIND, 1, -7, 1);
+    assert.equal(take('advance'), 5000);
+    advance(5000);
+    expect(READY, 1, 0, 2400 + popMs + 12000 - 5000);
+    send(STATE);
+    send(WIND, 1, -7);
+    expect(WAIT, 2, 600, 2400);
+    send(FIXED, 1);
+    assert.equal(take('play_reset'), 0);
+    expect(CLOSED, 0, 0);
+    send(WIND, 2, -7);
+  } else {
+    for (const expired of [true, false]) {
+      growth(1, 0);
+      send(BEGIN);
+      if (expired) {
+        hold(1, 4999);
+        advance(1);
+        expect(IDLE, 1, 0, 12000, true);
+        send(STATE);
+        send(RELEASE, 1, -7);
+      } else {
+        advance(120);
+        expect(IDLE, 1, 0, 12000);
+        send(RESET, 1);
+      }
+      send(STATE);
+      advance(11999);
+      expect(IDLE, 1, 0, 1, expired);
+      send(STATE);
+      advance(1);
+      expect(CLOSED, 0, 0);
+      send(STATE);
+      send(OPEN);
+    }
+    growth(1, 0);
+    send(BEGIN);
+    advance(120);
+    send(CLOSE);
+    send(RELEASE, 1, -7);
+  }
+  send(STATE);
+  done();
+}
+
+function bubbleTrace(book, { size }, trial, left, reduced) {
+  const { m } = book;
+  const [liftAction, popAction] = m.actions.slice(-2);
+  const fixed = trial.scene === 'bubble.fixed';
+  assert(fixed || trial.scene === 'bubble.hold');
+  assert.deepEqual(trial.rows.map(r => r.event), [1901, 1902]);
+  const { time, take, advance, sync, bounds, expect, send, growth, hold, done } =
+    bubbleHost(m, size, trial, left, reduced);
+  function profile() {
+    const quiet = 299750 - (time() - 848);
+    const energy = 75 + (reduced ? 0 : Math.floor((300000 - quiet) / 2000));
+    const options = fixed ? 3 : 0;
+    assert.deepEqual(take('profile'), { same_identity: true, count: 1,
+      settings: [size, 0, +reduced, options, options], life: [1, 1, 13, 77, 65, energy, 0, 0, 0, 0, quiet, 0] });
+    return { energy, quiet };
+  }
+  sync(0);
+  if (fixed) assert.equal(take('proactive_set'), 3);
+  profile();
+  send(OPEN);
+  send(STATE);
+  for (const round of [1, 2]) {
+    const lift = round === 1;
+    const op = fixed ? FIXED : BEGIN;
+    const units = fixed ? 600 : lift ? 1000 : 250;
+    if (!lift) send(op, 0, -7);
+    if (fixed) expect(WAIT, round, units, 2400);
+    else growth(round, 0);
+    send(op, round - 1);
+    send(op, round, -7);
+    if (!fixed) {
+      send(WIND, round, -7);
+      if (!lift) send(RELEASE, 1, -7);
+      hold(round, lift ? 1600 : 120);
+      expect(WAIT, round, units, 2400);
+      send(RELEASE, round);
+    }
+    send(STATE);
+    send(RELEASE, round, -7);
+    if (!lift) {
+      send(WIND, 1, -7);
+      send(RESET, 1, -7);
+    }
+    advance(2399);
+    expect(WAIT, round, units, 1);
+    send(STATE);
+    if (!lift) advance(1);
+    const action = lift ? liftAction : popAction;
+    const duration = ends(action).at(-1);
+    expect(lift ? LIFTING : POPPING, round, units, reduced ? duration : action.ms[0]);
+    send(WIND, round, lift ? 0 : -7);
+    send(STATE);
+    for (const blocked of [BEGIN, FIXED, WIND, RESET]) send(blocked, round, -7);
+    const r = trial.rows[round - 1];
+    assert.deepEqual([r.start, r.end, r.clip, r.param], [time(), time() + duration, action.id,
+      { left: Boolean(left), round, size: units }]);
+    assert.deepEqual(r.life, { days: 1, energy: 75, flags: 0, mind: 0, mood: 65,
+      quiet_ms: 299750 - (time() - 848), reward_ms: 0 });
+    assert(r.frames.length);
+    assert.equal(facing(m, r.frames[0].left), left);
+    near(r.frames[0].x, 450 + (left ? -1 : 1) * 1.024 * size * 5 / 6);
+    assert.equal(r.frames[0].y, 720 - size);
+    advance(duration);
+    expect(READY, round, 0, 12000);
+    send(STATE);
+  }
+  send(CLOSE, 2, -1);
+  if (fixed) send(CLOSE);
+  else {
+    advance(11999);
+    expect(READY, 2, 0, 1);
+    send(STATE);
+    advance(1);
+    expect(CLOSED, 0, 0);
+  }
+  send(STATE);
+  sync(0);
+  const saved = profile();
+  sync(0);
+  sync(8);
+  sync(0);
+  bounds();
+  assert.deepEqual(take('reopen'), saved);
+  profile();
+  assert.deepEqual(take('panel_after_restart'), [0, 0, 0]);
+  done();
+  bubbleControl(book, size, trial.control, left, reduced, fixed, ends(popAction).at(-1));
+}
+
 function verifyRow(book, record, row, mode = 0) {
   const { m } = book;
   const { trial, size, clock } = record;
@@ -866,7 +1129,7 @@ function verifyRow(book, record, row, mode = 0) {
   const side = facing(m, first.left);
   const sequence = trial.scene.startsWith('chain.');
   if (isAnswer(event)) answer(record, row, side, mode);
-  if (isReturn(event) || isAnswer(event) || sequence) show(record, row, m.actions[index], mode);
+  if (isReturn(event) || isAnswer(event) || sequence || bubble.has(event)) show(record, row, m.actions[index], mode);
   if (mode === 9) {
     assert(!second && row.different_ms === 0);
     assert.equal(first.tile, m.actions[index].reduced);
@@ -919,8 +1182,11 @@ function companions(book, record, line) {
   const left = facing(book.m, row.frames[0].left);
   const playing = chain.has(event);
   assert.equal(playing, trial.scene.startsWith('chain.'));
-  if (!playing && !isAnswer(event)) return;
+  const bubbles = trial.scene.startsWith('bubble.');
+  assert.equal(bubbles, trial.rows.some(r => bubble.has(r.event)));
+  if (!playing && !bubbles && !isAnswer(event)) return;
   const result = { line, scene: trial.scene, left };
+  if (bubbles) bubbleTrace(book, record, trial, left, false);
   if (playing) {
     chainTrace(book, record, trial, event, left, 0);
     assert(Array.isArray(trial.controls));
@@ -939,6 +1205,7 @@ function companions(book, record, line) {
     assert.deepEqual(t.rows.map(r => [r.event, r.clip, r.frames[0].left]),
       trial.rows.map(r => [r.event, r.clip, r.frames[0].left]));
     if (playing) chainTrace(book, record, t, event, left, mode);
+    if (bubbles) bubbleTrace(book, record, t, left, true);
     result[key] = t.rows.map(r => verifyRow(book, { ...record, trial: t }, r, mode));
   }
   return result;
@@ -982,7 +1249,7 @@ function checkFloors(book, records) {
     touch: star ? 11 : 13, manual: star ? 6 : 7, 'high-five': 5, 'echo-chat': 16,
     ...Object.fromEntries(invites.map(l => [l.id, 1])),
     fly: 5, hop: 5, side: 3, balance: 2, fish: 2, nap: 2, nest: 2, cross: 5,
-    'chain.pair': 2, 'chain.repeat': 2
+    'chain.pair': 2, 'chain.repeat': 2, 'bubble.hold': 2, 'bubble.fixed': 2
   };
   for (const [scene, count] of Object.entries(minima)) {
     const trials = records.filter(r => r.trial.scene === scene);
@@ -1000,10 +1267,11 @@ function check(book, records, size, clock) {
   let oldRows = 0;
   const legacy = new Set();
   const comparisons = [];
+  const bubbles = [];
   for (const [line, record] of records.entries()) {
     assert.deepEqual([record.format, record.pack, record.size, record.clock, record.manifest, record.atlas],
       [1, book.pack, size, clock, book.manifest, book.m.sha256['atlas.png']]);
-    assert.equal(record.core, '0.14.0');
+    assert.equal(record.core, '0.15.0');
     const { inputs, rows: cases } = record.trial;
     assert(inputs.length && cases.length);
     let at = 0;
@@ -1016,10 +1284,12 @@ function check(book, records, size, clock) {
       verifyTrace(book.m, record);
       const { scene } = record.trial;
       const other = companions(book, record, line + 1);
-      if (other) comparisons.push(other);
+      const newScene = scene.startsWith('bubble.');
+      if (newScene) bubbles.push(other);
+      else if (other) comparisons.push(other);
       const witness = cases.find(r => ledge.has(r.event));
       if (witness) visits.push([scene, witness.param.left]);
-      if (!scene.startsWith('chain.') && (!witness || scene === 'fly' || scene === 'hop')) {
+      if (!newScene && !scene.startsWith('chain.') && (!witness || scene === 'fly' || scene === 'hop')) {
         oldRows += cases.filter(r => !ledge.has(r.event)).length;
       }
       for (const [index, row] of cases.entries()) {
@@ -1028,7 +1298,7 @@ function check(book, records, size, clock) {
         const item = key(row, result.left);
         rows.push({ line: line + 1, index, item, ...result });
         seen.add(item);
-        if (!scene.startsWith('chain.')) legacy.add(item);
+        if (!newScene && !scene.startsWith('chain.')) legacy.add(item);
         codes.add(row.event);
       }
     } catch (e) {
@@ -1040,17 +1310,26 @@ function check(book, records, size, clock) {
   assert.deepEqual(seen, expected(book.m));
   const prior = book.pack === 'starmoon' ? 209 : 215;
   const directions = new Set(rows.map(r => r.event + '/' + r.left)).size;
-  assert.equal(directions, 197);
-  assert.equal(seen.size, prior + 24);
-  assert.deepEqual(legacy, new Set([...seen].filter(k => !chain.has(+k.split('/')[0]))));
+  const previous = rows.filter(r => !bubble.has(r.event));
+  assert.equal(new Set(previous.map(r => r.event + '/' + r.left)).size, 197);
+  assert.equal(new Set(previous.map(r => r.item)).size, prior + 24);
+  assert.equal(previous.length, book.pack === 'starmoon' ? 289 : 295);
+  assert.equal(directions, 201);
+  assert.equal(seen.size, prior + 28);
+  assert.deepEqual(legacy, new Set(previous.filter(r => !chain.has(r.event)).map(r => r.item)));
   assert.equal(legacy.size, prior + 20);
   assert.equal(comparisons.length, 36);
   assert.equal(comparisons.filter(r => r.paused).length, 4);
-  assert(rows.length >= (book.pack === 'starmoon' ? 289 : 295));
+  assert.equal(rows.length, previous.length + 8);
+  // Both paths are mandatory for each event/side. Count the pair once
+  // in the public matrix. Neither reduced nor control rows earn credit.
+  assert.deepEqual(bubbles.map(b => [b.line, b.scene, b.left]),
+    [[76, 'bubble.hold', 1], [77, 'bubble.fixed', 1], [78, 'bubble.hold', 0], [79, 'bubble.fixed', 0]]);
+  assert.equal(records.length, 79);
   assert(oldRows >= prior + 36);
   const scenes = ['fly', 'hop', 'side', 'balance', 'fish', 'nap', 'nest', 'cross'];
   assert.deepEqual(visits.sort(), scenes.flatMap(s => [[s, true], [s, false]]).sort());
-  return { required: seen.size, events: codes.size, directions, oldRows, rows, comparisons };
+  return { required: seen.size, events: codes.size, directions, oldRows, rows, comparisons, bubbles };
 }
 
 // Reject in-memory mutations of real output. Never edit the source records.
@@ -1156,23 +1435,112 @@ function negatives(book, records) {
   corrupt('missing-pause', 'chain.repeat', t => { delete t.paused; });
   corrupt('moving-reduced-end', 'chain.pair', t => { t.reduced.rows[1].frames[0].tile = t.rows[1].frames[0].tile; });
   corrupt('lost-hand-placement', 'chain.pair', t => { one(t, 'chain_end').data.quiet[1] = 0; });
+  assert.equal(names.length, 64);
+  bubbleNegatives(book, record.size, corrupt);
+  assert.equal(names.length, 94);
   return names;
+}
+
+function bubbleNegatives(book, size, corrupt) {
+  const hold = (name, mutate) => corrupt('bubble-' + name, 'bubble.hold', mutate);
+  const fixed = (name, mutate) => corrupt('bubble-' + name, 'bubble.fixed', mutate);
+  const find = (t, op, rc = 0) => inputs(t, 'bubble').find(i => i.data.op === op && i.data.rc === rc);
+  const age = (t, dt) => inputs(t, 'bubble').find(i => i.at === 848 + dt);
+  hold('early-release', t => { find(t, RELEASE).at--; });
+  hold('held-fixed', t => { find(t, BEGIN).data.op = FIXED; });
+  fixed('no-activation', t => { t.inputs.splice(t.inputs.indexOf(find(t, FIXED)), 1); });
+  hold('early-full', t => { age(t, 1599).data.state[3] = 1000; });
+  hold('poll-at-cap', t => { age(t, 1600).data.next_ms = 33; });
+  hold('smooth-reduced', t => { age(t.reduced, 599).data.state[3] = 599; });
+  hold('poll-reduced', t => { age(t.reduced, 1200).data.next_ms = 33; });
+  fixed('late-wind', t => { find(t, WIND).at++; });
+  hold('early-pop', t => { t.rows[1].start--; });
+  fixed('wind-after-deadline', t => {
+    inputs(t, 'bubble').find(i => i.data.op === WIND && i.data.state[2] === POPPING).data.rc = 0;
+  });
+  hold('double-release', t => { find(t, RELEASE, -7).data.rc = 0; });
+  fixed('wrong-round', t => { find(t, WIND).data.round = 2; });
+  fixed('stale-close', t => { find(t.control, CLOSE, -7).data.rc = 0; });
+  fixed('rebound-token', t => { find(t.control, CLOSE, -7).data.panel = 2; });
+  fixed('lost-reset', t => { t.control.inputs.splice(t.control.inputs.indexOf(one(t.control, 'play_reset')), 1); });
+  fixed('late-replay', t => { age(t.control, 7399).data.event = 1902; });
+  hold('late-up', t => { find(t.control, RELEASE, -7).data.rc = 0; });
+  hold('lost-expiry', t => { age(t.control, 5000).data.state[4] &= ~32; });
+  hold('idle-extends', t => { age(t.control, 16999).data.next_ms++; });
+  hold('wrong-identity', t => { inputs(t, 'profile').at(-1).data.same_identity = false; });
+  fixed('saved-options', t => { inputs(t, 'profile').at(-1).data.settings[4] = 0; });
+  hold('reward', t => { t.rows[1].life.reward_ms = 5000; });
+  fixed('habit', t => { inputs(t, 'profile')[1].data.life[7]++; });
+  hold('reopened-panel', t => { one(t, 'panel_after_restart').data[1] = IDLE; });
+  hold('truncated-pop', t => { t.rows[1].frames.pop(); });
+  fixed('missing-still', t => { delete t.reduced; });
+  // Replace a whole beat by a real alternate from the same clip, with
+  // its correct RGBA. A simple binding or two-cell check would accept it.
+  hold('skipped-second', t => {
+    const r = t.rows[0];
+    const [a, b] = ends(book.m.actions[r.index]);
+    for (const f of r.frames.filter(f => f.at - r.start >= a && f.at - r.start < b)) {
+      const { tile, physical, rgba } = r.frames[0];
+      Object.assign(f, { tile, physical, rgba });
+    }
+    r.different_ms = r.frames.find(f => f.tile !== r.frames[0].tile).at - r.start;
+  });
+  fixed('animated-still', t => {
+    const { tile, physical, rgba } = t.rows[1].frames[0];
+    Object.assign(t.reduced.rows[1].frames[0], { tile, physical, rgba });
+  });
+  hold('reflected-pop', t => {
+    for (const f of t.rows[1].frames) {
+      f.left ^= 1;
+      f.rgba = book.raster(size, f.physical, f.left).sha;
+    }
+  });
+  fixed('missing-side', t => { t.rows.pop(); });
+}
+
+// 672f5bb emits 75 trials per file. Recompare the entire ordered prefix,
+// including nested controls, input times and raster digests. Only these
+// three fields of the file envelope changed when the new art was added.
+function compare14(name, records, old, index, rejected) {
+  const star = records[0].pack === 'starmoon';
+  const manifest = star
+    ? '52ba2b67e1a89f0037faba6e0f2fb727c0eef0493b2b6a0018d940f110f4d3d3'
+    : '5d24adb6a09a6de320a31952817051ff67aceae48c5909f18be04c28af737909';
+  const atlas = star
+    ? '24031a47f647591d57b9a8148df332d00e839b294d2fabe394931e7b69192a3d'
+    : 'fe44e1c51e6a0e812120bec82f1c7cbbd24c72a08a5eeb9cf441c934359942e3';
+  assert.deepEqual([old.length, index.events, index.directions, index.required, index.rows.length],
+    [75, 100, 197, star ? 233 : 239, star ? 289 : 295]);
+  assert.deepEqual(index.rejected, rejected.slice(0, 64));
+  let arrivals = 0, frames = 0;
+  for (const [i, prior] of old.entries()) {
+    assert.deepEqual(prior, { ...records[i], core: '0.14.0', manifest, atlas },
+      name + ':' + (i + 1) + ' ' + prior.trial.scene + ' changed since 0.14');
+    for (const row of prior.trial.rows) {
+      arrivals++;
+      frames += row.frames.length;
+    }
+  }
+  assert.equal(arrivals, index.rows.length);
+  console.log(name, '0.14 matched', old.length, 'lines,', arrivals, 'observations,', frames, 'frames');
 }
 
 // Optional independent replay from the 0.13 checkout. Compare raw legacy
 // traces, not totals. Only the two welcomes and Qingya's three restaged
 // replies can change pictures. B07 and B11 share one of those replies.
-function compareLegacy(directory, name, records) {
+function compareLegacy(directory, name, records, rejected) {
   const { pack, size, clock, platform } = records[0];
   const raw = readFileSync(join(directory, name));
   const index = JSON.parse(readFileSync(join(directory, 'index.json')))[name];
+  assert.equal(index.sha256, sha(raw));
+  const old = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
+  if (index.events === 100) return compare14(name, records, old, index, rejected);
   const star = pack === 'starmoon';
   assert.deepEqual([index.sha256, index.events, index.directions, index.required],
     [sha(raw), 98, 193, star ? 229 : 235]);
   const digest = star ? '914b82fc70f98e8fa887cdd7839cbabac941298847a773f5b0a99fe632755ede'
     : '4a40bc670dc08c9097d8581d9454f64703aeade5c9be9d16ced6d899799a2eb3';
-  const old = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
-  const current = records.filter(r => !r.trial.scene.startsWith('chain.'));
+  const current = records.filter(r => !r.trial.scene.startsWith('chain.') && !r.trial.scene.startsWith('bubble.'));
   assert.equal(old.length, current.length);
   let arrivals = 0, restaged = 0, identicalFrames = 0;
   for (const [i, prior] of old.entries()) {
@@ -1203,7 +1571,7 @@ function compareLegacy(directory, name, records) {
 function main([cmd, path, baseline, ...more]) {
   assert(['atlas', 'verify', 'index', 'collect'].includes(cmd) && more.length === 0 &&
     (cmd === 'atlas' ? !path : path) && (!baseline || cmd === 'verify'),
-  'Usage: atlas | collect NEW_DIR | index DIR | verify DIR [VERIFIED_0.13_DIR]');
+  'Usage: atlas | collect NEW_DIR | index DIR | verify DIR [VERIFIED_0.14_OR_0.13_DIR]');
   const out = path && resolve(path);
   if (cmd === 'collect') {
     mkdirSync(out);
@@ -1224,8 +1592,8 @@ function main([cmd, path, baseline, ...more]) {
       const raw = readFileSync(join(out, name));
       const records = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
       const result = check(book, records, size, clock);
-      if (baseline) compareLegacy(baseline, name, records);
       const rejected = negatives(book, records);
+      if (baseline) compareLegacy(baseline, name, records, rejected);
       report[name] = { sha256: sha(raw), ...result, rejected };
       console.log(name, result.events, 'events,', result.required, 'required cases,', result.rows.length,
         'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)),
@@ -1236,8 +1604,12 @@ function main([cmd, path, baseline, ...more]) {
   const index = join(out, 'index.json');
   if (cmd !== 'verify') writeFileSync(index, JSON.stringify(report) + '\n', { flag: 'wx' });
   else assert.deepEqual(JSON.parse(readFileSync(index)), report);
-  const total = Object.values(report).reduce((sum, r) => sum + r.required, 0);
-  assert.equal(total, 1888);
+  const results = Object.values(report);
+  const total = results.reduce((sum, r) => sum + r.required, 0);
+  const previous = rows => rows.filter(r => !bubble.has(r.event));
+  assert.equal(results.reduce((sum, r) => sum + new Set(previous(r.rows).map(row => row.item)).size, 0), 1888);
+  assert.equal(results.reduce((sum, r) => sum + previous(r.rows).length, 0), 2336);
+  assert.equal(total, 1920);
   console.log('Checked both clocks, both sizes, both packs and', total, 'required cases.');
 }
 

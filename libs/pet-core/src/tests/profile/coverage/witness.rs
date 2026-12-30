@@ -41,6 +41,7 @@ const GROUPS: &[(u32, &str)] = &[
     ),
     (1711, "cross.point cross.ready cross.air cross.land"),
     (1801, "chain.pair chain.repeat"),
+    (1901, "bubble.lift bubble.pop"),
 ];
 
 pub(super) struct Book {
@@ -76,12 +77,12 @@ impl Book {
         // RGB under zero alpha. No PNG dependency in the Rust crate.
         let (atlas, cells) = match name {
             "starmoon" => (
-                "24031a47f647591d57b9a8148df332d00e839b294d2fabe394931e7b69192a3d",
-                255,
+                "6a464092dee1ca6aa58956dc2b42838c0352c0517c16931154179e956953e906",
+                256,
             ),
             "qingya" => (
-                "fe44e1c51e6a0e812120bec82f1c7cbbd24c72a08a5eeb9cf441c934359942e3",
-                214,
+                "c9a6aa92817a5e529512a1932743e553225f2872f44265ae5db66edf837a2837",
+                220,
             ),
             _ => unreachable!(),
         };
@@ -104,7 +105,9 @@ impl Book {
                 assert_eq!(direct, 1, "{name} {key} must have a direct binding");
             }
         }
-        assert_eq!(names.len(), 100);
+        assert_eq!(names.keys().filter(|&&code| code < 1900).count(), 100);
+        assert_eq!(names.len(), 102);
+        assert_eq!(source["events"].as_object().unwrap().len(), 104);
         Self {
             name,
             raster: raster::Atlas::for_export(&path, &source),
@@ -195,7 +198,7 @@ impl Host<'_> {
         let m = &self.book.source;
         let action = &m["actions"][f.clip as usize];
         assert_eq!(action["id"], clip);
-        if matches!(code, 1019 | 1020 | 1401..=1412 | 1801 | 1802)
+        if matches!(code, 1019 | 1020 | 1401..=1412 | 1801 | 1802 | 1901 | 1902)
             || self.scene.starts_with("chain.")
         {
             assert_eq!(first, 0, "late first sample for {name}");
@@ -273,7 +276,7 @@ impl Host<'_> {
                     if code == 1713 { air } else { 0 }
                 );
             }
-            if matches!(code, 1801 | 1802) {
+            if matches!(code, 1801 | 1802 | 1901 | 1902) {
                 assert_eq!((s.frame.zone_set, s.support), (0, 0));
                 assert_eq!(self.book.faces_left(b.facing_left), param["left"]);
             }
