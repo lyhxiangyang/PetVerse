@@ -131,6 +131,12 @@ enum PetVerse {
             case "--character-pack" where args.count == 2:
                 preview = try Artwork(directory: directory(1))
             #if PETVERSE_DEV
+            case "--self-test-management", "--self-test-menu-regression":
+                guard args.count == 2, app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited)
+                else { throw PetError.test("DEV 管理回放需要离屏环境和单独输出目录") }
+                app.finishLaunching()
+                try SelfTest.runMenusOnly(output: directory(1), regression: mode == "--self-test-menu-regression")
+                return
             case "--self-test-companion" where args.count == 2:
                 guard app.activationPolicy() == .prohibited || app.setActivationPolicy(.prohibited) else { throw PetError.test("DEV 无法禁止前台激活") }
                 app.finishLaunching()

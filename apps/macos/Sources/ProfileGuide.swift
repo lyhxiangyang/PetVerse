@@ -40,8 +40,15 @@ extension ProfileCard {
     private var guideInk: NSColor { NSColor(hex: 0x3D3146) }
     private var guideMuted: NSColor { NSColor(hex: 0x604E49) }
 
+    var guidePortrait: CGRect {
+        if singlePage {
+            return CGRect(x: min(bounds.width - 106, 212), y: 46, width: 34, height: 34)
+        }
+        return CGRect(x: leftWidth - 92, y: 30, width: 68, height: 68)
+    }
+
     func makeGuide(_ speech: FrameworkSpeech) {
-        let title = text("手势帮助", frame: CGRect(x: 84, y: 52, width: 132, height: 33),
+        let title = text("手势帮助", frame: CGRect(x: 84, y: 52, width: singlePage ? 106 : 132, height: 33),
                          size: 22, weight: .bold, color: guideInk, alignment: .left)
         title.font = BubbleStyle.cloud.font(for: title.stringValue, size: 23)
         if !singlePage {
@@ -160,8 +167,8 @@ extension ProfileCard {
             top.start(c+33,82)
             top.to(w-37,82)
             top.pen(brown.withAlphaComponent(0.55),1)
-            Ink.photo(portrait,in:CGRect(x:c-92,y:30,width:68,height:68))
         }
+        Ink.photo(portrait, in: guidePortrait)
         let ribbon = NSBezierPath.polygon([(44,7),(68,7),(68,75),(56,65),(44,75)])
         ribbon.wash(NSColor(hex:0xDF6059), NSColor(hex:0xB74551))
         ribbon.pen(NSColor(hex:0xA33541),1)

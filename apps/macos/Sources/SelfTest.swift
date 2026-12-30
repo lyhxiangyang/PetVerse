@@ -72,6 +72,7 @@ final class SelfTest {
             try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
         }
         try autoreleasepool { try test.testAdoption(in: temp) }
+        try autoreleasepool { try test.testManagement(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try autoreleasepool { try test.testCompanions(in: temp) }
         try autoreleasepool { try test.testProactive(in: temp) }
@@ -112,6 +113,26 @@ final class SelfTest {
     }
 
     #if PETVERSE_DEV
+    static func runMenusOnly(output: URL, regression: Bool) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        if regression {
+            try autoreleasepool { try suite.testAdoption(in: temp) }
+            try autoreleasepool { try suite.testCompanions(in: temp) }
+            try autoreleasepool { try suite.testBubbles(in: temp) }
+            try autoreleasepool { try suite.testDesktopPlay(in: temp) }
+            try autoreleasepool { try suite.testChain(in: temp) }
+            try autoreleasepool { try suite.testLedge(in: temp) }
+        } else {
+            try autoreleasepool { try suite.testManagement(in: temp) }
+        }
+        try suite.finish(regression ? "regression-dev.json" : "management-dev.json")
+    }
+
     static func runCompanionOnly(output: URL) throws {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
