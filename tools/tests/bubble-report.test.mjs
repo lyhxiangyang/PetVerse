@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { decode, encode, surface } from '../../assets/tools/png.mjs';
+import { copy, decode, encode, surface } from '../../assets/tools/png.mjs';
 import { checkBubble, checkBubbleImages } from '../check-native-report.mjs';
 import { beats, bubble, bubblePictures } from './bubble-fixtures.mjs';
-import { raster, sourceCell } from './cell-fixtures.mjs';
+import { doublePixels, raster, sourceCell } from './cell-fixtures.mjs';
 
 test('bubble 严格限于 18 项，拒绝旧事件数、缺值、类型替身、乱序、重复和外带数据', () => {
   checkBubble(bubble);
@@ -60,6 +60,85 @@ test('只收整套 104 点普通动作，Windows 拒绝 208 像素，macOS 拒�
   const { reject } = fixture(t);
   for (const [w, h] of [[96, 96], [104, 103], [105, 105], [312, 312]]) {
     reject(beats[0][0], encode(surface(w, h)));
+  }
+});
+
+// Approximate the center-aligned 104px sprite independently of the gate.
+// The host repeats its samples without interpolation on the 208px canvas.
+function sprite(name, cell, mirror = false) {
+  const padded = copy(surface(258, 258), sourceCell(name, cell), 1, 1);
+  return raster(padded, 104, mirror);
+}
+const enlarged = new Map(beats.map(([name, cell]) => [name, encode(doublePixels(sprite(name, cell)))]));
+
+test('macOS 只收整套同源倍率的泡泡图，原生 208 和 104→208 不得混用', t => {
+  const { dir, verify, file, reject } = fixture(t, enlarged);
+  verify();
+  assert.throws(() => checkBubbleImages(dir, false), /104pt/);
+  for (const [name, cell, other] of beats) {
+    writeFileSync(file(name), retina.get(name));
+    assert.throws(verify, /sprite=.* expected .* throughout bubble/);
+    writeFileSync(file(name), enlarged.get(name));
+    reject(name, encode(doublePixels(decode(small.get(name)))), encode(doublePixels(sprite(name, other))),
+      encode(doublePixels(sprite(name, cell, true))), encode(surface(208, 208)));
+  }
+  const last = beats.at(-1)[0];
+  unlinkSync(file(last));
+  assert.throws(verify, /qingya-pop-2.png: missing bubble image/);
+});
+
+test('整格 2×2 逐样本相同才能还原 104，禁止借用接龙提示豁免或只取左上角', t => {
+  const { reject } = fixture(t, enlarged);
+  for (const [name, x, y] of [['star-lift-1.png', 38, 90], ['qingya-pop-2.png', 103, 103]]) {
+    const bytes = enlarged.get(name);
+    for (const offset of [0, 1, 208, 209]) {
+      // Include hidden RGB in the final transparent block as well as
+      // visible pixels inside the bounds of a chain marker.
+      for (const channel of [0, 3]) {
+        const image = decode(bytes);
+        image.data[4 * (2 * y * 208 + 2 * x + offset) + channel] ^= 1;
+        reject(name, encode(image));
+      }
+    }
+  }
+});
+
+test('整块一致仍须在 104 原尺寸核对局部色差、透明区、漏画和整体误差', t => {
+  const { file, reject, verify } = fixture(t, enlarged);
+  const name = 'star-lift-1.png';
+  const image = sprite(name, 255), i = 4 * (30 * 104 + 39);
+  assert.deepEqual([...image.data.subarray(i, i + 4)], [99, 72, 155, 255]);
+  const enlargedPNG = () => encode(doublePixels(image));
+  image.data[i] += 56;
+  writeFileSync(file(name), enlargedPNG());
+  verify();
+  image.data[i]++;
+  reject(name, enlargedPNG());
+  for (const rgba of [[160, 73, 157, 215], [29, 73, 157, 215], [0, 0, 0, 0]]) {
+    image.data.set(rgba, i);
+    reject(name, enlargedPNG());
+  }
+  image.data.set([99, 72, 155, 255], i);
+  for (const a of [1, 7, 16, 21, 24, 255]) {
+    image.data.writeUInt32BE(0x835ae500 + a, 0);
+    reject(name, enlargedPNG());
+  }
+  image.data.writeUInt32BE(0, 0);
+  for (let j = 0; j < image.data.length; j += 4) image.data[j] = Math.max(0, image.data[j] - 20);
+  reject(name, enlargedPNG());
+});
+
+test('104 源格的淡边与系统实测吻合，同一处整块错色和过量覆盖仍被拒', t => {
+  const { file, reject, verify } = fixture(t, enlarged);
+  const name = 'qingya-pop-2.png', image = sprite(name, 218);
+  const i = 4 * (13 * 104 + 65);
+  // Captured in memory with Core Graphics from the shipped 256px cell.
+  for (const [k, alpha] of [4, 9, 8].entries()) image.data.writeUInt32BE(alpha, i + 4 * k);
+  writeFileSync(file(name), encode(doublePixels(image)));
+  verify();
+  for (const pixel of [0xff000009, 0x00ff0009, 0x0000ff09, 0x00000010, 0x00000019]) {
+    image.data.writeUInt32BE(pixel, i + 4);
+    reject(name, encode(doublePixels(image)));
   }
 });
 
