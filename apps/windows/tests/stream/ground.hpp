@@ -204,6 +204,18 @@ inline void groundStreams(const Pack& star, const Pack& rain, const std::filesys
         const auto file = [&](bool rhythm) { return folder / (name + (rhythm ? "-play-15.sqlite3" : "-play-4.sqlite3")); };
         for (unsigned dpi : {96u, 120u, 144u, 192u})
             check(companion_art::supported(atlas, pack->base, {dpi}), "unbacked pack at actual scale");
+        for (bool point : {false, true}) {
+            for (unsigned late : {0u, 150u, 151u}) {
+                GroundStream d(*pack, atlas, file(false), {}, 104, 1000, 500, 96);
+                lastSurvey(d, point, late, late == 0, late == 150, [] {});
+            }
+        }
+        {
+            GroundStream d(*pack, atlas, file(true), {}, 96, 1000, 500, 96);
+            edgeBeats(d);
+        }
+        std::cout << "PASS " << name << " POINT and READY lost bank, 150/151, "
+                     "beats 2999/179/180/1500 and reward 4999/5000\n";
         for (int size : {96, 104}) for (bool left : {false, true}) {
             {
                 GroundStream d(*pack, atlas, file(false), art, size, 1000, 500, 96);

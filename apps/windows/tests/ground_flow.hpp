@@ -123,6 +123,38 @@ struct GroundPlayTest : LedgeTest {
                     !frame().has(PV_FLAG_CROSS_AIR), "preflight invented a part or launched");
         }
     }
+    void demoInput(unsigned beat, bool hard) {
+        test::firstShow(*this, true, true);
+        if (beat == 1) test::ledgeWait(*this, 420);
+        if (beat == 2) test::ledgeWait(*this, game().left_ms - 1);
+        require(game().count == beat + 1 && !cue(), "missed intended demonstration beat");
+        watch(beat);
+        if (hard) {
+            message(WM_KILLFOCUS);
+            tick(1200);
+            require(!game().token && !cue() && !life().reward_left_ms, "interrupted demo invited");
+        } else {
+            ordinaryPress(grip());
+            require(!game().token && !cue() && !app.gesture_.waiting(), "demo press became a join");
+        }
+    }
+    void slip() {
+        test::reachOffer(*this, true, true);
+        test::joinOffer(*this, true, 0, 30, 500);
+        const auto before = game();
+        const companion_art::Body body{app.sprite_.width(), frame().size, frame().facing_left != 0};
+        auto p = center();
+        while (body.inside({p.x + 1, p.y})) ++p.x;
+        pointer(WM_LBUTTONDOWN, p.x, p.y);
+        const auto ticket = claim();
+        pointer(WM_MOUSEMOVE, p.x + 1, p.y);
+        require(ticket && app.play_.press.leftCircle && !app.gesture_.dragging(), "slip dragged the pet");
+        elapse(20);
+        pointer(WM_LBUTTONUP, p.x, p.y);
+        require(game().token == before.token && !game().count && game().left_ms == before.left_ms - 20 &&
+                !claim() && rejected(ticket) && !app.gesture_.waiting() && !life().reward_left_ms,
+                "outside move counted, queued a click or changed the deadline");
+    }
     void doubleClick(bool rhythm, bool outside) {
         test::reachOffer(*this, rhythm, true);
         if (outside) test::joinOffer(*this, true, 0, 10, app.testLimits_.doubleMs);
@@ -258,6 +290,27 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
             proof.exclusive.set(index);
             for (const bool ready : {false, true})
                 fixture("preflight pat", false, [ready](auto& d) { d.crossInput(ready, false); });
+            fixture("BUSY before preflight pat", false, [](auto& d) {
+                test::reachPoint(d, true);
+                require(d.app.setRoam(false) && !d.status().token && d.frame().event == PV_EVT_CROSS_POINT,
+                        "BUSY did not revoke the planned flight");
+                d.ordinaryPress(d.grip());
+                require(d.frame().event == PV_EVT_TOUCH_PAT && !d.app.chain_.visible(), "old POINT lost pat");
+            });
+            if (size == 104) for (bool point : {true, false}) {
+                for (Time cost : {100u, 101u}) {
+                    fixture(point ? "POINT capture" : "READY capture", false, [=](auto& d) {
+                        test::lastSurvey(d, point, 0, false, cost == 100, [&] {
+                            d.app.testCaptureMs_ = cost;
+                        });
+                    });
+                }
+                for (Time late : {0u, 150u, 151u}) {
+                    fixture(point ? "POINT verify" : "READY verify", false, [=](auto& d) {
+                        test::lastSurvey(d, point, late, late == 0, late == 150, [] {});
+                    });
+                }
+            }
             proof.pat.set(index);
             fixture("catch", false, [](auto& d) { d.crossInput(true, true); });
             proof.caught.set(index);
@@ -319,6 +372,10 @@ GroundPlayTest::Proof GroundPlayTest::run(const fs::path& profiles, const fs::pa
                             !d.life().reward_left_ms && !d.app.gesture_.waiting(), "held beat incorrectly counted");
                 });
             }
+            fixture("listen slip", true, [](auto& d) { d.slip(); });
+            fixture("2999 179 180 1500 4999 5000", true, [](auto& d) { test::edgeBeats(d); });
+            if (size == 96) for (unsigned beat = 0; beat < 3; ++beat) for (bool hard : {false, true})
+                fixture(hard ? "interrupt demo" : "press demo", true, [=](auto& d) { d.demoInput(beat, hard); });
             proof.timing.set(index);
             for (unsigned failed = 0; failed < 3; ++failed) {
                 fixture("ordinary stale", rhythmCase, [=](auto& d) {

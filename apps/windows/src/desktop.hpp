@@ -173,10 +173,9 @@ public:
         if (frame.has(PV_FLAG_LEDGE_DUE)) {
             refresh(Sample::Verify);
             frame = core.step(0);
-            if (frame.has(PV_FLAG_CROSS_AIR)) {
-                sampled(now);
-                airAge_ = 0;
-            }
+            // The synchronous VERIFY callback records the completion
+            // timestamp. Never replace it with this tick's earlier start.
+            if (frame.has(PV_FLAG_CROSS_AIR)) airAge_ = 0;
         }
         if (frame.has(PV_FLAG_SCENE_DUE)) {
             refresh(Sample::Ground);

@@ -55,6 +55,32 @@ void verifyBank(Driver& d, bool point) {
     check(d.reads() == scans + 1 && d.status().token == current.token, "VERIFY followed by SAMPLE");
 }
 
+// Finish the last millisecond with a delayed callback or a new survey.
+// A late POINT must not borrow READY's deadline, or vice versa.
+template<class Driver, class BeforeSurvey>
+void lastSurvey(Driver& d, bool point, Time lateness, bool moved, bool permitted, BeforeSurvey before) {
+    reachPoint(d, true);
+    if (!point) verifyBank(d, true);
+    const auto token = d.status().token;
+    ledgeWait(d, point ? 479 : 419);
+    const auto verifies = d.verifies();
+    if (moved) d.list = scene({514,360,968,685}, 2);
+    before();
+    d.tick(lateness + 1);
+    const auto current = d.status();
+    if (permitted) {
+        check(current.phase == (point ? PV_LEDGE_PHASE_READY : PV_LEDGE_PHASE_AIR) && current.token &&
+              current.token != token && d.verifies() == verifies + 1, "permitted VERIFY refused");
+    } else {
+        check(!current.token && !d.frame().has(PV_FLAG_CROSS_AIR) && d.support() == 2 &&
+              !d.life().quiet_left_ms, "invalid VERIFY launched or protected an automatic trip");
+        d.list = neighbours(true);
+        d.tick(0);
+        d.tick(200);
+        check(!d.status().token && !d.frame().has(PV_FLAG_CROSS_AIR), "restored bank revived a stale trip");
+    }
+}
+
 template<class Driver>
 void automaticTrip(Driver& d, bool left) {
     reachPoint(d, left);
@@ -153,6 +179,36 @@ void beat(Driver& d, Time interval, Time hold) {
     d.elapse(hold);
     d.up();
     check(!d.claim(), "beat queued an ordinary click");
+}
+
+template<class Driver>
+void edgeBeats(Driver& d) {
+    reachOffer(d, true, true);
+    joinOffer(d, true, 0, 0, 500);
+    beat(d, 2999, 500);
+    const auto first = d.game();
+    check(first.count == 1 && first.left_ms == 1501, "2999ms first beat");
+    beat(d, 179, 40);
+    check(d.game().token == first.token && d.game().count == 1 && d.game().left_ms == 1322,
+          "179ms beat counted or extended listening");
+    beat(d, 1, 0);
+    check(d.game().token != first.token && d.game().count == 2 && d.game().left_ms == 1501,
+          "180ms beat refused");
+    beat(d, 1500, 100);
+    check(d.life().reward_left_ms == 5000 && d.game().phase == PV_COMPANION_PHASE_RHYTHM_REPLY,
+          "1500ms third beat");
+    ledgeWait(d, 299);
+    for (unsigned i = 0; i != 3; ++i) {
+        if (i) ledgeWait(d, i == 1 ? 179 : 1499);
+        check(d.game().count == i, "early reply on edge beat");
+        d.tick(1);
+        check(d.frame().event == PV_EVT_ECHO_FIRST + i && d.game().count == i + 1,
+              "lost reply on edge beat");
+    }
+    ledgeWait(d, 4999 - 300 - 180 - 1500);
+    check(d.life().reward_left_ms == 1 && !d.game().token, "early reward gate");
+    d.tick(1);
+    check(!d.life().reward_left_ms, "reward gate retained at 5000ms");
 }
 
 template<class Driver>
