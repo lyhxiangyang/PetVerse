@@ -17,6 +17,7 @@ final class SelfTest {
     var facts: [String: Any] = [:]
     var liveTiles: [Int: CGImage] = [:]
     var performanceTiles: [Int: CGImage] = [:]
+    var companionSamples = [CompanionSample]()
     private var observedActions = Set<UInt32>()
     private(set) var assertions = 0
     private var sequence = 0
@@ -83,6 +84,7 @@ final class SelfTest {
         try autoreleasepool { try test.testLedge(in: temp) }
         try autoreleasepool { try test.testChain(in: temp) }
         try autoreleasepool { try test.testBlow(in: temp) }
+        try autoreleasepool { try test.testCompanion(in: temp) }
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -93,12 +95,27 @@ final class SelfTest {
         try test.exportLiveTiles()
         // 过渡用例会等待自然趴卧，期间的随机动作不能占用上面独立回归的首次采样。
         try autoreleasepool { try test.testTransitions(in: temp) }
-        try test.testNativeHit()
+        try test.testNativeHit(in: temp)
         test.facts["profile_reopens"] = reopens
         try test.finish("results.json")
     }
 
     #if PETVERSE_DEV
+    static func runCompanionOnly(output: URL) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try autoreleasepool { try suite.testCompanion(in: temp) }
+        try autoreleasepool { try suite.testAdoption(in: temp) }
+        try autoreleasepool { try suite.testRoam(in: temp) }
+        try autoreleasepool { try suite.testLedge(in: temp) }
+        try autoreleasepool { try suite.testBlow(in: temp) }
+        try suite.finish("companion-dev.json")
+    }
+
     /// Only unordered panels and synthetic geometry. This route never
     /// substitutes for the complete native hit and compatibility suite.
     static func runBubbleOnly(output: URL) throws {

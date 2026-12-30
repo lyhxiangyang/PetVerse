@@ -299,7 +299,7 @@ extension SelfTest {
     /// A guard window above the pet, hint and target bounds each hit query. All are
     /// below the desktop itself. No events are injected, no display is captured
     /// and no other application's window list is consulted.
-    func testNativeHit() throws {
+    func testNativeHit(in temp: URL) throws {
         let low = Int(CGWindowLevelForKey(.minimumWindow))
         let desktop = Int(CGWindowLevelForKey(.desktopWindow))
         // Keep the probe near the center of the synthetic display. The
@@ -391,6 +391,8 @@ extension SelfTest {
         facts["windowserver_body_hits"] = opaque
         try nativeChainHits(pet: pet, upper: upper, lower: lower, guardWindow: guardWindow, center: rect,
                             target: target)
+        try nativeCompanionHits(in: temp, pet: pet, upper: upper, lower: lower, guardWindow: guardWindow,
+                                center: rect, target: target)
         // Compare the actual view hit test against the rendered alpha, including
         // all the cropped edge poses, interior gaps and their mirrored versions.
         // Every pose below uses the same appearance. Avoid invalidating
