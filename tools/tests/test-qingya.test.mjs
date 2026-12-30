@@ -23,7 +23,7 @@ function fixture(mac) {
   };
   if (mac) {
     Object.assign(report, {
-      schema: 7, version: '1.5.0', ledge_error_104_pt: 0, greet_clip: 'wave', can_walk: true, can_run: true,
+      schema: 7, version: '1.6.0', ledge_error_104_pt: 0, greet_clip: 'wave', can_walk: true, can_run: true,
       menu_first_clips: ['offer', 'canopy', 'rain', 'post', 'raindrop', 'stretch', 'stomp'],
     });
   } else report.speech_queries = 0;
@@ -52,7 +52,7 @@ function fixture(mac) {
 }
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
-  test(name + ' 晴芽 1.5.0 专项回放保留原菜单、抓取、点区、物理格和时序，拒绝缺项或伪值', () => {
+  test(name + ' 晴芽 1.6.0 专项回放保留原表演顺序、抓取、点区、物理格和时序，拒绝缺项或伪值', () => {
     const good = fixture(mac);
     checkQingyaReport(good, mac, pack);
     for (const [key, expected] of Object.entries(good)) {
@@ -70,7 +70,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
       assert.throws(() => checkQingyaReport({ ...good, rows }, mac, pack), /晴芽 rows/);
     }
     if (mac) {
-      for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0']) {
+      for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0']) {
         assert.throws(() => checkQingyaReport({ ...good, version }, mac, pack), /晴芽 version/);
       }
     }
@@ -104,6 +104,10 @@ test('晴芽执行入口只向临时目录发送外包回放，拒绝角落不�
           assert.deepEqual(m, qingyaVariant(pack.m));
           assert.deepEqual(m.actions.slice(0, 6).map(a => a.id),
             ['rainy.11', 'rainy.10', 'reunion.play', 'chain.repeat', 'chain.pair', 'rainy.9']);
+          const { variants } = bindings(m);
+          assert.deepEqual(variants('idle.play').map(a => a.id), ['canopy', 'raindrop']);
+          assert.deepEqual(variants('idle.wave').map(a => a.id), ['post', 'wave']);
+          assert.deepEqual(m.manual, pack.m.manual);
           assert.equal(bindings(m).event('bubble.lift').id, 'rainy.10');
           assert.equal(bindings(m).event('bubble.pop').id, 'rainy.11');
           assert.equal(bindings(m).event('cross.ready').id, 'rainy.7');

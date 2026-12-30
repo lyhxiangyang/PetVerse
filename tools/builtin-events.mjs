@@ -55,13 +55,13 @@ export const events = [
   [1127, 'chat.open', 63, 65],
   [1128, 'invite.timeout', 64, 16],
   [1201, 'idle.look', 9, 11],
-  [1202, 'idle.play', 10, 30],
+  [1202, 'idle.play', 10, [30, 27]],
   [1203, 'idle.rest', 11, 28],
   [1204, 'idle.hop', 19, 33],
   [1205, 'idle.tidy', 22, 66],
   [1206, 'idle.stretch', 23, 29],
   [1207, 'idle.roll', 24, 67],
-  [1208, 'idle.wave', 25, 8],
+  [1208, 'idle.wave', 25, [8, 32]],
   [1209, 'idle.surprise', 26, 68],
   [1301, 'chat.greet', 4, 8],
   [1302, 'chat.affection', 4, 9],
@@ -121,7 +121,7 @@ export function checkBuiltinEvents(m) {
     assert.ok(cells.every(i => Number.isInteger(i) && i >= 0 && i < m.columns * m.rows), action.id + ' cell');
     assert.ok(new Set(cells).size >= 2, action.id + ' distinct cells');
   }
-  const { event, manual } = bindings(m);
+  const { event, variants, manual } = bindings(m);
   // The first touch must finish before a marker is offered. The four
   // highlighted answers in the star pack keep their existing FPS clips.
   const retained = m.packId === starId ? [
@@ -137,8 +137,9 @@ export function checkBuiltinEvents(m) {
   }
   const code = action => m.actions.indexOf(action) + 1;
   const check = (key, expected) => {
-    assert.ok(Object.hasOwn(m.events, key) && !Array.isArray(m.events[key]), key + ' direct binding');
-    assert.equal(code(event(key)), expected, key + ' action code');
+    assert.ok(Object.hasOwn(m.events, key) && Array.isArray(m.events[key]) === Array.isArray(expected),
+      key + ' direct binding');
+    assert.deepEqual(variants(key).map(code), Array.isArray(expected) ? expected : [expected], key + ' action codes');
   };
   for (const [, key, star, qingya] of events) {
     const expected = m.packId === starId ? star : qingya;

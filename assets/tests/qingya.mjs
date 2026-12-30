@@ -8,7 +8,7 @@ import { filenames } from './author-helpers.mjs'
 
 export const directory = fileURLToPath(new URL('../qingya/', import.meta.url))
 const identity = {
-  schema: 7, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.5.0',
+  schema: 7, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.6.0',
   displayName: '晴芽', defaultName: '晴芽', cell: 256, baseline: 250,
   columns: 14, rows: 16, facing: 'right', hit: 'alpha'
 }

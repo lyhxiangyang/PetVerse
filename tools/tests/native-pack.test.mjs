@@ -71,8 +71,11 @@ test('九项自主按事件码及清单顺序展开，首选与手动复用保�
   const ordered = ids.slice(0, 8).reverse();
   m.events = { 'pose.base': 'sit', 'idle.look': ordered };
   m.manual = [{ name: '合演', clip: ordered[0] }];
-  const { event, manual, autonomy } = bindings(m);
+  const { event, variants, manual, autonomy } = bindings(m);
   assert.deepEqual(autonomy.map(a => a.id), ordered);
+  assert.deepEqual(variants('idle.look'), autonomy);
+  assert.deepEqual(variants('pose.base'), [event('pose.base')]);
+  assert.throws(() => variants('idle.play'), /missing event/);
   assert.equal(event('idle.look'), autonomy[0]);
   assert.equal(manual[0], autonomy[0]);
 });
@@ -84,6 +87,8 @@ test('同一玩耍意图四码总共至多八段，隐藏默认验证引用和�
   m.events['idle.wave'] = ids.slice(6, 8);
   m.defaults = { 'idle.roll': ids[4], 'idle.wave': ids[0] };
   assert.deepEqual(bindings(m).autonomy.map(a => a.id), ['tap', ...ids.slice(0, 5), ...ids.slice(6, 8)]);
+  assert.deepEqual(bindings(m).variants('idle.roll').map(a => a.id), [ids[4]]);
+  assert.deepEqual(bindings(m).variants('idle.wave').map(a => a.id), ids.slice(6, 8));
   m.events['idle.roll'] = ids.slice(4, 6);
   assert.deepEqual(bindings(m).autonomy.map(a => a.id), ['tap', ...ids.slice(0, 8)]);
   m.events['idle.wave'].push(ids[8]);

@@ -42,7 +42,7 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.5.0', 97, 220])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.6.0', 97, 220])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,

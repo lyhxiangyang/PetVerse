@@ -74,7 +74,7 @@ export function checkBuiltinPlay(m) {
   fields(m, star ? {
     schema: 7, version: '0.14.0', columns: 16, rows: 16,
   } : {
-    schema: 7, packId: qingyaId, version: '1.5.0', columns: 14, rows: 16,
+    schema: 7, packId: qingyaId, version: '1.6.0', columns: 14, rows: 16,
   });
   const start = star ? 32 : 33;
   const quiet = star ? 225 : 134;
@@ -133,7 +133,8 @@ export function checkBuiltinPlay(m) {
   }
   checkBuiltinChains(m, star);
   checkBuiltinBubbles(m, star);
-  const { event } = bindings(m);
+  const { event, variants } = bindings(m);
+  checkBuiltinIdle(m, star, variants);
   assert.deepEqual(event('throw.up').ms, [32, 32], 'throw.up');
   assert.equal(event('air.rise').ms[0], 120, 'air.rise');
   for (const key of ['throw.level', 'throw.down', 'edge.hang_drop', 'ledge.lost', 'ledge.blocked', 'travel.turn']) {
@@ -157,6 +158,67 @@ export function checkBuiltinPlay(m) {
   for (const [i, key] of roam.flat().entries()) {
     const [frames, ms, reduced] = phases[i];
     fields(event(key), { frames, ms, reduced, mirror: undefined, zones: undefined }, key + '.');
+  }
+}
+
+// Only the official rain pack uses arrays. Compare the complete clips in
+// *binding* order, including the original manual joins and reduced cels.
+function checkBuiltinIdle(m, star, variants) {
+  const arrays = Object.keys(m.events).filter(key => Array.isArray(m.events[key])).sort();
+  assert.deepEqual(arrays, star ? [] : ['idle.play', 'idle.wave'], 'built-in idle arrays');
+  if (star) {
+    assert.equal(m.events['idle.play'], 'h.starplay', 'idle.play star binding');
+    assert.equal(m.events['idle.wave'], 'h.flutter', 'idle.wave star binding');
+    assert.deepEqual(variants('idle.play'), [{
+      id: 'h.starplay', frames: [55, 56, 57, 58, 59, 60, 61, 62], fps: 8, loop: false,
+      reduced: 55, pose: 'low', autoJoin: { limit: 4, fps: 48 },
+    }], 'h.starplay beats and joins');
+    assert.deepEqual(variants('idle.wave'), [{
+      id: 'h.flutter', frames: [183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194],
+      fps: 12, loop: false, reduced: 189, pose: 'front', autoJoin: { limit: 1, fps: 24 },
+    }], 'h.flutter beats and joins');
+    return;
+  }
+  assert.equal(m.sha256['atlas.png'], 'c9a6aa92817a5e529512a1932743e553225f2872f44265ae5db66edf837a2837',
+    'qingya original atlas');
+  assert.deepEqual(m.reactions, {}, 'qingya reactions');
+  assert.deepEqual(m.manual, [
+    { name: '撑伞', clip: 'canopy' }, { name: '伞下听雨', clip: 'rain' }, { name: '寄晴信', clip: 'post' },
+    { name: '嫩芽接雨', clip: 'raindrop' }, { name: '伸懒腰', clip: 'stretch' }, { name: '踩水花', clip: 'stomp' },
+  ], 'qingya manual action codes and labels');
+  assert.deepEqual(m.transitions, {
+    path: [33, 34, 35, 7, 5, 4, 3, 0, 96, 97, 98, 76, 75, 74, 73],
+    poses: { wet: 0, front: 4, standing: 8, side: 11, folding: 15 },
+    boundary: [{ pose: 'front', toward: 'folding', at: 11 }],
+    cuts: [
+      { from: 'front', to: 'side', limit: 2, indices: [5, 9] },
+      { from: 'standing', to: 'side', limit: 2, indices: [9, 10] },
+      { from: 'front', to: 'side', limit: 4, indices: [4, 5, 8, 9] },
+    ],
+    turnIndices: [10, 9, 8],
+  }, 'qingya transitions');
+  const join = { limit: 4, fps: 24 };
+  const expected = {
+    'idle.play': [
+      { id: 'raindrop', frames: [36, 37, 38, 39, 40, 41, 42, 43, 44],
+        ms: [240, 240, 160, 150, 200, 110, 100, 240, 280], reduced: 37, pose: 'front', autoJoin: join, manualJoin: join },
+      { id: 'canopy', frames: [76, 75, 74, 73, 72, 71, 70, 71, 72, 73, 74, 75, 76, 77],
+        ms: [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
+        reduced: 70, pose: 'front', autoJoin: { limit: 4, fps: 48 } },
+    ],
+    'idle.wave': [
+      { id: 'wave', frames: [78, 79, 80, 79, 80, 79, 6],
+        ms: [175, 150, 190, 150, 155, 110, 70], reduced: 80, pose: 'front' },
+      { id: 'post', frames: [114, 115, 116, 117, 118, 119, 120, 121, 122],
+        ms: [230, 220, 340, 360, 250, 320, 190, 205, 365], reduced: 116, pose: 'front', autoJoin: join, manualJoin: join },
+    ],
+  };
+  for (const [key, clips] of Object.entries(expected)) {
+    assert.deepEqual(m.events[key], clips.map(a => a.id), key + ' direct variants');
+    const actual = variants(key);
+    for (const [i, clip] of clips.entries()) {
+      assert.deepEqual(actual[i], clip, key + ' ' + clip.id + ' beats and joins');
+    }
   }
 }
 
@@ -390,10 +452,13 @@ export function bindings(m) {
   checkIndependentClips(m, clip);
   const has = key => choices.has(key);
   assert.ok(has('pose.base'), 'missing pose.base');
-  const event = key => {
+  const variants = key => {
     assert.ok(has(key), 'missing event ' + key);
-    return choices.get(key)[0];
+    return choices.get(key);
   };
+  // A single lookup provides the first binding for existing preview callers.
+  // Coverage and ownership checks need all resolved choices in author order.
+  const event = key => variants(key)[0];
   const manual = (m.manual ?? []).map(item => {
     keys(item, 'name clip reaction');
     assert.notEqual('clip' in item, 'reaction' in item);
@@ -416,5 +481,5 @@ export function bindings(m) {
   });
   assert.ok(playCount <= 8, 'play intent limit');
   assert.equal(new Set(autonomy).size, autonomy.length, 'duplicate idle clip');
-  return { event, manual, autonomy };
+  return { event, variants, manual, autonomy };
 }

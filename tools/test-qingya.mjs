@@ -9,7 +9,7 @@ import { decode, tile } from '../assets/tools/png.mjs';
 import { readRegular } from '../assets/tools/pack-info.mjs';
 import { alpha, directory, ends, physical, readQingya, touch } from '../assets/tests/qingya.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, bubbleKeys, checkPreview, fields, ledgeKeys, samples, speech } from './native-pack.mjs';
+import { bindings, bubbleKeys, checkPreview, fields, ledgeKeys, qingyaId, samples, speech } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
 // A join covers the opening beats without delaying the underlying action clock.
@@ -57,6 +57,7 @@ function replay({ m, event }, action, pat, manual, reduced) {
 }
 
 export function checkQingyaReport(report, mac, pack = readQingya()) {
+  assert.equal(pack.m.packId, qingyaId, '晴芽 packId');
   checkBuiltinEvents(pack.m);
   checkReplay(report, mac, pack);
 }
@@ -105,7 +106,7 @@ function checkReplay(report, mac, pack) {
 }
 
 // A second author uses the same art and interactions with independent clip
-// names, reordered actions and no optional pointing gesture.
+// names, reordered actions and variants, and no optional pointing gesture.
 export function qingyaVariant(original) {
   const m = structuredClone(original);
   m.packId = 'a97dc731-c539-40fe-a690-3f28903f1fb1';
@@ -115,6 +116,7 @@ export function qingyaVariant(original) {
     clip.id = m.events[key] = 'rainy.' + i;
   }
   delete m.events['cross.point'];
+  for (const key of ['idle.play', 'idle.wave']) m.events[key].reverse();
   m.actions.reverse();
   return m;
 }
