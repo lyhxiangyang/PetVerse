@@ -204,7 +204,7 @@ function checkBuiltinIdle(m, star, variants) {
         ms: [240, 240, 160, 150, 200, 110, 100, 240, 280], reduced: 37, pose: 'front', autoJoin: join, manualJoin: join },
       { id: 'canopy', frames: [76, 75, 74, 73, 72, 71, 70, 71, 72, 73, 74, 75, 76, 77],
         ms: [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
-        reduced: 70, pose: 'front', autoJoin: { limit: 4, fps: 48 } },
+        reduced: 70, pose: 'front', autoJoin: { limit: 4, fps: 50 } },
     ],
     'idle.wave': [
       { id: 'wave', frames: [78, 79, 80, 79, 80, 79, 6],

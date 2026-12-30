@@ -214,7 +214,7 @@
       "pose": "front",
       "autoJoin": {
         "limit": 4,
-        "fps": 48
+        "fps": 50
       }
     },
     {

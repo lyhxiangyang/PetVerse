@@ -33,7 +33,7 @@ test('晴芽仅两组自主数组，102 码按所属包核对每项动作号、�
     assert.deepEqual(choices.map(duration), times);
     const { autoJoin, ms } = choices[1];
     const longest = Math.ceil(autoJoin.limit * 1000 / autoJoin.fps);
-    assert.deepEqual([longest, ms[0] - longest], key === 'idle.play' ? [84, 16] : [167, 63]);
+    assert.deepEqual([longest, ms[0] - longest], key === 'idle.play' ? [80, 20] : [167, 63]);
   }
 });
 
@@ -82,6 +82,7 @@ for (const [, key, starCode, codes, ids] of groups) {
       }
     }
     reject(rain, m => { m.actions[b].autoJoin.fps = key === 'idle.play' ? 24 : 48; }, 'wrong transition');
+    if (key === 'idle.play') reject(rain, m => { m.actions[b].autoJoin.fps = 48; }, '16 ms first cel');
     reject(rain, m => { m.transitions.path[7] = 220; }, 'blank transition');
     reject(rain, m => { m.transitions.poses.standing--; }, 'short path');
     reject(rain, m => { m.sha256['atlas.png'] = star.sha256['atlas.png']; }, 'foreign art');

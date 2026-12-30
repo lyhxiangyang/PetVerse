@@ -148,7 +148,7 @@ export function motion(frames) {
       id: 'canopy', frames: [sitBack, kneel, fold, across, crouch, close, touchDown,
         close, crouch, across, fold, kneel, sitBack, seated],
       ms: [100, 125, 100, 110, 80, 90, 850, 85, 85, 110, 110, 125, 150, 180],
-      reduced: touchDown, pose: 'front', autoJoin: { limit: 4, fps: 48 }
+      reduced: touchDown, pose: 'front', autoJoin: { limit: 4, fps: 50 }
     },
     {
       id: 'nap', frames: [rub, yawn, hug, knees, sleepy, doze, sleep, doze, wake, knees, hug],
