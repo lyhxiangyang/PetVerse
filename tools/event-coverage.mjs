@@ -3,14 +3,15 @@
 //   node tools/event-coverage.mjs atlas
 //   node tools/event-coverage.mjs collect <new-directory>
 //   node tools/event-coverage.mjs index <existing-rust-jsonl-directory>
-//   node tools/event-coverage.mjs verify <directory> [verified-0.14-or-0.13-directory]
+//   node tools/event-coverage.mjs verify <directory> [baseline-directory]  (0.15, 0.14 or 0.13)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, tile } from '../assets/tools/png.mjs';
+import { checkCompanion } from './companion-coverage.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = path => readFileSync(join(root, path));
@@ -1271,7 +1272,7 @@ function check(book, records, size, clock) {
   for (const [line, record] of records.entries()) {
     assert.deepEqual([record.format, record.pack, record.size, record.clock, record.manifest, record.atlas],
       [1, book.pack, size, clock, book.manifest, book.m.sha256['atlas.png']]);
-    assert.equal(record.core, '0.15.0');
+    assert.equal(record.core, '0.16.0');
     const { inputs, rows: cases } = record.trial;
     assert(inputs.length && cases.length);
     let at = 0;
@@ -1525,15 +1526,27 @@ function compare14(name, records, old, index, rejected) {
   console.log(name, '0.14 matched', old.length, 'lines,', arrivals, 'observations,', frames, 'frames');
 }
 
-// Optional independent replay from the 0.13 checkout. Compare raw legacy
-// traces, not totals. Only the two welcomes and Qingya's three restaged
-// replies can change pictures. B07 and B11 share one of those replies.
-function compareLegacy(directory, name, records, rejected) {
+// Compare raw legacy traces from an independently verified checkout.
+// Against 0.13 only the two welcomes and Qingya's three restaged replies
+// can change pictures. B07 and B11 share one of those replies.
+function compareLegacy(directory, name, records, result) {
+  const { rejected } = result;
   const { pack, size, clock, platform } = records[0];
   const raw = readFileSync(join(directory, name));
   const index = JSON.parse(readFileSync(join(directory, 'index.json')))[name];
   assert.equal(index.sha256, sha(raw));
   const old = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
+  if (index.events === 102) {
+    // 0.16 adds no wire events. With Companion off, every old input,
+    // reduced comparison, nested control and rendered sample must survive.
+    assert.deepEqual(index, { ...result, sha256: sha(raw) });
+    assert.equal(old.length, records.length);
+    for (const [i, prior] of old.entries()) {
+      assert.deepEqual(prior, { ...records[i], core: '0.15.0' }, name + ':' + (i + 1) + ' changed since 0.15');
+    }
+    console.log(name, '0.15 matched', old.length, 'trials,', index.rows.length, 'observations');
+    return;
+  }
   if (index.events === 100) return compare14(name, records, old, index, rejected);
   const star = pack === 'starmoon';
   assert.deepEqual([index.sha256, index.events, index.directions, index.required],
@@ -1571,7 +1584,7 @@ function compareLegacy(directory, name, records, rejected) {
 function main([cmd, path, baseline, ...more]) {
   assert(['atlas', 'verify', 'index', 'collect'].includes(cmd) && more.length === 0 &&
     (cmd === 'atlas' ? !path : path) && (!baseline || cmd === 'verify'),
-  'Usage: atlas | collect NEW_DIR | index DIR | verify DIR [VERIFIED_0.14_OR_0.13_DIR]');
+  'Usage: atlas | collect NEW_DIR | index DIR | verify DIR [BASELINE_DIR]');
   const out = path && resolve(path);
   if (cmd === 'collect') {
     mkdirSync(out);
@@ -1584,6 +1597,7 @@ function main([cmd, path, baseline, ...more]) {
     assert.equal(run.status, 0, 'SINGLE replay failed');
   }
   const report = {};
+  const natural = {};
   for (const pack of packs) {
     const book = atlas(pack);
     if (cmd === 'atlas') continue;
@@ -1593,23 +1607,37 @@ function main([cmd, path, baseline, ...more]) {
       const records = raw.toString().trimEnd().split('\n').map(line => JSON.parse(line));
       const result = check(book, records, size, clock);
       const rejected = negatives(book, records);
-      if (baseline) compareLegacy(baseline, name, records, rejected);
       report[name] = { sha256: sha(raw), ...result, rejected };
+      if (baseline) compareLegacy(baseline, name, records, report[name]);
+      const data = readFileSync(join(out, 'companion', name));
+      natural[name] = { sha256: sha(data), ...checkCompanion(book, wire, size, clock, data) };
       console.log(name, result.events, 'events,', result.required, 'required cases,', result.rows.length,
         'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)),
         'controls rejected', rejected.length);
     }
   }
   if (cmd === 'atlas') return;
-  const index = join(out, 'index.json');
-  if (cmd !== 'verify') writeFileSync(index, JSON.stringify(report) + '\n', { flag: 'wx' });
-  else assert.deepEqual(JSON.parse(readFileSync(index)), report);
   const results = Object.values(report);
   const total = results.reduce((sum, r) => sum + r.required, 0);
   const previous = rows => rows.filter(r => !bubble.has(r.event));
   assert.equal(results.reduce((sum, r) => sum + new Set(previous(r.rows).map(row => row.item)).size, 0), 1888);
   assert.equal(results.reduce((sum, r) => sum + previous(r.rows).length, 0), 2336);
   assert.equal(total, 1920);
+  assert.equal(results.reduce((sum, r) => sum + r.rows.length, 0), 2400);
+  const extra = Object.values(natural);
+  assert.equal(extra.flatMap(r => r.trials).length, 80);
+  const controls = extra.flatMap(r => r.rejected);
+  assert.equal(controls.length, 256);
+  const companion = join(out, 'companion');
+  const files = Object.keys(natural);
+  if (cmd === 'verify') files.push('index.json');
+  assert.deepEqual(readdirSync(companion).sort(), files.sort());
+  for (const [dir, content] of [[out, report], [companion, natural]]) {
+    const index = join(dir, 'index.json');
+    if (cmd !== 'verify') writeFileSync(index, JSON.stringify(content) + '\n', { flag: 'wx' });
+    else assert.deepEqual(JSON.parse(readFileSync(index)), content);
+  }
+  console.log('Companion 1: 80 autonomous trials in a separate matrix, controls rejected', controls.length);
   console.log('Checked both clocks, both sizes, both packs and', total, 'required cases.');
 }
 

@@ -1,8 +1,9 @@
-//! Official-pack witnesses. Only the initial seed of a *closed*, newly
-//! adopted synthetic database is fixed. From open to close this host can
-//! see exactly what a C client can see. No scheduler or event injection.
+//! Official-pack witnesses. Only the initial seed and (for Companion)
+//! starting mood, habits and energy of a closed synthetic profile are
+//! fixed. Playback sees only the C API. No scheduler or event injection.
 mod bubble;
 mod chain;
+mod companion;
 mod host;
 mod ledge;
 mod motion;
