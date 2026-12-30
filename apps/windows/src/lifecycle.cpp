@@ -134,7 +134,10 @@ void App::settleBoundary(bool freezing) {
 }
 
 void App::sync(bool find, Visibility target) {
-    if (inMenu_ || keys_.window) interruptMenu();
+    if (inMenu_ || keys_.window) {
+        syncing_ = true;
+        interruptMenu();
+    }
     resetChain();
     retireRoam();
     resetPlay();

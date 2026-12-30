@@ -111,7 +111,7 @@ class App {
     struct Keyboard {
         HWND window = nullptr, focus = nullptr, manual = nullptr;
         HFONT font = nullptr;
-        bool opening = false, cancelled = false, finishing = false;
+        bool opening = false, cancelled = false, finishing = false, releasing = false;
         Ticket serial = 0;
         Epoch epoch = 0;
         unsigned first = 0;

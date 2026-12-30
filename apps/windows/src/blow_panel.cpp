@@ -70,9 +70,8 @@ bool BlowPanel::open(App& app, const PvBubbleState& state, BlowLayout layout) {
         if (app.testFocusDenied_) return false;
         focus(blow_);
     } else {
-        ShowWindow(window_, SW_SHOWNOACTIVATE);
-        if (!ready_ || !SetForegroundWindow(window_) || !ready_ ||
-            GetForegroundWindow() != window_ || GetActiveWindow() != window_) return false;
+        if (!ready_ || !app.keysFocused() || !transferActivation(app.keys_.window, window_) ||
+            !ready_ || app.keys_.cancelled) return false;
         focus(blow_);
     }
     return focused() && focus_ == blow_;

@@ -144,7 +144,7 @@ struct Assets : Portrait {
     std::array<std::wstring, 3> choices{};
     void loadSpeech(const Core& core);
     unsigned welcomeBubble = 0;
-    bool canPat = false;
+    bool canPat = false, catchesLedges = false, previewExamples = false;
     bool visitsWindows = false, crossesWindows = false, blowsBubbles = false;
     Assets(Core& core, const fs::path& folder, const char* expectedId = nullptr);
     ~Assets() {

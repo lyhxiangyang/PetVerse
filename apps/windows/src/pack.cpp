@@ -1,6 +1,7 @@
 #include "graphics.hpp"
 #include "chain_manifest.hpp"
 #include "welcome.hpp"
+#include "proactive.hpp"
 #include <bcrypt.h>
 #include <shlwapi.h>
 
@@ -252,6 +253,11 @@ void Assets::loadSpeech(const Core& core) {
     crossesWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
                      core.supports(PV_EVT_CROSS_READY) && core.supports(PV_EVT_CROSS_AIR) &&
                      core.supports(PV_EVT_CROSS_LAND);
+    catchesLedges = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
+                    (core.supports(PV_EVT_LAND_CATCH_LEDGE) || core.supports(PV_EVT_LAND_PLACE_LEDGE));
+    previewExamples = core.mode() == PV_OPEN_PREVIEW && (core.proactive().flags & PV_PRO_HAS_EXAMPLES) &&
+        std::any_of(std::begin(exampleOrder), std::end(exampleOrder),
+                    [&core](unsigned theme) { return core.example(theme).line_id != 0; });
     compact = core.speech(PV_SPEECH_COMPACT_HELP).text;
     for (unsigned i = 0; i < choices.size(); ++i)
         choices[i] = core.speech(PV_SPEECH_CHAT_LABEL, i).text;

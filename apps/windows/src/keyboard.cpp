@@ -47,7 +47,7 @@ bool App::keyboardLive() const {
 
 void App::keyFocus(HWND control) {
     if (!control || !IsWindowEnabled(control)) return;
-    if (testing_) keys_.focus = control;
+    if (testing_) SendMessageW(control, WM_SETFOCUS, reinterpret_cast<WPARAM>(keys_.focus), 0);
     else if (GetActiveWindow() == keys_.window && GetForegroundWindow() == keys_.window)
         SetFocus(control);
 }
@@ -81,13 +81,8 @@ void App::openKeyboard() {
     if (testing_) testHandoff_ = "create";
     if (keys_.window) {
         if (testing_) keys_.focus = keys_.window;
-        else {
-            ShowWindow(keys_.window, SW_SHOWNOACTIVATE);
-            if (!keys_.cancelled && GetForegroundWindow() == source && GetActiveWindow() == source) {
-                SetActiveWindow(keys_.window);
-                keyFocus(keys_.window);
-            }
-        }
+        else if (!keys_.cancelled && transferActivation(source, keys_.window))
+            keyFocus(keys_.window);
     }
     if (keysFocused() && source == panel_.window() && generation == panel_.generation_ &&
         panel_.view() == View::Help && current(keys_.epoch)) dismiss();
@@ -241,6 +236,7 @@ bool App::activateKey(unsigned choice, Epoch epoch, Ticket serial, const MenuTou
         return canOpenEcho() && echoInput(epoch, 0, PV_ECHO_OPEN) && drum_.window();
     if (choice == indexOf(Command::Pat) || choice == indexOf(Command::Accept)) {
         if (!contact.matches(choice, frame_, core_.support())) return false;
+        if (testing_) ++testPlaySamples_;
         const auto ticket = core_.intent(contact.shown, contact.intent);
         return ticket && touch(ticket);
     }
@@ -272,11 +268,11 @@ bool App::endKeyboard(Epoch epoch, Ticket serial, unsigned choice) {
     inMenu_ = false;
     lastTick_ = awake();
     animation_ = {};
-    if (!quitting_ && !exitStarted_ && core_.support()) step();
+    if (!quitting_ && !syncing_ && !exitStarted_ && core_.support()) step();
     const bool accepted = picked || (allowed && !jump && activateKey(choice, epoch, serial, contact));
     closeKeys();
     menuHandoff_ = false;
-    if (!quitting_ && current(epoch) && !drum_.window() && !blowing()) step();
+    if (!quitting_ && !syncing_ && current(epoch) && !drum_.window() && !blowing()) step();
     return accepted;
 }
 
@@ -287,9 +283,22 @@ LRESULT CALLBACK App::keyControl(HWND child, UINT msg, WPARAM wp, LPARAM lp, UIN
     if (keys.window && keys.serial == serial && !keys.finishing && GetParent(child) == keys.window) {
         try {
             if (msg == WM_SETFOCUS) keys.focus = child;
+            if (msg == BM_CLICK && child != keys.manual) {
+                const auto* queued = app.dispatched_;
+                if (IsWindowEnabled(child) && !(queued && queued->hwnd == child && queued->message == BM_CLICK))
+                    SendMessageW(keys.window, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(child), BN_CLICKED),
+                                 reinterpret_cast<LPARAM>(child));
+                return 0;
+            }
+            if (msg == WM_LBUTTONUP) {
+                keys.releasing = true;
+                const auto result = DefSubclassProc(child, msg, wp, lp);
+                if (keys.serial == serial) keys.releasing = false;
+                return result;
+            }
             if ((msg == WM_KILLFOCUS && reinterpret_cast<HWND>(wp) != keys.window &&
                  !IsChild(keys.window, reinterpret_cast<HWND>(wp))) || msg == WM_CANCELMODE ||
-                (msg == WM_CAPTURECHANGED && lp && !IsChild(keys.window, reinterpret_cast<HWND>(lp)))) {
+                (msg == WM_CAPTURECHANGED && (!keys.releasing || lp) && !IsChild(keys.window, reinterpret_cast<HWND>(lp)))) {
                 app.interruptMenu();
                 return 0;
             }

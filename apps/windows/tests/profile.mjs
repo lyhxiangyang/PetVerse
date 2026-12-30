@@ -58,14 +58,17 @@ function fixture(name, packId, version, digest, seed, energy, single, play = fal
   assert.equal(bytes.readUInt32BE(68), single ? 0x50563137 : 0);
 }
 
-for (const [folder, id, expected] of [
-  ['starmoon', 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.14.0'],
-  ['qingya', '75e07656-3743-44e9-9d76-f0a1153be1d3', '1.6.0'],
+for (const [folder, id, expected, sha] of [
+  ['starmoon', 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.14.0',
+    'a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677'],
+  ['qingya', '75e07656-3743-44e9-9d76-f0a1153be1d3', '1.6.0',
+    '54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2'],
 ]) {
   const bytes = readFileSync(join(assets, folder, 'manifest.json'));
   const { schema, packId, version } = JSON.parse(bytes);
   assert.deepEqual([schema, packId, version], [7, id, expected]);
   const digest = createHash('sha256').update(bytes).digest();
+  assert.equal(digest.toString('hex'), sha, 'wrong bundled manifest ' + folder);
   if (folder === 'starmoon') fixture('test-profile', id, version, digest, -42, 75, false);
   for (const seed of [4, 19]) fixture(folder + '-' + seed, id, version, digest, seed, 75, true);
   fixture(folder + '-tired', id, version, digest, 19, 20, true);

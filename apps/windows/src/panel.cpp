@@ -55,7 +55,7 @@ void Panel::button(HWND control, HDC target, UINT state) {
     const bool close = code == id(Command::Dismiss);
     const bool options = view_ == View::Chat && !close;
     const int index = code - id(Command::Greet);
-    const bool active = !close && (!options || index == choice_);
+    const bool active = !close && code != id(Command::Keyboard) && (!options || index == choice_);
     const bool pressed = (state & ODS_SELECTED) != 0;
     const bool hover = control == hot_;
     const bool focus = (state & ODS_FOCUS) != 0 && !(state & ODS_NOFOCUSRECT);
@@ -169,7 +169,7 @@ void Panel::addButton(Command command, const wchar_t* text) {
 }
 
 void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-                 std::wstring status, const PvIdentity& identity) {
+                 std::wstring status, const PvIdentity& identity, HWND previous) {
     close();
     owner_ = owner;
     ++generation_;
@@ -197,7 +197,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     if (view == View::Help) {
         title += L" · " + assets_.tips.text();
         if (assets_.tips.enabled) title += L"不用回应，它也会自己玩完。";
-        title += assets_.help + L"单击托盘头像可找回桌宠。";
+        title += guide() + L"单击托盘头像可找回桌宠。";
         if (assets_.crossesWindows || assets_.visitsWindows) title += L"闲时会上窗，稍后自己下来。";
         title.append(keyboardName).append(keyboardHint).append(L"。");
         if (assets_.crossesWindows) title += L"有安全落脚点时可向左跳或向右跳。";
@@ -234,22 +234,25 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     addButton(Command::Dismiss, L"关闭");
     layout_ = false;
     position(screen, pet, size);
-    activate();
+    activate(previous);
 }
 
-void Panel::activate() {
-    if (!window_) return;
-    if (!testing_) {
+bool Panel::activate(HWND previous) {
+    if (!window_) return false;
+    if (previous && !testing_) {
+        if (!transferActivation(previous, window_)) return false;
+    } else if (!testing_) {
         ShowWindow(window_, SW_SHOWNORMAL);
-        if (GetForegroundWindow() != window_ && !SetForegroundWindow(window_)) return;
+        if (GetForegroundWindow() != window_ && !SetForegroundWindow(window_)) return false;
     }
     focus(edit_ ? edit_ : GetNextDlgTabItem(window_, nullptr, FALSE));
     if (edit_) SendMessageW(edit_, EM_SETSEL, 0, -1);
+    return testing_ || (GetForegroundWindow() == window_ && IsChild(window_, GetFocus()));
 }
 
 void Panel::focus(HWND control) {
     if (!control) return;
-    if (testing_) focus_ = control;
+    if (testing_) SendMessageW(control, WM_SETFOCUS, reinterpret_cast<WPARAM>(focus_), 0);
     else if (GetActiveWindow() == window_ && GetForegroundWindow() == window_) SetFocus(control);
 }
 
@@ -312,7 +315,9 @@ bool Panel::translate(const MSG& message, bool reverse) {
         focus(next);
         return true;
     }
-    if (message.wParam != VK_RETURN) return false;
+    const bool space = message.wParam == VK_SPACE && view_ == View::Help &&
+                       message.hwnd != reading_ && IsChild(window_, message.hwnd);
+    if (!space && message.wParam != VK_RETURN) return false;
     if (message.lParam & (LPARAM{1} << 30)) return true;
     if (message.hwnd == edit_) {
         send(submit());
@@ -327,6 +332,15 @@ bool Panel::translate(const MSG& message, bool reverse) {
 LRESULT CALLBACK Panel::childProcedure(HWND child, UINT message, WPARAM wp, LPARAM lp,
                                        UINT_PTR, DWORD_PTR ref) {
     auto& panel = *reinterpret_cast<Panel*>(ref);
+    // Native BM_CLICK can synthesize a pointer press and activate the
+    // source window just as it closes. Forward a synchronous invocation
+    // without artificial pointer capture, including for screen readers.
+    if (message == BM_CLICK && panel.view_ == View::Help && GetDlgCtrlID(child) == id(Command::Keyboard)) {
+        if (!panel.layout_ && IsWindowEnabled(child))
+            SendMessageW(panel.window_, WM_COMMAND, MAKEWPARAM(id(Command::Keyboard), BN_CLICKED),
+                         reinterpret_cast<LPARAM>(child));
+        return 0;
+    }
     if (message == WM_SETFOCUS) panel.focus_ = child;
     if (message == WM_KILLFOCUS && panel.focus_ == child) panel.focus_ = nullptr;
     if (child == panel.instanceId_ || child == panel.packId_) {

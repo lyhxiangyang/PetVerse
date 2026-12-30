@@ -28,6 +28,17 @@ void checkPortable() {
     };
     {
         Awake last = 0xfffffff0ULL;
+        check(keyboardLifetime == 12000 && keyboardCurrent(last, last + 11999) &&
+              !keyboardCurrent(last, last + 12000) && !keyboardCurrent(last, last - 1),
+              "keyboard session clock");
+        for (const auto code : {Command::Open, Command::Pat, Command::Accept, Command::Walk,
+                Command::Run, Command::Sit, Command::Stand, Command::Blow, Command::Echo,
+                Command::JumpLeft, Command::JumpRight, Command::Keyboard, Command::Save})
+            check(!managementCommand(id(code), false) && !managementCommand(id(code), true),
+                  "interaction allowed through management");
+        check(managementCommand(id(Command::Help), false) && !managementCommand(performanceBase, true) &&
+              !managementCommand(companionBase, false) && managementCommand(companionBase, true),
+              "management scope");
         check(!consumeAwake(last, 0x100000080ULL, false) &&
               consumeAwake(last, 0x100000100ULL, true) == 128 &&
               !consumeAwake(last, 0xfffffff0ULL, true) &&

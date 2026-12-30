@@ -440,7 +440,9 @@ void App::press(Point point) {
     if (play_.active() && beginPlay(point, sample, messageTime, thresholds)) return;
     const bool reserved = play_.press.ticket && gesture_.waiting();
     if (chain_.visible()) chain_.beforeProbe(core_, awake(), messageTime);
-    const auto ticket = reserved && gesture_.pairs(point, messageTime) ? Ticket{} :
+    const bool paired = reserved && gesture_.pairs(point, messageTime);
+    if (testing_ && !paired) ++testPlaySamples_;
+    const auto ticket = paired ? Ticket{} :
         core_.probe(frame_, {point.x - grip.x, point.y - grip.y}, sprite_.width());
     if (reserved) {
         // Retain the original system pairing window for a second down.
@@ -639,8 +641,14 @@ void App::show(Epoch epoch, View view) {
         step();
     }
     setRoam(false);
+    const auto previous = keys_.finishing ? keys_.window : nullptr;
     panel_.open(pet_, view, frame_.adopted ? core_.name() : L"", screen_, origin_, sprite_.width(),
-                view == View::Chat ? statusLine(core_.life()) : L"", core_.identity());
+                view == View::Chat ? statusLine(core_.life()) : L"", core_.identity(), previous);
+    if (previous && !testing_ && (keys_.cancelled || GetForegroundWindow() != panel_.window() ||
+                                 !IsChild(panel_.window(), GetFocus()))) {
+        dismiss();
+        return;
+    }
     if (frame_.adopted) step();
     else if (speechEnabled_) schedule();
 }
@@ -1142,15 +1150,14 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DISPLAYCHANGE:
-        if (pet_) { retireRoam(); resetPlay(); cancel(); }
-        [[fallthrough]];
     case WM_DPICHANGED:
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
-            interruptMenu();
-            resetChain();
             syncing_ = true;
+            interruptMenu();
+            if (message == WM_DISPLAYCHANGE) cancel();
+            resetChain();
             retireRoam();
             resetPlay();
             withdrawSpeech();

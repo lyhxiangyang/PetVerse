@@ -198,6 +198,13 @@ Tint actionKey(g::Graphics& c, View view, float w, float h, Key key) {
     Path cap(0, 0), trim(0, 0);
     cap.rounded(3, 3, w - 6, h - 9, stamp ? 7.f : (h - 9) / 2);
     trim.rounded(7, 7, w - 14, h - 17, stamp ? 4.f : (h - 17) / 2);
+    if (view == View::Help && !key.active) {
+        if (key.pressed) c.TranslateTransform(0, 2);
+        fill(c, cap, key.pressed ? 0xd4c8ec : key.hover ? 0xeee7ff : 0xfaf6ff);
+        stroke(c, cap, key.focus ? 0x241346 : 0x7964a6, key.focus ? 2.5f : 1.5f);
+        if (key.focus) stroke(c, trim, 0x56408c, 1.f);
+        return 0x44316d;
+    }
     const auto state = c.Save();
     c.TranslateTransform(0, 3);
     fill(c, cap, base);
@@ -313,7 +320,7 @@ void Panel::formLabels(HDC dc) {
         label(dc, hint, fieldLeft() + 50, fieldTop() - 32, 332 - fieldLeft(), 26, 13,
               error_ ? rgb(adopt ? 0xffbfcb : 0xa21d44) : detail, FW_NORMAL, DT_RIGHT, 11);
         if (view_ == View::Rename && preview_) {
-            textFits_ = label(dc, previewRename, 64, 246, 300, 20, 13, detail, FW_NORMAL, DT_CENTER, 11);
+            textFits_ = label(dc, previewRename, 64, 249, 300, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
         } else if (view_ == View::Another) {
             label(dc, L"原伙伴与相伴记录都会保留", 26, 355, 364, 32, 17, ink, FW_BOLD);
             label(dc, L"随时可以从「我的伙伴」切回", 26, 386, 364, 31, 15, detail);
@@ -341,12 +348,12 @@ void Panel::formLabels(HDC dc) {
         }
         if (tips.enabled) {
             // The ribbon ends at y=77. Keep the first full-width line below it.
-            fits &= label(dc, L"不用回应，它也会自己玩完。", 278, tips.travel() ? 97 : 77,
+            fits &= label(dc, L"不用回应，它也会自己玩完。", 278, tips.travel() ? 97 : 82,
                           220, 21, 13, detail, FW_NORMAL, DT_CENTER, 11);
         }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
         label(dc, L"相伴小提示", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
-        paragraph(dc, assets_.help, 29, 154, 212, 163, 15);
+        paragraph(dc, guide(), 29, 154, 212, 163, 15);
         fits &= label(dc, keyboardHint, 29, 319, 212, 23, 13, detail, FW_NORMAL, DT_CENTER, 11);
         fits &= label(dc, L"单击托盘头像可找回桌宠。", 283, 319, 212, 23, 13, detail, FW_NORMAL, DT_CENTER, 11);
         if (testing_) require(fits, "gesture guide hint overflow");

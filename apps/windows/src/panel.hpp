@@ -19,6 +19,17 @@ constexpr auto keyboardName = L"键盘操作…";
 constexpr auto keyboardHint = L"用键盘聊天、触碰或玩耍";
 constexpr auto previewRename = L"仅本次预览生效，不写入本地档案";
 
+// Native keyboard transfers only move activation within our own thread.
+// Showing a destination may pump messages, so check ownership again after it.
+inline bool transferActivation(HWND previous, HWND destination) {
+    if (!previous || !destination || GetForegroundWindow() != previous || GetActiveWindow() != previous)
+        return false;
+    ShowWindow(destination, SW_SHOWNOACTIVATE);
+    if (GetForegroundWindow() != previous || GetActiveWindow() != previous) return false;
+    SetActiveWindow(destination);
+    return GetForegroundWindow() == destination && GetActiveWindow() == destination;
+}
+
 class Panel {
     friend class App;
     friend struct ManagementTest;
@@ -28,6 +39,12 @@ class Panel {
     bool preview_ = false;
     std::wstring renameTitle() const {
         return preview_ ? std::wstring(L"修改昵称 · ") + previewRename : L"修改昵称";
+    }
+    std::wstring guide() const {
+        auto text = assets_.help;
+        if (assets_.catchesLedges) text += L"窗沿也能接住它。";
+        if (assets_.previewExamples) text += L"可在设置中看主动交流示例。";
+        return text;
     }
     void focus(HWND control);
     bool consume(WPARAM code, LPARAM generation) {
@@ -110,11 +127,11 @@ public:
         : preview_(preview), assets_(assets), testing_(testing) {}
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-              std::wstring status, const PvIdentity& identity);
+              std::wstring status, const PvIdentity& identity, HWND previous = nullptr);
     void position(Monitor screen, Point pet, int size);
     void follow(Monitor screen, Point pet, int size);
     void close();
-    void activate();
+    bool activate(HWND previous = nullptr);
     bool translate(const MSG& message, bool reverse = false);
     std::wstring nickname() const;
     void invalid(int status);

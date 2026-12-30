@@ -64,9 +64,7 @@ void Drum::open(App& app, const PvEchoState& state, Point position) {
     update(state, position);
     ready_ = true;
     if (!app.testing_) {
-        ShowWindow(window_, SW_SHOWNORMAL);
-        SetForegroundWindow(window_);
-        if (GetActiveWindow() != window_) {
+        if (!app.keysFocused() || !transferActivation(app.keys_.window, window_) || app.keys_.cancelled) {
             action(PV_ECHO_CLOSE);
             return;
         }
