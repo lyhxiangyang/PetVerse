@@ -148,6 +148,18 @@ void BlowTest::menuMatrix() {
         DestroyMenu(root);
         require(found == unsigned(jump || blow) && !app.endMenu(app.epoch_, app.menuSerial_, 0),
                 "wrong play submenu count");
+        if (!rain && frame().size == 104) {
+            command(Command::Help);
+            const auto title = test::caption(app.panel_.window());
+            require((title.find(L"吹泡泡") != std::wstring::npos) == blow &&
+                    (title.find(L"向左跳") != std::wstring::npos) == jump, "play help gating");
+            const auto dir = folder.parent_path() / L"bubble-panel" / L"help";
+            fs::create_directories(dir);
+            const auto file = jump ? (blow ? L"both.png" : L"jump.png") :
+                                     (blow ? L"blow.png" : L"neither.png");
+            saveWindow(app.panel_.window(), dir / file);
+            command(Command::Dismiss);
+        }
     }
     require(!app.dispatch(app.epoch_, choice), "opened via unbound dispatch");
     app.beginMenu();

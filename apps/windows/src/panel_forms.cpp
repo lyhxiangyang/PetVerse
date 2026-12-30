@@ -138,7 +138,7 @@ void tag(g::Graphics& c, g::Bitmap& portrait) {
     line(c, 0x85afa0, 1.5f, {{292, 90}, {381, 90}});
 }
 
-void book(g::Graphics& c, g::Bitmap& portrait, bool visitsWindows) {
+void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip) {
     Path binding(0, 0);
     cover(binding, View::Help);
     c.Clear(color(0x342f57));
@@ -172,7 +172,7 @@ void book(g::Graphics& c, g::Bitmap& portrait, bool visitsWindows) {
     drawPortrait(c, portrait, 36, 41, 56);
     glint(c, 35, 56, 6, 0xf49938);
     for (const float x : {78.f, 186.f, 338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
-    if (visitsWindows) return; // The right page carries the window tip instead.
+    if (hasTip) return; // Reserve this space even for a bubble-only preview.
     moon(c, 322, 65, 16);
     line(c, 0xe4a248, 1, {{342, 75}, {357, 56}, {381, 72}});
     glint(c, 342, 75, 5, 0xe4a248);
@@ -271,7 +271,7 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Identity) return identityArt(c);
     if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
-    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows);
+    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows || assets_.blowsBubbles);
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
@@ -320,10 +320,16 @@ void Panel::formLabels(HDC dc) {
         label(dc, assets_.displayName, 102, 40, 142, 30, 19, ink, FW_BOLD, DT_LEFT, 14);
         label(dc, L"手势与互动", 102, 68, 142, 24, 14, rgb(0x64488f), FW_NORMAL, DT_LEFT);
         if (assets_.blowsBubbles) {
-            label(dc, L"右键「一起玩」", 265, 38, 179, 21, 14, ink, FW_SEMIBOLD);
-            label(dc, L"吹泡泡，松开空格后送风", 265, 59, 179, 20, 13, detail);
-            if (assets_.crossesWindows)
-                label(dc, L"相邻窗沿可选方向跳", 265, 79, 179, 19, 12, detail);
+            // Keep clear of the spine at 262 and the bookmark at 404,
+            // with room for a third line above the icons at 98.
+            const int top = assets_.crossesWindows ? 34 : 41;
+            const bool titleFits = label(dc, L"右键「一起玩」", 275, top, 124, 21, 14, ink,
+                                         FW_SEMIBOLD, DT_CENTER, 12);
+            const bool blowFits = label(dc, L"空格吹泡泡，松开送风", 275, top + 21, 124, 19, 12,
+                                        detail, FW_NORMAL, DT_CENTER, 11);
+            const bool jumpFits = !assets_.crossesWindows ||
+                label(dc, L"相邻窗沿可选方向跳", 275, 74, 124, 19, 12, detail, FW_NORMAL, DT_CENTER, 11);
+            if (testing_) require(titleFits && blowFits && jumpFits, "play tip overflow in help book");
         } else if (assets_.crossesWindows) {
             label(dc, L"右键「一起玩」", 280, 41, 120, 24, 15, ink, FW_SEMIBOLD);
             label(dc, L"相邻窗沿可选方向跳", 278, 67, 124, 22, 13, detail);
