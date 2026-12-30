@@ -23,8 +23,12 @@ void App::bindGroundPlay() {
 }
 
 bool App::playAllowed() {
+    // READY is shared with window travel. A pending ascent has its own
+    // mandatory last survey (including FAILED). Do not cancel that request
+    // early with the ground invitation gate.
     if (!(play_.enabled() & bodyGames) || !frame_.adopted || core_.support() ||
-        frame_.has(PV_FLAG_AIRBORNE) || (!play_.active() && !canRoam())) return true;
+        frame_.has(PV_FLAG_AIRBORNE) || frame_.event == PV_EVT_ROAM_FLY_READY ||
+        frame_.event == PV_EVT_ROAM_HOP_READY || (!play_.active() && !canRoam())) return true;
     if (visibility_.hidden() || changing_ || syncing_ || quitting_ || exitStarted_ ||
         inMenu_ || contextPress_ || menuHandoff_ || frame_.paused || frame_.reduced ||
         drum_.window() || blowing() || prompt_.window() || panel_.view() != View::Hidden) return false;
