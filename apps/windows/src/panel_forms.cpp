@@ -173,7 +173,7 @@ void book(g::Graphics& c, g::Bitmap& portrait, const PlayTips& tips) {
     glint(c, 35, 56, 6, 0xf49938);
     dot(c, 78, 111, 13, 13, 0xeee5ff);
     if (!tips.rhythm()) dot(c, 186, 111, 13, 13, 0xeee5ff);
-    if (!tips.travel()) for (const float x : {338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
+    if (!tips.enabled) for (const float x : {338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
     if (tips.travel()) return;
     moon(c, 322, 65, 16);
     line(c, 0xe4a248, 1, {{342, 75}, {357, 56}, {381, 72}});
@@ -284,7 +284,7 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
-            if (!adopt && ((i == 1 && assets_.tips.rhythm()) || (i >= 2 && assets_.tips.travel()))) continue;
+            if (!adopt && ((i == 1 && assets_.tips.rhythm()) || (i >= 2 && assets_.tips.enabled))) continue;
             const float x = adopt ? static_cast<float>(76 + 88 * i) : centers[i];
             if (!i && !assets_.canPat) glint(c, x, adopt ? 361.f : 111.f, 7, adopt ? 0xffdf97 : 0x66448c);
             else symbol(c, i, x, adopt ? 361.f : 111.f, color(adopt ? 0xffdf97 : 0x66448c));
@@ -340,15 +340,14 @@ void Panel::formLabels(HDC dc) {
             fits &= label(dc, PlayTips::beat, 102, 102, 142, 19, 13, listen, FW_NORMAL, DT_LEFT, 11);
         }
         if (tips.travel()) {
-            // Reserve the complete bookmark area through y=93. These two
-            // rows use the former decorative strip above the page heading.
+            // The narrow rows stay entirely to the left of the bookmark.
             fits &= label(dc, PlayTips::jump, 275, 34, 124, 18, 13, ink, FW_SEMIBOLD, DT_CENTER, 11);
             fits &= label(dc, PlayTips::stay, 275, 52, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
             fits &= label(dc, PlayTips::grab, 275, 70, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
         }
         if (tips.enabled) {
-            // The ribbon ends at y=77. Keep the first full-width line below it.
-            fits &= label(dc, L"不用回应，它也会自己玩完。", 278, tips.travel() ? 97 : 82,
+            // All variants reserve the complete bookmark strip through y=93.
+            fits &= label(dc, L"不用回应，它也会自己玩完。", 278, 97,
                           220, 21, 13, detail, FW_NORMAL, DT_CENTER, 11);
         }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
