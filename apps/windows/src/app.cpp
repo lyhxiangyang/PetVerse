@@ -1034,6 +1034,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_NCHITTEST: {
+        if (!frame_.adopted || visibility_.hidden()) return HTTRANSPARENT;
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         lastHit_ = {static_cast<int>(p.x), static_cast<int>(p.y)};
         ScreenToClient(window, &p);
@@ -1105,6 +1106,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return result;
     }
     case WM_RBUTTONDOWN:
+        if (!frame_.adopted || visibility_.hidden()) return 0;
         if (inMenu_ || keys_.window) { interruptMenu(); return 0; }
         cancelGroundPlay();
         menuHandoff_ = true;

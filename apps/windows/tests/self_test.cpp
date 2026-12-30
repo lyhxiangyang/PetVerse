@@ -1833,6 +1833,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     Profiles profiles(core, output);
     ManagementTest management(output);
     management.guides(profiles.root);
+    management.matrix(profiles.root);
     AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
@@ -1973,6 +1974,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     chains.report(report);
     bubbles.report(report);
     companion.report(report);
+    management.report(report, ledges, bubbles, play);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore
