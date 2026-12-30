@@ -203,6 +203,45 @@ fn adding_seven_presentations_preserves_the_entire_intent_stream() {
 }
 
 #[test]
+fn two_extra_qingya_clips_leave_the_six_intent_draw_and_cooldown_unchanged() {
+    use crate::pack::QINGYA;
+    use serde_json::{Value, json};
+    // Remove only the two extra bindings. Both clips remain available via manual.
+    let mut control: Value = serde_json::from_slice(QINGYA).unwrap();
+    control["events"]["idle.play"] = json!("raindrop");
+    control["events"]["idle.wave"] = json!("wave");
+    let four = Arc::new(Pack::parse(&serde_json::to_vec(&control).unwrap()).unwrap());
+    let six = Arc::new(Pack::parse(QINGYA).unwrap());
+    let order = [
+        (1202, 30),
+        (1202, 27),
+        (1204, 33),
+        (1207, 67),
+        (1208, 8),
+        (1208, 32),
+    ];
+    for seed in [4, 6, 11, 20, u64::MAX] {
+        let p = profile(seed);
+        let mut a = ready(seed, four.clone());
+        let mut b = ready(seed, six.clone());
+        assert_eq!(a.variants, [1, 4, 1, 1, 1, 1]);
+        assert_eq!(b.variants, [1, 6, 1, 1, 1, 1]);
+        for _ in 0..2048 {
+            let turn = b.life.intents.turn[1];
+            assert_eq!(a.weights(p.mood, p.habit), b.weights(p.mood, p.habit));
+            let (intent, _, _) = show(&mut a, &p);
+            let (other, event, key) = show(&mut b, &p);
+            assert_eq!((intent, a.play_at, a.life), (other, b.play_at, b.life));
+            if intent == Intent::Play {
+                let slot = (seed % 6 + 1 + u64::from(turn)) % 6;
+                assert_eq!((event.code(), key + 1), order[slot as usize]);
+                assert_eq!(b.life.intents.turn[1], (turn + 1) % 840);
+            }
+        }
+    }
+}
+
+#[test]
 fn all_variant_counts_are_continuous_across_the_840_boundary() {
     let p = profile(u64::MAX);
     for k in 1..=8 {

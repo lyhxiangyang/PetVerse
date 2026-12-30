@@ -114,6 +114,42 @@ fn idle_arrays_are_bounded_per_intent_deduplicated_and_ordered() {
 }
 
 #[test]
+fn official_idle_clips_require_space_for_the_first_beat_and_no_implicit_manual_grant() {
+    use crate::pack::QINGYA;
+    let mut v: Value = serde_json::from_slice(QINGYA).unwrap();
+    assert_eq!(v["events"]["idle.play"], json!(["raindrop", "canopy"]));
+    assert_eq!(v["events"]["idle.wave"], json!(["wave", "post"]));
+    assert_eq!(v["actions"][26]["id"], "canopy");
+    assert_eq!(v["actions"][26]["autoJoin"], json!({"limit":4,"fps":50}));
+    let mut bad = v.clone();
+    // A 16 ms remainder can fit between two 60 Hz samples. This timing
+    // is legal for external packs but no longer an official manifest.
+    bad["actions"][26]["autoJoin"]["fps"] = json!(48);
+    assert!(!crate::pack::is_bundled(parse(&bad).unwrap().stamp()));
+    bad["actions"][26]["autoJoin"]["fps"] = json!(24);
+    let err = parse(&bad).unwrap_err();
+    assert_eq!((err.0, err.1), (-6, "join obscures first frame"));
+    // An external definition may reorder clips, but cannot inherit SINGLE
+    // authorization or acquire extra idle variants from the manual array.
+    v["events"]["idle.play"] = json!(["canopy", "raindrop"]);
+    let reordered = parse(&v).unwrap();
+    assert!(!crate::pack::is_bundled(reordered.stamp()));
+    assert_eq!(reordered.key(Event::IdlePlay), 26);
+    v["events"]["idle.play"] = json!("raindrop");
+    v["events"]["idle.wave"] = json!("wave");
+    let stripped = parse(&v).unwrap();
+    assert_eq!(stripped.activities.len(), 9);
+    assert_eq!(stripped.text(7, 1), Some("撑伞"));
+    assert_eq!(stripped.text(7, 3), Some("寄晴信"));
+    assert!(
+        stripped
+            .activities
+            .iter()
+            .all(|a| !matches!(a.clip, 26 | 31))
+    );
+}
+
+#[test]
 fn only_reachable_variants_contribute_part_zones() {
     let mut v = minimal();
     v["zones"]["ear"] = ear_group();

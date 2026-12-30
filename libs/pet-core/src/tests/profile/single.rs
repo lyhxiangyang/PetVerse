@@ -76,7 +76,7 @@ fn only_exact_manifests_are_bundled_and_preview_never_uses_a_file() {
         ),
         (
             pack::QINGYA,
-            "ed1505841f78842e28f8d78691a752fa5ae67c3b659a7344f958146b8cc5b6d7",
+            "54ec92f5d02b6ed077aa0991de068b9301280a6b2397f1e3b99fd41f4e2276a2",
         ),
     ] {
         assert_eq!(format!("{:x}", Sha256::digest(bytes)), expected_hash);
@@ -204,6 +204,23 @@ fn both_companions_keep_their_identity_preferences_and_consent_across_restarts()
             assert_eq!(pv_life_sync(ctx, T + 1000, 0, 8), 0);
             pv_close(ctx);
             let row = file.identity();
+            // Even a byte-identical pack opened from an external path gets
+            // a fresh in-memory identity. Rename must leave the file intact.
+            let original = fs::read(&file.0).unwrap();
+            assert_eq!(pack.open(&path, api::PREVIEW), Err(INVALID));
+            for _ in 0..2 {
+                let preview = pack.open(c":memory:", api::PREVIEW).unwrap();
+                assert_eq!(pv_life_sync(preview, T, 0, 0), 0);
+                assert_eq!(pv_adopt(preview, c"".as_ptr()), 0);
+                let temporary = identity(preview);
+                assert_ne!(temporary.instance_id, id.instance_id);
+                assert_eq!(name(preview), default_name);
+                assert_eq!(pv_rename(preview, temporary.epoch, c"临时".as_ptr()), 0);
+                assert_eq!(name(preview), "临时");
+                pv_close(preview);
+                assert!(fs::read(&file.0).unwrap() == original);
+                assert_eq!(probe(&path, 0), id);
+            }
             for i in 1..=2 {
                 assert_eq!(probe(&path, 0), id);
                 let ctx = pack.open(&path, SINGLE).unwrap();

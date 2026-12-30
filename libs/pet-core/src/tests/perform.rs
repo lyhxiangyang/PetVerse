@@ -1,4 +1,4 @@
-//! Event and clock boundaries shared by the native performance menus.
+//! Public action indices and clock boundaries, independent of host menus.
 use super::{
     command,
     motion::{AREA, NOW, Replay, event, pet, step},
@@ -17,6 +17,47 @@ use crate::{
 
 // Starmoon's six public menu indices and corresponding clip + 1 diagnostics.
 const SHOWS: [(usize, u32); 6] = [(0, 20), (1, 22), (2, 23), (3, 24), (4, 25), (5, 26)];
+
+#[test]
+fn both_high_fives_require_a_displayed_open_window_and_a_live_ticket() {
+    use crate::pack::{BUNDLED, QINGYA};
+    for (data, open, close, end, hit) in [
+        (BUNDLED, 417, 3300, 3717, 500),
+        (QINGYA, 360, 3360, 3360, 690),
+    ] {
+        let h = Replay::with_pack(&TestPack::new(data));
+        h.command(13);
+        h.command(14);
+        assert_eq!(h.step(1200).event, Event::Offer.code());
+        let early = h.step(open - 1);
+        assert_eq!(h.intent(&early, 2), 0);
+        let raised = h.step(1);
+        assert_ne!(raised.flags & CAN_ACCEPT, 0);
+        assert_eq!(h.intent(&early, 2), 0);
+        let last = h.step(close - open - 1);
+        assert_ne!(last.flags & CAN_ACCEPT, 0);
+        let expired = h.intent(&last, 2);
+        let closed = h.step(1);
+        assert_eq!(closed.flags & CAN_ACCEPT, 0);
+        assert_eq!(h.commit(expired), api::REJECTED);
+        assert_eq!(h.intent(&closed, 2), 0);
+        assert_eq!(h.step(end - close).event, Event::InviteTimeout.code());
+        h.perform(0);
+        let second = h.step(open);
+        let stale = h.probe(&second, 0.5, 0.5);
+        h.command(13);
+        h.perform(0);
+        let third = h.step(open);
+        assert_ne!(second.input_stamp, third.input_stamp);
+        assert_eq!(h.commit(stale), api::REJECTED);
+        assert_eq!(h.intent(&second, 2), 0);
+        assert_eq!(h.life().play_habit, 0);
+        assert_eq!(h.commit(h.intent(&third, 2)), 0);
+        assert_eq!(h.step(hit - 1).event, Event::Hit.code());
+        assert_eq!(h.step(1).event, Event::Front.code());
+        assert_eq!(h.life().play_habit, 1);
+    }
+}
 
 fn check_safe_fall(p: &mut Pet, x: f64) {
     for _ in 0..3_000 {

@@ -2,6 +2,7 @@ mod bubble;
 mod chain;
 mod companion;
 mod coverage;
+mod idle;
 mod ledge;
 mod lifecycle;
 mod proactive;

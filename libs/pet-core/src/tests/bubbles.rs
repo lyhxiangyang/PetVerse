@@ -212,6 +212,66 @@ fn guides_include_only_supported_controls_and_do_not_consume_replies() {
 }
 
 #[test]
+fn preview_guidance_distinguishes_author_clips_from_the_framework_high_five() {
+    for (invite, manual) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut v: Value = serde_json::from_slice(&base_only()).unwrap();
+        if invite {
+            v["actions"].as_array_mut().unwrap().extend([
+                json!({"id":"offer","frames":[1,5,1],"ms":[250,1100,250],"acceptWindowMs":[250,1350]}),
+                json!({"id":"hit","frames":[2],"ms":[500]}),
+            ]);
+            v["events"]["invite.offer"] = json!("offer");
+            v["events"]["invite.hit"] = json!("hit");
+        }
+        if manual {
+            v["actions"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"w","frames":[3,4],"ms":[120,180]}));
+            v["manual"] = json!([{"name":"挥手","clip":"w"}]);
+        }
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let chat = Chat::open(&bytes);
+        let h = chat.0;
+        assert_eq!(command(h, 12), 0);
+        let before = step(h, 0);
+        for field in [2, 8] {
+            let guide = chat.text(field, 0).0;
+            assert_eq!(guide.contains("等它举起手，再单击回应。"), invite);
+            assert_eq!(guide.contains("可在键盘操作中查看包内表演。"), manual);
+            for s in ["挥手", "右键", "点播", "回应击掌", "窗沿", "摸一摸"] {
+                assert!(!guide.contains(s), "{guide}");
+            }
+        }
+        assert_eq!(step(h, 0), before);
+        let perform = |i| unsafe { api::pv_perform(h, epoch(h), i) };
+        assert_eq!(perform(u32::from(invite) + u32::from(manual)), api::INVALID);
+        if manual {
+            let index = u32::from(invite);
+            let p = super::TestPack::new(&bytes);
+            let mut buf = [0u8; 32];
+            let n = unsafe { api::pv_pack_text(p.0, 7, index, buf.as_mut_ptr().cast(), 32) };
+            assert_eq!(&buf[..n as usize], "挥手".as_bytes());
+            assert_eq!(perform(index), 0);
+            let f = step(h, 0);
+            assert_eq!((f.event, f.physical), (Event::Manual.code(), 3));
+            assert_eq!(step(h, 300).event, Event::Front.code());
+        }
+        if invite {
+            assert_eq!(perform(0), 0);
+            assert_eq!(step(h, 0).event, Event::Offer.code());
+        } else {
+            assert_eq!(command(h, 14), 0);
+            for t in [0, 1200, 60_000] {
+                let f = step(h, t);
+                assert_eq!((f.event, f.base.next_ms), (Event::Front.code(), 0));
+                assert_eq!(unsafe { api::pv_probe_intent(h, &f, 2) }, 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn same_words_and_styles_survive_reordered_clips_and_new_names() {
     let mut changed: Value = serde_json::from_slice(GRID_B).unwrap();
     changed["displayName"] = json!("暗号乙");
