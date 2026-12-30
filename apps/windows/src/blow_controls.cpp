@@ -42,26 +42,27 @@ bool BlowPanel::down(BlowSource source, BlowKey keyCode, Time sent) {
                 return false;
             }
         }
-    } else if (focus_ != child) return false;
+    } else {
+        if (focus_ != child) return false;
+        // One-shot keyboard commands never own a press. A lost Enter up
+        // must not block Tab, the pointer or a wheel during WAIT_WIND.
+        // key() still consumes repeats, translated characters and key-up.
+        if (keyCode == BlowKey::Close) {
+            dismiss();
+            return true;
+        }
+        if (keyCode == BlowKey::Wind) return app_->blowInput(start, PV_BUBBLE_WIND);
+        if (source == BlowSource::Enter) return app_->blowInput(start, PV_BUBBLE_FIXED);
+    }
     press_ = {source, keyCode, start, sent};
     inside_ = true;
     InvalidateRect(child, nullptr, FALSE);
-    if (keyCode == BlowKey::Close && source != BlowSource::Pointer) {
-        dismiss();
-        return true;
-    }
     if (keyCode == BlowKey::Blow) {
-        const auto op = source == BlowSource::Enter ? PV_BUBBLE_FIXED : PV_BUBBLE_BEGIN;
-        if (!app_->blowInput(start, op) || !start.owns(stamp())) {
+        if (!app_->blowInput(start, PV_BUBBLE_BEGIN) || !start.owns(stamp())) {
             if (start.owns(stamp())) clearPress();
             return false;
         }
         if (press_.active()) press_.stamp = stamp(); // BEGIN advances the round
-    } else if (keyCode == BlowKey::Wind && source != BlowSource::Pointer) {
-        // WIND can disable this button synchronously. Never let its key-up
-        // activate the button that receives focus.
-        clearPress();
-        return app_->blowInput(start, PV_BUBBLE_WIND);
     }
     return true;
 }

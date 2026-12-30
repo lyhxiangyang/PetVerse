@@ -114,6 +114,7 @@ struct BlowTest : PlayTest {
     }
     void menuMatrix();
     void controls(bool capture);
+    void enterOnce();
     void wheels();
     void lifecycle();
     void contact(bool loseFirst, bool drag, bool twice);
@@ -184,6 +185,7 @@ void BlowTest::menuMatrix() {
 }
 
 #include "blow_messages.hpp"
+#include "blow_enter.hpp"
 
 BlowTest::Proof BlowTest::run(const fs::path& profiles, const fs::path& output) {
     fs::create_directories(output);
@@ -239,6 +241,7 @@ BlowTest::Proof BlowTest::run(const fs::path& profiles, const fs::path& output) 
                 proof.menu.set(index);
                 proof.exclusive.set(index);
                 d.controls(!wet && size == 104);
+                d.enterOnce();
                 proof.keys.set(index);
                 d.wheels();
                 proof.wheel.set(index);
