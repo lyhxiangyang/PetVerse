@@ -16,9 +16,11 @@ struct BlowArt {
             let color = dark ? (disabled ? 0x36495D : 0x425E76) : (disabled ? 0xDEEBF0 : 0xFFFFFF)
             shape.paint(pressed ? line.withAlphaComponent(0.48) : NSColor(hex: color))
         }
-        shape.outline(bold ? ink : line.withAlphaComponent(disabled ? 0.25 : 0.7), width: bold ? 2 : 1)
+        let disabledInk = NSColor(hex: dark ? (bold ? 0xD1DFE8 : 0xBECED8) : (bold ? 0x394F5A : 0x536875))
+        let rim = bold ? (disabled ? disabledInk : ink) : line.withAlphaComponent(disabled ? 0.25 : 0.7)
+        shape.outline(rim, width: bold ? 2 : 1)
         if primary { return .white }
-        return disabled && !bold ? NSColor(hex: dark ? 0xBECED8 : 0x536875) : ink
+        return disabled ? disabledInk : ink
     }
 
     func draw(in bounds: CGRect, shape: NSBezierPath, state: PvBubbleState, portrait: NSImage) {

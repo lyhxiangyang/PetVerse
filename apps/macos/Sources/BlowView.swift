@@ -129,7 +129,7 @@ final class BlowButton: NSButton, NSTextInputClient {
     override func mouseDown(with event: NSEvent) {}
     #if compiler(>=6.2)
     @available(macOS 26.0, *)
-    override func mouseCancelled(with event: NSEvent) { panel?.lostCapture() }
+    override func mouseCancelled(with event: NSEvent) { panel?.lostCapture(at: event.timestamp) }
     #endif
 
     override func keyDown(with event: NSEvent) {

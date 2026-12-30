@@ -90,6 +90,8 @@ extension SelfTest {
         for name in ["bubble", "bubble-panel", "bubble-details"] {
             try fm.createDirectory(at: output.appendingPathComponent(name), withIntermediateDirectories: true)
         }
+        try autoreleasepool { try blowIdentity(in: temp) }
+        try blowMenus(in: temp)
         var runs = [Set<String>](), packs = [String](), sizes = Set<Int>()
         let events = Set(CharacterPack.bundledEvents)
         for role in Builtin.allCases {
@@ -114,11 +116,16 @@ extension SelfTest {
                         let key = "\(role.directory)-\(size)-\(left ? "left" : "right")"
                         try suite.chainContrast(images, key, directory: "bubble-details")
                         try f.blowKeysAndPointer()
+                        try f.blowLostUp()
+                        try f.blowReturnBeforeUp()
                         try f.blowWheel()
                         try f.blowStale()
                         try f.blowInterrupts()
                         try f.blowHandoff()
                         try f.blowCompact()
+                        let hint = try ChainRun(suite, role: role, size: size, left: left)
+                        defer { hint.app.stop() }
+                        try hint.blowDuringHint()
                         sizes.insert(Int(f.frame.size))
                         try f.check(!f.app.panel.isVisible && !f.app.ticking && !NSApp.isActive &&
                                     NSApp.keyWindow == nil && f.scene.input.idleReads == 0 && !f.app.proactive.active,

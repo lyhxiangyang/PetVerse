@@ -1,5 +1,25 @@
 import AppKit
 
+extension SelfTest.ChainRun {
+    func blowDuringHint() throws {
+        let hint = try show(SelfTest.Route.routes(role)[left ? 1 : 0])
+        let mood = frame.mood
+        try app.withMenu(inMenuBar: left) { root in
+            let games = try suite.require(root.item(withTitle: "一起玩")?.submenu, "接龙时缺少玩法菜单")
+            let i = games.indexOfItem(withTitle: "吹泡泡…")
+            try check(i >= 0 && games.items[i].isEnabled && !app.chain.visible && state?.phase == 0,
+                      "菜单未撤销接龙或错误禁止吹泡泡")
+            games.performActionForItem(at: i)
+        }
+        let board = try suite.require(app.bubble.panel?.board, "接龙退出后未打开泡泡")
+        try check(board.blow.accessibilityPerformPress() && !app.chain.visible && app.chain.deadline == nil &&
+                  engine.chain(PV_CHAIN_DISMISS, token: hint.token) == nil, "旧接龙仍可操作")
+        app.bubble.close()
+        try check(frame.mood == mood && state?.phase == 0 && !app.chain.visible, "旧提示重现或误奖励")
+        try privacy()
+    }
+}
+
 extension SelfTest.LedgeFixture {
     func blowHandoff() throws {
         for resignFirst in [false, true] {

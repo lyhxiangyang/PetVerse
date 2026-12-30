@@ -8,6 +8,9 @@ extension SelfTest.LedgeFixture {
         // presses, modified space and key repeats never begin a round.
         let before = clock.uptime
         clock.advance(1)
+        try blowKey(53, equivalent: true, stamp: before)
+        try blowKey(53, repeatKey: true)
+        try blowKey(53, stamp: clock.uptime + 0.01)
         try blowKey(49, stamp: before)
         try blowKey(49, stamp: clock.uptime + 0.01)
         try blowKey(49, repeatKey: true)
@@ -99,6 +102,11 @@ extension SelfTest.LedgeFixture {
         clock.advance(1)
         try blowKey(49, repeatKey: true)
         try blowKey(49, stamp: prior)
+        try blowKey(48)
+        try blowMouse(.leftMouseDown, view.blow)
+        try blowMouse(.leftMouseUp, view.blow)
+        try check(!view.blow.accessibilityPerformPress() && panel.firstResponder === view.blow,
+                  "长按未松手时换键、指针或辅助输入接管")
         try checkBlow(PV_BUBBLE_IDLE, 6, 0)
         try blowKey(49)
         try blowKey(49, up: true, stamp: prior)
