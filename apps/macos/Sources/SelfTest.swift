@@ -60,16 +60,18 @@ final class SelfTest {
         // The probe needs only the manifest (including the transition cells)
         // and the real companion frames. Neither collects first-action samples.
         try autoreleasepool { try test.testManifest(in: temp) }
-        try autoreleasepool { try test.testCompanion(in: temp) }
         try autoreleasepool {
-            // Native clicks used to run after the action-coverage assertion.
-            // Keep them out of that set and the replay's event clock.
-            let native = SelfTest(art: test.art, output: output)
-            native.fixtureCells = test.fixtureCells
-            native.companionSamples = test.companionSamples
-            try native.testNativeHit(in: temp)
-            test.includeAssertions(from: native)
-            try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
+            try test.testCompanion(in: temp) {
+                // Native clicks keep a separate action set and event clock.
+                try autoreleasepool {
+                    let native = SelfTest(art: test.art, output: output)
+                    native.fixtureCells = test.fixtureCells
+                    native.companionSamples = test.companionSamples
+                    try native.testNativeHit(in: temp)
+                    test.includeAssertions(from: native)
+                    try test.facts.merge(native.facts) { _, _ in throw PetError.test("重复的原生命中结果") }
+                }
+            }
         }
         try autoreleasepool { try test.testAdoption(in: temp) }
         try autoreleasepool { try test.testManagement(in: temp) }

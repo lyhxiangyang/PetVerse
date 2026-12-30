@@ -7,11 +7,42 @@ extension SelfTest {
         let cue: CompanionCue
     }
 
-    func testCompanion(in temp: URL) throws {
+    func testCompanion(in temp: URL, afterSamples: () throws -> Void = {}) throws {
+        let started = ProcessInfo.processInfo.systemUptime
         let fm = FileManager.default
         for dir in ["companion", "companion-extra"] {
             try fm.createDirectory(at: output.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
+        // Only the joined ground rounds supply cues to nativeCompanionHits.
+        // Run those exact rounds once, before the long negative and travel
+        // suites. Splice their records back into the original trace order.
+        let suites = try Builtin.allCases.map { role in
+            (role, role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output))
+        }
+        var joined = [(role: Builtin, size: Int, left: Bool, records: [[String: Any]])]()
+        for (role, suite) in suites {
+            for size in [96, 104] {
+                for left in [false, true] {
+                    var pictures = [[String: Any]]()
+                    for seed in [4, 15] {
+                        try autoreleasepool {
+                            let f = try CompanionRun(suite, temp, seed: seed, size: size, left: left)
+                            defer { f.app.stop() }
+                            if seed == 4 { try f.bubbleOutcome(joined: true, record: true) }
+                            else { try f.rhythmOutcome(joined: true, record: true, long: left) }
+                            pictures += f.pictures
+                            try f.stop()
+                        }
+                    }
+                    joined.append((role, size, left, pictures))
+                }
+            }
+            if suite !== self { companionSamples += suite.companionSamples }
+        }
+        try expect(companionSamples.count == 32 && joined.count == 8, "原生样本未按两包双档双向取齐")
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+        print("companion samples=\(companionSamples.count) before-native-ms=\(elapsed)")
+        try afterSamples()
         var checks = Set<String>()
         try companionLiftChecks(temp)
         try companionCrossChecks(temp)
@@ -24,8 +55,7 @@ extension SelfTest {
         checks.formUnion(["interrupt", "reduced", "exclusive"])
         var records = [[String: Any]](), runs = [Set<String>]()
         var sizes = Set<Int>(), packs = [String]()
-        for role in Builtin.allCases {
-            let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
+        for (role, suite) in suites {
             let pack = suite.art.pack
             try expect(pack.text(PV_TEXT_ID) == role.rawValue && CharacterPack.bundledEvents.count == 102 &&
                        CharacterPack.bundledEvents.allSatisfy { pack.capability($0) == PV_CAP_DIRECT },
@@ -53,13 +83,13 @@ extension SelfTest {
                     proofs.insert("pat")
                     try play(4, cross: true) { try $0.catchInFlight() }
                     proofs.insert("catch")
-                    for joined in [true, false] {
-                        try play(4) { try $0.bubbleOutcome(joined: joined, record: true) }
-                        proofs.insert(joined ? "lift" : "pop")
-                        try play(15) { try $0.rhythmOutcome(joined: joined, record: true, long: left) }
-                        proofs.insert("demo")
-                        if joined { proofs.formUnion(["listen", "replay"]) }
-                    }
+                    let pair = try require(joined.first, "原生样本缺少对应回放")
+                    try expect(pair.role == role && pair.size == size && pair.left == left, "实绘记录顺序错误")
+                    records += joined.removeFirst().records
+                    proofs.formUnion(["lift", "demo", "listen", "replay"])
+                    try play(4) { try $0.bubbleOutcome(joined: false, record: true) }
+                    proofs.insert("pop")
+                    try play(15) { try $0.rhythmOutcome(joined: false, record: true, long: left) }
                     for seed in [4, 15] {
                         try play(seed) { f in
                             try f.offer()
@@ -76,7 +106,6 @@ extension SelfTest {
                     runs.append(proofs)
                 }
             }
-            if suite !== self { companionSamples += suite.companionSamples }
             includeAssertions(from: suite)
         }
         let folder = output.appendingPathComponent("companion")
