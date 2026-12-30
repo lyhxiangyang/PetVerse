@@ -29,6 +29,7 @@
 | `interaction.png` | macOS 的 `interaction-with-pet.png` | 双击后的天数、性格、近况、完整气泡、回应按钮与龙猫相对位置 |
 | `actions.png` | macOS 的 `actions.png` | 星月 86 段动作按顺序排成 16 列，96 和 104 成对，共六组、172 个实绘格和 20 个空格 |
 | `idle.front.png`、`idle.loaf.png`、`touch.hover.png`、`h.pounce.png`、`run.edge.png` | macOS 的同名输出 | 正面坐趴、抬头、扑星和奔跑剪影 |
+| `qingya.gif` | 晴芽 1.0.0 的动作演示 | 接水、听雨、递信与踩水花。当前领养模式须直接点伞面才能听雨，递信可自然出现 |
 | `show.gif` | 0.4.0 核心动作回放 | 逐项核对击掌、洗脸、伸懒腰、打滚、扇翅膀和星星喷嚏，星光出现时机与点击一致 |
 | `glide-compare.gif` | 两版核心的高处斜抛 | 在同一次松手的最后 400 毫秒分别量水平位移 |
 | `tempo.gif` | 两版核心从侧边相同高度开始下爬 | 对比交替抓爪、松开短滑、重抓停留和落地减速 |
