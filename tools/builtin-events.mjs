@@ -105,6 +105,8 @@ export const events = [
   [1714, 'cross.land', 80, 92],
   [1801, 'chain.pair', 81, 93],
   [1802, 'chain.repeat', 82, 94],
+  [1901, 'bubble.lift', 85, 96],
+  [1902, 'bubble.pop', 86, 97],
 ];
 
 // Checks the declared capabilities only. Trigger and duration witnesses

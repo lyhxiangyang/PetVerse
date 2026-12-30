@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { decode, encode, surface } from '../../assets/tools/png.mjs';
 import { checkChain, checkChainImages } from '../check-native-report.mjs';
-import { chain, chainPictures, paint, raster, shapes, sourceCell } from './chain-fixtures.mjs';
+import { chain, chainPictures, paint, shapes } from './chain-fixtures.mjs';
+import { raster, sourceCell } from './cell-fixtures.mjs';
 
-test('chain 恰有版本、100 码、双角色双尺寸与 13 项原生布尔断言', () => {
+test('chain 恰有版本、102 码、双角色双尺寸与 13 项原生布尔断言', () => {
   checkChain(chain);
   assert.equal(Object.keys(chain).length, 17);
   for (const invalid of [undefined, null, true, 1, 'true', []]) {
@@ -18,7 +19,7 @@ test('chain 恰有版本、100 码、双角色双尺寸与 13 项原生布尔断
     const invalid = Array.isArray(value) ?
       [value.toReversed(), value.slice(1), value.concat(value), { ...value }, value.with(1, value[0]),
         value.join(','), value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
-      value === true ? [false, 0, 1, 'true', [], {}] : [true, 0, 98, 99, value + 1, String(value)];
+      value === true ? [false, 0, 1, 'true', [], {}] : [true, 0, 98, 99, 100, 101, value + 1, String(value)];
     const partial = { ...chain };
     delete partial[key];
     const error = new RegExp('chain\\.' + key);

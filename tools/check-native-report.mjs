@@ -8,7 +8,8 @@ import { checkBuiltinEvents } from './builtin-events.mjs';
 import { bindings, checkPreview, duration, fields, hitPart, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
 import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam-report.mjs';
 import { checkChain, checkChainImages } from './chain-report.mjs';
-export { checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
+import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
+export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
 const unique = values => [...new Set(values)].sort((a, b) => a - b);
@@ -88,16 +89,16 @@ function starmoon() {
     ['land.soft', 'land.light', [44, 45], [75, 108], 46],
     ['ledge.lost', 'slip', [190, 192], [40, 40], 190],
   ];
-  assert.equal(codes.length, 26 + extra.length + 11 + 27 + 10 + 4);
+  assert.equal(codes.length, 26 + extra.length + 11 + 27 + 10 + 4 + 2);
   for (const [i, [key, id, frames, ms, reduced]] of extra.entries()) {
     assert.equal(code(event(key)), 27 + i, key);
     fields(event(key), { id, frames, ms, reduced, loop: false }, key + '.');
   }
   // Ready reuses 211–214 and place reuses 213–214. The complete
   // transition path must still be observed independently.
-  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 261)]);
+  assert.deepEqual(actionFrames, [...range(0, 207), ...range(211, 262)]);
   assert.deepEqual(m.transitions.path, [210, 209, 208, 207, 211, 212, 213, 214]);
-  assert.deepEqual(used, range(0, 255));
+  assert.deepEqual(used, range(0, 256));
   const expected = range(0, used.length);
   expected.splice(46, 0, 0);
   for (const index of [146, 158, 170, 182, 194]) expected.splice(index, 0, 94);
@@ -332,7 +333,7 @@ function checkAdoption(actual) {
     packId: qingyaId, displayName: '晴芽', defaultName: '晴芽', cellMap: undefined,
     cell: 256, baseline: 250, facing: 'right', hit: 'alpha',
   }, 'qingya.');
-  assert.deepEqual(used, range(0, 214), 'qingya used tiles');
+  assert.deepEqual(used, range(0, 220), 'qingya used tiles');
   proactiveLines(speech(), event, qingya.packId);
   const required = {
     mode: 3, packs: [starId, qingya.packId],
@@ -415,7 +416,7 @@ function distinct(file, pixels, other, previous, differentThemes = false, minFra
   assert.fail(`${file} too similar to ${other}.png (outline ${outline}, visible changes ${changed} of ${total})`);
 }
 
-function checkBubbleImages(directory, names, { lines }) {
+function checkSpeechImages(directory, names, { lines }) {
   const seen = new Map();
   let size;
   for (const name of names) {
@@ -436,8 +437,8 @@ function checkBubbles(directory, actual, expected) {
   fields(actual, { ...expected, buttons_stable: true, long_text_fits: true }, 'bubbles.');
   const names = ['welcome', ...replyGroups.flatMap((group, i) =>
     expected.replies[i].map((_, j) => `${group}-${j + 1}`))];
-  const themes = checkBubbleImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
-  const lines = checkBubbleImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
+  const themes = checkSpeechImages(join(directory, 'bubbles'), bubbleNames, { lines: false });
+  const lines = checkSpeechImages(join(directory, 'bubbles', 'lines'), names, { lines: true });
   return new Map([...themes, ...lines]);
 }
 
@@ -604,6 +605,7 @@ export function checkDefault(file, mac) {
   checkRoam(r.roam);
   checkLedge(r.ledge);
   checkChain(r.chain);
+  checkBubble(r.bubble);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -649,6 +651,7 @@ export function checkDefault(file, mac) {
   checkRoamImages(join(directory, 'roam'));
   checkLedgeImages(join(directory, 'ledge'));
   checkChainImages(join(directory, 'chain'), mac);
+  checkBubbleImages(join(directory, 'bubble'), mac);
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

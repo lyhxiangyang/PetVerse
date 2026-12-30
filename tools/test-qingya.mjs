@@ -9,7 +9,7 @@ import { decode, tile } from '../assets/tools/png.mjs';
 import { readRegular } from '../assets/tools/pack-info.mjs';
 import { alpha, directory, ends, physical, readQingya, touch } from '../assets/tests/qingya.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
-import { bindings, checkPreview, fields, ledgeKeys, samples, speech } from './native-pack.mjs';
+import { bindings, bubbleKeys, checkPreview, fields, ledgeKeys, samples, speech } from './native-pack.mjs';
 import { checkPackExit } from './pack-progress.mjs';
 
 // A join covers the opening beats without delaying the underlying action clock.
@@ -110,7 +110,7 @@ export function qingyaVariant(original) {
   const m = structuredClone(original);
   m.packId = 'a97dc731-c539-40fe-a690-3f28903f1fb1';
   m.displayName = m.defaultName = '小雨';
-  for (const [i, key] of ledgeKeys.entries()) {
+  for (const [i, key] of [...ledgeKeys, ...bubbleKeys].entries()) {
     const clip = m.actions.find(a => a.id === m.events[key]);
     clip.id = m.events[key] = 'rainy.' + i;
   }

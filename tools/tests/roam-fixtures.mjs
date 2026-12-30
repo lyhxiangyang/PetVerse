@@ -3,16 +3,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode, encode, surface, tile } from '../../assets/tools/png.mjs';
+import { bubblePictures } from './bubble-fixtures.mjs';
 import { chainPictures } from './chain-fixtures.mjs';
 
 export const roam = {
-  api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   flight: true, hop: true, stay: true, depart: true, fallback: true,
   stale: true, blocked: true, privacy: true, edges: true, answers: true,
 };
 
 export const ledge = {
-  api: 1, events: 100, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 102, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   fish: true, nap: true, nest: true, hide: true, reveal: true, balance: true, point: true,
   jump: true, catch: true, menu: true, stale: true, protected: true, quiet: true, privacy: true,
 };
@@ -69,5 +70,8 @@ if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href 
   }
   if (process.argv[4]) {
     for (const [name, data] of chainPictures()) writeFileSync(join(process.argv[4], name), data, { flag: 'wx' });
+  }
+  if (process.argv[5]) {
+    for (const [name, data] of bubblePictures()) writeFileSync(join(process.argv[5], name), data, { flag: 'wx' });
   }
 }

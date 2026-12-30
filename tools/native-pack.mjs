@@ -31,11 +31,14 @@ const ledge = [
   ['cross.land', [25, 26], [90, 260], 26],
 ];
 export const ledgeKeys = ledge.map(([key]) => key);
-const directOnly = new Set(['pose.base', 'invite.offer', 'invite.hit', ...roam.flat(), ...ledgeKeys, ...chainKeys]);
+export const bubbleKeys = ['bubble.lift', 'bubble.pop'];
+const dedicated = [...ledgeKeys, ...chainKeys, ...bubbleKeys];
+const directOnly = new Set(['pose.base', 'invite.offer', 'invite.hit', ...roam.flat(), ...dedicated]);
 const motion = new Set(['pose.rest', 'pose.stand', 'travel.walk', 'travel.run', 'drag.hold', 'air.fall', 'air.rise',
   'air.glide', 'edge.peek', 'edge.climb', 'edge.hang', 'land', ...roam.flat()]);
 
 function keys(object, names) {
+  assert.ok(object && typeof object === 'object' && !Array.isArray(object), 'expected a pack object');
   const allowed = names.split(' ');
   for (const key of Object.keys(object)) assert.ok(allowed.includes(key), 'unexpected pack field ' + key);
 }
@@ -69,9 +72,9 @@ export function checkPreview(report, m, prefix = '') {
 export function checkBuiltinPlay(m) {
   const star = m.packId === starId;
   fields(m, star ? {
-    schema: 7, version: '0.13.0', columns: 16, rows: 16,
+    schema: 7, version: '0.14.0', columns: 16, rows: 16,
   } : {
-    schema: 7, packId: qingyaId, version: '1.4.0', columns: 14, rows: 16,
+    schema: 7, packId: qingyaId, version: '1.5.0', columns: 14, rows: 16,
   });
   const start = star ? 32 : 33;
   const quiet = star ? 225 : 134;
@@ -92,7 +95,7 @@ export function checkBuiltinPlay(m) {
     ...['echo.first', 'echo.second', 'echo.third'].map((id, i) =>
       [id, [quiet - 3 + i, quiet], [85, 75], star ? 95 : 1]),
   ];
-  assert.equal(m.actions.length, star ? 84 : 95, 'built-in action count');
+  assert.equal(m.actions.length, star ? 86 : 97, 'built-in action count');
   for (const [i, [id, frames, ms, reduced]] of beats.entries()) {
     assert.equal(m.events[id], id, id + ' direct binding');
     fields(m.actions[start + i], {
@@ -114,13 +117,13 @@ export function checkBuiltinPlay(m) {
     assert.equal(m.actions[start + beats.length + i].id, id, id + ' action order');
   }
   assert.deepEqual(m.defaults, {}, 'built-in defaults');
-  assert.equal(Object.keys(m.events).length, 102, 'built-in direct event keys');
+  assert.equal(Object.keys(m.events).length, 104, 'built-in direct event keys');
   fields(m, { facing: 'right', cell: 256, baseline: 250 });
   if (star) {
-    assert.equal(m.cellMap.length, 261, 'logical cell count');
+    assert.equal(m.cellMap.length, 262, 'logical cell count');
     const shared = new Map([[46, 0], ...[146, 158, 170, 182, 194].map(i => [i, 94])]);
     let physical = 0;
-    assert.deepEqual(m.cellMap, Array.from({ length: 261 }, (_, i) => shared.get(i) ?? physical++), 'cell map');
+    assert.deepEqual(m.cellMap, Array.from({ length: 262 }, (_, i) => shared.get(i) ?? physical++), 'cell map');
   } else assert.equal(m.cellMap, undefined, 'qingya physical cells');
   const first = star ? 232 : 175;
   for (const [i, [id, offsets, ms, reduced]] of ledge.entries()) {
@@ -129,6 +132,7 @@ export function checkBuiltinPlay(m) {
       { id, frames: offsets.map(n => first + n), ms, reduced: first + reduced }, id + ' beats');
   }
   checkBuiltinChains(m, star);
+  checkBuiltinBubbles(m, star);
   const { event } = bindings(m);
   assert.deepEqual(event('throw.up').ms, [32, 32], 'throw.up');
   assert.equal(event('air.rise').ms[0], 120, 'air.rise');
@@ -156,6 +160,21 @@ export function checkBuiltinPlay(m) {
   }
 }
 
+function checkBuiltinBubbles(m, star) {
+  const beats = star ? [
+    [[261, 60, 59, 224, 95], [460, 160, 235, 285, 110], 261],
+    [[204, 203, 195, 95], [190, 160, 510, 140], 195],
+  ] : [
+    [[214, 215, 216, 6], [200, 285, 520, 125], 216],
+    [[217, 218, 219, 6], [210, 380, 385, 125], 218],
+  ];
+  for (const [i, id] of bubbleKeys.entries()) {
+    const [frames, ms, reduced] = beats[i];
+    assert.equal(m.events[id], id, id + ' direct binding');
+    assert.deepEqual(m.actions[(star ? 84 : 95) + i], { id, frames, ms, reduced }, id + ' beats');
+  }
+}
+
 function checkBuiltinChains(m, star) {
   assert.deepEqual(m.chains, star ? [
     { from: 'wing', to: 'paw', mark: 'feather', at: [95 / 256, 223 / 256] },
@@ -164,7 +183,7 @@ function checkBuiltinChains(m, star) {
     { from: 'umbrella', to: 'sprout', mark: 'drop', at: [128.5 / 256, 80.5 / 256] },
     { from: 'boots', to: 'boots', mark: 'ripple', at: [127.5 / 256, 227.5 / 256] },
   ], 'chain rules');
-  assert.deepEqual(Object.keys(m.events).slice(-2), chainKeys, 'chain event order');
+  assert.deepEqual(Object.keys(m.events).slice(-4), [...chainKeys, ...bubbleKeys], 'chain and bubble event order');
   const beats = star ? [
     [81, 'chain.pair', [113, 259, 100, 95], [160, 650, 200, 110], 259],
     [82, 'chain.repeat', [150, 260, 152, 136, 95], [120, 520, 160, 220, 100], 260],
@@ -241,7 +260,7 @@ function physicalCells(m, action) {
   const cell = i => {
     const p = m.cellMap === undefined ? i : m.cellMap[i];
     assert.ok(Number.isInteger(i) && i >= 0 && Number.isInteger(p) && p >= 0 && p < m.columns * m.rows,
-      action.id + ' invalid ledge or chain cell');
+      action.id + ' invalid ledge, chain or bubble cell');
     return p;
   };
   if (action.reduced !== undefined) cell(action.reduced);
@@ -249,7 +268,12 @@ function physicalCells(m, action) {
 }
 
 function checkIndependentClips(m, clip) {
-  for (const key of [...ledgeKeys, ...chainKeys].filter(key => Object.hasOwn(m.events, key))) {
+  for (const key of [...Object.keys(m.events), ...Object.keys(m.defaults ?? {})]) {
+    if (key.startsWith('bubble.')) assert.ok(m.schema === 7 && bubbleKeys.includes(key), 'invalid ' + key);
+  }
+  const bubbles = bubbleKeys.filter(key => Object.hasOwn(m.events, key));
+  assert.ok(bubbles.length === 0 || bubbles.length === 2, 'incomplete bubble group');
+  for (const key of dedicated.filter(key => Object.hasOwn(m.events, key))) {
     const id = m.events[key];
     assert.equal(typeof id, 'string', key + ' requires direct binding');
     assert.ok(!Object.values(m.reactions ?? {}).some(r => r.clip === id), key + ' reaction');
@@ -260,8 +284,9 @@ function checkIndependentClips(m, clip) {
     }
     assert.ok(action.mirror === undefined || action.mirror === 'follow', key + ' mirror');
     const total = duration(action);
-    const chain = chainKeys.includes(key);
-    const [min, max] = chain ? [550, 1800] : ['ledge.fish', 'ledge.nap', 'corner.nest'].includes(key) ? [800, 1400] :
+    const chain = chainKeys.includes(key), bubble = bubbleKeys.includes(key);
+    const [min, max] = bubble ? [300, 1800] : chain ? [550, 1800] :
+      ['ledge.fish', 'ledge.nap', 'corner.nest'].includes(key) ? [800, 1400] :
       key === 'cross.ready' ? [420, 420] : key === 'cross.land' ? [350, 350] :
       key === 'cross.air' ? [300, 450] : [300, 600];
     assert.ok(total >= min && total <= max, key + ' duration');
@@ -269,8 +294,8 @@ function checkIndependentClips(m, clip) {
     assert.ok(cells.length >= 2 && cells[0] !== cells[1], key + ' first two cells');
     const first = action.ms?.[0] ?? Math.ceil(1000 / action.fps);
     const second = action.ms?.[1] ?? Math.ceil(2000 / action.fps) - first;
-    assert.ok(chain ? first >= 60 && first <= 180 && second >= 80 : first >= 40 && first <= 100 && second >= 40,
-      key + ' first two beats');
+    const [minFirst, maxFirst, minSecond] = bubble ? [80, 1800, 80] : chain ? [60, 180, 80] : [40, 100, 40];
+    assert.ok(first >= minFirst && first <= maxFirst && second >= minSecond, key + ' first two beats');
   }
 }
 

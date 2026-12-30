@@ -20,7 +20,7 @@ const menu = ['击掌', '洗脸', '伸懒腰', '打滚', '扇翅膀', '星星喷
 const mac = process.platform === 'darwin';
 const platform = (schema, version) => mac ? { schema, version, ledge_error_104_pt: 0 } : { speech_queries: 0 };
 const common = {
-  ...platform(7, '0.13.0'),
+  ...platform(7, '0.14.0'),
   passed: true, id: star.packId, default_name: '星月', cell: 256, columns: 16, rows: 16, baseline: 250,
   welcome_text: framework.welcome, greet_reply: framework.replies.greet[0].text, welcome_bubble: 1, greet_bubble: 1,
   alpha_hit: true, corner_passthrough: true, samples_ms: samples, ledge_error_pt: 0,
@@ -46,6 +46,13 @@ reports.solo = {
   cell: 128, columns: 3, rows: 1, baseline: 112, hold_tile: 0,
 };
 reports.bridge = { ...reports.solo, id: '1c2a3bb2-6ba8-476b-a236-0d14e30bf1f2' };
+
+const bubbleCases = ['bubbleOnly', 'oldBubble', 'partialBubble', 'defaultBubble', 'sharedBubble', 'loopBubble',
+  'fastBubble', 'aliasBubble', 'sameBubble', 'mirrorBubble', 'nearBubble', 'emptyBubble', 'stillBubble', 'sameOutcome',
+  'sameStill'];
+reports.bubbleOnly = {
+  ...reports.solo, ...platform(7, '1.0.0'), id: 'd849ea88-47ad-495c-9c7d-e8399e83f1e4', default_name: '风铃', rows: 2,
+};
 
 const chainCases = ['leftChain', 'repeatOnly', 'oldChain', 'partialChain', 'openEdge', 'shadowed',
   'defaultPart', 'ordinaryHole', 'reducedHole', 'equalBeats'];
@@ -75,10 +82,10 @@ test('星月只追加片段、部位、事件绑定和表演，不更换身份�
   const { valid } = starCases();
   assert.deepEqual(valid.original, star);
   assert.equal(star.schema, 7);
-  assert.equal(star.version, '0.13.0');
-  assert.equal(star.actions.length, 84);
+  assert.equal(star.version, '0.14.0');
+  assert.equal(star.actions.length, 86);
   const extended = structuredClone(valid.wave);
-  assert.equal(extended.actions.length, 85);
+  assert.equal(extended.actions.length, 87);
   const action = extended.actions.pop();
   assert.equal(action.id, 'h.wave');
   assert.equal(action.reduced, 140);
@@ -100,6 +107,8 @@ test('改名换序的作者包只绑定短跳，两个玩耍变体保持顺序�
   assert.deepEqual(variants.sha256, star.sha256);
   assert.equal(variants.actions[0].id, 'h.wave');
   assert.equal(event('idle.play').id, 'h.starplay');
+  assert.equal(event('bubble.lift').id, 'breeze.0');
+  assert.equal(event('bubble.pop').id, 'breeze.1');
   assert.deepEqual(autonomy.map(a => a.id), ['idle.look', 'h.starplay', 'h.wave', 'idle.rest', 'h.pounce',
     'idle.wash', 'idle.yawn', 'play.roll', 'h.flutter', 'h.sneeze']);
   for (const phase of ['ready', 'up', 'down']) {
@@ -110,7 +119,7 @@ test('改名换序的作者包只绑定短跳，两个玩耍变体保持顺序�
   for (const key of ledgeKeys) assert.throws(() => event(key), /missing event/);
 });
 
-test('八份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
+test('九份回放均交实显欢迎与招呼，点区和菜单逐毫秒对照，单姿态仍能读示例', () => {
   for (const [stage, report] of Object.entries(reports)) {
     checkStarReport(stage, report);
     const reject = (key, wrong) => assert.throws(() => checkStarReport(stage, { ...report, [key]: wrong }),
@@ -169,7 +178,7 @@ function fakeHost(t, intercept) {
       scratch ??= options.cwd;
       assert.equal(options.cwd, scratch);
       const stage = basename(out);
-      const scene = ['solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases].includes(stage);
+      const scene = ['solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases, ...bubbleCases].includes(stage);
       assert.equal(pack, join(scratch, scene ? 'author-' + stage : 'starmoon'));
       const m = read(join(pack, 'manifest.json'));
       const result = intercept({ stage, m, pack, out });
@@ -229,7 +238,7 @@ test('每个负例只改动已通过的单姿态包或原包中的一项，并�
     }
   });
   assert.deepEqual(runs, ['original', 'wave', 'minimal', 'variants', ...Object.keys(changes),
-    'partialEcho', 'shortSwing', ...Object.keys(mutations), 'solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases]);
+    'partialEcho', 'shortSwing', ...Object.keys(mutations), 'solo', 'bridge', 'sameArt', 'mirrorArt', ...chainCases, ...bubbleCases]);
 });
 
 test('最小作者包独立直绑，坏图对照保留真摘要和不同物理格，仅改变第二拍画面', t => {
@@ -258,7 +267,8 @@ test('最小作者包独立直绑，坏图对照保留真摘要和不同物理�
 
 test('坏包必须明确拒绝，成功、崩溃、超时或仍产报告都不通过', t => {
   for (const invalid of ['schema4', 'schema5', 'partialEcho', 'shortSwing', 'partialFly', 'longDown',
-    'duplicateIdle', 'partialCross', 'aliasedLedge', 'sameArt', 'mirrorArt', 'reducedHole', 'partialChain']) {
+    'duplicateIdle', 'partialCross', 'aliasedLedge', 'sameArt', 'mirrorArt', 'reducedHole', 'partialChain',
+    'partialBubble', 'mirrorBubble', 'nearBubble', 'sameOutcome', 'sameStill']) {
     assert.throws(() => fakeHost(t, ({ stage }) => stage === invalid && { status: 0 }),
       new RegExp(invalid + ' --self-test-pack'));
   }

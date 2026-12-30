@@ -36,7 +36,7 @@ for (const [group, report, validate, verify, count] of [
       const bad = Array.isArray(value) ?
         [value.toReversed(), value.slice(1), [...value, value[0]], value.with(0, value[1]), value.join(','), { ...value },
           value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
-        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 82, 88, 89, 97, 98, 99, 101, String(value)];
+        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 82, 88, 89, 97, 98, 99, 100, 101, String(value)];
       for (const wrong of [undefined, null, ...bad]) {
         assert.throws(() => validate({ ...report, [key]: wrong }), new RegExp(group + '\\.' + key));
       }
