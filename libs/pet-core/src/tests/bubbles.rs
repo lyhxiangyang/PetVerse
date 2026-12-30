@@ -157,8 +157,7 @@ fn guides_include_only_supported_controls_and_do_not_consume_replies() {
         "双击",
         "拖动",
         "滑翔",
-        "击掌",
-        "表演",
+        "等它举起手，再单击回应。",
         "主动交流",
         "默认关闭",
         "看看示例",
@@ -171,6 +170,10 @@ fn guides_include_only_supported_controls_and_do_not_consume_replies() {
         assert!(help.0.contains(s), "{s}");
     }
     let compact = local.text(8, 0);
+    for guide in [&help.0, &compact.0] {
+        assert!(guide.contains("等它举起手，再单击回应。"));
+        assert!(!guide.contains("表演"));
+    }
     assert!(compact.0.len() < help.0.len());
     assert_eq!(compact.1, 0);
     let minimal = Chat::open(&base_only());
@@ -186,6 +189,7 @@ fn guides_include_only_supported_controls_and_do_not_consume_replies() {
             "侧边",
             "顶边",
             "击掌",
+            "举起手",
             "表演",
             "设置",
         ] {

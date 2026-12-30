@@ -6,7 +6,7 @@ use crate::{
     Handle, Session,
     action::{Capability, Event},
     output,
-    pack::Pack,
+    pack::{MenuTarget, Pack},
     with_session,
 };
 use std::{borrow::Cow, ffi::c_char, sync::LazyLock};
@@ -100,12 +100,23 @@ fn guide(s: &Session, compact: bool) -> String {
     let fragments = if compact { &BOOK.compact } else { &BOOK.help };
     let mut text = String::new();
     for (event, fragment) in &fragments.steps {
-        if event.is_none_or(|e| {
-            matches!(
-                s.pack.capability(e),
+        let visible = match event {
+            // The generic Manual capability also includes the framework invite.
+            Some(Event::Manual) => {
+                s.store.is_preview()
+                    && s.pack
+                        .menu
+                        .iter()
+                        .any(|item| matches!(item.target, MenuTarget::Clip(_)))
+            }
+            Some(Event::Offer) => s.pack.offer.is_some(),
+            Some(e) => matches!(
+                s.pack.capability(*e),
                 Capability::Direct | Capability::Default
-            )
-        }) {
+            ),
+            None => true,
+        };
+        if visible {
             text.push_str(fragment);
             // Only the two exact built-in manifests have authored guidance.
             if *event == Some(Event::Part)

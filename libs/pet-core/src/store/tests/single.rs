@@ -1,7 +1,7 @@
 use super::*;
 use crate::pack;
 
-const SINGLE_ID: i32 = 0x50563136; // "PV16" in the SQLite header
+const SINGLE_ID: i32 = 0x50563137; // "PV17" in the SQLite header
 
 fn star() -> PackStamp {
     *pack::bundled().unwrap().stamp()
@@ -78,7 +78,10 @@ fn prior_single_marker_is_never_opened_as_either_current_format() {
         (4, b"PV15"),
         (5, b"PV15"),
         (3, b"PV16"),
+        (4, b"PV16"),
         (5, b"PV16"),
+        (3, b"PV17"),
+        (5, b"PV17"),
     ] {
         let file = Fixture::new();
         first(&mut single(&file), Some((START, 0)));

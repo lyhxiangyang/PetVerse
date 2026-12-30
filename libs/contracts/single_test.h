@@ -18,7 +18,7 @@ static void check_qingya(void *s, const PvPack *pack) {
     char text[PV_SPEECH_TEXT_CAPACITY];
     uint32_t bubble = UINT32_MAX;
     assert(pv_speech_text(s, PV_SPEECH_HELP, 0, text, sizeof text, &bubble) && !bubble);
-    assert(strstr(text, "滑翔") && strstr(text, "击掌") && strstr(text, "主动交流"));
+    assert(strstr(text, "滑翔") && strstr(text, "等它举起手，再单击回应。") && strstr(text, "主动交流"));
     assert(!strstr(text, "星月") && strstr(text, "探头") && strstr(text, "挂住"));
     assert(strstr(text, "往下爬") && !strstr(text, "预览时"));
     assert(pv_pack_text(pack, PV_TEXT_MENU_LABEL, 1, text, sizeof text) && !strcmp(text, "撑伞"));
@@ -37,6 +37,15 @@ static void exercise_single(const char *path, const PvPack *chosen, const PvPack
     assert(!pv_life_sync(late, now_ms, 0, 0));
     assert(pv_adopt(s, "") == PV_PACK_REJECTED);
     assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, "  "));
+    assert(capability(chosen, PV_EVT_INVITE_OFFER) == PV_CAP_DIRECT);
+    assert(capability(chosen, PV_EVT_INVITE_HIT) == PV_CAP_DIRECT);
+    const uint32_t guides[] = {PV_SPEECH_HELP, PV_SPEECH_COMPACT_HELP};
+    char text[PV_SPEECH_TEXT_CAPACITY];
+    uint32_t style = UINT32_MAX;
+    for (size_t i = 0; i < sizeof guides / sizeof *guides; ++i) {
+        assert(pv_speech_text(s, guides[i], 0, text, sizeof text, &style) && !style);
+        assert(strstr(text, "等它举起手，再单击回应。") && !strstr(text, "表演"));
+    }
     const PvIdentity id = identity(s);
     check_uuid(id.instance_id);
     assert(id.epoch == 1 && !strcmp(id.pack_id, pack_id) && strcmp(id.instance_id, id.pack_id));
@@ -72,6 +81,12 @@ static void exercise_single(const char *path, const PvPack *chosen, const PvPack
     assert(pv_open_pack_ex(path, chosen, PV_OPEN_PREVIEW, &refused) == PV_PACK_INVALID_ARG && !refused);
     s = open_session(":memory:", chosen, PV_OPEN_PREVIEW);
     assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, "预览"));
+    assert(!pv_rename(s, epoch(s), "仅预览"));
+    assert(pv_name(s, name, sizeof name) && !strcmp(name, "仅预览"));
+    for (size_t i = 0; i < sizeof guides / sizeof *guides; ++i) {
+        assert(pv_speech_text(s, guides[i], 0, text, sizeof text, &style) && !style);
+        assert(strstr(text, "可在键盘操作中查看包内表演。") && !strstr(text, "设置"));
+    }
     assert(!pro_state(s).options && pv_proactive_set(s, epoch(s), PV_PRO_ON) == PV_PACK_REJECTED);
     pv_close(s);
     check_probe(path, PV_PACK_OK, &id);

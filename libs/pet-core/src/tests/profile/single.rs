@@ -76,7 +76,7 @@ fn only_exact_manifests_are_bundled_and_preview_never_uses_a_file() {
         ),
         (
             pack::QINGYA,
-            "72058adac3b9fb9ec58898401e3c838bed4b7b367de9d46cf685d89770137b50",
+            "ed1505841f78842e28f8d78691a752fa5ae67c3b659a7344f958146b8cc5b6d7",
         ),
     ] {
         assert_eq!(format!("{:x}", Sha256::digest(bytes)), expected_hash);

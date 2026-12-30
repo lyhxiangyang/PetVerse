@@ -313,8 +313,9 @@ uint32_t pv_ledge_api_version(void);
  * SAMPLE replaces pv_windows for support. OPEN, LEFT/RIGHT, VERIFY in DUE
  * or POINT_DUE and AIR also take fresh, reliable, full rows (0..255, <=100 ms capture).
  * Otherwise pass NULL,0. MISS reports failed capture, not a reliable empty
- * table. Keep ROAM_BUSY through menu selection. Cancel on dismissal, scene
- * change or expiry (12 s awake), do not advance through menu tracking.
+ * table. Only the separate keyboard action list may OPEN, never management
+ * menus or help. Keep ROAM_BUSY through selection. Cancel on dismissal,
+ * scene change or expiry (>=12000 ms awake), do not advance during tracking.
  * Reply synchronously to LEDGE_DUE within 150 ms with VERIFY (CORNER takes
  * no rows). In CROSS_AIR send AIR BEFORE stepping when age+dt >=80 ms or
  * (contact_ms > 0 && dt >= contact_ms). Zero means no predicted window.
@@ -493,7 +494,7 @@ int32_t pv_pack_capability(const PvPack *pack, uint32_t event, uint32_t *kind);
  * probe a local profile from preview. Use a literal path, no URI or :memory:. */
 int32_t pv_local_identity(const char *path, PvIdentity *out);
 
-/* SINGLE uses profiles-0.16.sqlite3 (application_id PV16, user_version 4).
+/* SINGLE uses profiles-0.17.sqlite3 (application_id PV17, user_version 4).
  * It accepts either bundled pack and a file
  * path. Open only after explicit choice or to restore the probed identity.
  * Verify the requested PV_TEXT_ID and both PNGs before opening. Check
@@ -545,9 +546,11 @@ int32_t pv_rename(void *ctx, uint64_t epoch, const char *nickname);
 #define PV_SPEECH_COMPACT_HELP   8u
 #define PV_SPEECH_TEXT_CAPACITY  2048u
 /* Pure read. CHAT_LABEL takes category 0..2, other fields index 0.
- * Required bubble_out receives zero for non-bubble text. When invite.offer
- * is supported, menu index 0 takes INVITE_LABEL here. Remaining labels
- * use pv_pack_text(PV_TEXT_MENU_LABEL, index) with the same menu index. */
+ * Required bubble_out receives zero for non-bubble text. Labels do not
+ * grant capabilities. Only direct invite.offer + invite.hit reserve index
+ * 0 for INVITE_LABEL. Author items start at 1 in that case, else 0.
+ * In preview, use pv_pack_text(PV_TEXT_MENU_LABEL, index) and pv_perform
+ * with the same author indices. HELP and COMPACT_HELP follow this scope. */
 uint32_t pv_speech_text(void *ctx, uint32_t field, uint32_t index,
                         char *buf, uint32_t capacity, uint32_t *bubble_out);
 /* Categories 0 greeting, 1 affection, 2 joke. Returns bytes excluding NUL.
@@ -568,7 +571,7 @@ int32_t pv_perform(void *ctx, uint64_t epoch, uint32_t menu_index);
  * Only CAN_ACCEPT captures a body press as a high-five. Raising or
  * withdrawing the paw outside the window follows normal touch rules.
  * The ticket cannot become an acceptance if the window later opens.
- * Intent is for a dedicated menu/accessibility action. A menu pat never
+ * Intent is for a dedicated keyboard/accessibility action. Such a pat never
  * grants effects or rewards. Accept requires the same open invitation.
  * Commit once for PV_EFFECT_* or a negative error. Cancel on drag,
  * double click or discard. An unbound first region never falls through. */
