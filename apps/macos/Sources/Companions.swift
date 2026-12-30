@@ -108,6 +108,9 @@ struct FrameworkSpeech {
         if !guide.isEmpty { guide += "不回应也没关系，它会自己玩完。" }
         guide += instructions
         guide += "想用键盘聊天、触碰或玩耍，可选「键盘操作…」。用方向键选择，回车确认，Esc 退出。"
+        guide += "键盘不能指定触摸部位。"
+        let invited = pack.hasInvite
+        if invited { guide += "它举手时，键盘操作里可能出现「回应击掌」。" }
         if CharacterPack.echoEvents.allSatisfy(pack.supports) {
             guide += "选「学节奏…」，看小鼓的提示跟着敲。"
         }
@@ -135,7 +138,6 @@ struct FrameworkSpeech {
         pat = read(PV_SPEECH_PAT_LABEL)
         accept = read(PV_SPEECH_ACCEPT_LABEL)
         offer = read(PV_SPEECH_OFFER_HINT)
-        let invited = pack.hasInvite
         performances = (0..<pack.info.menu_count).map { index in
             invited && index == 0 ? read(PV_SPEECH_INVITE_LABEL) : pack.text(PV_TEXT_MENU_LABEL, index)
         }

@@ -122,6 +122,13 @@ extension SelfTest {
                    text.replacingOccurrences(of: "\n", with: "").hasPrefix(guide) &&
                    body.accessibilityValue() == text && scroll.documentVisibleRect.minY == 0 &&
                    body.intrinsicContentSize.height <= body.frame.height, "正文与读屏不一致或没有从首行开始")
+        let keyboardIntro = "用方向键选择，回车确认，Esc 退出。键盘不能指定触摸部位。"
+        let invitation = "它举手时，键盘操作里可能出现「回应击掌」。"
+        try expect(guide.contains(keyboardIntro) &&
+                   guide.contains(keyboardIntro + invitation) == app.art.pack.hasInvite &&
+                   guide.contains("回应击掌") == app.art.pack.hasInvite &&
+                   !app.engine.speech.compact.contains("键盘不能指定") &&
+                   !app.engine.speech.compact.contains("回应击掌"), "键盘长说明与实际击掌能力或摘要不符")
         for (i, button) in keys.enumerated() {
             try expect(card.bounds.contains(button.frame) && !scroll.frame.intersects(button.frame) &&
                        !button.isHidden && button.accessibilityLabel() == button.title &&
