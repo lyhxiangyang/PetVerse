@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { doubledBody, premultiply, readCell, reference } from './cell-report.mjs';
+import { filteredEdge, originalSprite, premultiply, readCell, reference } from './cell-report.mjs';
 import { fields } from './native-pack.mjs';
 import { bubbleArt } from './roam-report.mjs';
 
@@ -16,41 +16,6 @@ export function checkBubble(actual) {
   };
   fields(actual, required, 'bubble.');
   assert.equal(Object.keys(actual).length, Object.keys(required).length, 'unexpected bubble data');
-}
-
-// A 104px sprite is scaled to 208px with interpolation disabled. Only
-// collapse an exact RGBA grid. Unlike a chain hint, no area is exempt.
-function originalSprite(image) {
-  if (image.width !== 208 || !doubledBody(image.data)) return image;
-  const data = Buffer.alloc(104 * 104 * 4);
-  for (let y = 0; y < 104; y++) {
-    for (let x = 0; x < 104; x++) {
-      data.writeUInt32BE(image.data.readUInt32BE(8 * (y * 208 + x)), 4 * (y * 104 + x));
-    }
-  }
-  return { width: 104, height: 104, data };
-}
-
-// At 1x a dark outline can be followed by a much lighter fill. A signed
-// filter clips the faint outer pixels to black even when the adjacent
-// area average is bright. Predict just these samples from the trusted tile
-// with the center-aligned Lanczos-2 weights observed in CG impulse draws.
-function filteredEdge(cell, x, y) {
-  const step = (cell.width - 1) / (104 - 1);
-  const sinc = t => t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
-  function sample(p, value) {
-    let sum = 0, total = 0;
-    for (let i = Math.max(0, Math.ceil((p - 2) * step)); i < cell.width && i < (p + 2) * step; i++) {
-      const t = i / step - p, weight = sinc(t) * sinc(t / 2);
-      sum += weight * value(i);
-      total += weight;
-    }
-    return Math.max(0, Math.min(255, Math.round(sum / total)));
-  }
-  return [0, 1, 2, 3].map(c => sample(y, row => sample(x, col => {
-    const j = (row * cell.width + col) * 4, a = cell.data[j + 3];
-    return c === 3 ? a : Math.round(cell.data[j + c] * a / 255);
-  })));
 }
 
 // Core Graphics high-quality scaling reaches slightly beyond a box filter

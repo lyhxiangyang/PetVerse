@@ -127,7 +127,10 @@ function reference(pack) {
       nearest: image => closest(image, cells, expected, true) !== undefined,
     };
   }));
-  const result = { cells, roam, ledge, chain, bubble };
+  const companion = [...new Set(base.frames)].map((i, index) => ({
+    physical: m.cellMap?.[i] ?? i, cell: poses[index],
+  }));
+  const result = { cells, roam, ledge, chain, bubble, companion };
   references.set(pack, result);
   return result;
 }
@@ -166,3 +169,4 @@ export const checkRoamImages = directory => checkImages(directory, 'roam');
 export const checkLedgeImages = directory => checkImages(directory, 'ledge');
 export const chainArt = pack => reference(pack).chain;
 export const bubbleArt = pack => reference(pack).bubble;
+export const companionArt = pack => reference(pack).companion;

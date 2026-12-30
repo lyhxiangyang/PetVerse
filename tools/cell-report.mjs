@@ -8,7 +8,7 @@ export function readCell(file, name, group, mac, side) {
   try {
     return decode(readRegular(file, 8), false, (w, h) => {
       assert.ok(w === h && (w === 104 || (mac && w === 208)) && (!side || side === w),
-        'got ' + w + 'x' + h + ' expected consistent, unmirrored 104pt ' + group + ' cells (' +
+        'got ' + w + 'x' + h + ' expected consistent 104pt ' + group + ' cells (' +
           (side ?? (mac ? '104 or 208' : 104)) + 'px)');
     });
   } catch (error) {
@@ -36,14 +36,30 @@ export function doubledBody(actual, hint) {
       let first;
       for (const offset of offsets) {
         const i = y * 208 + x + offset;
-        if (hint && Math.abs((i % 208 + 0.5) / 2 - hint.at[0] * 104) <= 10 &&
-            Math.abs((Math.floor(i / 208) + 0.5) / 2 - hint.at[1] * 104) <= 10) continue;
+        if (hint) {
+          const x = (i % 208 + 0.5) / 2 - hint.at[0] * 104;
+          const y = (Math.floor(i / 208) + 0.5) / 2 - hint.at[1] * 104;
+          if (hint.round ? x * x + y * y <= 100 : Math.max(Math.abs(x), Math.abs(y)) <= 10) continue;
+        }
         first ??= pixels[i];
         if (pixels[i] !== first) return false;
       }
     }
   }
   return true;
+}
+
+// A 104px sprite is scaled to 208px with interpolation disabled. Only
+// collapse an exact RGBA grid. Unlike a chain hint, no area is exempt.
+export function originalSprite(image) {
+  if (image.width !== 208 || !doubledBody(image.data)) return image;
+  const data = Buffer.alloc(104 * 104 * 4);
+  for (let y = 0; y < 104; y++) {
+    for (let x = 0; x < 104; x++) {
+      data.writeUInt32BE(image.data.readUInt32BE(8 * (y * 208 + x)), 4 * (y * 104 + x));
+    }
+  }
+  return { width: 104, height: 104, data };
 }
 
 // Integrate pixel coverage within one isolated square cell. Compare in
@@ -85,4 +101,26 @@ export function reference(cell, side, mac1x = false) {
   }
   sizes.set(key, out);
   return out;
+}
+
+// At 1x a dark outline can be followed by a much lighter fill. A signed
+// filter clips the faint outer pixels to black even when the adjacent
+// area average is bright. Predict just these samples from the trusted tile
+// with the center-aligned Lanczos-2 weights observed in CG impulse draws.
+export function filteredEdge(cell, x, y, side = 104) {
+  const step = (cell.width - 1) / (side - 1);
+  const sinc = t => t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+  function sample(p, value) {
+    let sum = 0, total = 0;
+    for (let i = Math.max(0, Math.ceil((p - 2) * step)); i < cell.width && i < (p + 2) * step; i++) {
+      const t = i / step - p, weight = sinc(t) * sinc(t / 2);
+      sum += weight * value(i);
+      total += weight;
+    }
+    return Math.max(0, Math.min(255, Math.round(sum / total)));
+  }
+  return [0, 1, 2, 3].map(c => sample(y, row => sample(x, col => {
+    const j = (row * cell.width + col) * 4, a = cell.data[j + 3];
+    return c === 3 ? a : Math.round(cell.data[j + c] * a / 255);
+  })));
 }

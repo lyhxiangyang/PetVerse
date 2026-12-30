@@ -9,6 +9,8 @@ import { bindings, checkPreview, duration, fields, hitPart, read, samples, speec
 import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam-report.mjs';
 import { checkChain, checkChainImages } from './chain-report.mjs';
 import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
+import { checkCompanion, checkCompanionImages } from './companion-report.mjs';
+export { checkCompanion, checkCompanionImages };
 export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
 
 const range = (start, end) => Array.from({ length: end - start }, (_, i) => i + start);
@@ -606,6 +608,7 @@ export function checkDefault(file, mac) {
   checkLedge(r.ledge);
   checkChain(r.chain);
   checkBubble(r.bubble);
+  checkCompanion(r.companion);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -652,6 +655,7 @@ export function checkDefault(file, mac) {
   checkLedgeImages(join(directory, 'ledge'));
   checkChainImages(join(directory, 'chain'), mac);
   checkBubbleImages(join(directory, 'bubble'), mac);
+  checkCompanionImages(join(directory, 'companion'), mac);
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

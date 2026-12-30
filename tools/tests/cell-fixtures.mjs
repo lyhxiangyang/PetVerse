@@ -11,9 +11,9 @@ export function sourceCell(name, index) {
   if (!cells.has(key)) {
     const path = join(import.meta.dirname, '../../assets', star ? 'starmoon' : 'qingya', 'atlas.png');
     const atlas = decode(readFileSync(path));
-    // Keep only the physical cells used by chain and bubble fixtures,
+    // Keep only the physical cells used by the body and cue fixtures,
     // including nearby but invalid poses for the substitution tests.
-    const indices = star ? [55, 58, 59, 94, 95, 100, 112, 189, 196, 197, 198, 200, 238, 253, 254, 255] :
+    const indices = star ? [55, 58, 59, 94, 95, 96, 97, 98, 99, 100, 101, 112, 189, 196, 197, 198, 200, 238, 253, 254, 255] :
       [6, 7, 187, 202, 203, 204, 206, 214, 215, 216, 217, 218, 219];
     for (const i of indices) {
       cells.set((star ? 'star' : 'qingya') + i, tile(atlas, i));
@@ -23,11 +23,13 @@ export function sourceCell(name, index) {
 }
 
 // Integrate a dense subpixel grid over the fixture's output pixel.
-export function raster(cell, side, mirror = false) {
+export function raster(cell, side, mirror = false, taps = 8, aligned = false) {
   const image = surface(side, side);
-  const taps = 8;
-  const positions = Array.from({ length: side }, (_, i) => Array.from({ length: taps }, (_, j) =>
-    Math.floor((i + (j + 0.5) / taps) * cell.width / side)));
+  const positions = Array.from({ length: side }, (_, i) => Array.from({ length: taps }, (_, j) => {
+    const u = i + (j + 0.5) / taps;
+    const p = aligned ? 0.5 + (u - 0.5) * (cell.width - 1) / (side - 1) : u * cell.width / side;
+    return Math.max(0, Math.min(cell.width - 1, Math.floor(p)));
+  }));
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
       const dst = 4 * (y * side + (mirror ? side - x - 1 : x));
