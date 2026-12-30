@@ -1824,12 +1824,15 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "chain_flow.hpp"
 #include "blow_flow.hpp"
 #include "ground_flow.hpp"
+#include "management_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
+    ManagementTest management(output);
+    management.guides(profiles.root);
     AdoptionTest adoption{executableDir(), profiles.root, output / L"adoption"};
     adoption.run();
     const auto play = PlayTest::run(profiles.root, output / L"play");
