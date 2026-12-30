@@ -1,7 +1,7 @@
 {
   "schema": 7,
   "packId": "75e07656-3743-44e9-9d76-f0a1153be1d3",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "displayName": "晴芽",
   "defaultName": "晴芽",
   "cell": 256,
@@ -11,7 +11,7 @@
   "facing": "right",
   "hit": "alpha",
   "sha256": {
-    "atlas.png": "fe44e1c51e6a0e812120bec82f1c7cbbd24c72a08a5eeb9cf441c934359942e3",
+    "atlas.png": "c9a6aa92817a5e529512a1932743e553225f2872f44265ae5db66edf837a2837",
     "portrait.png": "b5dded6d9a2e07e32ad90450f1e743e17e01ac5e03a9bb0206335119984cf51c"
   },
   "actions": [
@@ -684,6 +684,18 @@
       "frames": [78, 209, 79, 80, 79, 6],
       "ms": [145, 310, 140, 185, 125, 95],
       "reduced": 209
+    },
+    {
+      "id": "bubble.lift",
+      "frames": [214, 215, 216, 6],
+      "ms": [200, 285, 520, 125],
+      "reduced": 216
+    },
+    {
+      "id": "bubble.pop",
+      "frames": [217, 218, 219, 6],
+      "ms": [210, 380, 385, 125],
+      "reduced": 218
     }
   ],
   "events": {
@@ -788,7 +800,9 @@
     "cross.air": "cross.air",
     "cross.land": "cross.land",
     "chain.pair": "chain.pair",
-    "chain.repeat": "chain.repeat"
+    "chain.repeat": "chain.repeat",
+    "bubble.lift": "bubble.lift",
+    "bubble.pop": "bubble.pop"
   },
   "defaults": {},
   "zones": {

@@ -83,6 +83,14 @@ export function render() {
     anchors: [[307, 597, 125, 251], null, [307, 596, 125, 251], null]
   })
   frames.push(feather.frame(0), feather.frame(2))
+  // Register the seated pads just left of centre, leaving the raised
+  // tail and the whole soap bubble visible beside the face.
+  const bubble = readSheet(new URL('../source/', import.meta.url), {
+    name: 'star-bubble', width: 1254, height: 1254, columns: 1, rows: 1,
+    grounded: true, scale: () => [1, 5], anchors: [[634, 1188, 118, 251]]
+  })
+  frames.push(bubble.frame(0))
+  assert.equal(frames.length, 262)
   // 动作和时钟始终使用逻辑格。按首次出现顺序装入，复用前核对完整 RGBA。
   const columns = 16, rows = 16
   const atlas = surface(256 * columns, 256 * rows)
@@ -91,6 +99,7 @@ export function render() {
     // The first new cell must follow the 226 old physical drawings.
     if (i === 232) assert.equal(packed.size, 226)
     if (i === 259) assert.equal(packed.size, 253)
+    if (i === 261) assert.equal(packed.size, 255)
     // Only the head and a paw may be visible while peeking from behind the edge.
     const partial = i >= 71 && i < 79
     finalize(frame, 'tile ' + i, partial ? .13 : .25)
@@ -105,8 +114,8 @@ export function render() {
     packed.set(key, { index, data: frame.data })
     return index
   })
-  assert.equal(packed.size, 255)
-  assert.equal(columns * rows, packed.size + 1) // Reserve physical cell 255.
+  assert.equal(cellMap[261], 255)
+  assert.equal(packed.size, columns * rows)
   return { atlas, portrait, cellMap }
 }
 

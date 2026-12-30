@@ -39,6 +39,7 @@ export function motion(frames) {
   const bridge = sheet(frames, 'qingya-bridge', 9)
   const [bead, droop, pop, kneeUp, bootKick, drip] = sheet(frames, 'qingya-drop', 6)
   const [bow, salute, cuddle, glanceDown, inspect, toeTap] = sheet(frames, 'qingya-welcome', 6)
+  const [catchBubble, liftBubble, releaseBubble, wobble, burst, winkDown] = sheet(frames, 'qingya-bubble', 6)
 
   // Each landing gets four beats at 24 fps (183…350 ms). The canopy has
   // its own route to the seat, leaving the ordinary dry and wet routes intact.
@@ -340,6 +341,16 @@ export function motion(frames) {
     id: 'reunion.play', frames: [notice, salute, waveIn, waveOut, waveIn, sit],
     ms: [145, 310, 140, 185, 125, 95], reduced: salute
   }
+  const bubbles = [
+    {
+      id: 'bubble.lift', frames: [catchBubble, liftBubble, releaseBubble, sit],
+      ms: [200, 285, 520, 125], reduced: releaseBubble
+    },
+    {
+      id: 'bubble.pop', frames: [wobble, burst, winkDown, sit],
+      ms: [210, 380, 385, 125], reduced: burst
+    }
+  ]
 
   // Coordinates are in unmirrored artwork space. An unbound rectangle
   // would swallow taps, so only expose parts with a real response.
@@ -419,7 +430,7 @@ export function motion(frames) {
     'answer.surprise': 'idle.surprise',
     'answer.stretch': 'stretch'
   }
-  for (const { id } of scenes) {
+  for (const { id } of [...scenes, ...bubbles]) {
     assert(!Object.hasOwn(events, id), 'Duplicate event ' + id)
     events[id] = id
   }
@@ -437,7 +448,7 @@ export function motion(frames) {
     { from: 'boots', to: 'boots', mark: 'ripple', at: [127.5 / 256, 227.5 / 256] }
   ]
   return {
-    actions: [...actions, ...scenes, reunionPlay], events, defaults: {}, zones,
+    actions: [...actions, ...scenes, reunionPlay, ...bubbles], events, defaults: {}, zones,
     manual, reactions: {}, transitions, chains
   }
 }

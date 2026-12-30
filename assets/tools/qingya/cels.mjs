@@ -292,5 +292,15 @@ export const sheets = [
       [312, 461], [264, 461], [219, 461],
       [212, 517, 104, 251], [187, 517, 95, 251], [283, 517, 150, 251]
     ]
+  },
+  {
+    // Anchor the boots as a pair so only the umbrella and the bubble
+    // rise. The second row sits five source pixels lower than the first.
+    name: 'qingya-bubble', width: 1536, height: 1024, columns: 3, rows: 2,
+    grounded: true, scale: () => [9, 20],
+    anchors: [
+      [255, 496], [255, 496], [257, 496],
+      [258, 501], [251, 501], [232, 501]
+    ]
   }
 ]
