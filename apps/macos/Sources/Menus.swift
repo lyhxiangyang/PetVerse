@@ -1,59 +1,85 @@
 import AppKit
 
 extension DesktopController: NSMenuDelegate {
-    // One identity per populated root. Retired item callbacks cannot dismiss
-    // or select a different menu, even within the same companion epoch.
-    final class MenuID { var retired = false }
+    // Only the active synchronous tracking stack holds a grant. Snapshotting
+    // a menu, copying an item or replaying its target cannot start a visit.
+    final class MenuID {}
+    fileprivate enum Management {
+        case adoptAgain, identity, select(String), rename, help, quit, example, permission(UInt32)
+        case pause, resume, small, large, reduce, normal, recover
+    }
+    fileprivate enum Operation {
+        case chat, touch(PvFrameEx), invite, bubble, echo, jump(UInt32), manual(UInt32)
+    }
+    fileprivate enum Command {
+        case manage(Management), play(Operation)
+    }
+
+    @MainActor fileprivate final class Selection {
+        let id: MenuID
+        let command: Command
+        let title: String
+        let enabled: Bool
+        weak var entry: NSMenuItem?
+        weak var parent: NSMenu?
+
+        init(_ item: NSMenuItem, in menu: NSMenu, id: MenuID, command: Command) {
+            self.id = id
+            self.command = command
+            title = item.title
+            enabled = item.isEnabled
+            entry = item
+            parent = menu
+        }
+
+        func valid(in visit: MenuVisit) -> Bool {
+            guard id === visit.id, enabled, let entry, entry.isEnabled, !entry.isHidden,
+                  entry.title == title, let parent, entry.menu === parent,
+                  entry.representedObject as? Selection === self else { return false }
+            var level = parent
+            while level !== visit.root {
+                guard let up = level.supermenu,
+                      up.items.contains(where: { $0.submenu === level && $0.isEnabled && !$0.isHidden })
+                else { return false }
+                level = up
+            }
+            return true
+        }
+    }
 
     @MainActor final class MenuVisit {
-        let root: NSMenu
-        let id: MenuID
+        static let timeout: TimeInterval = 12
+        let root = NSMenu()
+        fileprivate let id = MenuID()
+        let keyboard: Bool
         let origin: UInt64
         let opened: TimeInterval
-        var scoped = false
+        var tracking = false
+        var cancelled = false
         var offer: PvLedgeState?
-        var choice: UInt32?
-        var wantsBubble = false
-        var mayOpenBubble = true
-
-        func cancelBubble() {
-            mayOpenBubble = false
-            wantsBubble = false
-            root.item(withTitle: "一起玩")?.submenu?.item(withTitle: "吹泡泡…")?.isEnabled = false
+        fileprivate var selected: Selection?
+        var choice: UInt32? {
+            guard case .play(.jump(let direction)) = selected?.command else { return nil }
+            return direction
         }
-        var expiry: TimeInterval? {
-            let enabled = root.item(withTitle: "一起玩")?.submenu?.item(withTitle: "吹泡泡…")?.isEnabled == true
-            return offer != nil || (enabled && mayOpenBubble) ? opened + 12 : nil
+        var wantsBubble: Bool {
+            if case .play(.bubble) = selected?.command { return true }
+            return false
         }
 
-        init(_ root: NSMenu, id: MenuID, engine: Engine) {
-            self.root = root
-            self.id = id
+        init(keyboard: Bool, engine: Engine) {
+            self.keyboard = keyboard
             origin = engine.epoch
             opened = engine.uptime()
         }
-
-        func expired(at now: TimeInterval) -> Bool { now < opened || now >= opened + 12 }
+        var expiry: TimeInterval? { keyboard && !cancelled ? opened + Self.timeout : nil }
+        func expired(at now: TimeInterval) -> Bool { keyboard && (now < opened || now >= opened + Self.timeout) }
 
         func disable() {
             offer = nil
-            choice = nil
-            let play = root.item(withTitle: "一起玩")?.submenu
-            play?.item(withTitle: "向左跳")?.isEnabled = false
-            play?.item(withTitle: "向右跳")?.isEnabled = false
+            root.item(withTitle: "向左跳")?.isEnabled = false
+            root.item(withTitle: "向右跳")?.isEnabled = false
         }
-    }
-
-    private enum Command {
-        case adopt, chat, echo, bubble, rename, help, quit, example, permission(UInt32)
-        case adoptAgain, identity, select(String), touch(PvFrameEx)
-        case event(PetEvent), perform(UInt32), jump(UInt32)
-    }
-
-    private struct Selection {
-        let origin: UInt64
-        let command: Command
-        let id: MenuID
     }
 
     func installStatusItem() -> NSStatusItem {
@@ -62,160 +88,170 @@ extension DesktopController: NSMenuDelegate {
         image?.isTemplate = true
         status.button?.image = image
         status.button?.toolTip = "PetVerse · " + art.pack.text(PV_TEXT_DISPLAY_NAME)
-        status.button?.target = self
-        status.button?.action = #selector(showStatusMenu(_:))
-        status.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        if let button = status.button { bindStatusAction(button) }
         return status
     }
 
-    @objc private func showStatusMenu(_ sender: NSStatusBarButton) {
-        guard !offscreen else { return }
+    func bindStatusAction(_ button: NSButton) {
+        statusButton = button
+        button.target = self
+        button.action = #selector(showStatusMenu(_:))
+        button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+    }
+
+    @objc private func showStatusMenu(_ source: Any?) {
+        guard let sender = source as? NSButton, sender === statusButton else { return }
         withMenu(inMenuBar: true) { root in
-            root.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+            if offscreen { replayManagement?(root) }
+            else { root.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender) }
         }
     }
 
     func showContextMenu(_ event: NSEvent) {
-        guard currentInput(event) else { return }
+        guard currentInput(event), event.window === panel,
+              pet.containsBody(pet.convert(event.locationInWindow, from: nil)) else { return }
         withMenu(inMenuBar: false) { root in
-            if !offscreen { NSMenu.popUpContextMenu(root, with: event, for: pet) }
+            if offscreen { replayManagement?(root) }
+            else { NSMenu.popUpContextMenu(root, with: event, for: pet) }
         }
     }
 
-    // The native action can precede or follow menuDidClose. Accept either
-    // order, but only on this synchronous stack, never on a later run-loop turn.
     func withMenu(inMenuBar: Bool, track: (NSMenu) throws -> Void) rethrows {
-        let root = NSMenu()
-        populate(root, inMenuBar: inMenuBar)
-        root.delegate = self
-        menuWillOpen(root)
-        guard let visit = menuVisit, visit.root === root else { return }
-        visit.scoped = true
+        guard canManage(inMenuBar: inMenuBar), menuVisit == nil, keyboardRequest == nil else {
+            cancelMenus()
+            return
+        }
+        let visit = MenuVisit(keyboard: false, engine: engine)
+        try withVisit(visit, inMenuBar: inMenuBar, track: track)
+    }
+
+    func openOperations(from source: ProfileCard, origin: UInt64) {
+        guard let help = profile, help.view === source, source.window === help.panel, source.mode == .help, accepts(origin),
+              source.keyboard?.isEnabled == true, offscreen || help.panel.isKeyWindow,
+              keyboardRequest == nil, menuVisit == nil, !dormant else { return }
+        // Only the request survives orderOut. No old pose, direction, contact
+        // or pointer input travels from the help panel into the new menu.
+        let request = MenuID()
+        keyboardRequest = request
+        dismissProfile()
+        guard keyboardRequest === request else { return }
+        keyboardRequest = nil
+        guard accepts(origin), keyboardReady, !busy, menuVisit == nil else { return }
+        let visit = MenuVisit(keyboard: true, engine: engine)
+        withVisit(visit, inMenuBar: false) { root in
+            if offscreen { replayOperations?(root) }
+            else if !root.popUp(positioning: nil, at: NSPoint(x: pet.bounds.maxX, y: pet.bounds.maxY), in: pet) {
+                cancelMenus()
+            }
+        }
+    }
+
+    private func withVisit(_ visit: MenuVisit, inMenuBar: Bool, track: (NSMenu) throws -> Void) rethrows {
+        invalidateJump()
+        menuVisit = visit
         defer { finishMenu(visit) }
-        try track(root)
+        trackMenu(true)
+        guard current(visit) else { return }
+        if visit.keyboard {
+            beginJump(visit)
+            guard current(visit) else { return }
+            populateOperations(visit)
+        } else {
+            populate(visit.root, inMenuBar: inMenuBar, id: visit.id)
+        }
+        visit.root.delegate = self
+        visit.tracking = true
+        scheduleWake()
+        do { try track(visit.root) }
+        catch { cancelMenus(); throw error }
+    }
+
+    private func current(_ visit: MenuVisit) -> Bool {
+        menuVisit === visit && accepts(visit.origin) && !visit.cancelled &&
+            (!visit.keyboard || (keyboardReady && !visit.expired(at: engine.uptime())))
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        let first = menu.items.first?.representedObject as? Selection
-        if let first, !accepts(first.origin) || first.id.retired { return }
-        if let old = menuVisit {
-            guard old.root !== menu else { return }
-            invalidateJump()
-            old.cancelBubble()
-            finishMenu(old)
-        }
-        let eligible = !busy && proactive.panel == nil
-        trackMenu(true)
-        let visit = MenuVisit(menu, id: first?.id ?? MenuID(), engine: engine)
-        menuVisit = visit
-        if eligible { beginJump(visit) }
-        scheduleWake()
-        if let branch = menu.item(withTitle: "一起玩")?.submenu {
-            let directions = visit.offer?.directions ?? 0
-            branch.item(withTitle: "向左跳")?.isEnabled = directions & PV_LEDGE_DIR_LEFT != 0
-            branch.item(withTitle: "向右跳")?.isEnabled = directions & PV_LEDGE_DIR_RIGHT != 0
-        }
+        guard let visit = menuVisit, visit.root === menu else { return }
+        if !current(visit) { cancelMenus() }
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        guard let visit = menuVisit, visit.root === menu, !visit.scoped else { return }
-        finishMenu(visit)
+        // AppKit can deliver the target on either side of this callback.
+        // The return from popUp, not this notification, ends the grant.
+        guard let visit = menuVisit, visit.root === menu else { return }
+        if !current(visit) { cancelMenus() }
+    }
+
+    func cancelMenus() {
+        keyboardRequest = nil
+        guard let visit = menuVisit, !visit.cancelled else { return }
+        visit.cancelled = true
+        visit.selected = nil
+        if visit.keyboard { invalidateJump() }
+        for item in visit.root.items { item.isEnabled = false }
+        visit.root.cancelTrackingWithoutAnimation()
     }
 
     private func finishMenu(_ visit: MenuVisit) {
         guard menuVisit === visit else { return }
-        visit.id.retired = true
-        endJump(visit)
+        visit.tracking = false
+        visit.root.delegate = nil
+        settleMenuInvitation()
+        if !current(visit) || visit.selected?.valid(in: visit) != true { visit.selected = nil }
+        if visit.keyboard { endJump(visit) }
         visit.disable()
-        menuVisit = nil
-        guard accepts(visit.origin) else { return }
+        guard menuVisit === visit else { return }
         trackMenu(false)
-        // OPEN only after tracking ended, the cross ticket was cancelled and
-        // the ordinary busy state restored. No deferred action can claim it.
-        if visit.wantsBubble, !visit.expired(at: engine.uptime()), menuVisit == nil {
-            bubble.open(origin: visit.origin)
+        let valid = current(visit)
+        menuVisit = nil
+        guard valid, let selection = visit.selected, selection.valid(in: visit) else { return }
+        switch selection.command {
+        case .manage(let action) where !visit.keyboard:
+            manage(action, origin: visit.origin)
+        case .play(let action) where visit.keyboard && !busy:
+            execute(action, origin: visit.origin)
+        default: break
         }
     }
 
-    @discardableResult
-    func populate(_ menu: NSMenu, inMenuBar: Bool) -> NSMenu? {
-        let id = MenuID()
-        var performances: NSMenu?
+    @objc private func menuChoice(_ source: Any?) {
+        guard let sender = source as? NSMenuItem, let visit = menuVisit, visit.tracking, visit.selected == nil, current(visit),
+              let selected = sender.representedObject as? Selection, selected.entry === sender,
+              selected.valid(in: visit) else { return }
+        switch selected.command {
+        case .manage where !visit.keyboard: break
+        case .play where visit.keyboard: break
+        default: return
+        }
+        visit.selected = selected
+    }
+
+    private func add(_ title: String, _ command: Command, id: MenuID, to menu: NSMenu,
+                     symbol: String? = nil, checked: Bool = false, enabled: Bool = true, key: String = "") {
+        let entry = NSMenuItem(title: title, action: #selector(menuChoice(_:)), keyEquivalent: key)
+        entry.target = self
+        entry.isEnabled = enabled
+        entry.state = checked ? .on : .off
+        entry.representedObject = Selection(entry, in: menu, id: id, command: command)
+        if let symbol { entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        menu.addItem(entry)
+    }
+
+    func populate(_ menu: NSMenu, inMenuBar: Bool) {
+        populate(menu, inMenuBar: inMenuBar, id: MenuID())
+    }
+
+    private func populate(_ menu: NSMenu, inMenuBar: Bool, id: MenuID) {
         menu.removeAllItems()
         menu.autoenablesItems = false
         let state = engine.frame
-        func item(_ title: String, _ command: Command, symbol: String? = nil,
+        func item(_ title: String, _ command: Management, symbol: String? = nil,
                   checked: Bool = false, enabled: Bool = true, key: String = "", parent: NSMenu? = nil) {
-            let entry = NSMenuItem(title: title, action: #selector(menuChoice(_:)),
-                                   keyEquivalent: inMenuBar ? key : "")
-            entry.representedObject = Selection(origin: engine.epoch, command: command, id: id)
-            entry.target = self
-            entry.isEnabled = enabled
-            entry.state = checked ? .on : .off
-            if let symbol {
-                entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            }
-            (parent ?? menu).addItem(entry)
+            add(title, .manage(command), id: id, to: parent ?? menu, symbol: symbol,
+                checked: checked, enabled: enabled, key: inMenuBar ? key : "")
         }
-        if !state.hasPet && engine.mode != PV_OPEN_SINGLE {
-            item("领养" + art.pack.text(PV_TEXT_DISPLAY_NAME) + "…", .adopt, symbol: "moon.stars")
-        } else if state.hasPet {
-            if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
-            item("本地互动", .chat, symbol: "bubble.left.and.bubble.right", enabled: !dormant)
-            if art.pack.canCross || bubble.available {
-                let play = NSMenuItem(title: "一起玩", action: nil, keyEquivalent: "")
-                let games = NSMenu(title: play.title)
-                games.autoenablesItems = false
-                if art.pack.canCross {
-                    item("向左跳", .jump(PV_LEDGE_LEFT), symbol: "arrow.left", enabled: false, parent: games)
-                    item("向右跳", .jump(PV_LEDGE_RIGHT), symbol: "arrow.right", enabled: false, parent: games)
-                }
-                if bubble.available {
-                    item("吹泡泡…", .bubble, symbol: "bubbles.and.sparkles", enabled: bubble.canOpen, parent: games)
-                }
-                play.submenu = games
-                menu.addItem(play)
-            }
-            if echo.available {
-                item("学节奏…", .echo, symbol: "hand.tap", enabled: echo.canOpen)
-            }
-            if state.awaitingHighFive || art.pack.supports(PV_EVT_TOUCH_PAT) {
-                let enabled = state.awaitingHighFive || state.has(PV_FLAG_CAN_PAT)
-                item(state.awaitingHighFive ? engine.speech.accept : engine.speech.pat, .touch(pet.displayed),
-                     symbol: state.awaitingHighFive ? "hand.raised" : "heart", enabled: enabled && !dormant)
-            }
-            if !engine.menuLabels.isEmpty {
-                let show = NSMenuItem(title: "表演", action: nil, keyEquivalent: "")
-                show.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-                show.isEnabled = state.has(PV_FLAG_CAN_PERFORM)
-                let acts = NSMenu(title: "表演")
-                acts.autoenablesItems = false
-                for (index, title) in engine.menuLabels.enumerated() {
-                    item(title, .perform(UInt32(index)), enabled: show.isEnabled, parent: acts)
-                }
-                show.submenu = acts
-                menu.addItem(show)
-                performances = acts
-            }
-            if art.pack.supports(PV_EVT_TRAVEL_WALK) {
-                item("走几步", .event(.walk), symbol: "pawprint", enabled: state.has(PV_FLAG_CAN_WALK))
-            }
-            if art.pack.supports(PV_EVT_TRAVEL_RUN) {
-                item("小跑几步", .event(.run), symbol: "figure.run", enabled: state.has(PV_FLAG_CAN_RUN))
-            }
-            if state.idle && !state.has(PV_FLAG_STANDING) && art.pack.supports(PV_EVT_POSE_STAND) {
-                item("站起来", .event(.stand), symbol: "arrow.up", enabled: state.has(PV_FLAG_CAN_STAND))
-            } else if state.has(PV_FLAG_CAN_SIT) && state.event != PV_EVT_POSE_BASE {
-                // Rest is also idle. A pack without a standing pose still needs
-                // a way back from pose.rest to its base pose.
-                item("坐下", .event(.sit), symbol: "arrow.down", enabled: !dormant)
-            }
-            menu.addItem(.separator())
-            if state.paused == 0 {
-                item("暂停自主活动", .event(.pause), symbol: "pause.circle")
-            } else {
-                item("恢复自主活动", .event(.resume), symbol: "play.circle")
-            }
+        if state.hasPet {
             if engine.mode == PV_OPEN_SINGLE {
                 item("查看身份卡…", .identity, symbol: "person.text.rectangle", enabled: !dormant)
             } else if engine.allowsMultiple {
@@ -252,13 +288,13 @@ extension DesktopController: NSMenuDelegate {
                     ? "档案已更改，请重新打开应用" : "设置未保存，请稍后重试"
                 item(hint, .identity, enabled: false, parent: settings)
             }
-            item("标准大小（96 点）", .event(.size96), checked: state.size == 96, parent: settings)
-            item("大一些（104 点）", .event(.size104), checked: state.size == 104, parent: settings)
+            item("标准大小（96 点）", .small, checked: state.size == 96, parent: settings)
+            item("大一些（104 点）", .large, checked: state.size == 104, parent: settings)
             settings.addItem(.separator())
-            item("减弱动效", .event(state.reduced == 0 ? .reduceMotion : .normalMotion),
+            item("减弱动效", state.reduced == 0 ? .reduce : .normal,
                  checked: state.reduced == 1, parent: settings)
             let talk = engine.proactive
-            if talk.available || talk.hasExamples {
+            if (engine.persistent && talk.available) || talk.hasExamples {
                 let entry = NSMenuItem(title: "主动交流", action: nil, keyEquivalent: "")
                 let options = NSMenu(title: entry.title)
                 options.autoenablesItems = false
@@ -299,63 +335,99 @@ extension DesktopController: NSMenuDelegate {
             }
             branch.submenu = settings
             menu.addItem(branch)
+            item(state.paused == 0 ? "暂停自主活动" : "恢复自主活动",
+                 state.paused == 0 ? .pause : .resume, symbol: state.paused == 0 ? "pause.circle" : "play.circle")
             item("手势帮助", .help, symbol: "questionmark.circle", enabled: !dormant)
-            if !inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
+            item("找回桌宠", .recover, symbol: "location")
+            menu.addItem(.separator())
         }
-        menu.addItem(.separator())
-        item("退出 PetVerse", .quit, symbol: "power", key: "q")
-        return performances
+        item(engine.preview ? "结束预览" : "退出 PetVerse", .quit, symbol: "power", key: "q")
     }
 
-    @objc private func menuChoice(_ sender: NSMenuItem) {
-        guard sender.isEnabled, let selected = sender.representedObject as? Selection,
-              accepts(selected.origin), !selected.id.retired else { return }
-        if let visit = menuVisit, visit.id !== selected.id { return }
-        switch selected.command {
-        case .bubble:
-            guard let visit = menuVisit, visit.mayOpenBubble, visit.choice == nil, !visit.wantsBubble,
-                  sender.menu === visit.root.item(withTitle: "一起玩")?.submenu,
-                  sender.menu?.supermenu === visit.root, !visit.expired(at: engine.uptime()) else { return }
-            visit.wantsBubble = true
-            return
-        case .jump(let command):
-            guard let visit = menuVisit, let offer = visit.offer, !visit.wantsBubble, visit.choice == nil,
-                  sender.menu === visit.root.item(withTitle: "一起玩")?.submenu,
-                  sender.menu?.supermenu === visit.root, !visit.expired(at: engine.uptime()),
-                  offer.directions & (command == PV_LEDGE_LEFT ? PV_LEDGE_DIR_LEFT : PV_LEDGE_DIR_RIGHT) != 0
-            else { return }
-            visit.choice = command
-            return
-        case .adoptAgain, .select: guard engine.allowsMultiple else { return }
-        case .adopt: guard engine.mode != PV_OPEN_SINGLE else { return }
-        default: break
-        }
-        let origin = selected.origin
-        if case .touch(let displayed) = selected.command {
-            // A menu can stay open across frames. Never reinterpret a pat as
-            // acceptance (or vice versa), or reuse it after the pose was reset.
-            guard displayed.input_stamp == pet.displayed.input_stamp,
-                  displayed.awaitingHighFive == pet.displayed.awaitingHighFive else { return }
-        }
-        cancelGesture()
-        switch selected.command {
-        case .jump, .bubble: return
-        case .adopt: showProfile(.adopt)
-        case .adoptAgain: showProfile(.adoptAgain)
+    private func manage(_ action: Management, origin: UInt64) {
+        switch action {
+        case .adoptAgain:
+            if engine.allowsMultiple { showProfile(.adoptAgain) }
         case .identity: showIdentity()
         case .select(let id):
-            afterMenu { [weak self] in self?.changeCompanion(.select(id), origin: origin) }
-        case .chat: showInteraction()
-        case .echo: afterMenu { [weak self] in self?.echo.open(origin: origin) }
+            if engine.allowsMultiple { changeCompanion(.select(id), origin: origin) }
         case .help: showProfile(.help)
         case .rename: showProfile(.rename)
         case .quit: quit()
-        case .example: afterMenu { [weak self] in self?.proactive.preview() }
+        case .example: proactive.preview()
         case .permission(let flag):
-            afterMenu { [weak self] in self?.proactive.toggle(flag, origin: origin) }
-        case .event(let event): trigger(event, origin: origin)
-        case .perform(let index): performMenuItem(index, origin: origin)
-        case .touch: activateIntent(pet.displayed, origin: origin)
+            if engine.persistent { proactive.toggle(flag, origin: origin) }
+        case .pause: trigger(.pause, origin: origin)
+        case .resume: trigger(.resume, origin: origin)
+        case .small: trigger(.size96, origin: origin)
+        case .large: trigger(.size104, origin: origin)
+        case .reduce: trigger(.reduceMotion, origin: origin)
+        case .normal: trigger(.normalMotion, origin: origin)
+        case .recover: trigger(.recover, origin: origin)
+        }
+    }
+
+    private var allowsManual: Bool {
+        engine.preview || (offscreen && engine.mode == PV_OPEN_LOCAL)
+    }
+
+    private func populateOperations(_ visit: MenuVisit) {
+        let menu = visit.root
+        menu.title = "键盘操作"
+        menu.autoenablesItems = false
+        let frame = pet.displayed
+        let pack = art.pack
+        func op(_ title: String, _ operation: Operation, enabled: Bool = true, in parent: NSMenu? = nil) {
+            add(title, .play(operation), id: visit.id, to: parent ?? menu, enabled: enabled)
+        }
+        op("本地互动", .chat)
+        if frame.awaitingHighFive && pack.hasInvite {
+            op(engine.speech.accept, .touch(frame))
+        } else if pack.supports(PV_EVT_TOUCH_PAT) {
+            op(engine.speech.pat, .touch(frame), enabled: frame.has(PV_FLAG_CAN_PAT))
+        }
+        if pack.hasInvite, let title = engine.menuLabels.first {
+            op(title, .invite, enabled: frame.has(PV_FLAG_CAN_PERFORM))
+        }
+        if bubble.available { op("吹泡泡…", .bubble, enabled: bubble.ready) }
+        if echo.available { op("学节奏…", .echo, enabled: echo.canOpen) }
+        if offersDirections {
+            let directions = visit.offer?.directions ?? 0
+            op("向左跳", .jump(PV_LEDGE_LEFT), enabled: directions & PV_LEDGE_DIR_LEFT != 0)
+            op("向右跳", .jump(PV_LEDGE_RIGHT), enabled: directions & PV_LEDGE_DIR_RIGHT != 0)
+        }
+        if allowsManual, !pack.manualIndices.isEmpty {
+            let entry = NSMenuItem(title: "包内表演", action: nil, keyEquivalent: "")
+            let performances = NSMenu(title: entry.title)
+            performances.autoenablesItems = false
+            entry.isEnabled = frame.has(PV_FLAG_CAN_PERFORM)
+            for index in pack.manualIndices {
+                op(engine.menuLabels[Int(index)], .manual(index), enabled: entry.isEnabled, in: performances)
+            }
+            entry.submenu = performances
+            menu.addItem(entry)
+        }
+    }
+
+    private func execute(_ operation: Operation, origin: UInt64) {
+        let frame = pet.displayed
+        switch operation {
+        case .chat: showInteraction()
+        case .touch(let shown):
+            guard shown.input_stamp == frame.input_stamp, shown.awaitingHighFive == frame.awaitingHighFive,
+                  frame.awaitingHighFive ? art.pack.hasInvite : frame.has(PV_FLAG_CAN_PAT) else { return }
+            activateIntent(frame, origin: origin)
+        case .invite:
+            guard art.pack.hasInvite, frame.has(PV_FLAG_CAN_PERFORM) else { return }
+            performMenuItem(0, origin: origin)
+        case .manual(let index):
+            guard allowsManual, art.pack.manualIndices.contains(index), frame.has(PV_FLAG_CAN_PERFORM) else { return }
+            performMenuItem(index, origin: origin)
+        case .bubble:
+            if bubble.canOpen { bubble.open(origin: origin) }
+        case .echo:
+            if echo.canOpen { echo.open(origin: origin) }
+        case .jump: break // PICK was checked against its OPEN token before releasing BUSY.
         }
     }
 }

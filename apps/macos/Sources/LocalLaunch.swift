@@ -4,7 +4,7 @@ import AppKit
 /// already verified session to the desktop, without reopening it or replaying chat.
 @MainActor
 final class LocalLaunch: NSObject {
-    static let profileName = "profiles-0.16.sqlite3"
+    static let profileName = "profiles-0.17.sqlite3"
     private let root: URL
     private let file: URL
     private let fixedDisplay: Desktop?
@@ -185,13 +185,17 @@ final class LocalLaunch: NSObject {
         else if !wasReady { panel.orderFront(nil) }
     }
 
-    private func observe() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "PetVerse")
+    func launcherMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: "显示 PetVerse", action: #selector(reopen), keyEquivalent: "").target = self
         menu.addItem(withTitle: "退出 PetVerse", action: #selector(cancel), keyEquivalent: "q").target = self
-        item.menu = menu
+        return menu
+    }
+
+    private func observe() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "PetVerse")
+        item.menu = launcherMenu()
         status = item
         for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification,
                      NSApplication.didChangeScreenParametersNotification] {

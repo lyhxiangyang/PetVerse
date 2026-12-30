@@ -94,6 +94,7 @@ extension RoamScene {
         }
         let origin = engine.epoch
         let start = sample?.start ?? engine.uptime()
+        onObservation?(operation)
         let rows = capture(engine, desktop, display, using: sample)
         guard engine.matches(origin), let current = engine.ledgeState, before.token == current.token,
               before.phase == current.phase else { return nil }

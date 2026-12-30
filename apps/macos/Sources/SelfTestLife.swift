@@ -323,11 +323,11 @@ extension SelfTest {
                            after.calm_habit == awake.calm_habit && after.play_habit == awake.play_habit &&
                            after.reward_left_ms == awake.reward_left_ms, "菜单打断后重逢补播、位置跳变或产生奖励")
             }
-            let menu = NSMenu()
-            app.populate(menu, inMenuBar: false)
-            app.menuWillOpen(menu)
-            try check()
-            app.menuDidClose(menu)
+            try app.withMenu(inMenuBar: false) { menu in
+                app.menuWillOpen(menu)
+                try check()
+                app.menuDidClose(menu)
+            }
             try check()
             for ms in [1, 749] {
                 clock.advance(ms)

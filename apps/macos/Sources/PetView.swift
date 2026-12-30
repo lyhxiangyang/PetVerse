@@ -44,7 +44,7 @@ protocol PetInput: AnyObject {
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint)
     func cancelGesture()
     func showContextMenu(_ event: NSEvent)
-    func activatePet()
+    func activatePet() -> Bool
 }
 
 final class PetView: NSView {
@@ -89,8 +89,7 @@ final class PetView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { true }
     override func accessibilityPerformPress() -> Bool {
-        input?.activatePet()
-        return true
+        input?.activatePet() ?? false
     }
 
     func display(sprite: Sprite, frame: PvFrameEx) {

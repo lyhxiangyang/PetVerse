@@ -309,13 +309,16 @@ final class SelfTest {
         throw PetError.test("动作未回到待机")
     }
 
-    func menu(_ title: String, on app: DesktopController, setting: Bool = false) throws {
-        var menu = NSMenu()
-        app.populate(menu, inMenuBar: false)
-        if setting { menu = try require(menu.item(withTitle: "设置")?.submenu, "缺少设置子菜单") }
-        let index = menu.indexOfItem(withTitle: title)
-        try expect(index >= 0, "缺少菜单命令「\(title)」")
-        menu.performActionForItem(at: index)
+    func menu(_ title: String, on app: DesktopController, setting: Bool = false, bar: Bool = false) throws {
+        var tracked = false
+        try app.withMenu(inMenuBar: bar) { root in
+            tracked = true
+            let menu = setting ? try require(root.item(withTitle: "设置")?.submenu, "缺少设置子菜单") : root
+            let index = menu.indexOfItem(withTitle: title)
+            try expect(index >= 0 && menu.items[index].isEnabled, "缺少菜单命令「\(title)」")
+            menu.performActionForItem(at: index)
+        }
+        try expect(tracked, "未跟踪管理菜单")
         try observe(app.engine.frame)
     }
 
@@ -401,12 +404,12 @@ final class SelfTest {
         }
         help.confirm.performClick(nil)
         try menu("暂停自主活动", on: app)
-        if engine.frame.idle && engine.frame.action != 1 { try menu("站起来", on: app) }
-        try menu("坐下", on: app)
+        if engine.frame.idle && engine.frame.action != 1 { try legacy(.stand, on: app) }
+        try legacy(.sit, on: app)
         try expect(engine.frame.action == 15 && engine.frame.next_ms == 0, "暂停/坐下无效")
-        try menu("站起来", on: app)
+        try legacy(.stand, on: app)
         try expect(engine.frame.action == 1, "站立命令无效")
-        try menu("走几步", on: app)
+        try legacy(.walk, on: app)
         try expect(engine.frame.action == 3, "暂停后手动行走无效")
         try settle(engine)
         try menu("大一些（104 点）", on: app, setting: true)
@@ -433,7 +436,7 @@ extension SelfTest {
     private func testHoverAndRun(_ app: DesktopController) throws {
         let engine = app.engine
         app.trigger(.stand)
-        try menu("坐下", on: app)
+        try legacy(.sit, on: app)
         try finishTransition(app, action: 15)
         for _ in 0..<8 {
             try expect(engine.frame.action == 15, "坐下没有正面朝向")
@@ -490,7 +493,7 @@ extension SelfTest {
             if mode == .openChat { app.closeInteraction() }
             else { app.trigger(mode == .pause ? .resume : .normalMotion) }
         }
-        try menu("小跑几步", on: app)
+        try legacy(.run, on: app)
         let x = engine.frame.x
         let entry = try require(NSEvent.enterExitEvent(with: .mouseEntered,
             location: CGPoint(x: 48, y: 48), modifierFlags: [], timestamp: timestamp,
@@ -576,7 +579,7 @@ extension SelfTest {
                                                  context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
                                                  isARepeat: false, keyCode: 53), "无法构造 Esc")
         try expect(bubble.panel.performKeyEquivalent(with: escape) && app.interaction == nil, "Esc 未关闭互动")
-        try menu("本地互动", on: app)
+        try keyboardItem("本地互动", on: app)
         let button = try require(app.interaction?.view.dismissButton, "互动缺少显式关闭入口")
         button.performClick(nil)
         try expect(app.interaction == nil && app.pet.subviews.isEmpty, "关闭互动后有残留按钮")
@@ -791,7 +794,7 @@ extension SelfTest {
                 if frame.action == 16 && !observedActions.contains(16) {
                     let menu = NSMenu()
                     app.populate(menu, inMenuBar: false)
-                    try expect(menu.item(withTitle: "站起来") != nil, "趴下时无法手动站起")
+                    try expect(menu.item(withTitle: "站起来") == nil && frame.has(PV_FLAG_CAN_STAND), "趴下时公开站姿能力或管理菜单错误")
                 }
                 try sampleLiveTile(app)
             }

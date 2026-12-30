@@ -32,6 +32,8 @@ final class RoamScene {
     typealias Query = (CGRect) -> WindowSnapshot.Result
     typealias Sample = (start: TimeInterval, result: WindowSnapshot.Result)
     private let query: Query
+    // Optional operation code only, for synthetic scene accounting.
+    var onObservation: ((UInt32) -> Void)?
     private var readyEpoch: UInt64?
     // Age on the core clock, not wall time since the end of a capture.
     var age: UInt32 = 0

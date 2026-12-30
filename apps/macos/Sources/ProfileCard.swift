@@ -6,6 +6,8 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
     let mode: Mode
     let nameField = NSTextField()
     var guide: NSScrollView?
+    var keyboard: GuideButton?
+    var onKeyboard: (() -> Void)?
     let confirm: PetButton
     let dismissButton: PetButton
     var onSave: ((String) -> Bool)?
@@ -56,8 +58,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         case .help:
             height = compact ? 446 : 478
             action = "知道了"
-            actionRect = CGRect(x: (width * (width < 628 ? 0.5 : 0.75)).rounded() - 66, y: height - 83,
-                                width: 132, height: 38)
+            actionRect = CGRect(x: width - 142, y: height - 83, width: 110, height: 38)
             closeRect = CGRect(x: width - 58, y: 46, width: 28, height: 28)
             fieldFrame = .zero
             skin = .mist
@@ -98,7 +99,7 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
                 title = text("修改昵称", frame: CGRect(x: left, y: 60, width: width-left-30, height: 36),
                              size: 22, weight: .semibold, color: NSColor(hex: 0x225D58), alignment: .left)
                 title.font = BubbleStyle.note.font(for: title.stringValue, size: width < 360 ? 20 : 25)
-                introduction = preview ? "预览昵称仅本次有效。" : "昵称最多 24 个字符，仅保存在本机。"
+                introduction = preview ? "仅本次预览生效，不写入本地档案" : "昵称最多 24 个字符，仅保存在本机。"
             }
             title.toolTip = title.stringValue
             let subtitleRect = CGRect(x: 14, y: adopting ? hero + 49 : 165, width: width - 28, height: 23)
@@ -131,7 +132,8 @@ final class ProfileCard: NSView, NSTextFieldDelegate {
         addSubview(confirm)
         addSubview(dismissButton)
         nameField.nextKeyView = confirm
-        confirm.nextKeyView = dismissButton
+        confirm.nextKeyView = keyboard ?? dismissButton
+        keyboard?.nextKeyView = dismissButton
         dismissButton.nextKeyView = mode == .help ? confirm : nameField
     }
 

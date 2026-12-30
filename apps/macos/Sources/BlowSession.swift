@@ -36,8 +36,12 @@ final class BlowSession {
             (engine.bubbleState?.flags ?? 0) & PV_BUBBLE_AVAILABLE != 0
     }
 
-    var canOpen: Bool {
-        !app.busy && placement != nil && (engine.bubbleState?.flags ?? 0) & PV_BUBBLE_CAN_OPEN != 0
+    var canOpen: Bool { !app.busy && ready }
+
+    // The independent keyboard menu owns BUSY only while listing choices.
+    // Opening a real panel always goes through canOpen again.
+    var ready: Bool {
+        placement != nil && (engine.bubbleState?.flags ?? 0) & PV_BUBBLE_CAN_OPEN != 0
     }
 
     private var placement: CGRect? {

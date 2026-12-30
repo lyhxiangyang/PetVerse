@@ -29,33 +29,30 @@ extension SelfTest {
         defer { first.stop() }
         PackStage.mark(.menu)
         let root = NSMenu()
-        let menu = first.populate(root, inMenuBar: false)
+        first.populate(root, inMenuBar: false)
         let bar = NSMenu()
         first.populate(bar, inMenuBar: true)
         try expect(first.engine.frame.event == PV_EVT_POSE_BASE && first.engine.frame.has(PV_FLAG_CAN_SIT),
                    "预览初始姿态不是可坐下的基础姿态")
-        for surface in [root, bar] {
-            let branch = surface.item(withTitle: "一起玩")?.submenu
-            let bubble = CharacterPack.bubbleEvents.allSatisfy { pack.capability($0) == PV_CAP_DIRECT }
-            let jumps = pack.canCross ? ["向左跳", "向右跳"] : []
-            let games = jumps + (bubble ? ["吹泡泡…"] : [])
-            try expect((branch == nil) == games.isEmpty && (branch?.items.map(\.title) ?? []) == games,
-                       "预览玩法与实际能力不符")
-            if let branch {
-                try expect(branch.items.prefix(jumps.count).allSatisfy { !$0.isEnabled } &&
-                           (!bubble || branch.item(withTitle: "吹泡泡…")?.isEnabled == true),
-                           "预览可跳真实窗口或误禁用泡泡")
+        var titles = [String]()
+        for (i, surface) in [root, bar].enumerated() {
+            try expect(surface.items.allSatisfy { $0.submenu == nil || $0.title == "设置" } &&
+                       ["学节奏…","吹泡泡…","包内表演","坐下","站起来"].allSatisfy { surface.item(withTitle: $0) == nil },
+                       "管理菜单混入预览能力")
+            try first.withKeyboard(inMenuBar: i == 1) { menu in
+                let bubble = CharacterPack.bubbleEvents.allSatisfy { pack.capability($0) == PV_CAP_DIRECT }
+                let echo = CharacterPack.echoEvents.allSatisfy(pack.supports)
+                try expect(menu.item(withTitle: "向左跳") == nil && menu.item(withTitle: "向右跳") == nil &&
+                           (menu.item(withTitle: "吹泡泡…")?.isEnabled == true) == bubble &&
+                           (menu.item(withTitle: "学节奏…") != nil) == echo &&
+                           (menu.item(withTitle: "击掌") != nil) == pack.hasInvite, "预览能力或禁跳错误")
+                try expect(menu.item(withTitle: "坐下") == nil && menu.item(withTitle: "站起来") == nil &&
+                           first.engine.frame.has(PV_FLAG_CAN_STAND) == pack.supports(PV_EVT_POSE_STAND), "基础姿态或站立能力错误")
+                titles = (menu.item(withTitle: "击掌").map { [$0.title] } ?? []) +
+                    (menu.item(withTitle: "包内表演")?.submenu?.items.map(\.title) ?? [])
+                try expect(titles.count == info.menu_count && titles == first.engine.menuLabels, "框架与作者索引错误")
             }
-            let echo = surface.item(withTitle: "学节奏…")
-            try expect((echo != nil) == CharacterPack.echoEvents.allSatisfy(pack.supports),
-                       "节奏入口与外包实际能力不符")
-            let stand = surface.item(withTitle: "站起来")
-            try expect(surface.item(withTitle: "坐下") == nil &&
-                       (pack.supports(PV_EVT_POSE_STAND) ? stand?.isEnabled == true : stand == nil),
-                       "基础姿态出现重复坐下或站立入口与能力不符")
         }
-        let titles = menu?.items.map(\.title) ?? []
-        try expect(titles.count == info.menu_count && titles == first.engine.menuLabels, "表演菜单与角色包不符")
         let pro = first.engine.proactive
         let settings = talkMenu(first)
         try expect(!first.proactive.active && first.proactive.deadline == nil && pro.next_ms == 0 &&
@@ -118,8 +115,8 @@ extension SelfTest {
             PackStage.mark(.capture)
             _ = try capturePose(app)
             if index == 0 {
-                try self.menu("坐下", on: app)
-                try expect(app.engine.frame.event == PV_EVT_POSE_BASE, "表演期间无法从菜单坐回基础姿态")
+                try legacy(.sit, on: app)
+                try expect(app.engine.frame.event == PV_EVT_POSE_BASE, "表演期间无法从公开接口坐回基础姿态")
             }
         }
         report["menu_first_clips"] = firstClips
@@ -346,11 +343,22 @@ extension SelfTest {
     }
 
     func selectPerformance(_ app: DesktopController, index: Int, status: Bool = false) throws {
-        let root = NSMenu()
-        let menu = try require(app.populate(root, inMenuBar: status), "缺少表演子菜单")
-        try expect(menu.items.indices.contains(index) && menu.items[index].isEnabled &&
-                   root.items.contains(where: { $0.submenu === menu && $0.isEnabled }), "表演入口无效")
-        menu.performActionForItem(at: index)
+        try app.withKeyboard(inMenuBar: status) { root in
+            let hasInvite = app.art.pack.hasInvite
+            if hasInvite && index == 0 {
+                let i = root.indexOfItem(withTitle: "击掌")
+                try expect(i >= 0 && root.items[i].isEnabled, "缺少有效框架击掌")
+                root.performActionForItem(at: i)
+            } else {
+                let menu = try require(root.item(withTitle: "包内表演")?.submenu, "缺少作者表演子菜单")
+                let local = index - (hasInvite ? 1 : 0)
+                try expect(menu.items.indices.contains(local) && menu.items[local].isEnabled &&
+                           root.items.contains(where: { $0.submenu === menu && $0.isEnabled }) &&
+                           menu.items.map(\.title) == Array(app.engine.menuLabels.dropFirst(hasInvite ? 1 : 0)),
+                           "作者条目顺序或状态错误")
+                menu.performActionForItem(at: local)
+            }
+        }
         try expect(app.lastPerformance == UInt32(index), "菜单项未被核心接受")
         try observe(app.engine.frame)
     }

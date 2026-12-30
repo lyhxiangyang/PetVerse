@@ -20,10 +20,13 @@ extension SelfTest {
         return try require(root.item(withTitle: "我的伙伴")?.submenu, "没有伙伴子菜单")
     }
 
-    private func choose(_ title: String, in menu: NSMenu) throws {
-        let index = menu.indexOfItem(withTitle: title)
-        try expect(index >= 0 && menu.items[index].isEnabled, "缺少伙伴菜单项")
-        menu.performActionForItem(at: index)
+    private func choose(_ title: String, on app: DesktopController, bar: Bool = false) throws {
+        try app.withMenu(inMenuBar: bar) { root in
+            let menu = try require(root.item(withTitle: "我的伙伴")?.submenu, "没有伙伴子菜单")
+            let index = menu.indexOfItem(withTitle: title)
+            try expect(index >= 0 && menu.items[index].isEnabled, "缺少伙伴菜单项")
+            menu.performActionForItem(at: index)
+        }
     }
 
     private func rename(_ name: String, in app: DesktopController) throws {
@@ -35,7 +38,7 @@ extension SelfTest {
     }
 
     private func inspectCard(_ app: DesktopController, _ id: CompanionIdentity) throws {
-        try choose("查看身份卡…", in: people(app, bar: true))
+        try choose("查看身份卡…", on: app, bar: true)
         let surface = try require(app.identityCard, "身份卡没有打开")
         let view = surface.view, panel = surface.panel
         try expect(view.nameLabel.stringValue == app.engine.name &&
@@ -142,14 +145,15 @@ extension SelfTest {
         app.populate(rest, inMenuBar: true)
         try expect(engine.frame.idle && engine.frame.event == PV_EVT_POSE_REST &&
                    rest.item(withTitle: "站起来") == nil, "未进入无站姿包的休息状态")
-        try choose("坐下", in: rest)
-        try expect(engine.frame.event == PV_EVT_POSE_BASE, "休息时不能通过菜单坐回基础姿态")
+        try expect(rest.item(withTitle: "坐下") == nil, "预览菜单出现姿态命令")
+        try legacy(.sit, on: app)
+        try expect(engine.frame.event == PV_EVT_POSE_BASE, "休息时公开接口不能坐回基础姿态")
         app.showProfile(.adoptAgain)
         try expect(context.item(withTitle: "我的伙伴") == nil && app.profile == nil && engine.companions() == nil,
                    "临时预览承诺保留原伙伴")
         app.showProfile(.rename)
         let rename = try require(app.profile?.view, "预览改名表单缺失")
-        try expect(rename.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("仅本次有效") },
+        try expect(rename.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("仅本次预览生效，不写入本地档案") },
                    "临时改名未说明保存范围")
         rename.dismissButton.performClick(nil)
         try selectTalk("看看示例", on: app)
@@ -207,7 +211,7 @@ extension SelfTest {
         let ticket = try require(e.probe(pose, u: 0.32, v: 0.72), "同姿旧票无法取得")
         let menuTicket = try require(e.intent(pose, accepting: false, origin: old.epoch), "缺少菜单抚摸凭据")
         let view = app.pet
-        try choose(b, in: people(app))
+        try choose(b, on: app)
         app.trigger(.recover)
         // The first two slots held a body press and menu intent for A.
         // Now exercise an actual unresolved single click for B on return.
@@ -222,7 +226,7 @@ extension SelfTest {
         }
         let pending = try require(app.gesture.pendingTouch, "切换前未形成待判定单击")
         let deadline = try require(app.gesture.deadline, "切换前没有双击截止时间")
-        try choose(a, in: people(app))
+        try choose(a, on: app)
         app.settleClick(at: deadline)
         try expect(app.gesture.deadline == nil && !app.gesture.isDown && e.life?.reward_left_ms == 0 &&
                    pv_commit_touch(e.handle, pending.token) == PV_PACK_REJECTED, "旧单击在新伙伴身上结算")
@@ -308,7 +312,7 @@ extension SelfTest {
         let respond = try require(invitation.onAction, "原邀请缺少回调")
         let e = app.engine, token = e.proactive.token, origin = e.epoch
         try expect(token != 0 && invitation.choices.count == 2, "旧主动邀请缺失")
-        try choose("再领养…", in: people(app))
+        try choose("再领养…", on: app)
         let form = try require(app.profile?.view, "未能从邀请切到再领养")
         form.confirm.performClick(nil)
         let stamp = e.frame.input_stamp, samples = signals.idleReads, gates = signals.gateReads
@@ -329,7 +333,7 @@ extension SelfTest {
         defer { panel.close() }
         let life = try require(e.life, "菜单抚摸前缺少生活快照")
         feedback.progress = 0.75
-        try menu(e.speech.pat, on: app)
+        try keyboardItem(e.speech.pat, on: app)
         try expect(e.frame.event == PV_EVT_TOUCH_PAT && feedback.progress == 0.75 &&
                    e.life?.mood == life.mood && e.life?.reward_left_ms == life.reward_left_ms &&
                    e.life?.calm_habit == life.calm_habit, "菜单抚摸误发特效或直接接触奖励")
@@ -373,7 +377,7 @@ extension SelfTest {
         try expect(a.packID == art.pack.text(PV_TEXT_ID) && a.instanceID != a.packID && a.epoch > 0, "首领身份错误")
         try inspectCard(app, a)
         try rename("星团", in: app)
-        try choose("再领养…", in: people(app))
+        try choose("再领养…", on: app)
         let form = try require(app.profile, "再领养入口失效")
         let input = form.view.nameField
         try expect(form.view.mode == .adoptAgain && form.panel.initialFirstResponder === input &&
@@ -411,7 +415,7 @@ extension SelfTest {
         let reply = try require(oldChat.onReply, "旧回复回调缺失")
         app.closeInteraction()
         app.trigger(.sit)
-        try choose("再领养…", in: people(app))
+        try choose("再领养…", on: app)
         let second = try require(app.profile?.view, "未打开第二次领养")
         second.nameField.stringValue = "星团"
         let oldPet = app.pet, stamp = e.frame
@@ -453,7 +457,7 @@ extension SelfTest {
         try checkWriteFeedback(app, status: PV_STORE_BUSY)
         try selectTalk("允许主动说话", on: app)
         try expect(e.proactive.options == 0 && !app.proactive.active, "写锁下错误授予权限")
-        try choose("再领养…", in: people(app))
+        try choose("再领养…", on: app)
         let blocked = try require(app.profile?.view, "写锁期间没有再领养表单")
         blocked.confirm.performClick(nil)
         try expect(e.identity == b && app.profile != nil && e.companions()?.count == 2, "写锁期间创建了新伙伴")
@@ -471,7 +475,7 @@ extension SelfTest {
         let toA = try people(reopened)
         let firstTitle = try require(toA.items.first { $0.title.contains("星团") }?.title, "无法找到原伙伴")
         clock.advance(35 * 60_000)
-        try choose(firstTitle, in: toA)
+        try choose(firstTitle, on: reopened)
         let back = try require(live.identity, "切换后身份丢失")
         let restored = try require(live.life, "切回 A 后快照缺失")
         try expect(back.instanceID == a.instanceID && back.packID == a.packID && back.epoch != a.epoch &&
@@ -486,13 +490,13 @@ extension SelfTest {
         let secondTitle = try require(toB.items.first { $0.title.contains("小月") }?.title, "无法找到新伙伴")
         try expect(writer.lock(), "撤权写锁失败")
         try selectTalk("允许主动说话", on: reopened)
-        try choose(secondTitle, in: toB)
+        try choose(secondTitle, on: reopened)
         try expect(live.identity == back && live.proactive.options == 0 && live.proactive.saved_options == PV_PRO_ON &&
                    live.proactive.flags & PV_PRO_DIRTY != 0 && !reopened.proactive.active, "未落盘撤权被跨档切换绕过")
         try expect(writer.unlock(), "撤权写锁释放失败")
-        try choose(secondTitle, in: toB)
+        try choose(secondTitle, on: reopened)
         try expect(live.identity?.instanceID == b.instanceID && live.proactive.options == 0, "解除写锁后未恢复切换")
-        try choose(firstTitle, in: people(reopened))
+        try choose(firstTitle, on: reopened)
         try expect(live.identity?.instanceID == a.instanceID && live.proactive.saved_options == 0 &&
                    live.life?.energy == restored.energy && live.life?.activity == restored.activity,
                    "A→B→A 补存撤权、能量或性格错误")

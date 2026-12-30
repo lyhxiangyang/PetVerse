@@ -1,6 +1,41 @@
 import AppKit
 
+/// A regular AppKit push button, including when Full Keyboard Access is off.
+final class GuideButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, window != nil,
+              let action, let card = target as? ProfileCard, card.onKeyboard != nil else { return false }
+        return sendAction(action, to: card)
+    }
+}
+
 extension ProfileCard {
+    @objc private func openKeyboard(_ source: Any?) {
+        guard let sender = source as? NSButton, keyboard === sender, sender.isEnabled else { return }
+        onKeyboard?()
+    }
+
+    func handleGuideKey(_ event: NSEvent, in panel: NSWindow) -> Bool {
+        guard mode == .help, let keyboard, event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        let buttons: [NSButton] = [confirm, keyboard, dismissButton]
+        if event.keyCode == 48 {
+            let index = buttons.firstIndex { panel.firstResponder === $0 } ?? 0
+            let step = event.modifierFlags.contains(.shift) ? -1 : 1
+            panel.makeFirstResponder(buttons[(index + step + buttons.count) % buttons.count])
+            return true
+        }
+        if event.keyCode == 53 { onClose?(); return true }
+        guard !event.modifierFlags.contains(.shift), [36, 49, 76].contains(event.keyCode),
+              let button = buttons.first(where: { panel.firstResponder === $0 }) else { return false }
+        if !event.isARepeat && button.isEnabled, let action = button.action {
+            button.sendAction(action, to: button.target)
+        }
+        return true
+    }
+
     private var leftWidth: CGFloat { singlePage ? bounds.width : bounds.midX }
     private var guideInk: NSColor { NSColor(hex: 0x3D3146) }
     private var guideMuted: NSColor { NSColor(hex: 0x604E49) }
@@ -31,6 +66,16 @@ extension ProfileCard {
                                size: 21, weight: .semibold, color: guideInk, alignment: .left)
             heading.font = BubbleStyle.night.font(for: heading.stringValue, size: 22)
         }
+        let button = GuideButton(title: "键盘操作…", target: self, action: #selector(openKeyboard(_:)))
+        button.setAccessibilityLabel(button.title)
+        button.setAccessibilityHelp("用键盘聊天、触碰或玩耍")
+        button.toolTip = button.accessibilityHelp()
+        button.bezelStyle = .rounded
+        button.focusRingType = .exterior
+        button.frame = CGRect(x: singlePage ? 26 : leftWidth + 23, y: confirm.frame.minY + 2,
+                              width: 120, height: 34)
+        keyboard = button
+        addSubview(button)
         let x: CGFloat = singlePage ? 31 : leftWidth+26
         let y: CGFloat = 92
         let details = NSScrollView(frame: CGRect(x: x, y: y, width: bounds.width-x-28, height: confirm.frame.minY-y-14))

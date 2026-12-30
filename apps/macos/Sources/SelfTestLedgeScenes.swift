@@ -72,17 +72,17 @@ extension SelfTest.LedgeFixture {
     }
 
     func item(_ root: NSMenu) throws -> NSMenu {
-        let menu = try suite.require(root.item(withTitle: "一起玩")?.submenu, "缺少一起玩")
-        try check(root.item(withTitle: "学节奏…") != nil && menu.items.map(\.title) == ["向左跳", "向右跳", "吹泡泡…"] &&
-                  menu.items.prefix(2).map(\.isEnabled) == [left, !left] && phase == PV_LEDGE_PHASE_MENU &&
-                  app.busy && !app.panel.canBecomeKey, "方向、菜单或焦点异常")
-        return menu
+        let jumps = root.items.filter { $0.title.hasSuffix("跳") }
+        try check(root.item(withTitle: "学节奏…") != nil && root.item(withTitle: "吹泡泡…") != nil &&
+                  jumps.map(\.title) == ["向左跳", "向右跳"] && jumps.map(\.isEnabled) == [left, !left] &&
+                  phase == PV_LEDGE_PHASE_MENU && app.busy && !app.panel.canBecomeKey, "方向、菜单或焦点异常")
+        return root
     }
 
     func select(_ root: NSMenu) throws {
         let jump = try item(root)
         if left { app.menuDidClose(root) }
-        jump.performActionForItem(at: left ? 0 : 1)
+        jump.performActionForItem(at: jump.indexOfItem(withTitle: left ? "向左跳" : "向右跳"))
         if !left { app.menuDidClose(root) }
         try check(phase == PV_LEDGE_PHASE_MENU && !frame.flying, "原生菜单返回前提前准备")
     }
@@ -91,7 +91,7 @@ extension SelfTest.LedgeFixture {
         let reads = scene.reads
         let quiet = engine.life?.quiet_left_ms
         var token: UInt64?
-        try app.withMenu(inMenuBar: left) { root in
+        try app.withKeyboard(inMenuBar: left) { root in
             token = engine.ledgeState?.token
             let held = frame
             try check(scene.reads == reads+1 && (token ?? 0) != 0, "OPEN 未独立取样")

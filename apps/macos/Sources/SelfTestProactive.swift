@@ -86,20 +86,23 @@ extension SelfTest {
     }
 
     func selectTalk(_ title: String, on app: DesktopController, bar: Bool = false, animate: Bool = true) throws {
-        let menu = try require(talkMenu(app, bar:bar), "缺少主动交流菜单")
-        let entry = try require(menu.item(withTitle:title), "缺少主动交流选项 \(title)")
-        try expect(entry.isEnabled, "菜单未启用 \(title)")
-        app.trackMenu(true)
-        defer { app.trackMenu(false) }
-        if animate {
-            menu.performActionForItem(at: menu.index(of:entry))
-        } else {
-            // Repeated catalogue setups use the very same installed action
-            // and tracking lifecycle, without waiting for AppKit's highlight.
-            let action = try require(entry.action, "菜单缺少操作 \(title)")
-            try expect(entry.target === app && NSApp.sendAction(action, to: app, from: entry),
-                       "菜单未发送操作 \(title)")
+        var entered = false
+        try app.withMenu(inMenuBar: bar) { root in
+            entered = true
+            let menu = try require(root.item(withTitle: "设置")?.submenu?.item(withTitle: "主动交流")?.submenu, "缺少主动交流菜单")
+            let entry = try require(menu.item(withTitle:title), "缺少主动交流选项 \(title)")
+            try expect(entry.isEnabled, "菜单未启用 \(title)")
+            if animate {
+                menu.performActionForItem(at: menu.index(of:entry))
+            } else {
+                // Repeated catalogue setups use the very same installed action
+                // and tracking lifecycle, without waiting for AppKit's highlight.
+                let action = try require(entry.action, "菜单缺少操作 \(title)")
+                try expect(entry.target === app && NSApp.sendAction(action, to: app, from: entry),
+                           "菜单未发送操作 \(title)")
+            }
         }
+        try expect(entered, "主动交流管理入口失效")
     }
 
     func enableTalk(_ app: DesktopController, idle: Bool = true, animate: Bool = true) throws {

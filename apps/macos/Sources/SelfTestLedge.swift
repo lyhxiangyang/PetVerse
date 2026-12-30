@@ -11,6 +11,7 @@ extension SelfTest {
             var reliable = true
             var cost = 0
             var reads = 0
+            var observations = [UInt32]()
 
             init() {
                 input.clock.unixMS = 1_704_099_600_000
@@ -97,7 +98,7 @@ extension SelfTest {
             }
             app = DesktopController(engine: engine, testDesktop: desktop, testSignals: scene.input.signals,
                                     testSnapshot: { _ in .init(windows: scene.rows, reliable: scene.reliable) },
-                                    testScene: scene.read)
+                                    testScene: scene.read, testObservation: { scene.observations.append($0) })
             app.start()
             try check(engine.mode == PV_OPEN_SINGLE && frame.size == self.size && !app.panel.canBecomeKey &&
                       !app.panel.isVisible && !app.ticking && engine.support == 0 && scene.reads == 0 &&

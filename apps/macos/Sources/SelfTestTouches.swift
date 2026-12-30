@@ -173,14 +173,15 @@ extension SelfTest {
         let cancelled = try tap(nose)
         try mouse(.mouseMoved, app, at: nose)
         try expect(app.handVisible, "等待双击时小手消失")
-        let held = NSMenu()
-        app.menuWillOpen(held)
-        app.settleClick(at: cancelled)
-        try expect(!app.handVisible && app.gesture.deadline == nil && engine.frame.action == 15 &&
-                   engine.frame.mood == oldMood, "菜单打开时留下小手或结算了旧点击")
-        app.menuDidClose(NSMenu())
-        try expect(app.busy, "异根关闭打断当前菜单")
-        app.menuDidClose(held)
+        try app.withMenu(inMenuBar: false) { held in
+            app.menuWillOpen(held)
+            app.settleClick(at: cancelled)
+            try expect(!app.handVisible && app.gesture.deadline == nil && engine.frame.action == 15 &&
+                       engine.frame.mood == oldMood, "菜单打开时留下小手或结算了旧点击")
+            app.menuDidClose(NSMenu())
+            try expect(app.busy, "异根关闭打断当前菜单")
+            app.menuDidClose(held)
+        }
         try mouse(.mouseMoved, app, at: nose)
         try expect(app.handVisible && engine.frame.has(PV_FLAG_HOVER_PENDING), "问候等待时小手未出现")
         engine.step(200)

@@ -44,21 +44,19 @@ extension SelfTest {
                                                 testPresenter: fixture.present)
                     app.start(recover: true)
                     defer { app.stop() }
-                    let labels = (cross ? ["向左跳", "向右跳"] : []) + (bubble ? ["吹泡泡…"] : [])
+                    let labels = bubble ? ["吹泡泡…"] : []
                     try expect(art.pack.canCross == cross && app.bubble.available == bubble &&
                                engine.speech.help.contains("吹泡泡…") == bubble, "玩法能力或说明与绑定不符")
                     for bar in [false, true] {
                         var opened = false
-                        try app.withMenu(inMenuBar: bar) { root in
+                        try app.withKeyboard(inMenuBar: bar) { root in
                             opened = true
                             app.menuVisit?.disable()
-                            let games = root.item(withTitle: "一起玩")?.submenu
-                            try expect((games == nil) == labels.isEmpty &&
-                                       (games?.items.map(\.title) ?? []) == labels &&
-                                       (games?.items.filter(\.isEnabled).map(\.title) ?? []) == (bubble ? ["吹泡泡…"] : []),
-                                       "预览菜单分组或禁跳错误 \(labels)")
-                            if let games, bubble {
-                                games.performActionForItem(at: games.indexOfItem(withTitle: "吹泡泡…"))
+                            let games = root.items.filter { $0.title.hasSuffix("跳") || $0.title == "吹泡泡…" }
+                            try expect(games.map(\.title) == labels && games.allSatisfy(\.isEnabled),
+                                       "预览精确操作或禁跳错误 \(labels)")
+                            if bubble {
+                                root.performActionForItem(at: root.indexOfItem(withTitle: "吹泡泡…"))
                                 try expect(app.bubble.panel == nil, "菜单尚未退场就开局")
                             }
                         }

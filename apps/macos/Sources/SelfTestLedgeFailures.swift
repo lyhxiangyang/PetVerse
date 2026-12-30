@@ -4,7 +4,7 @@ extension SelfTest.LedgeFixture {
     func stale() throws {
         try point()
         var old: NSMenu?
-        try app.withMenu(inMenuBar: !left) { root in
+        try app.withKeyboard(inMenuBar: !left) { root in
             old = root
             _ = try item(root)
             let before = engine.life?.quiet_left_ms
@@ -14,12 +14,12 @@ extension SelfTest.LedgeFixture {
             try check(phase == PV_LEDGE_PHASE_IDLE && app.nextWake == nil &&
                       engine.life?.quiet_left_ms == before, "12 秒长菜单仍可选择或推进保护")
         }
-        try app.withMenu(inMenuBar: left) { root in
+        try app.withKeyboard(inMenuBar: left) { root in
             let prior = try suite.require(old, "前一菜单不存在")
             let token = engine.ledgeState?.token
-            let stale = try suite.require(prior.item(withTitle: "一起玩")?.submenu, "旧项缺失")
-            stale.items[left ? 0 : 1].isEnabled = true
-            stale.performActionForItem(at: left ? 0 : 1)
+            let index = prior.indexOfItem(withTitle: left ? "向左跳" : "向右跳")
+            prior.items[index].isEnabled = true
+            prior.performActionForItem(at: index)
             app.menuDidClose(prior)
             try check(app.busy && phase == PV_LEDGE_PHASE_MENU && engine.ledgeState?.token == token &&
                       app.menuVisit?.choice == nil, "旧选择或关闭消费了本轮")
@@ -29,7 +29,7 @@ extension SelfTest.LedgeFixture {
         try check(phase == PV_LEDGE_PHASE_IDLE && !frame.flying && engine.support == 1, "目标改变仍准备")
         scene.rows = banks
         try run(850)
-        try app.withMenu(inMenuBar: !left) { root in
+        try app.withKeyboard(inMenuBar: !left) { root in
             try select(root)
             app.interruptInput()
         }
@@ -47,11 +47,11 @@ extension SelfTest.LedgeFixture {
         try check(elapsed < 250 && engine.life?.quiet_left_ms == 288_000 + elapsed && time - landing == 12_000 && frame.reduced != 0 && frame.next_ms == 0 &&
                   (45...49).contains(scene.reads - reads),
                   "减弱状态 next=\(frame.next_ms) quiet=\(engine.life?.quiet_left_ms ?? 0) reads=\(scene.reads - reads) elapsed=\(elapsed)")
-        try app.withMenu(inMenuBar: left) { root in
+        try app.withKeyboard(inMenuBar: left) { root in
             try check(engine.life?.quiet_left_ms == 288_000 && engine.settleIdle() == 0, "跨菜单漏计或重复计时")
-            let branch = try suite.require(root.item(withTitle: "一起玩")?.submenu, "减弱时隐藏方向")
-            try check(branch.items.count == 3 && branch.items.last?.isEnabled == true &&
-                      branch.items.prefix(2).allSatisfy { !$0.isEnabled }, "减弱时仍允许手动跳")
+            let jumps = root.items.filter { $0.title.hasSuffix("跳") }
+            try check(jumps.count == 2 && root.item(withTitle: "吹泡泡…")?.isEnabled == true &&
+                      jumps.allSatisfy { !$0.isEnabled }, "减弱时仍允许手动跳")
         }
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
         let prior = scene.reads
@@ -148,20 +148,20 @@ extension SelfTest.LedgeFixture {
         let many = banks + (3...255).map { PvWindow(id: UInt64($0), left: 2, top: 680, right: 20, bottom: 710) }
         for invalid in [banks + [banks[0]], [banks[0], broken], [banks[0], zero], many + [PvWindow(id: 256, left: 1, top: 650, right: 50, bottom: 680)]] {
             scene.rows = invalid
-            try app.withMenu(inMenuBar: left) { root in
-                let choices = try suite.require(root.item(withTitle: "一起玩")?.submenu, "无跳窗分支")
-                try check(choices.items.count == 3 && choices.items.prefix(2).allSatisfy { !$0.isEnabled } &&
+            try app.withKeyboard(inMenuBar: left) { root in
+                let choices = root.items.filter { $0.title.hasSuffix("跳") }
+                try check(choices.count == 2 && choices.allSatisfy { !$0.isEnabled } &&
                           phase == PV_LEDGE_PHASE_IDLE && engine.support == 1, "坏几何开放跳跃或释放承托")
             }
         }
         scene.rows = many
         try run(800)
         scene.cost = 100
-        try app.withMenu(inMenuBar: left) { root in _ = try item(root) }
+        try app.withKeyboard(inMenuBar: left) { root in _ = try item(root) }
         scene.cost = 101
-        try app.withMenu(inMenuBar: left) { root in
-            let choices = try suite.require(root.item(withTitle: "一起玩")?.submenu, "无跳窗分支")
-            try check(choices.items.count == 3 && choices.items.prefix(2).allSatisfy { !$0.isEnabled } && phase == PV_LEDGE_PHASE_IDLE &&
+        try app.withKeyboard(inMenuBar: left) { root in
+            let choices = root.items.filter { $0.title.hasSuffix("跳") }
+            try check(choices.count == 2 && choices.allSatisfy { !$0.isEnabled } && phase == PV_LEDGE_PHASE_IDLE &&
                       engine.support == 1, "超时样本仍可起跳或释放承托")
         }
     }
@@ -187,7 +187,7 @@ extension SelfTest.LedgeFixture {
 
     func transient() throws {
         try point()
-        try app.withMenu(inMenuBar: left) { root in
+        try app.withKeyboard(inMenuBar: left) { root in
             _ = try item(root)
             scene.rows[1].top += 1
             app.checkCoverage()
@@ -204,7 +204,7 @@ extension SelfTest.LedgeFixture {
         try point()
         try mouse(.mouseMoved, body())
         try check(app.handVisible, "未识别悬停")
-        try app.withMenu(inMenuBar: false) { root in
+        try app.withKeyboard(inMenuBar: false) { root in
             try check(!app.handVisible, "菜单跟踪保留了小手")
             try select(root)
         }
@@ -217,10 +217,10 @@ extension SelfTest.LedgeFixture {
         try place(banks, center: left ? 752 : 248, top: 174)
         try tick(250)
         try tick(gap)
-        try app.withMenu(inMenuBar: true) { root in
-            let choices = try suite.require(root.item(withTitle: "一起玩")?.submenu, "无跳窗分支")
+        try app.withKeyboard(inMenuBar: true) { root in
+            let choices = root.items.filter { $0.title.hasSuffix("跳") }
             let expected = (300...400).contains(gap)
-            try check(choices.items[1].isEnabled == expected && !choices.items[0].isEnabled,
+            try check(choices.count == 2 && choices[1].isEnabled == expected && !choices[0].isEnabled,
                       "连续样本稳定门槛错误 \(gap)")
         }
     }

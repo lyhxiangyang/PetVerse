@@ -15,14 +15,12 @@ extension SelfTest.PlayFixture {
 
     @discardableResult
     private func open(bar: Bool = false) throws -> EchoView {
-        let menu = NSMenu()
-        app.populate(menu, inMenuBar: bar)
-        let index = menu.indexOfItem(withTitle: "学节奏…")
-        try check(index >= 0 && menu.items[index].isEnabled, "节奏菜单缺失或不可用")
-        app.trackMenu(true)
-        menu.performActionForItem(at: index)
-        try check(app.echo.panel == nil, "菜单跟踪时抢焦点")
-        app.trackMenu(false)
+        try app.withKeyboard(inMenuBar: bar) { menu in
+            let index = menu.indexOfItem(withTitle: "学节奏…")
+            try check(index >= 0 && menu.items[index].isEnabled, "节奏操作缺失或不可用")
+            menu.performActionForItem(at: index)
+            try check(app.echo.panel == nil, "菜单跟踪时抢焦点")
+        }
         let window = try test.require(app.echo.panel, "鼓面没有打开")
         let view = try test.require(app.echo.view, "缺少鼓面")
         try state(PV_ECHO_LISTENING, 0, 0)

@@ -82,7 +82,7 @@ extension SelfTest {
             try check(engine.identity?.packID == role.rawValue && (fresh || engine.identity == before) &&
                       frame.size == Double(size) && frame.reduced == 0 && frame.paused == 0 &&
                       engine.mode == PV_OPEN_SINGLE && engine.proactive.options == 0 &&
-                      engine.speech.help.contains("自己飞上窗沿") && engine.speech.help.contains("一起玩") &&
+                      engine.speech.help.contains("自己飞上窗沿") && engine.speech.help.contains("键盘操作…") &&
                       engine.speech.help.contains("向左跳") && engine.speech.help.contains("向右跳") &&
                       app.pet.accessibilityHelp() == engine.speech.help &&
                       !app.panel.isVisible && !app.ticking, "身份、偏好、启动或隔离错误")

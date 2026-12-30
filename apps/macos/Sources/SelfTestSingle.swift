@@ -1,12 +1,6 @@
 import AppKit
 
 extension SelfTest {
-    private func invoke(_ title: String, in menu: NSMenu) throws {
-        let index = menu.indexOfItem(withTitle: title)
-        try expect(index >= 0 && menu.items[index].isEnabled, "未启用正式菜单项「\(title)」")
-        menu.performActionForItem(at: index)
-    }
-
     func saveFirst(_ file: URL, root: URL, role: Builtin, index: Int, name: String) throws -> CompanionIdentity {
         let fixture = TalkFixture()
         let launch = coldStart(file, root: root, fixture: fixture)
@@ -78,31 +72,32 @@ extension SelfTest {
         }
         for bar in [false, true] {
             let menu = NSMenu()
-            let acts = try require(app.populate(menu, inMenuBar: bar), "缺少表演菜单")
+            app.populate(menu, inMenuBar: bar)
             let titles = commands(menu)
             try expect(!titles.contains(where: { $0.contains("领养") || $0.contains("切换") ||
                        $0.contains("商城") || $0 == "我的伙伴" }) &&
                        ["改名…", "找回桌宠", "设置", "查看身份卡…", "主动交流"].allSatisfy(titles.contains) &&
-                       acts.items.map(\.title) == engine.menuLabels && acts.items.count == (role == .starmoon ? 6 : 7),
+                       !titles.contains("表演") && !titles.contains("包内表演") && engine.menuLabels.count == (role == .starmoon ? 6 : 7),
                        "正式菜单混入多伙伴功能或遗漏角色功能")
-            try invoke("查看身份卡…", in: menu)
+            try self.menu("查看身份卡…", on: app, bar: bar)
             let identity = try require(app.identityCard, "正式身份卡未出现")
             try expect(identity.view.values.map(\.stringValue) == [id.instanceID, id.packID] &&
                        identity.view.nameLabel.stringValue == engine.name, "正式身份卡绑定错误")
             try pageKey(53, in: identity.panel)
-            let settings = try require(menu.item(withTitle: "设置")?.submenu, "设置子菜单缺失")
-            try invoke(bar ? "标准大小（96 点）" : "大一些（104 点）", in: settings)
+            try self.menu(bar ? "标准大小（96 点）" : "大一些（104 点）", on: app, setting: true, bar: bar)
             try expect(engine.frame.size == (bar ? 96 : 104) && app.panel.frame.width == engine.frame.size &&
                        app.pet.sprite != nil, "正式设置大小和画面不一致")
         }
-        let menu = NSMenu()
-        let acts = try require(app.populate(menu, inMenuBar: true), "伙伴表演不可用")
-        try invoke(role == .starmoon ? "洗脸" : "撑伞", in: acts)
-        try expect(app.lastPerformance == 1 && engine.identity == id, "角色表演分派不正确")
-        try invoke("找回桌宠", in: menu)
-        let settings = try require(menu.item(withTitle: "设置")?.submenu, "设置缺失")
-        try invoke("大一些（104 点）", in: settings)
-        try invoke("减弱动效", in: settings)
+        try app.withKeyboard(inMenuBar: true) { operations in
+            try expect(operations.item(withTitle: "包内表演") == nil &&
+                       operations.item(withTitle: role == .starmoon ? "洗脸" : "撑伞") == nil, "正式操作提供作者点播")
+        }
+        try expect(engine.perform(1, origin: id.epoch) && engine.identity == id &&
+                   engine.menuLabels[1] == (role == .starmoon ? "洗脸" : "撑伞"), "公开角色表演分派不正确")
+        app.render()
+        try menu("找回桌宠", on: app, bar: true)
+        try menu("大一些（104 点）", on: app, setting: true, bar: true)
+        try menu("减弱动效", on: app, setting: true, bar: true)
         try expect(engine.frame.size == 104 && engine.frame.reduced == 1 && engine.preferenceStatus == PV_PACK_OK,
                    "设置未生效")
     }
@@ -121,9 +116,7 @@ extension SelfTest {
                        !engine.speech.welcome.text.isEmpty && app.interaction == nil, "重启后身份、昵称、话术或设置丢失")
             try selectTalk("允许主动说话", on: app, bar: true)
             try expect(engine.proactive.saved_options == 0 && !app.proactive.active, "撤销授权未成功")
-            let menu = NSMenu()
-            app.populate(menu, inMenuBar: false)
-            try invoke("改名…", in: menu)
+            try menu("改名…", on: app)
             let rename = try require(app.profile?.view, "正式改名页未出现")
             rename.nameField.stringValue = "小伙伴"
             try sendButtonAction(rename.confirm)

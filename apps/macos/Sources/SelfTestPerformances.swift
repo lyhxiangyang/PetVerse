@@ -72,12 +72,8 @@ extension SelfTest {
 
         let codes = [20, 22, 23, 24, 25, 26]
         func choose(_ code: Int, status: Bool = false) throws {
-            let root = NSMenu()
-            app.populate(root, inMenuBar: status)
-            let entry = try require(root.item(withTitle: "表演"), "缺少表演入口")
-            let menu = try require(entry.submenu, "缺少表演子菜单")
-            try expect(entry.isEnabled && menu.items.map(\.title) == titles, "表演菜单顺序或状态错误")
-            menu.performActionForItem(at: try require(codes.firstIndex(of: code), "表演代码错误"))
+            try expect(engine.menuLabels == titles, "框架与作者表演顺序错误")
+            try selectPerformance(app, index: require(codes.firstIndex(of: code), "表演代码错误"), status: status)
             try expect(engine.frame.action == code && !engine.frame.has(PV_FLAG_HOVER_PENDING), "表演指令未生效或指针延时非零")
             try observe(engine.frame)
         }
@@ -245,12 +241,12 @@ extension SelfTest {
         facts["performance_drag_interruptions"] = titles.count
 
         app.trigger(.recover)
-        try menu("站起来", on: app)
+        try legacy(.stand, on: app)
         let standing = NSMenu()
         app.populate(standing, inMenuBar: true)
         try expect(engine.frame.event == PV_EVT_POSE_STAND && standing.item(withTitle: "站起来") == nil &&
-                   standing.item(withTitle: "坐下")?.isEnabled == true, "星月站立后缺少坐下或仍可重复站立")
-        standing.performActionForItem(at: standing.indexOfItem(withTitle: "坐下"))
+                   standing.item(withTitle: "坐下") == nil && engine.frame.has(PV_FLAG_CAN_SIT), "站姿与菜单范围错误")
+        try legacy(.sit, on: app)
         try expect(engine.frame.event == PV_EVT_POSE_BASE, "星月未从站立回到基础姿态")
 
         // The invitation keeps its input stamp across both edges of the
@@ -259,31 +255,26 @@ extension SelfTest {
             try choose(20)
             time += Double(ms) / 1000
             app.advanceFrame()
-            let held = NSMenu()
-            app.populate(held, inMenuBar: accepting)
-            let original = app.pet.displayed
-            let label = accepting ? engine.speech.accept : engine.speech.pat
-            try expect(original.awaitingHighFive == accepting && held.item(withTitle: label)?.isEnabled == true,
-                       "举掌边界的菜单选项与实际姿态不符")
-            app.menuWillOpen(held)
-            time += 0.001
-            app.advanceFrame()
-            try expect(app.pet.displayed.awaitingHighFive == accepting, "菜单中推进了接受窗口")
-            // A late redraw can still invalidate an old item. Exercise both
-            // edges of the offer independently of the frozen menu timer.
-            try expect(engine.step(1), "无法重放迟到的一帧")
-            app.render()
-            let current = app.pet.displayed
-            try expect(current.input_stamp == original.input_stamp && current.awaitingHighFive != accepting &&
-                       current.has(accepting ? PV_FLAG_CAN_PAT : PV_FLAG_CAN_ACCEPT), "持有菜单时未跨过举掌边界")
-            held.performActionForItem(at: held.indexOfItem(withTitle: label))
-            app.menuDidClose(held)
-            try expect(engine.frame.event == PV_EVT_INVITE_OFFER && engine.frame.mood == current.mood &&
-                       engine.frame.input_stamp == current.input_stamp && !engine.frame.poseChanged(since: current),
+            try app.withKeyboard(inMenuBar: accepting) { held in
+                let original = app.pet.displayed
+                let label = accepting ? engine.speech.accept : engine.speech.pat
+                try expect(original.awaitingHighFive == accepting && held.item(withTitle: label)?.isEnabled == true,
+                           "举掌边界的菜单选项与实际姿态不符")
+                time += 0.001
+                app.advanceFrame()
+                let current = app.pet.displayed
+                try expect(current.input_stamp == original.input_stamp && current.awaitingHighFive != accepting &&
+                           current.has(accepting ? PV_FLAG_CAN_PAT : PV_FLAG_CAN_ACCEPT), "菜单跟踪延长了举掌窗口")
+                held.performActionForItem(at: held.indexOfItem(withTitle: label))
+                try expect(engine.frame.event == PV_EVT_INVITE_OFFER && engine.frame.mood == current.mood &&
+                           engine.frame.input_stamp == current.input_stamp && !engine.frame.poseChanged(since: current),
+                           "辅助菜单仍在跟踪就执行了选择")
+            }
+            try expect(engine.frame.event == PV_EVT_INVITE_OFFER && app.pet.displayed.awaitingHighFive != accepting,
                        "持有的摸摸和回应击掌选项被互换")
         }
         try raisePaw()
-        try menu(engine.speech.accept, on: app)
+        try keyboardItem(engine.speech.accept, on: app)
         try expect(engine.frame.event == PV_EVT_INVITE_HIT, "当前菜单无法正常回应击掌")
     }
 }

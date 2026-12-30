@@ -17,12 +17,12 @@ extension SelfTest.LedgeFixture {
 
     @discardableResult
     func openBlow() throws -> BlowPanel {
-        try app.withMenu(inMenuBar: left) { root in
-            let games = try suite.require(root.item(withTitle: "一起玩")?.submenu, "缺少一起玩")
+        try app.withKeyboard(inMenuBar: left) { root in
+            let games = root
             let i = games.indexOfItem(withTitle: "吹泡泡…")
             try check(i >= 0 && games.items[i].isEnabled, "没有可用的吹泡泡菜单 \(String(describing: blowState))")
             app.menuVisit?.disable()
-            try check(games.items[i].isEnabled && games.items.prefix(2).allSatisfy { !$0.isEnabled },
+            try check(games.items[i].isEnabled && games.items.filter { $0.title.hasSuffix("跳") }.allSatisfy { !$0.isEnabled },
                       "禁跳影响泡泡")
             if left { app.menuDidClose(root) }
             games.performActionForItem(at: i)

@@ -35,7 +35,13 @@ class ActionPanel: NSPanel {
         onResign?()
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        if let card = contentView as? ProfileCard, card.handleGuideKey(event, in: self) { return }
+        super.sendEvent(event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let card = contentView as? ProfileCard, card.handleGuideKey(event, in: self) { return true }
         guard event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
             return super.performKeyEquivalent(with: event)
         }

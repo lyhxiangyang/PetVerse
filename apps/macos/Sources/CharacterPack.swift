@@ -141,7 +141,7 @@ final class CharacterPack {
         if let role {
             guard info.schema == 7, chainArt != nil, bubbleArt != nil, pv_pack_is_bundled(handle) == 1,
                   text(PV_TEXT_ID) == role.rawValue,
-                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.14.0" : "1.5.0"),
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.14.0" : "1.6.0"),
                   info.clip_count == (role == .starmoon ? 86 : 97),
                   Self.bundledEvents.count == 102,
                   Self.bundledEvents.allSatisfy({ capability($0) == PV_CAP_DIRECT }) else {
@@ -163,6 +163,12 @@ final class CharacterPack {
         var kind: UInt32 = PV_CAP_NONE
         return pv_pack_capability(handle, event, &kind) == PV_PACK_OK ? kind : PV_CAP_NONE
     }
+
+    var hasInvite: Bool {
+        capability(PV_EVT_INVITE_OFFER) == PV_CAP_DIRECT && capability(PV_EVT_INVITE_HIT) == PV_CAP_DIRECT
+    }
+
+    var manualIndices: Range<UInt32> { (hasInvite ? 1 : 0)..<info.menu_count }
 
     func supports(_ event: UInt32) -> Bool {
         let kind = capability(event)

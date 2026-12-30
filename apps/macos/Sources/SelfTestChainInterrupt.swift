@@ -60,7 +60,7 @@ extension SelfTest.ChainRun {
                 app.trigger(size == 96 ? .size96 : .size104)
             case "recover": app.trigger(.recover); try face()
             case "walk": app.trigger(.walk)
-            default: app.performMenuItem(0, origin: engine.epoch)
+            default: try suite.keyboardItem("击掌", on: app)
             }
             try check(!app.dormant && app.chain.deadline == nil && !app.chain.visible && state?.phase == 0 &&
                       engine.chain(PV_CHAIN_DISMISS, token: hint.token) == nil && !app.gesture.isDown &&

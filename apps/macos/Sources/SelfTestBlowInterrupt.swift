@@ -3,8 +3,8 @@ import AppKit
 extension SelfTest.LedgeFixture {
     func blowStale() throws {
         var old: NSMenu?
-        try app.withMenu(inMenuBar: left) { root in
-            let games = try suite.require(root.item(withTitle: "一起玩")?.submenu, "缺少旧菜单")
+        try app.withKeyboard(inMenuBar: left) { root in
+            let games = root
             old = games
             try tick(12_000)
             let i = games.indexOfItem(withTitle: "吹泡泡…")
@@ -13,11 +13,11 @@ extension SelfTest.LedgeFixture {
             games.performActionForItem(at: i)
         }
         try checkBlow(PV_BUBBLE_CLOSED)
-        try app.withMenu(inMenuBar: !left) { root in
-            old?.performActionForItem(at: 2)
+        try app.withKeyboard(inMenuBar: !left) { root in
+            if let old { old.performActionForItem(at: old.indexOfItem(withTitle: "吹泡泡…")) }
             try check(app.menuVisit?.wantsBubble == false, "旧菜单取得新会话权限")
-            let games = try suite.require(root.item(withTitle: "一起玩")?.submenu, "缺少菜单")
-            games.performActionForItem(at: 2)
+            let games = root
+            games.performActionForItem(at: games.indexOfItem(withTitle: "吹泡泡…"))
             app.interruptInput()
         }
         try checkBlow(PV_BUBBLE_CLOSED)
