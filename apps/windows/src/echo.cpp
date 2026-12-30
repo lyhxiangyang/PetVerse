@@ -36,7 +36,7 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
         visibility_.hidden() || speechBusy_) return false;
     const bool opening = op == PV_ECHO_OPEN;
     if (opening) {
-        if (token || blowing() || drum_.window() || panel_.view() != View::Hidden || gesture_.held() ||
+        if (!keys_.finishing || !keyboardLive() || token || blowing() || drum_.window() || panel_.view() != View::Hidden || gesture_.held() ||
             gesture_.waiting() || !frame_.adopted || frame_.paused) return false;
     } else if (!token || !drum_.window() || drum_.epoch_ != epoch || drum_.state_.token != token ||
                (op != PV_ECHO_CLOSE && op != PV_ECHO_TAP)) return false;
@@ -58,8 +58,9 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
     advanceFrame(sample, true);
     bool accepted = false;
     if (current(epoch) && !visibility_.hidden() && !syncing_ &&
-        (opening ? canOpenEcho() && !prompt_.window() : drum_.window() && drum_.state_.token == token)) {
+        (opening ? canOpenEcho() && !prompt_.window() && keysFocused() && keyboardCurrent(menuStarted_, awake()) : drum_.window() && drum_.state_.token == token)) {
         PvEchoState result{};
+        if (testing_ && opening) ++testPlaySamples_;
         accepted = core_.echo(epoch, token, op, result) == PV_PACK_OK;
         if (opening && accepted) {
             require(result.token && result.phase == PV_ECHO_LISTENING, "invalid echo session");

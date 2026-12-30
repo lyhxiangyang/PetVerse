@@ -141,29 +141,28 @@ struct PackReplay {
         faceHit = body(app, at(app, .43, .42));
         cornerClear = !body(app, app.origin_);
         app.beginMenu();
-        const auto root = app.menu();
-        const bool sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND) != UINT(-1);
+        require(!app.endMenu(app.menuEpoch_, app.menuSerial_, performanceBase), "preview management performed");
+        const auto root = KeyboardTest::open(app);
         require(!app.ledge_.enabled() && !app.assets_.crossesWindows && !app.testReads_ &&
-                GetMenuState(root, id(Command::JumpLeft), MF_BYCOMMAND) == UINT(-1) &&
-                GetMenuState(root, id(Command::JumpRight), MF_BYCOMMAND) == UINT(-1),
-                "preview gained a jump menu or a desktop source");
-        const bool blowMenu = GetMenuState(root, id(Command::Blow), MF_BYCOMMAND) != UINT(-1);
+                !GetDlgItem(root, id(Command::JumpLeft)) && !GetDlgItem(root, id(Command::JumpRight)),
+                "preview gained a jump action or a desktop source");
+        const bool blowMenu = GetDlgItem(root, id(Command::Blow)) != nullptr;
         const bool bubbleBound = core.capability(PV_EVT_BUBBLE_LIFT) == PV_CAP_DIRECT &&
                                   core.capability(PV_EVT_BUBBLE_POP) == PV_CAP_DIRECT;
         PvBubbleState bubbleInfo{};
         require(blowMenu == bubbleBound && !core.bubble(app.epoch_, 0, 0, PV_BUBBLE_STATE, bubbleInfo) &&
                 ((bubbleInfo.flags & PV_BUBBLE_AVAILABLE) != 0) == bubbleBound, "pack bubble capability");
-        const bool echoMenu = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND) != UINT(-1);
+        const bool echoMenu = GetDlgItem(root, id(Command::Echo)) != nullptr;
         const bool bound = core.supports(PV_EVT_ECHO_FIRST) && core.supports(PV_EVT_ECHO_SECOND) &&
                            core.supports(PV_EVT_ECHO_THIRD);
         PvEchoState echo{};
         require(echoMenu == bound && core.echo(app.epoch_, 0, PV_ECHO_STATE, echo) == PV_PACK_OK &&
                 !!(echo.flags & PV_ECHO_AVAILABLE) == bound, "pack echo menu capability");
-        menu = test::menuItems(root);
+        menu = KeyboardTest::items(app);
         require(app.frame_.event == PV_EVT_POSE_BASE && app.frame_.has(PV_FLAG_CAN_SIT) &&
-                sit == core.supports(PV_EVT_POSE_STAND), "redundant or missing sit item at rest");
+                !GetDlgItem(root, id(Command::Sit)) && showSit(app.frame_) == core.supports(PV_EVT_POSE_STAND), "sit capability");
         require(menu.size() == core.info().menu_count, "menu item count");
-        app.endMenu(app.menuEpoch_, app.menuSerial_, 0);
+        app.endKeyboard(app.menuEpoch_, app.menuSerial_, 0);
 
         WindowSnapshot list;
         list.add(7, {40, 360, 920, 600}, app.screen_.work, app.screen_.scale);
@@ -203,14 +202,12 @@ struct PackReplay {
         start(app);
         if (reduced) app.command(app.epoch_, Command::Reduce);
         if (choice) {
-            app.beginMenu();
-            const auto items = test::menuItems(app.menu());
+            KeyboardTest::open(app);
+            const auto items = KeyboardTest::items(app);
             const auto& item = items.at(choice - performanceBase);
-            require(item.choice == choice && app.endMenu(app.menuEpoch_, app.menuSerial_, item.choice), "menu dispatch failed");
-            const auto root = app.menu();
-            const auto sit = GetMenuState(root, id(Command::Sit), MF_BYCOMMAND);
-            DestroyMenu(root);
-            require(!(sit & (MF_GRAYED | MF_DISABLED)), "performance lost return to sit");
+            require(item.choice == choice, "wrong keyboard index");
+            KeyboardTest::perform(app, item.choice);
+            require(app.frame_.has(PV_FLAG_CAN_SIT), "performance lost return to sit");
         } else {
             const Point point = at(app, u, v);
             if (!body(app, point)) return {};

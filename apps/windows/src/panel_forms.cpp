@@ -138,7 +138,7 @@ void tag(g::Graphics& c, g::Bitmap& portrait) {
     line(c, 0x85afa0, 1.5f, {{292, 90}, {381, 90}});
 }
 
-void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip, const PlayTips& tips) {
+void book(g::Graphics& c, g::Bitmap& portrait, const PlayTips& tips) {
     Path binding(0, 0);
     cover(binding, View::Help);
     c.Clear(color(0x342f57));
@@ -174,7 +174,7 @@ void book(g::Graphics& c, g::Bitmap& portrait, bool hasTip, const PlayTips& tips
     dot(c, 78, 111, 13, 13, 0xeee5ff);
     if (!tips.rhythm()) dot(c, 186, 111, 13, 13, 0xeee5ff);
     if (!tips.travel()) for (const float x : {338.f, 446.f}) dot(c, x, 111, 13, 13, 0xeee5ff);
-    if (hasTip) return; // Reserve this space even for a bubble-only preview.
+    if (tips.travel()) return;
     moon(c, 322, 65, 16);
     line(c, 0xe4a248, 1, {{342, 75}, {357, 56}, {381, 72}});
     glint(c, 342, 75, 5, 0xe4a248);
@@ -273,7 +273,7 @@ void Panel::formArt(g::Graphics& c) {
     if (view_ == View::Identity) return identityArt(c);
     if (adopt) theatre(c, *assets_.portrait, view_ == View::Another);
     else if (view_ == View::Rename) tag(c, *assets_.portrait);
-    else book(c, *assets_.portrait, assets_.visitsWindows || assets_.crossesWindows || assets_.blowsBubbles, assets_.tips);
+    else book(c, *assets_.portrait, assets_.tips);
     if (view_ == View::Adoption || view_ == View::Help) {
         constexpr std::array<float, 4> centers{78, 186, 338, 446};
         for (int i = 0; i < 4; ++i) {
@@ -312,7 +312,9 @@ void Panel::formLabels(HDC dc) {
                           adopt ? L"选填，默认昵称为「" + assets_.defaultName + L"」" : L"最多 24 个字符";
         label(dc, hint, fieldLeft() + 50, fieldTop() - 32, 332 - fieldLeft(), 26, 13,
               error_ ? rgb(adopt ? 0xffbfcb : 0xa21d44) : detail, FW_NORMAL, DT_RIGHT, 11);
-        if (view_ == View::Another) {
+        if (view_ == View::Rename && preview_) {
+            textFits_ = label(dc, previewRename, 64, 246, 300, 20, 13, detail, FW_NORMAL, DT_CENTER, 11);
+        } else if (view_ == View::Another) {
             label(dc, L"原伙伴与相伴记录都会保留", 26, 355, 364, 32, 17, ink, FW_BOLD);
             label(dc, L"随时可以从「我的伙伴」切回", 26, 386, 364, 31, 15, detail);
         } else if (adopt) {
@@ -336,35 +338,18 @@ void Panel::formLabels(HDC dc) {
             fits &= label(dc, PlayTips::jump, 275, 34, 124, 18, 13, ink, FW_SEMIBOLD, DT_CENTER, 11);
             fits &= label(dc, PlayTips::stay, 275, 52, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
             fits &= label(dc, PlayTips::grab, 275, 70, 124, 18, 13, detail, FW_NORMAL, DT_CENTER, 11);
-            fits &= label(dc, L"右键「一起玩」相邻窗沿可选方向跳", 277, 94, 222, 16, 12,
-                          detail, FW_NORMAL, DT_CENTER, 11);
-            if (assets_.blowsBubbles)
-                fits &= label(dc, L"空格吹泡泡，松开送风", 277, 110, 222, 16, 12,
-                              detail, FW_NORMAL, DT_CENTER, 11);
-        } else if (assets_.blowsBubbles) {
-            // Keep clear of the spine at 262 and the bookmark at 404,
-            // with room for a third line above the icons at 98.
-            const int top = assets_.crossesWindows ? 34 : 41;
-            const bool titleFits = label(dc, L"右键「一起玩」", 275, top, 124, 21, 14, ink,
-                                         FW_SEMIBOLD, DT_CENTER, 12);
-            const bool blowFits = label(dc, L"空格吹泡泡，松开送风", 275, top + 21, 124, 19, 12,
-                                        detail, FW_NORMAL, DT_CENTER, 11);
-            const bool jumpFits = !assets_.crossesWindows ||
-                label(dc, L"相邻窗沿可选方向跳", 275, 74, 124, 19, 12, detail, FW_NORMAL, DT_CENTER, 11);
-            if (testing_) require(titleFits && blowFits && jumpFits, "play tip overflow in help book");
-        } else if (assets_.crossesWindows) {
-            label(dc, L"右键「一起玩」", 280, 41, 120, 24, 15, ink, FW_SEMIBOLD);
-            label(dc, L"相邻窗沿可选方向跳", 278, 67, 124, 22, 13, detail);
-        } else if (assets_.visitsWindows) {
-            label(dc, L"闲时会上窗", 286, 41, 110, 24, 15, ink, FW_SEMIBOLD);
-            label(dc, L"稍后自己下来", 286, 67, 110, 22, 13, detail);
+        }
+        if (tips.enabled) {
+            // The ribbon ends at y=77. Keep the first full-width line below it.
+            fits &= label(dc, L"不用回应，它也会自己玩完。", 278, tips.travel() ? 97 : 77,
+                          220, 21, 13, detail, FW_NORMAL, DT_CENTER, 11);
         }
         label(dc, L"基础操作", 31, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
-        label(dc, L"互动与设置", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
-        if (testing_ && tips.enabled) require(fits, "companion tip overflow in help book");
-        paragraph(dc, assets_.help, 29, 155, 212, 182, 15);
-        label(dc, L"找回伙伴", 29, 349, 212, 21, 13, rgb(0x824438), FW_BOLD);
-        label(dc, L"单击任务栏通知区域的头像。", 29, 369, 212, 23, 13, detail);
+        label(dc, L"相伴小提示", 289, 125, 202, 22, 13, rgb(0x563e80), FW_SEMIBOLD);
+        paragraph(dc, assets_.help, 29, 154, 212, 163, 15);
+        fits &= label(dc, keyboardHint, 29, 319, 212, 23, 13, detail, FW_NORMAL, DT_CENTER, 11);
+        fits &= label(dc, L"单击托盘头像可找回桌宠。", 283, 319, 212, 23, 13, detail, FW_NORMAL, DT_CENTER, 11);
+        if (testing_) require(fits, "gesture guide hint overflow");
     }
 }
 

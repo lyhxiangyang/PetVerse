@@ -134,7 +134,7 @@ void App::settleBoundary(bool freezing) {
 }
 
 void App::sync(bool find, Visibility target) {
-    blowOffered_ = false;
+    if (inMenu_ || keys_.window) interruptMenu();
     resetChain();
     retireRoam();
     resetPlay();
@@ -165,7 +165,6 @@ void App::sync(bool find, Visibility target) {
         cancel();
         stopFeedback();
         if (!testing_) {
-            if (inMenu_) EndMenu();
             if (panel_.window()) ShowWindow(panel_.window(), SW_HIDE);
             ShowWindow(pet_, SW_HIDE);
         }

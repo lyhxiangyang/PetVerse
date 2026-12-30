@@ -28,6 +28,8 @@ constexpr Time effectDuration = 490;
 
 class App {
     friend struct SelfTest;
+    friend struct ManagementTest;
+    friend struct KeyboardTest;
     friend struct AdoptionTest;
     friend struct PackReplay;
     friend struct PromptTest;
@@ -50,7 +52,6 @@ class App {
     BlowPanel blow_;
     bool blowBusy_ = false;
     bool dismissedBlow_ = false;
-    bool blowOffered_ = false;
     Awake menuStarted_ = 0;
     bool blowing() const { return blowBusy_ || blow_.window(); }
     bool testFocusDenied_ = false;
@@ -97,7 +98,37 @@ class App {
     bool shellNotification_ = false;
     bool shellFullscreen_ = false;
     Epoch epoch_ = 0, menuEpoch_ = 0;
+    using Menu = std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)>;
+    Menu management_{nullptr, DestroyMenu};
+    bool menuInvalid_ = false;
+    unsigned testMenuReturn_ = 0;
+    unsigned testPlaySamples_ = 0;
     MenuTouch menuTouch_;
+    struct Keyboard {
+        HWND window = nullptr, focus = nullptr, manual = nullptr;
+        HFONT font = nullptr;
+        bool opening = false, cancelled = false, finishing = false;
+        Ticket serial = 0;
+        Epoch epoch = 0;
+        unsigned first = 0;
+        std::vector<unsigned> enabled;
+    } keys_;
+    bool releasingKeys_ = false;
+    static LRESULT CALLBACK keysProcedure(HWND window, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK keyControl(HWND control, UINT msg, WPARAM wp, LPARAM lp,
+                                       UINT_PTR serial, DWORD_PTR data);
+    bool keyboardEligible() const;
+    bool keyboardLive() const;
+    bool keysFocused() const;
+    void keyFocus(HWND control);
+    void openKeyboard();
+    bool populateKeyboard();
+    void interruptMenu();
+    void closeKeys();
+    bool endKeyboard(Epoch epoch, Ticket serial, unsigned choice);
+    bool activateKey(unsigned choice, Epoch epoch, Ticket serial, const MenuTouch& contact);
+    bool hasInvite() const;
+    bool manualAllowed() const { return preview_ || (testing_ && core_.multi()); }
     PreferenceNotices preferenceNotices_;
     std::vector<PvInstanceRow> roster_;
     bool changing_ = false;
@@ -115,7 +146,7 @@ class App {
     Hover body_; // local input also blocks departures without a greeting binding
     bool roamReady_ = false;
     bool contextPress_ = false;
-    bool menuHandoff_ = false, blockJump_ = false, trackingPopup_ = false;
+    bool menuHandoff_ = false, trackingPopup_ = false;
     Ticket menuSerial_ = 0;
     JumpOffer jumpOffer_{};
     LedgeBridge ledge_;
@@ -259,7 +290,6 @@ class App {
     void show(Epoch epoch, View view);
     void dismiss();
     void command(Epoch epoch, Command code);
-    bool dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact = {});
     HMENU menu() const;
     void beginMenu();
     bool endMenu(Epoch epoch, Ticket serial, unsigned choice);
@@ -269,7 +299,7 @@ class App {
 
 public:
     App(Core& core, Assets& assets, bool testing, bool preview = false)
-        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing) {
+        : core_(core), assets_(assets), testing_(testing), preview_(preview), panel_(assets, testing, preview) {
         if (testing_) screen_ = {nullptr, {0, 0, 1000, 720}, {96}, {0, 0, 1000, 760}};
     }
     ~App();

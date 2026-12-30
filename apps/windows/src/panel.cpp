@@ -152,6 +152,7 @@ void Panel::position(Monitor screen, Point pet, int size) {
             place(editId, fieldLeft() + 14, fieldTop() + 10, 356 - fieldLeft(), 26);
         }
         if (view_ == View::Identity) positionNumbers();
+        if (view_ == View::Help) place(id(Command::Keyboard), 52, 353, 168, 40);
         const auto& buttonArea = form.action;
         place(id(submit()), buttonArea.left, buttonArea.top, buttonArea.width(), buttonArea.height());
     }
@@ -171,6 +172,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
                  std::wstring status, const PvIdentity& identity) {
     close();
     owner_ = owner;
+    ++generation_;
     epoch_ = identity.epoch;
     view_ = view;
     name_ = name;
@@ -190,15 +192,17 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "panel class");
     std::wstring title = view == View::Identity ? L"伙伴身份卡 · " + name :
                        view == View::Another ? L"再领养一位，原伙伴会保留，可在「我的伙伴」切回" :
-                       view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? L"修改昵称" :
+                       view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? renameTitle() :
                        view == View::Help ? L"手势帮助" : L"本地互动";
     if (view == View::Help) {
-        if (assets_.tips.enabled || assets_.crossesWindows || assets_.visitsWindows || assets_.blowsBubbles)
-            title += L" · " + assets_.tips.text();
+        title += L" · " + assets_.tips.text();
+        if (assets_.tips.enabled) title += L"不用回应，它也会自己玩完。";
+        title += assets_.help + L"单击托盘头像可找回桌宠。";
         if (assets_.crossesWindows || assets_.visitsWindows) title += L"闲时会上窗，稍后自己下来。";
-        if (assets_.crossesWindows) title += L"右键「一起玩」可向左跳或向右跳。";
+        title.append(keyboardName).append(keyboardHint).append(L"。");
+        if (assets_.crossesWindows) title += L"有安全落脚点时可向左跳或向右跳。";
         if (assets_.blowsBubbles)
-            title += L"右键「一起玩」选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡。";
+            title += L"选「吹泡泡」，按住空格吹，松开后滚一下或点送风。按回车可吹中泡。";
     }
     const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOPMOST |
                         (view == View::Adoption ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW);
@@ -225,6 +229,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
             addButton(static_cast<Command>(id(Command::Greet) + i), assets_.choices[i].c_str());
     } else {
         addButton(Command::Close, L"合上图鉴");
+        addButton(Command::Keyboard, keyboardName);
     }
     addButton(Command::Dismiss, L"关闭");
     layout_ = false;
@@ -233,11 +238,19 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
 }
 
 void Panel::activate() {
-    if (!window_ || testing_) return;
-    ShowWindow(window_, SW_SHOWNORMAL);
-    SetForegroundWindow(window_);
-    SetFocus(edit_ ? edit_ : GetNextDlgTabItem(window_, nullptr, FALSE));
+    if (!window_) return;
+    if (!testing_) {
+        ShowWindow(window_, SW_SHOWNORMAL);
+        if (GetForegroundWindow() != window_ && !SetForegroundWindow(window_)) return;
+    }
+    focus(edit_ ? edit_ : GetNextDlgTabItem(window_, nullptr, FALSE));
     if (edit_) SendMessageW(edit_, EM_SETSEL, 0, -1);
+}
+
+void Panel::focus(HWND control) {
+    if (!control) return;
+    if (testing_) focus_ = control;
+    else if (GetActiveWindow() == window_ && GetForegroundWindow() == window_) SetFocus(control);
 }
 
 void Panel::close() {
@@ -245,7 +258,8 @@ void Panel::close() {
     if (window_) DestroyWindow(window_);
     if (editFont_) DeleteObject(editFont_);
     editFont_ = nullptr;
-    window_ = edit_ = reading_ = hot_ = packId_ = instanceId_ = nullptr;
+    sending_ = 0;
+    focus_ = window_ = edit_ = reading_ = hot_ = packId_ = instanceId_ = nullptr;
     name_.clear();
     text_.clear();
     status_.clear();
@@ -264,7 +278,7 @@ std::wstring Panel::nickname() const {
 void Panel::invalid(int status) {
     error_ = nameError(status);
     if (view_ == View::Rename && error_)
-        SetWindowTextW(window_, (std::wstring(L"修改昵称 · ") + error_).c_str());
+        SetWindowTextW(window_, (renameTitle() + L" · " + error_).c_str());
     refresh();
     if (!testing_) SetFocus(edit_);
 }
@@ -286,7 +300,7 @@ void Panel::updateStatus(std::wstring status) {
     refresh();
 }
 
-bool Panel::translate(const MSG& message) {
+bool Panel::translate(const MSG& message, bool reverse) {
     if (!window_ || (message.hwnd != window_ && !IsChild(window_, message.hwnd)) ||
         message.message != WM_KEYDOWN || composing_) return false;
     if (message.wParam == VK_ESCAPE) {
@@ -294,11 +308,12 @@ bool Panel::translate(const MSG& message) {
         return true;
     }
     if (message.wParam == VK_TAB) {
-        HWND next = GetNextDlgTabItem(window_, message.hwnd, !testing_ && GetKeyState(VK_SHIFT) < 0);
-        if (next && !testing_) SetFocus(next);
+        HWND next = GetNextDlgTabItem(window_, message.hwnd, testing_ ? reverse : GetKeyState(VK_SHIFT) < 0);
+        focus(next);
         return true;
     }
     if (message.wParam != VK_RETURN) return false;
+    if (message.lParam & (LPARAM{1} << 30)) return true;
     if (message.hwnd == edit_) {
         send(submit());
     } else if (message.hwnd == instanceId_ || message.hwnd == packId_) {
@@ -312,6 +327,8 @@ bool Panel::translate(const MSG& message) {
 LRESULT CALLBACK Panel::childProcedure(HWND child, UINT message, WPARAM wp, LPARAM lp,
                                        UINT_PTR, DWORD_PTR ref) {
     auto& panel = *reinterpret_cast<Panel*>(ref);
+    if (message == WM_SETFOCUS) panel.focus_ = child;
+    if (message == WM_KILLFOCUS && panel.focus_ == child) panel.focus_ = nullptr;
     if (child == panel.instanceId_ || child == panel.packId_) {
         if (message == WM_SETFOCUS) {
             const auto result = DefSubclassProc(child, message, wp, lp);
@@ -365,14 +382,18 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             // changes only when focus moves or a validation hint clears.
             if (HIWORD(wp) == EN_CHANGE && error_) {
                 error_ = nullptr;
-                if (view_ == View::Rename) SetWindowTextW(window_, L"修改昵称");
+                if (view_ == View::Rename) SetWindowTextW(window_, renameTitle().c_str());
                 refresh();
             } else if (HIWORD(wp) == EN_SETFOCUS || HIWORD(wp) == EN_KILLFOCUS) refresh();
         } else if (!layout_ && !composing_ && lp && HIWORD(wp) == BN_CLICKED &&
                    reinterpret_cast<HWND>(lp) == GetDlgItem(window, LOWORD(wp)) &&
                    reinterpret_cast<HWND>(lp) != reading_ && reinterpret_cast<HWND>(lp) != instanceId_ &&
                    reinterpret_cast<HWND>(lp) != packId_) {
-            send(static_cast<Command>(LOWORD(wp)));
+            const auto code = static_cast<Command>(LOWORD(wp));
+            if (code == Command::Dismiss || code == submit() ||
+                (view_ == View::Help && code == Command::Keyboard) ||
+                (view_ == View::Chat && id(code) >= id(Command::Greet) && id(code) <= id(Command::Joke)))
+                send(code);
         }
         return 0;
     case WM_CLOSE:

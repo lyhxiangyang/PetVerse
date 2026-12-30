@@ -202,23 +202,23 @@ void atBank(Driver& d, bool left, bool lower = false) {
 }
 
 template<class Driver>
-void jump(Driver& d, LedgeChecks& result, bool left) {
+void jump(Driver& d, LedgeChecks& result, bool left, unsigned supportChecks = 0) {
     atBank(d, left);
     check(waitForLedge(d, PV_EVT_CROSS_POINT, 1800) >= 1000, "premature point");
     witness(d, result, 6, left);
     const auto scans = d.reads();
     const auto offer = d.offer();
     const auto dir = left ? PV_LEDGE_DIR_LEFT : PV_LEDGE_DIR_RIGHT;
-    check(offer.token && offer.directions == dir && d.reads() == scans + 1, "wrong menu direction");
+    check(offer.token && offer.directions == dir && d.reads() == scans + supportChecks + 1, "wrong menu direction");
     const auto hold = d.life().quiet_left_ms;
-    check(d.pick(offer, left, 6500) && d.reads() == scans + 2 &&
+    check(d.pick(offer, left, 6500) && d.reads() == scans + supportChecks + 2 &&
           d.life().quiet_left_ms == hold && d.frame().event == PV_EVT_CROSS_READY,
           "selection reused geometry or charged menu time");
     const auto ready = d.status();
     check(ready.phase == PV_LEDGE_PHASE_READY && ready.token != offer.token, "preparation ticket");
     const auto verified = d.verifies();
     check(witness(d, result, 7, left) == 420 && d.verifies() == verified + 1 &&
-          d.reads() == scans + 5 && d.status().phase == PV_LEDGE_PHASE_AIR &&
+          d.reads() == scans + supportChecks + 5 && d.status().phase == PV_LEDGE_PHASE_AIR &&
           d.status().token != ready.token, "launch without independent verification");
     const auto inAir = d.reads();
     check(witness(d, result, 8, left) == 490 && d.support() == 72 &&

@@ -31,7 +31,7 @@ fs::path localProfile() {
     const fs::path path = fs::path(folder) / L"PetVerse";
     CoTaskMemFree(folder);
     fs::create_directories(path);
-    return path / L"profiles-0.16.sqlite3";
+    return path / L"profiles-0.17.sqlite3";
 }
 
 void diagnostic(const std::string& message) {

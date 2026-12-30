@@ -15,7 +15,27 @@ enum class View { Hidden, Adoption, Rename, Chat, Help, Identity, Another };
 
 // One accessible, keyboard-navigable native popup. It only takes focus after
 // explicit interaction (or first launch). The pet itself is always nonactivating.
+constexpr auto keyboardName = L"键盘操作…";
+constexpr auto keyboardHint = L"用键盘聊天、触碰或玩耍";
+constexpr auto previewRename = L"仅本次预览生效，不写入本地档案";
+
 class Panel {
+    friend class App;
+    friend struct ManagementTest;
+    Ticket generation_ = 0;
+    int sending_ = 0;
+    HWND focus_ = nullptr;
+    bool preview_ = false;
+    std::wstring renameTitle() const {
+        return preview_ ? std::wstring(L"修改昵称 · ") + previewRename : L"修改昵称";
+    }
+    void focus(HWND control);
+    bool consume(WPARAM code, LPARAM generation) {
+        if (!window_ || generation_ != static_cast<Ticket>(generation) || !sending_ ||
+            code != static_cast<WPARAM>(sending_)) return false;
+        sending_ = 0;
+        return true;
+    }
     friend struct SelfTest;
     Assets& assets_;
     bool testing_;
@@ -59,8 +79,11 @@ class Panel {
                view_ == View::Another ? Command::ConfirmAnother :
                view_ == View::Rename ? Command::Save : Command::Close;
     }
-    void send(Command command) const {
-        SendMessageW(owner_, panelMessage, id(command), static_cast<LPARAM>(epoch_));
+    void send(Command command) {
+        if (layout_ || sending_) return;
+        sending_ = id(command);
+        SendMessageW(owner_, panelMessage, sending_, static_cast<LPARAM>(generation_));
+        sending_ = 0;
     }
     int fieldTop() const { return adopting() ? 296 : 137; }
     int fieldLeft() const { return adopting() ? 32 : 65; }
@@ -83,7 +106,8 @@ class Panel {
     void setShape();
 
 public:
-    explicit Panel(Assets& assets, bool testing) : assets_(assets), testing_(testing) {}
+    explicit Panel(Assets& assets, bool testing, bool preview = false)
+        : preview_(preview), assets_(assets), testing_(testing) {}
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
               std::wstring status, const PvIdentity& identity);
@@ -91,7 +115,7 @@ public:
     void follow(Monitor screen, Point pet, int size);
     void close();
     void activate();
-    bool translate(const MSG& message);
+    bool translate(const MSG& message, bool reverse = false);
     std::wstring nickname() const;
     void invalid(int status);
     void reply(int category, Speech speech, std::wstring status);

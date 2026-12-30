@@ -199,7 +199,7 @@ void test::saveGuide(Panel& panel, PlayTips tips, const fs::path& folder, const 
     const auto basic = title.find(L"碰泡泡帮它托起。");
     const auto rhythm = title.find(L"看它敲完，轻点一下，再在亮圈里敲三下。");
     const auto jump = title.find(L"它会自己跳到邻窗。起跳前摸摸就留下。跳起后还能拖住它。");
-    const auto manual = title.find(L"右键");
+    const auto manual = title.find(keyboardName);
     require(panel.view() == View::Help && !IsWindowVisible(panel.window()) &&
             (basic != std::wstring::npos) == tips.bubble() &&
             (rhythm != std::wstring::npos) == tips.rhythm() &&
@@ -258,7 +258,7 @@ struct SelfTest {
         return result;
     }
     void command(Command code) {
-        if (!app.inMenu_) app.dispatch(app.epoch_, id(code));
+        KeyboardTest::command(app, code);
         observe();
     }
     void click(Command code) {
@@ -913,9 +913,9 @@ void SelfTest::interaction() {
     require(!app.panel_.window(), "explicit close");
     auto list = app.menu();
     const bool complete = GetMenuState(list, id(Command::Rename), MF_BYCOMMAND) != UINT(-1) &&
-                          GetMenuState(list, id(Command::Walk), MF_BYCOMMAND) != UINT(-1) &&
-                          GetMenuState(list, id(Command::Run), MF_BYCOMMAND) != UINT(-1) &&
-                          GetMenuState(list, id(Command::Stand), MF_BYCOMMAND) != UINT(-1) &&
+                          GetMenuState(list, id(Command::Walk), MF_BYCOMMAND) == UINT(-1) &&
+                          GetMenuState(list, id(Command::Run), MF_BYCOMMAND) == UINT(-1) &&
+                          GetMenuState(list, id(Command::Stand), MF_BYCOMMAND) == UINT(-1) &&
                           GetMenuState(list, id(Command::Find), MF_BYCOMMAND) != UINT(-1) &&
                           GetMenuState(list, id(Command::Exit), MF_BYCOMMAND) != UINT(-1);
     DestroyMenu(list);
@@ -1262,16 +1262,16 @@ void SelfTest::localInput() {
 }
 
 void SelfTest::perform(const test::Show& show) {
-    app.beginMenu();
+    KeyboardTest::open(app);
     const auto before = frame();
     command(Command::Stand);
     tick(4500);
     require(!delay() && frame().action == before.action && frame().tile == before.tile,
             "menu did not pause native deadlines");
-    const auto items = test::menuItems(app.menu());
+    const auto items = KeyboardTest::items(app);
     require(items.size() == std::size(test::shows) && items.at(show.index).title == show.label,
             "missing or miswired performance submenu item");
-    require(app.endMenu(app.menuEpoch_, app.menuSerial_, items[show.index].choice), "could not dispatch performance");
+    KeyboardTest::perform(app, items[show.index].choice);
     observe();
 }
 
@@ -1703,7 +1703,7 @@ void SelfTest::rewards() {
     command(Command::Pause);
     const auto initial = life();
     const auto binding = openContact(Command::Pat, true);
-    require(app.endMenu(binding, app.menuSerial_, id(Command::Pat)), "menu pat dispatch");
+    require(app.endKeyboard(binding, app.menuSerial_, id(Command::Pat)), "menu pat dispatch");
     observe();
     require(frame().has(PV_FLAG_PAT) && !app.feedback_ && life().mood == initial.mood &&
             !life().reward_left_ms && !life().calm_habit, "menu pat rewarded or played effect");

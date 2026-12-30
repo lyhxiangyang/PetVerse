@@ -5,7 +5,7 @@
 
 namespace pv {
 
-// Only TrackPopupMenuEx can return one of these choices. There is no
+// Only the keyboard controls can return these choices. There is no
 // pv_command equivalent and no fallback to a different direction.
 inline unsigned jumpDirection(unsigned choice) {
     return choice == static_cast<unsigned>(id(Command::JumpLeft)) ? PV_LEDGE_DIR_LEFT :

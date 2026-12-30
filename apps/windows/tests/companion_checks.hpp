@@ -54,7 +54,7 @@ inline unsigned fileVersion(const fs::path& path) {
 }
 
 inline std::wstring caption(HWND control) {
-    wchar_t value[256]{};
+    wchar_t value[4096]{};
     require(control && GetWindowTextW(control, value, static_cast<int>(std::size(value))) > 0,
             "missing accessible caption");
     return value;

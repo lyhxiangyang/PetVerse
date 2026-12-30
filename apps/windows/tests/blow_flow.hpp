@@ -49,20 +49,16 @@ struct BlowTest : PlayTest {
         send(panel().focus_, message, vk, flags);
     }
     void openPanel() {
-        app.beginMenu();
-        const auto root = app.menu();
-        wchar_t label[60]{};
-        const auto status = GetMenuState(root, id(Command::Blow), MF_BYCOMMAND);
-        const bool item = GetMenuStringW(root, id(Command::Blow), label, 60, MF_BYCOMMAND) &&
-                          std::wstring(label) == L"吹泡泡…(&B)" && !(status & (MF_GRAYED | MF_DISABLED));
-        DestroyMenu(root);
+        const auto root = KeyboardTest::open(app);
+        const auto entry = GetDlgItem(root, id(Command::Blow));
         const auto serial = app.menuSerial_;
-        require(item && app.endMenu(app.menuEpoch_, serial, id(Command::Blow)), "disabled bubble menu");
+        require(entry && IsWindowEnabled(entry) && test::caption(entry) == L"吹泡泡…", "disabled bubble");
+        SendMessageW(entry, BM_CLICK, 0, 0);
         app.check();
         const auto& p = panel();
         require(bubbleState().phase == PV_BUBBLE_IDLE && p.focused() && p.focus_ == p.blow_ &&
                 !app.inMenu_ && !app.jumpOffer_.token && !app.menuHandoff_ &&
-                !app.endMenu(app.epoch_, serial, id(Command::Blow)) &&
+                !app.endKeyboard(app.epoch_, serial, id(Command::Blow)) &&
                 test::caption(p.window_) == L"吹泡泡" && test::caption(p.blow_) == L"吹泡泡" &&
                 test::caption(p.wind_) == L"送风" && test::caption(p.close_) == L"关闭" &&
                 test::caption(p.status_) == L"按住空格吹，松开后送风", "bubble labels, focus or handoff");
@@ -131,27 +127,14 @@ void BlowTest::menuMatrix() {
         if (!blow) app.assets_.tips.enabled &= ~PV_COMPANION_BUBBLE;
         app.assets_.crossesWindows = jump;
         app.assets_.blowsBubbles = blow;
-        app.beginMenu();
-        const auto root = app.menu();
-        unsigned found = 0;
-        for (int i = 0; i < GetMenuItemCount(root); ++i) {
-            wchar_t title[40]{};
-            GetMenuStringW(root, static_cast<UINT>(i), title, 40, MF_BYPOSITION);
-            if (std::wstring(title) != L"一起玩(&J)") continue;
-            const auto sub = GetSubMenu(root, i);
-            ++found;
-            const auto flags = GetMenuState(sub, choice, MF_BYCOMMAND);
-            require(sub && GetMenuItemCount(sub) == (jump ? 2 : 0) + (blow ? 1 : 0) &&
-                    (flags != UINT(-1)) == blow && (!blow || !(flags & (MF_DISABLED | MF_GRAYED))),
-                    "jump gate affected bubble item");
-            for (auto direction : {Command::JumpLeft, Command::JumpRight}) {
-                const auto state = GetMenuState(sub, id(direction), MF_BYCOMMAND);
-                require((state != UINT(-1)) == jump && (!jump || (state & MF_GRAYED)), "jump menu gate");
-            }
+        const auto root = KeyboardTest::open(app);
+        const auto item = GetDlgItem(root, id(Command::Blow));
+        require((item != nullptr) == blow && (!blow || IsWindowEnabled(item)), "jump gate affected bubble");
+        for (auto direction : {Command::JumpLeft, Command::JumpRight}) {
+            const auto child = GetDlgItem(root, id(direction));
+            require((child != nullptr) == jump && (!jump || !IsWindowEnabled(child)), "jump gate");
         }
-        DestroyMenu(root);
-        require(found == unsigned(jump || blow) && !app.endMenu(app.epoch_, app.menuSerial_, 0),
-                "wrong play submenu count");
+        require(!app.endKeyboard(app.epoch_, app.menuSerial_, 0), "keyboard cancel");
         if (!rain && frame().size == 104) {
             command(Command::Help);
             const auto title = test::caption(app.panel_.window());
@@ -166,26 +149,26 @@ void BlowTest::menuMatrix() {
         }
     }
     app.assets_.tips = tips;
-    require(!app.dispatch(app.epoch_, choice), "opened via unbound dispatch");
     app.beginMenu();
+    require(!app.endMenu(app.epoch_, app.menuSerial_, choice), "opened via management");
+    KeyboardTest::open(app);
     const auto old = app.menuSerial_;
     app.testTime_ += 12000;
-    require(!app.endMenu(app.epoch_, old, choice), "expired bubble menu");
-    app.beginMenu();
-    require(!app.endMenu(app.epoch_ + 1, app.menuSerial_, choice) &&
-            !app.endMenu(app.epoch_, old, choice) && !app.endMenu(app.epoch_, app.menuSerial_, 0),
+    require(!app.endKeyboard(app.epoch_, old, choice), "expired bubble menu");
+    KeyboardTest::open(app);
+    require(!app.endKeyboard(app.epoch_ + 1, app.menuSerial_, choice) &&
+            !app.endKeyboard(app.epoch_, old, choice) && !app.endKeyboard(app.epoch_, app.menuSerial_, 0),
             "stale bubble menu");
     command(Command::Pause);
-    app.beginMenu();
-    const auto root = app.menu();
-    require((GetMenuState(root, choice, MF_BYCOMMAND) & MF_GRAYED) &&
-            !app.endMenu(app.epoch_, app.menuSerial_, choice), "paused bubble");
-    DestroyMenu(root);
+    KeyboardTest::open(app);
+    const auto entry = GetDlgItem(app.keys_.window, id(Command::Blow));
+    require(entry && !IsWindowEnabled(entry) &&
+            !app.endKeyboard(app.epoch_, app.menuSerial_, choice), "paused bubble");
     command(Command::Resume);
     command(Command::Find);
     app.testFocusDenied_ = true;
-    app.beginMenu();
-    require(!app.endMenu(app.epoch_, app.menuSerial_, choice) && !bubbleState().token,
+    KeyboardTest::open(app);
+    require(!app.endKeyboard(app.epoch_, app.menuSerial_, choice) && !bubbleState().token,
             "failed focus retained panel");
     app.testFocusDenied_ = false;
     const auto oldWork = app.screen_.work;

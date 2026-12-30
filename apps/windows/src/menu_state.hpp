@@ -5,8 +5,27 @@
 
 namespace pv {
 
-// The same popup serves the pet and the tray. Capture what was offered,
-// without reserving a touch ticket while the native menu is open.
+// An explicit keyboard session freezes the displayed offer. Management
+// never constructs one and never probes a touch.
+constexpr Awake keyboardLifetime = 12000;
+inline bool keyboardCurrent(Awake start, Awake current) {
+    return current >= start && current - start < keyboardLifetime;
+}
+
+inline bool managementCommand(unsigned code, bool legacy) {
+    if (code >= companionBase) return legacy;
+    if (code >= performanceBase) return false;
+    switch (static_cast<Command>(code)) {
+    case Command::Identity: case Command::Rename: case Command::Help:
+    case Command::Small: case Command::Large: case Command::Reduce: case Command::Normal:
+    case Command::Speak: case Command::IdleTime: case Command::Goodnight:
+    case Command::Mute: case Command::Examples: case Command::Pause: case Command::Resume:
+    case Command::Find: case Command::Exit: return true;
+    case Command::Another: return legacy;
+    default: return false;
+    }
+}
+
 struct MenuTouch {
     Frame shown;
     std::uint64_t support = 0;

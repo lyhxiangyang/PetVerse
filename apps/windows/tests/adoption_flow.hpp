@@ -243,18 +243,23 @@ struct AdoptionTest {
         menu(app, Command::Find);
         require(app.frame_.event == PV_EVT_POSE_BASE && app.frame_.has(PV_FLAG_CAN_PERFORM),
                 "missing grounded companion");
+        const auto last = core.info().menu_count - 1;
         app.beginMenu();
-        const auto items = test::menuItems(app.menu());
-        require(items.size() == core.info().menu_count && !items.empty() &&
-                app.endMenu(app.menuEpoch_, app.menuSerial_, items.back().choice) && app.frame_.event == PV_EVT_MANUAL,
-                "product performance not dispatched");
+        require(core.info().menu_count && !app.endMenu(epoch, app.menuSerial_, performanceBase + last) &&
+                app.frame_.event == PV_EVT_POSE_BASE, "management played a performance");
+        KeyboardTest::open(app);
+        require(!app.keys_.manual && !app.endKeyboard(epoch, app.menuSerial_, performanceBase + last) &&
+                app.frame_.event == PV_EVT_POSE_BASE, "formal keyboard played an author performance");
+        require(core.perform(epoch, last), "public performance unavailable");
+        app.step();
+        require(app.frame_.event == PV_EVT_MANUAL, "public performance not dispatched");
         menu(app, Command::Find);
         for (const auto action : {Command::Another, Command::ConfirmAnother, Command::Adopt}) {
             app.command(epoch, action);
-            require(!app.dispatch(epoch, static_cast<unsigned>(id(action))) && !app.panel_.window(),
+            require(!app.endMenu(epoch, app.menuSerial_, static_cast<unsigned>(id(action))) && !app.panel_.window(),
                     "direct companion command");
         }
-        require(!app.dispatch(epoch, companionBase) && !app.changeCompanion(epoch, who.instance_id) &&
+        require(!app.endMenu(epoch, app.menuSerial_, companionBase) && !app.changeCompanion(epoch, who.instance_id) &&
                 !app.changeCompanion(epoch, nullptr, L"重复") &&
                 core.another(epoch, L"重复") == PV_PACK_REJECTED &&
                 core.select(epoch, who.instance_id) == PV_PACK_REJECTED &&
@@ -398,7 +403,7 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
-        require(before.size() >= 72 && before.substr(68, 4) == "PV16" && test::fileVersion(file) == 4,
+        require(before.size() >= 72 && before.substr(68, 4) == "PV17" && test::fileVersion(file) == 4,
                 "unexpected SINGLE format");
         if (!index) {
             Core check(executableDir() / L"pet_core.dll");
@@ -433,7 +438,10 @@ struct AdoptionTest {
             reject("PV15", 4);
             reject("PV15", 5);
             reject("PV16", 3);
+            reject("PV16", 4);
             reject("PV16", 5);
+            reject("PV17", 3);
+            reject("PV17", 5);
         }
         {
             const auto& other = bundledPacks[1 - index];

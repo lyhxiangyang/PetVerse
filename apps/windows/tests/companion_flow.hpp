@@ -254,8 +254,8 @@ test::CompanionEvidence SelfTest::companions(Core& core, Assets& assets, const f
         t.click(Command::Close);
         t.send(WM_TIMER, oldTimer);
         t.send(foregroundMessage, static_cast<WPARAM>(a.epoch));
-        require(oldTimer != instance.timerId(tickTimer) && !instance.dispatch(a.epoch, id(Command::Pause)) &&
-                !instance.dispatch(a.epoch, performanceBase) && !t.frame().paused &&
+        require(oldTimer != instance.timerId(tickTimer) && !instance.endMenu(a.epoch, instance.menuSerial_, id(Command::Pause)) &&
+                !instance.endMenu(a.epoch, instance.menuSerial_, performanceBase) && !t.frame().paused &&
                 core.namePet(a.epoch, true, L"旧昵称") == PV_STALE_EPOCH &&
                 core.configureSpeech(a.epoch, PV_PRO_ON) == PV_STALE_EPOCH &&
                 core.event(a.epoch, Command::Pause) == PV_STALE_EPOCH &&
@@ -309,7 +309,7 @@ test::CompanionEvidence SelfTest::companions(Core& core, Assets& assets, const f
         require(returned.epoch != a.epoch && returned.epoch != b.epoch &&
                 old.physical == t.frame().physical && old.stamp != t.frame().stamp &&
                 !core.probe(old, {side / 2, side / 4}, side) && !core.intent(old, PV_INTENT_PAT) &&
-                core.commit(ticket) < 0 && !instance.dispatch(a.epoch, id(Command::Resume)) &&
+                core.commit(ticket) < 0 && !instance.endMenu(a.epoch, instance.menuSerial_, id(Command::Resume)) &&
                 core.name() == L"星&月", "old input or same-pixel frame reused");
         const auto live = core.probe(t.frame(), {side / 2, side / 4}, side);
         require(live && live != ticket, "current matching pixels did not accept input");

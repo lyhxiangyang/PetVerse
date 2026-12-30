@@ -16,6 +16,15 @@ unsigned option(Command command) {
 void App::speechMenu(HMENU settings) const {
     const auto state = core_.proactive();
     if (!(state.flags & (PV_PRO_AVAILABLE | PV_PRO_HAS_EXAMPLES))) return;
+    bool example = false;
+    for (const auto theme : exampleOrder) {
+        if (core_.example(theme).line_id) {
+            example = true;
+            break;
+        }
+    }
+    const bool available = (state.flags & PV_PRO_AVAILABLE) && !preview_ && !core_.transient();
+    if (!available && !example) return;
     const auto list = CreatePopupMenu();
     if (!list || !AppendMenuW(settings, MF_POPUP, reinterpret_cast<UINT_PTR>(list), L"主动交流(&D)")) {
         if (list) DestroyMenu(list);
@@ -29,12 +38,15 @@ void App::speechMenu(HMENU settings) const {
                            (state.options & option(cmd) ? MF_CHECKED : MF_UNCHECKED);
         require(AppendMenuW(list, flags, id(cmd), text) != FALSE, "speech setting");
     };
-    const bool available = (state.flags & PV_PRO_AVAILABLE) && !preview_ && !core_.transient();
-    const bool enabled = available && (state.options & PV_PRO_ON);
+    const bool canShow = example && !visibility_.hidden() && panel_.view() == View::Hidden;
+    if (!available) {
+        item(Command::Examples, L"看看示例(&E)", canShow);
+        return;
+    }
+    const bool enabled = (state.options & PV_PRO_ON) != 0;
     if (speechSaveFailure_) info(speechSaveFailure_);
     if (const auto pending = speechPending(state)) info(pending);
-    if (!available) info(L"临时预览只可查看示例");
-    else info(L"仅在本机判断，系统专注可能不同步");
+    info(L"仅在本机判断，系统专注可能不同步");
     item(Command::Speak, L"允许主动说话(&S)", available);
     info(L"默认只在互动后接一句");
     item(Command::IdleTime, L"参考本机空闲时长(&I)", enabled);
@@ -43,14 +55,7 @@ void App::speechMenu(HMENU settings) const {
     item(Command::Goodnight, L"允许晚安（21–23 点）(&N)", enabled);
     item(Command::Mute, L"保持静音（直到手动取消）(&M)", enabled);
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
-    bool example = false;
-    for (const auto theme : exampleOrder) {
-        if (core_.example(theme).line_id) {
-            example = true;
-            break;
-        }
-    }
-    item(Command::Examples, L"看看示例(&E)", example && !visibility_.hidden() && panel_.view() == View::Hidden);
+    item(Command::Examples, L"看看示例(&E)", canShow);
 }
 
 void App::changeSpeech(Epoch epoch, Command command) {

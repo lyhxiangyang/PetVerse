@@ -29,6 +29,7 @@ Limits App::limits() const { return testing_ ? testLimits_ : inputLimits(screen_
 
 App::~App() {
     quitting_ = true;
+    interruptMenu();
     foregroundNotifications(false);
     saveExit();
     if (sessionNotification_) WTSUnRegisterSessionNotification(pet_);
@@ -235,6 +236,7 @@ void App::serviceTimer() {
     // after the current gesture, even in a continuous stream of messages.
     // A focus dismissal is different. Give the queued press its normal
     // priority over the repaint. A real WM_TIMER still redraws if no press follows.
+    if (keys_.serial && !keyboardCurrent(menuStarted_, awake())) interruptMenu();
     if (dismissedBlow_) return;
     if (!quitting_ && !visibility_.hidden() && !inMenu_ && timer_.due(now())) step(true);
 }
@@ -667,19 +669,22 @@ void App::dismiss() {
 void App::quit() {
     setHand(false);
     quitting_ = true;
+    interruptMenu();
     foregroundNotifications(false);
     saveExit();
     if (!testing_) PostQuitMessage(0);
 }
 
 void App::command(Epoch epoch, Command code) {
-    if (!current(epoch) || code == Command::Blow || code == Command::JumpLeft || code == Command::JumpRight) return;
+    if (!current(epoch) || inMenu_ || quitting_ || exitStarted_) return;
+    switch (code) {
+    case Command::Pat: case Command::Accept: case Command::Walk: case Command::Run:
+    case Command::Sit: case Command::Stand: case Command::Echo: case Command::Blow:
+    case Command::JumpLeft: case Command::JumpRight: case Command::Keyboard: return;
+    default: break;
+    }
     cancelGroundPlay();
     resetChain();
-    if (code == Command::Echo) {
-        echoInput(epoch, 0, PV_ECHO_OPEN);
-        return;
-    }
     closeBlow();
     if (drum_.window()) closeEcho();
     if (!core_.multi() && (code == Command::Another || code == Command::ConfirmAnother ||
@@ -768,8 +773,7 @@ void App::command(Epoch epoch, Command code) {
         }
         return;
     default:
-        if (code == Command::Run ||
-            (id(code) >= id(Command::Walk) && id(code) <= id(Command::Normal))) {
+        if (id(code) >= id(Command::Pause) && id(code) <= id(Command::Normal)) {
             if (gesture_.held()) return;
             dismiss();
             if (!current(epoch)) return;
@@ -783,11 +787,11 @@ void App::command(Epoch epoch, Command code) {
 }
 
 HMENU App::menu() const {
-    using Menu = std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)>;
+    if (!frame_.adopted || !epoch_ || quitting_ || exitStarted_ || changing_ || visibility_.sleeping())
+        return nullptr;
     Menu root(CreatePopupMenu(), DestroyMenu);
-    Menu shows(CreatePopupMenu(), DestroyMenu);
     Menu options(CreatePopupMenu(), DestroyMenu);
-    require(root && shows && options, "CreatePopupMenu");
+    require(root && options, "CreatePopupMenu");
     const auto list = root.get();
     const auto settings = options.get();
     const auto submenu = [list](Menu& child, const wchar_t* label) {
@@ -799,58 +803,6 @@ HMENU App::menu() const {
         require(AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0), id(code), label) != 0,
                 "append menu item");
     };
-    item(list, Command::Open, L"本地互动(&C)\t双击");
-    const auto contact = inMenu_ ? menuTouch_ : MenuTouch(frame_, core_.support(), !visibility_.hidden());
-    const bool accepting = contact.intent == PV_INTENT_ACCEPT;
-    if (accepting || core_.supports(PV_EVT_TOUCH_PAT)) {
-        const auto pat = menuText(core_.speech(accepting ? PV_SPEECH_ACCEPT_LABEL :
-                                                PV_SPEECH_PAT_LABEL).text) + L"(&P)";
-        item(list, contact.command(), pat.c_str());
-        if (!contact.intent)
-            EnableMenuItem(list, id(contact.command()), MF_BYCOMMAND | MF_GRAYED);
-    }
-    if (core_.supports(PV_EVT_ECHO_FIRST) && core_.supports(PV_EVT_ECHO_SECOND) &&
-        core_.supports(PV_EVT_ECHO_THIRD)) {
-        item(list, Command::Echo, L"学节奏…(&B)");
-        if (!canOpenEcho()) EnableMenuItem(list, id(Command::Echo), MF_BYCOMMAND | MF_GRAYED);
-    }
-    if (assets_.crossesWindows || assets_.blowsBubbles) {
-        Menu jumps(CreatePopupMenu(), DestroyMenu);
-        require(!!jumps, "jump menu");
-        if (assets_.crossesWindows) for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
-            const auto direction = jumpDirection(id(code));
-            const UINT flags = MF_STRING | ((inMenu_ && (jumpOffer_.directions & direction)) ? 0u : MF_GRAYED);
-            require(AppendMenuW(jumps.get(), flags, id(code),
-                                code == Command::JumpLeft ? L"向左跳(&L)" : L"向右跳(&R)") != 0,
-                    "jump direction");
-        }
-        if (assets_.blowsBubbles) {
-            item(jumps.get(), Command::Blow, L"吹泡泡…(&B)");
-            if (!(inMenu_ ? blowOffered_ : canOpenBlow()))
-                EnableMenuItem(jumps.get(), id(Command::Blow), MF_BYCOMMAND | MF_GRAYED);
-        }
-        submenu(jumps, L"一起玩(&J)");
-    }
-    if (frame_.has(PV_FLAG_CAN_WALK)) item(list, Command::Walk, L"沿边走几步(&W)");
-    if (frame_.has(PV_FLAG_CAN_RUN)) item(list, Command::Run, L"小跑几步(&R)");
-    if (core_.info().menu_count) {
-        for (unsigned i = 0; i < core_.info().menu_count; ++i) {
-            const auto title = menuText(!i && core_.supports(PV_EVT_INVITE_OFFER) ?
-                core_.speech(PV_SPEECH_INVITE_LABEL).text : core_.text(PV_TEXT_MENU_LABEL, i));
-            const UINT flags = MF_STRING | (frame_.has(PV_FLAG_CAN_PERFORM) ? 0 : MF_GRAYED);
-            require(AppendMenuW(shows.get(), flags, performanceBase + i, title.c_str()) != 0,
-                    "append performance");
-        }
-        submenu(shows, L"表演(&T)");
-    }
-    if (showSit(frame_)) item(list, Command::Sit, L"坐下来(&S)");
-    if (frame_.has(PV_FLAG_CAN_STAND))
-        item(list, Command::Stand, L"站起来(&U)", frame_.has(PV_FLAG_STANDING));
-    AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
-    if (const auto notice = preferenceNotices_.message())
-        require(AppendMenuW(list, MF_STRING | MF_GRAYED, 0, notice) != FALSE, "preference notice");
-    if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
-    else item(list, Command::Pause, L"暂停自主活动(&A)");
     if (!preview_ && core_.multi()) {
         // LOCAL's multiple companions are exercised only by the isolated legacy regression.
         Menu companions(CreatePopupMenu(), DestroyMenu);
@@ -876,7 +828,7 @@ HMENU App::menu() const {
         item(list, Command::Identity, L"查看身份卡…(&I)");
         if (visibility_.hidden()) EnableMenuItem(list, id(Command::Identity), MF_BYCOMMAND | MF_GRAYED);
     }
-    item(list, Command::Rename, L"修改昵称…(&N)");
+    item(list, Command::Rename, L"改名…(&N)");
     item(settings, Command::Small, L"标准大小（96 点）");
     item(settings, Command::Large, L"大一点（104 点）");
     CheckMenuRadioItem(settings, id(Command::Small), id(Command::Large),
@@ -884,32 +836,49 @@ HMENU App::menu() const {
     AppendMenuW(settings, MF_SEPARATOR, 0, nullptr);
     item(settings, frame_.reduced ? Command::Normal : Command::Reduce, L"减弱动效", frame_.reduced != 0);
     speechMenu(settings);
+    if (const auto notice = preferenceNotices_.message())
+        require(AppendMenuW(settings, MF_STRING | MF_GRAYED, 0, notice) != FALSE, "preference notice");
     submenu(options, L"设置(&O)");
-    AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
-    item(list, Command::Find, L"找回伙伴(&F)");
+    if (frame_.paused) item(list, Command::Resume, L"恢复自主活动(&A)");
+    else item(list, Command::Pause, L"暂停自主活动(&A)");
     item(list, Command::Help, L"手势帮助(&H)");
+    item(list, Command::Find, L"找回桌宠(&F)");
     if (visibility_.hidden()) {
-        for (auto code : {Command::Open, Command::Sit, Command::Stand, Command::Rename, Command::Help})
+        for (auto code : {Command::Rename, Command::Help})
             EnableMenuItem(list, id(code), MF_BYCOMMAND | MF_GRAYED);
     }
+    require(AppendMenuW(list, MF_SEPARATOR, 0, nullptr) != FALSE, "management separator");
     item(list, Command::Exit, preview_ ? L"结束预览(&X)" : L"退出 PetVerse(&X)");
-    SetMenuDefaultItem(list, id(Command::Open), FALSE);
     return root.release();
 }
 
+namespace {
+bool enabledChoice(HMENU list, UINT choice) {
+    if (!list || !choice) return false;
+    for (int i = 0; i < GetMenuItemCount(list); ++i) {
+        if (GetMenuState(list, static_cast<UINT>(i), MF_BYPOSITION) &
+            (MF_SEPARATOR | MF_DISABLED | MF_GRAYED)) continue;
+        if (const auto sub = GetSubMenu(list, i)) {
+            if (enabledChoice(sub, choice)) return true;
+        } else if (GetMenuItemID(list, i) == choice) return true;
+    }
+    return false;
+}
+}
+
 void App::beginMenu() {
-    blockJump_ = (contextPress_ && blockJump_) || jumpBusy();
-    cancelGroundPlay();
+    if (inMenu_ || keys_.window || menuHandoff_ || !frame_.adopted || !epoch_ || changing_ ||
+        speechBusy_ || quitting_ || exitStarted_ || visibility_.sleeping()) return;
     menuHandoff_ = true;
+    cancelGroundPlay();
     setRoam(false);
     cancelJump();
     closeBlow();
     closeEcho();
     inMenu_ = true;
     ++menuSerial_;
-    menuStarted_ = awake();
     menuEpoch_ = epoch_;
-    blowOffered_ = false;
+    menuInvalid_ = false;
     if (!preview_ && core_.multi()) roster_ = core_.companions();
     withdrawSpeech();
     cancel();
@@ -917,100 +886,74 @@ void App::beginMenu() {
     stopFeedback();
     settleIdle();
     resetPlay();
-    if (frame_.adopted && !visibility_.hidden()) {
-        // Account for any remaining pre-menu time under BUSY before OPEN.
+    if (!visibility_.hidden()) {
         const auto delta = consumeAwake(lastTick_, awake(), core_.support() != 0);
         frame_ = core_.step(delta);
-        blowOffered_ = canOpenBlow();
-        offerJump();
-        frame_ = core_.step();
         render();
     }
-    menuTouch_ = MenuTouch(frame_, core_.support(), !visibility_.hidden());
+    management_.reset(menu());
     schedule();
 }
 
-bool App::dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact) {
-    if (!current(epoch) || jumpDirection(choice) || choice == static_cast<unsigned>(id(Command::Blow))) return false;
-    if (!core_.multi() && (choice >= companionBase || choice == static_cast<unsigned>(id(Command::Another)) ||
-                           choice == static_cast<unsigned>(id(Command::ConfirmAnother)) ||
-                           choice == static_cast<unsigned>(id(Command::Adopt)))) return false;
-    if (choice == static_cast<unsigned>(id(Command::Echo))) return echoInput(epoch, 0, PV_ECHO_OPEN);
-    if (choice == static_cast<unsigned>(id(Command::Pat)) ||
-        choice == static_cast<unsigned>(id(Command::Accept))) {
-        if (inMenu_ || visibility_.hidden() || gesture_.held() ||
-            !contact.matches(choice, frame_, core_.support())) return false;
-        // The core also compares the original pose, flags and clip. Closing
-        // chat changes the input stamp, so commit before touching the panel.
-        const auto ticket = core_.intent(contact.shown, contact.intent);
-        if (!ticket || !touch(ticket)) return false;
-        if (current(epoch)) dismiss();
-        return true;
-    }
-    if (choice >= companionBase) {
-        const auto index = choice - companionBase;
-        if (index >= roster_.size() || menuEpoch_ != epoch) return false;
-        const auto target = roster_[index];
-        if (target.flags & PV_INSTANCE_ACTIVE) return true;
-        return changeCompanion(epoch, target.instance_id);
-    }
-    if (choice < performanceBase) {
-        command(epoch, static_cast<Command>(choice));
-        return true;
-    }
-    const unsigned index = choice - performanceBase;
-    if (index >= core_.info().menu_count || !frame_.has(PV_FLAG_CAN_PERFORM) ||
-        gesture_.held() || visibility_.hidden()) return false;
-    cancel();
-    stopFeedback();
-    dismiss();
-    if (!core_.perform(epoch, index)) return false;
-    step();
-    return true;
-}
-
 bool App::endMenu(Epoch epoch, Ticket serial, unsigned choice) {
-    if (!inMenu_ || !current(epoch) || epoch != menuEpoch_ || serial != menuSerial_) return false;
-    const auto contact = std::exchange(menuTouch_, {});
-    // A PICK gets exactly one independent snapshot while BUSY. Ordinary
-    // commands still need their own post-menu support reconciliation.
+    if (!inMenu_ || keys_.window || trackingPopup_ || !current(epoch) ||
+        epoch != menuEpoch_ || serial != menuSerial_) return false;
+    auto original = std::move(management_);
     windows_.invalidate();
-    const bool jump = jumpDirection(choice) != 0;
-    const bool picked = jump && chooseJump(choice);
-    if (!picked && jumpOffer_.token) ledge_.send(core_, PV_LEDGE_CANCEL, jumpOffer_.token);
-    jumpOffer_ = {};
-    inMenu_ = contextPress_ = blockJump_ = false;
+    inMenu_ = contextPress_ = false;
     lastTick_ = awake();
     animation_ = {};
-    if (core_.support()) step();
-    const bool blow = choice == static_cast<unsigned>(id(Command::Blow));
-    const bool offered = std::exchange(blowOffered_, false);
-    if (blow) menuHandoff_ = false;
-    const bool dispatched = blow ? offered && openBlow(epoch, serial) :
-                            picked || (!jump && choice && dispatch(epoch, choice, contact));
+    if (!quitting_ && core_.support()) step(); // mandatory independent support check
+    bool accepted = !menuInvalid_ && !quitting_ && !syncing_ && current(epoch) &&
+                    managementCommand(choice, !preview_ && core_.multi()) &&
+                    enabledChoice(original.get(), choice) && enabledChoice(Menu(menu(), DestroyMenu).get(), choice);
+    if (accepted && choice >= companionBase) {
+        const auto index = choice - companionBase;
+        accepted = index < roster_.size();
+        if (accepted) {
+            const auto target = roster_[index];
+            accepted = (target.flags & PV_INSTANCE_ACTIVE) || changeCompanion(epoch, target.instance_id);
+        }
+    } else if (accepted) command(epoch, static_cast<Command>(choice));
     roster_.clear();
     menuHandoff_ = false;
     if (!quitting_ && current(epoch) && !drum_.window() && !blowing()) step();
-    return dispatched;
+    return accepted;
 }
 
 void App::popup(Point point, bool fromTray) {
-    if (testing_ || !frame_.adopted || inMenu_ || changing_ || speechBusy_ ||
+    if (inMenu_ || keys_.window) { interruptMenu(); return; }
+    if (menuHandoff_ || !frame_.adopted || changing_ || speechBusy_ || syncing_ ||
         (visibility_.hidden() && (!fromTray || visibility_.sleeping()))) return;
     const auto originEpoch = epoch_;
     beginMenu();
+    if (!inMenu_) return;
     const auto serial = menuSerial_;
-    auto list = menu();
-    // Keep the pet nonactivating even for a context menu. TPM_RETURNCMD keeps
-    // the native modal loop and the application command path separate.
-    trackingPopup_ = true;
-    auto choice = TrackPopupMenuEx(list, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
-                                   TPM_WORKAREA, point.x, point.y, pet_, nullptr);
-    trackingPopup_ = false;
-    DestroyMenu(list);
-    PostMessageW(pet_, WM_NULL, 0, 0);
-    endMenu(originEpoch, serial, choice);
-    if (!choice && fromTray && current(originEpoch)) {
+    unsigned choice = 0;
+    if (testing_) {
+        // No shell UI in a hidden test. Only replace TrackPopupMenuEx's return.
+        choice = std::exchange(testMenuReturn_, 0u);
+    } else {
+        // The layered pet stays nonactivating. A zero-area tool window owns
+        // the explicit context menu (including the hidden-pet tray case).
+        const auto owner = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"PetVerse", WS_POPUP,
+                                           point.x, point.y, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (owner) {
+            ShowWindow(owner, SW_SHOWNOACTIVATE);
+            if (SetForegroundWindow(owner) && GetForegroundWindow() == owner && !menuInvalid_) {
+                trackingPopup_ = true;
+                choice = TrackPopupMenuEx(management_.get(), TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
+                                          TPM_WORKAREA, point.x, point.y, owner, nullptr);
+                trackingPopup_ = false;
+                if (GetForegroundWindow() != owner) choice = 0;
+            }
+            PostMessageW(pet_, WM_NULL, 0, 0);
+            endMenu(originEpoch, serial, choice);
+            DestroyWindow(owner);
+        } else endMenu(originEpoch, serial, 0);
+    }
+    if (testing_) endMenu(originEpoch, serial, choice);
+    if (!testing_ && !choice && fromTray && current(originEpoch) && !menuInvalid_ && !quitting_) {
         NOTIFYICONDATAW icon{};
         icon.cbSize = sizeof(icon);
         icon.hWnd = pet_;
@@ -1089,7 +1032,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return body ? TRUE : FALSE;
     }
     case WM_LBUTTONDOWN:
-        if (inMenu_) { cancelJump(); return 0; }
+        if (inMenu_ || keys_.window) { interruptMenu(); return 0; }
         press(pointerPosition());
         return 0;
     case WM_MOUSEMOVE:
@@ -1121,17 +1064,20 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_KILLFOCUS:
     case WM_MBUTTONDOWN:
     case WM_XBUTTONDOWN:
+        interruptMenu();
         if (cancelJump() && !inMenu_ && !quitting_) step();
         cancel();
         break;
     case WM_ACTIVATEAPP:
-        if (!wp) {
+        if (!wp && !releasingKeys_) {
+            interruptMenu();
             closeBlow(true);
             if (cancelJump() && !inMenu_ && !quitting_) step();
             cancel();
         }
         break;
     case WM_KEYDOWN:
+        if (wp == VK_ESCAPE && keys_.window) { interruptMenu(); return 0; }
         if (wp == VK_ESCAPE && (chain_.watching() || play_.active())) cancel();
         if (wp == VK_ESCAPE && ledge_.enabled()) {
             if (cancelJump() && !inMenu_) step();
@@ -1145,8 +1091,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return result;
     }
     case WM_RBUTTONDOWN:
-        if (inMenu_) { cancelJump(); return 0; }
-        blockJump_ = jumpBusy();
+        if (inMenu_ || keys_.window) { interruptMenu(); return 0; }
         cancelGroundPlay();
         menuHandoff_ = true;
         setRoam(false);
@@ -1165,8 +1110,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         popup(lp == -1 ? origin_ : Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, false);
         return 0;
     case panelMessage:
-        if (!inMenu_ && current(static_cast<Epoch>(lp)) && panel_.window())
-            command(static_cast<Epoch>(lp), static_cast<Command>(wp));
+        if (!inMenu_ && !menuHandoff_ && current(panel_.epoch_) && panel_.consume(wp, lp)) {
+            if (wp == id(Command::Keyboard)) openKeyboard();
+            else command(panel_.epoch_, static_cast<Command>(wp));
+        }
         return 0;
     case WM_TIMER:
         if (wp == startupTimer) {
@@ -1200,6 +1147,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_TIMECHANGE:
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
+            interruptMenu();
             resetChain();
             syncing_ = true;
             retireRoam();
@@ -1249,10 +1197,13 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (HIWORD(lp) != trayId()) return 0;
         if (LOWORD(lp) == WM_CONTEXTMENU)
             popup({GET_X_LPARAM(wp), GET_Y_LPARAM(wp)}, true);
-        else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT)
+        else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT) {
+            interruptMenu();
             command(epoch_, Command::Find);
+        }
         return 0;
     case restoreMessage:
+        interruptMenu();
         if (!frame_.adopted && visibility_.hidden()) sync(false, visibility_);
         else if (!visibility_.hidden() && panel_.view() != View::Hidden) panel_.activate();
         else command(epoch_, Command::Find);

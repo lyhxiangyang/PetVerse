@@ -1,18 +1,13 @@
-// Included by self_test.cpp. Both context menus use beginMenu/menu/endMenu.
-// A right press first interrupts hover. The tray enters the shared path directly.
+// Both entry points explicitly select Help, then its keyboard button.
 Epoch SelfTest::openContact(Command expected, bool rightPress) {
-    if (rightPress) send(WM_RBUTTONDOWN, MK_RBUTTON);
-    app.beginMenu();
-    std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(app.menu(), DestroyMenu);
+    const auto window = KeyboardTest::open(app, !rightPress);
     const bool accepting = expected == Command::Accept;
     const auto other = accepting ? Command::Pat : Command::Accept;
     const auto text = app.core_.speech(accepting ? PV_SPEECH_ACCEPT_LABEL : PV_SPEECH_PAT_LABEL).text;
-    wchar_t label[96]{};
-    require(GetMenuStringW(menu.get(), id(expected), label, 96, MF_BYCOMMAND) > 0 &&
-            label == text + L"(&P)" && GetMenuState(menu.get(), id(other), MF_BYCOMMAND) == UINT(-1) &&
-            !(GetMenuState(menu.get(), id(expected), MF_BYCOMMAND) & (MF_DISABLED | MF_GRAYED)) &&
-            GetMenuState(menu.get(), id(Command::Sit), MF_BYCOMMAND) != UINT(-1) &&
-            !delay() && app.menuEpoch_ == app.epoch_, "wrong contact menu item");
+    const auto button = GetDlgItem(window, id(expected));
+    require(button && test::caption(button) == text && IsWindowEnabled(button) &&
+            !GetDlgItem(window, id(other)) && !GetDlgItem(window, id(Command::Sit)) &&
+            !delay() && app.menuEpoch_ == app.epoch_, "wrong contact control");
     return app.menuEpoch_;
 }
 
@@ -20,7 +15,7 @@ void SelfTest::menuTouches() {
     area(test::work);
     const auto finish = [&](Epoch origin, Command choice, bool accepted) {
         const auto before = life();
-        require(app.endMenu(origin, app.menuSerial_, id(choice)) == accepted && !app.inMenu_ &&
+        require(app.endKeyboard(origin, app.menuSerial_, id(choice)) == accepted && !app.inMenu_ &&
                 !app.menuTouch_.intent && !app.feedback_ && !app.gesture_.ticket(),
                 "contact menu dispatch or cleanup");
         observe();
@@ -74,8 +69,8 @@ void SelfTest::menuTouches() {
         finish(epoch, code, false);
     }
 
-    // The same visible tile can have a new binding. Rejection must leave
-    // chat open. A fresh item commits before chat dismissal changes the stamp.
+    // Help replaces chat before an offer exists. An old callback must not
+    // touch the next chat even if the same tile and binding are reused.
     command(Command::Open);
     waitFor(15);
     const auto pat = openContact(Command::Pat, true);
@@ -85,7 +80,9 @@ void SelfTest::menuTouches() {
     require(frame().physical == seated.physical && frame().stamp != seated.stamp &&
             frame().has(PV_FLAG_CAN_PAT), "missing same-pose stamp change");
     finish(pat, Command::Pat, false);
-    require(app.panel_.view() == View::Chat && !app.dispatch(pat, id(Command::Pat)),
+    const auto stale = app.menuSerial_;
+    command(Command::Open);
+    require(!app.endKeyboard(pat, stale, id(Command::Pat)) && app.panel_.view() == View::Chat,
             "stale menu dismissed chat or replayed");
     finish(openContact(Command::Pat, false), Command::Pat, true);
     require(!app.panel_.window(), "valid chat pat did not dismiss");
@@ -117,12 +114,14 @@ void SelfTest::menuTouches() {
 void SelfTest::saveNotices(const fs::path& file) {
     const auto notice = [&] {
         std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> root(app.menu(), DestroyMenu);
-        for (int i = 0; i < GetMenuItemCount(root.get()); ++i) {
+        const auto settings = GetSubMenu(root.get(), 2);
+        require(settings != nullptr, "missing settings submenu");
+        for (int i = 0; i < GetMenuItemCount(settings); ++i) {
             wchar_t label[96]{};
             const auto pos = static_cast<UINT>(i);
-            GetMenuStringW(root.get(), pos, label, 96, MF_BYPOSITION);
+            GetMenuStringW(settings, pos, label, 96, MF_BYPOSITION);
             if (std::wstring(label).find(L"偏好未保存") == std::wstring::npos) continue;
-            require(GetMenuState(root.get(), pos, MF_BYPOSITION) & (MF_DISABLED | MF_GRAYED),
+            require(GetMenuState(settings, pos, MF_BYPOSITION) & (MF_DISABLED | MF_GRAYED),
                     "selectable preference warning");
             return std::wstring(label);
         }

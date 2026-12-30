@@ -31,12 +31,13 @@ bool App::cancelJump() {
 }
 
 void App::offerJump() {
-    if (blockJump_ || jumpBusy() || !inMenu_ || roamReady_ || ledge_.state(core_).token) return;
+    if (!keyboardLive() || jumpBusy() || !inMenu_ || roamReady_ || ledge_.state(core_).token) return;
     const auto binding = epoch_;
     const auto serial = menuSerial_;
     const auto start = awake();
+    if (testing_) ++testPlaySamples_;
     const auto list = sampleWindows();
-    if (!current(binding) || serial != menuSerial_ || !inMenu_ || blockJump_ || jumpBusy()) return;
+    if (!current(binding) || serial != menuSerial_ || !inMenu_ || !keyboardLive() || jumpBusy()) return;
     if (testing_) ++testOpens_;
     jumpOffer_ = ledge_.open(core_, list, start);
     windows_.sampled(now());
@@ -46,10 +47,11 @@ bool App::chooseJump(unsigned choice) {
     const auto offer = jumpOffer_;
     const auto serial = menuSerial_;
     if (!offer.accepts(epoch_, ledge_.state(core_).token, choice, awake()) ||
-        blockJump_ || jumpBusy() || roamReady_) return false;
+        !keyboardLive() || jumpBusy() || roamReady_) return false;
+    if (testing_) ++testPlaySamples_;
     const auto list = sampleWindows();
     if (!current(offer.epoch) || !inMenu_ || menuSerial_ != serial ||
-        offer.token != jumpOffer_.token || blockJump_ || jumpBusy()) return false;
+        offer.token != jumpOffer_.token || !keyboardLive() || jumpBusy()) return false;
     if (testing_) ++testPicks_;
     const auto accepted = ledge_.pick(core_, offer, choice, list, awake());
     windows_.sampled(now());

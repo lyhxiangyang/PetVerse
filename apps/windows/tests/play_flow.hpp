@@ -16,7 +16,7 @@ struct PlayTest {
     unsigned reads() const { return app.testReads_; }
     Time delay() const { return app.nextWake(app.now()); }
     PvLifeSnapshot life() const { return app.core_.life(); }
-    void command(Command code) { app.command(app.epoch_, code); app.check(); }
+    void command(Command code) { KeyboardTest::command(app, code); }
     void tick(Time elapsed) {
         app.testTime_ += elapsed;
         SendMessageW(app.pet_, WM_TIMER, app.timerId(tickTimer), 0);
@@ -77,14 +77,10 @@ struct PlayTest {
         return s;
     }
     void open() {
-        app.beginMenu();
-        const auto root = app.menu();
-        wchar_t entry[64]{};
-        const auto count = GetMenuStringW(root, id(Command::Echo), entry, 64, MF_BYCOMMAND);
-        const auto flags = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND);
-        DestroyMenu(root);
-        require(count && std::wstring(entry) == L"学节奏…(&B)" && !(flags & (MF_GRAYED | MF_DISABLED)) &&
-                app.endMenu(app.menuEpoch_, app.menuSerial_, id(Command::Echo)), "echo menu unavailable");
+        const auto root = KeyboardTest::open(app);
+        const auto entry = GetDlgItem(root, id(Command::Echo));
+        require(entry && IsWindowEnabled(entry) && test::caption(entry) == L"学节奏…", "echo unavailable");
+        SendMessageW(entry, BM_CLICK, 0, 0);
         app.check();
         const auto& drum = app.drum_;
         require(state().token && drum.focus_ == drum.pad_ && test::caption(drum.window_) == L"学节奏" &&
@@ -286,7 +282,7 @@ struct PlayTest {
             const bool rain = packId == bundledPacks[1].id;
             require(packId == pack.id && (rain || packId == bundledPacks[0].id), "play pack identity");
             const auto& info = core.info();
-            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.5.0" : L"0.14.0"), "play version");
+            require(core.text(PV_TEXT_VERSION) == (rain ? L"1.6.0" : L"0.14.0"), "play version");
             require(info.clip_count == (rain ? 97U : 86U), "play clip count");
             require(info.logical_count == (rain ? 224U : 262U) && info.rows == 16U && info.columns == (rain ? 14U : 16U) &&
                     info.physical_count == (rain ? 224U : 256U), "play atlas geometry");

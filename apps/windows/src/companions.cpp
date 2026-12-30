@@ -5,7 +5,7 @@ namespace pv {
 // Keep the current view and binding on failure. The store atomically saves
 // departure and selects the next profile. EXIT is only for process shutdown.
 bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& name) {
-    if (!current(epoch) || !epoch || !core_.multi() || preview_ || visibility_.hidden() ||
+    if (!current(epoch) || inMenu_ || keys_.window || !epoch || !core_.multi() || preview_ || visibility_.hidden() ||
         exitStarted_ || gesture_.held() || speechBusy_) return false;
     closeBlow();
     settleBoundary();
@@ -37,7 +37,6 @@ void App::resetCompanion() {
     tray(false);
     dispatched_ = nullptr;
     blow_.close();
-    blowOffered_ = false;
     drum_.close();
     prompt_.close();
     panel_.close();
@@ -78,7 +77,7 @@ void App::resetCompanion() {
     hover_ = {};
     body_ = {};
     roamReady_ = contextPress_ = false;
-    menuHandoff_ = blockJump_ = false;
+    menuHandoff_ = false;
     jumpOffer_ = {};
     ledge_ = {};
     lastHit_ = {};

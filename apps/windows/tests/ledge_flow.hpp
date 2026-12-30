@@ -1,6 +1,4 @@
-// Included by self_test.cpp. Do not enter the shell menu loop in a test.
-// Build and inspect the actual HMENU, then give its checked return value to
-// the same completion path that consumes TPM_RETURNCMD.
+// Production help handoff, native controls and the original jump gates.
 struct LedgeTest : RoamTest {
     using RoamTest::RoamTest;
     Ticket serial = 0;
@@ -33,48 +31,33 @@ struct LedgeTest : RoamTest {
     }
 
     JumpOffer offer() {
-        if (frame().size == 96) SendMessageW(app.pet_, WM_RBUTTONDOWN, MK_RBUTTON, 0);
-        app.beginMenu();
+        const auto root = KeyboardTest::open(app, frame().size != 96);
         serial = app.menuSerial_;
         const auto proposed = app.jumpOffer_;
-        const auto root = app.menu();
-        unsigned found = 0, directions = 0;
-        for (int pos = 0; pos < GetMenuItemCount(root); ++pos) {
-            const auto jumps = GetSubMenu(root, pos);
-            if (!jumps || GetMenuItemID(jumps, 0) != static_cast<UINT>(id(Command::JumpLeft))) continue;
-            ++found;
-            wchar_t label[48]{};
-            require(GetMenuStringW(root, static_cast<UINT>(pos), label, 48, MF_BYPOSITION) &&
-                    std::wstring(label) == L"一起玩(&J)" && GetMenuItemCount(jumps) == 3 &&
-                    GetMenuItemID(jumps, 2) == static_cast<UINT>(id(Command::Blow)),
-                    "wrong jump submenu or keyboard accelerator");
-            for (int i = 0; i < 2; ++i) {
-                const auto choice = GetMenuItemID(jumps, i);
-                const auto flags = GetMenuState(jumps, choice, MF_BYCOMMAND);
-                require(choice == static_cast<UINT>(id(i ? Command::JumpRight : Command::JumpLeft)) &&
-                        GetMenuStringW(jumps, choice, label, 48, MF_BYCOMMAND) &&
-                        std::wstring(label) == (i ? L"向右跳(&R)" : L"向左跳(&L)") &&
-                        !app.dispatch(app.epoch_, choice), "generic jump command or wrong jump label");
-                if (!(flags & (MF_GRAYED | MF_DISABLED))) directions |= jumpDirection(choice);
-            }
+        unsigned directions = 0;
+        for (const auto code : {Command::JumpLeft, Command::JumpRight}) {
+            const auto choice = static_cast<unsigned>(id(code));
+            const auto button = GetDlgItem(root, id(code));
+            require(button && test::caption(button) == (code == Command::JumpLeft ? L"向左跳" : L"向右跳") &&
+                    !app.endMenu(app.epoch_, serial, choice), "management accepted direction or wrong label");
+            if (IsWindowEnabled(button)) directions |= jumpDirection(choice);
         }
-        const bool echo = GetMenuState(root, id(Command::Echo), MF_BYCOMMAND) != UINT(-1);
-        DestroyMenu(root);
-        require(found == 1 && echo && proposed.directions == directions && !delay() &&
-                !app.roamReady_ && app.inMenu_ && app.menuHandoff_, "native item state or menu timer");
+        require(GetDlgItem(root, id(Command::Echo)) && GetDlgItem(root, id(Command::Blow)) &&
+                proposed.directions == directions && !delay() && !app.roamReady_ &&
+                app.inMenu_ && app.menuHandoff_, "native item state or keyboard timer");
         return proposed;
     }
     bool pick(JumpOffer offered, bool left, Time wait) {
         app.testTime_ += wait;
-        app.serviceTimer();
-        require(!delay() && !app.roamReady_ && app.jumpOffer_.token == offered.token, "menu advanced");
+        // Complete without delivering a timer first. Selection has its own expiration gate.
+        require(!delay() && !app.roamReady_ && app.jumpOffer_.token == offered.token, "keyboard advanced");
         const auto choice = id(left ? Command::JumpLeft : Command::JumpRight);
-        const bool picked = app.endMenu(app.menuEpoch_, serial, choice);
+        const bool picked = app.endKeyboard(app.menuEpoch_, serial, choice);
         app.check();
         return picked;
     }
     void dismissOffer() {
-        require(!app.endMenu(app.menuEpoch_, serial, 0) && !app.inMenu_ && !status().token,
+        require(!app.endKeyboard(app.menuEpoch_, serial, 0) && !app.inMenu_ && !status().token,
                 "dismissed offer retained a ticket");
     }
 
@@ -88,8 +71,8 @@ struct LedgeTest : RoamTest {
         const auto epoch = app.epoch_;
         const auto choice = id(Command::JumpRight);
         require(first.token && second.token && first.token != second.token &&
-                !app.endMenu(epoch, oldSerial, choice) && !app.endMenu(epoch + 1, serial, choice) &&
-                !app.endMenu(epoch, oldSerial, 0) && app.inMenu_, "old menu ended new popup");
+                !app.endKeyboard(epoch, oldSerial, choice) && !app.endKeyboard(epoch + 1, serial, choice) &&
+                !app.endKeyboard(epoch, oldSerial, 0) && app.inMenu_, "old menu ended new popup");
         WindowSnapshot failed;
         failed.fail();
         require(!app.ledge_.open(app.core_, failed, app.testTime_).token && status().token == second.token,
@@ -102,7 +85,7 @@ struct LedgeTest : RoamTest {
                 !rejected.token && status().token == second.token, "foreign epoch selected jump");
         app.resetPlay();
         require(status().token == second.token && pick(second, false, 11999) &&
-                !app.endMenu(epoch, serial, choice), "menu ticket replay, reset or early expiry");
+                !app.endKeyboard(epoch, serial, choice), "menu ticket replay, reset or early expiry");
         SendMessageW(app.pet_, WM_KEYDOWN, VK_ESCAPE, 0);
         require(!status().token && support() == test::ledgeId, "Esc retained preparation");
     }
@@ -261,7 +244,7 @@ struct LedgeTest : RoamTest {
                         fixture([&](auto& d) { test::visit(d, result, left, slot); }, slot == 4);
                     for (const bool both : {false,true})
                         fixture([&](auto& d) { test::shelter(d, result, left, both); });
-                    fixture([&](auto& d) { test::jump(d, result, left); });
+                    fixture([&](auto& d) { test::jump(d, result, left, 1); });
                 }
                 for (const bool late : {false,true})
                     fixture([&](auto& d) { test::missedBank(d, result, late); });

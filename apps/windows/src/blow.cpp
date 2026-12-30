@@ -35,13 +35,14 @@ bool App::canOpenBlow() const {
     return (state.flags & PV_BUBBLE_AVAILABLE) && (state.flags & PV_BUBBLE_CAN_OPEN);
 }
 
-// Called only by endMenu after retiring the jump ticket and tracking loop.
+// Called only by endKeyboard after retiring the jump ticket and tracking loop.
 // No generic WM_COMMAND can open a new session, even on the same epoch.
 bool App::openBlow(Epoch epoch, Ticket serial) {
     const auto offered = [&] {
         return current(epoch) && epoch == menuEpoch_ && serial == menuSerial_ &&
                !menuHandoff_ && !contextPress_ && !trackingPopup_ && !inMenu_ &&
-               !jumpOffer_.token && awake() - menuStarted_ < 12000 && canOpenBlow();
+               !jumpOffer_.token && keys_.finishing && keys_.serial == serial &&
+               !keys_.cancelled && keysFocused() && keyboardCurrent(menuStarted_, awake()) && canOpenBlow();
     };
     if (blowBusy_ || !offered()) return false;
     blowBusy_ = true;
@@ -49,6 +50,7 @@ bool App::openBlow(Epoch epoch, Ticket serial) {
     advanceFrame(sample, true);
     if (offered()) {
         PvBubbleState state{};
+        if (testing_) ++testPlaySamples_;
         if (core_.bubble(epoch, 0, 0, PV_BUBBLE_OPEN, state) == PV_PACK_OK) {
             require(state.token && !state.round && state.phase == PV_BUBBLE_IDLE, "invalid bubble opening");
             if (!blow_.open(*this, state, *placement(frame_, screen_)) && blow_.window())
