@@ -6,12 +6,15 @@
 <h1 align="center">PetVerse · 宠物宇宙</h1>
 
 <p align="center">
-  <strong>今天，想让谁来陪你？</strong><br>
-  星月会自己飞到窗沿，晴芽会借一阵风撑伞上去。离线就能玩，无需账号或 API Key。
+  <strong>它自己玩，你伸手就能加入</strong><br>
+  星月朝隔壁窗沿伸出小爪。起跳前摸摸它，它就留下。<br>
+  晴芽吹起一颗泡泡。轻点她一下，她就举伞把泡泡托起来。<br>
+  离线就能玩，无需账号或 API Key。
 </p>
 
 <p align="center">
-  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载 PetVerse</strong></a>　·　
+  本页介绍 <strong>0.16.0（构建 18）开发版</strong>，尚未发布。<br>
+  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载正式版 v0.15.0（构建 17）</strong></a>　·　
   <a href="docs/qingya.md">认识晴芽</a>　·　
   <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
@@ -20,9 +23,25 @@
 
 > **个人免费试玩官方原版。** 未经书面许可禁止二次开发、改版分发及素材复用，商业使用须事先签约并付费。公开仓库未授予开源许可。
 
+## 碰泡泡，跟它敲三拍
+
+星月和晴芽都会玩这两种游戏。保持自主活动和正常动效，移开指针，等伙伴自己在桌面底边坐好。有精神又有兴致时，它偶尔会自己开场。**不用开启主动交流**。
+
+| 伙伴 | 泡泡 · 轻点托起 | 三点 · 单击加入 | 亮圈 · 开始敲 | 已收两拍 · 还差一下 |
+| --- | --- | --- | --- | --- |
+| 星月 | <img src="docs/images/companion/star-bubble-right.png" width="144" alt="星月胸前浮起浅蓝泡泡"> | <img src="docs/images/companion/star-invite-right.png" width="144" alt="星月示范完，身上亮起三点金光"> | <img src="docs/images/companion/star-listen-right.png" width="144" alt="星月身上的亮圈里有三个空心点"> | <img src="docs/images/companion/star-two-right.png" width="144" alt="星月收到两拍，圈里左边两点已填亮"> |
+| 晴芽 | <img src="docs/images/companion/qingya-bubble-left.png" width="144" alt="晴芽的黄雨衣前冒出一颗泡泡"> | <img src="docs/images/companion/qingya-invite-left.png" width="144" alt="晴芽敲完三下，雨衣上亮起三点金光"> | <img src="docs/images/companion/qingya-listen-left.png" width="144" alt="晴芽开始听拍，亮圈里三点都是空的"> | <img src="docs/images/companion/qingya-two-left.png" width="144" alt="晴芽收到两拍，只剩最右一点空着"> |
+
+- **托泡泡**　泡泡亮起的 4 秒里，单击泡泡或身体上任何可点的地方。星月用星尾托，晴芽用青伞接。腾不出手，泡泡就自己破开。
+- **接三拍**　看它敲完三下，等三点亮起，单击身体加入。**等亮圈出现，再在圈里敲三下。** 试试先快后慢，它会照着你的节奏敲回来。没人加入，三点就慢慢淡去。
+
+加入的那一下不算拍。亮圈出现后，**满 3 秒前松开第一拍**，后两拍各距上一次有效松手 **0.18 到 1.5 秒**。太快的一下不计，等太久就结束。只有在亮圈内按下并松开才算一拍。加入前或圈外双击仍能聊天，拖动随时能抱走。
+
+星月朝右，晴芽朝左。原图来自 Mac AppKit 隔离自测，每张 104 逻辑点见方（208 × 208 像素）。[看换向后的两拍和试玩步骤](docs/desktop-playtest.md#跟着身体上的提示玩) · [图片来源](docs/images/README.md#0160-的身体提示)
+
 ## 第一次见面
 
-本页介绍的 **v0.15.0（构建 17）** 内置星月龙猫和晴芽。v0.6.0 只有星月。实际可下载的版本以[发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)标注为准。
+0.16.0 内置星月龙猫和晴芽。v0.6.0 只有星月。实际可下载的版本以[发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)标注为准。
 
 <p align="center">
   <img src="docs/images/adoption/welcome.png" width="408" alt="Mac 初次打开时并排展示星月与晴芽，两张卡都没有预选，确认按钮不可用">
@@ -33,24 +52,28 @@
 2. 填一个昵称，或留空沿用「星月」「晴芽」。改选时，自己填的名字会保留。
 3. 看清按钮上的名字，点 **领养星月** 或 **领养晴芽**。每份本机档案只能领养一位，确认后可以改名，**暂时不能更换伙伴**。
 
-退出再打开，同一位伙伴会回来，昵称、性格、互动习惯和偏好都在。v0.15.0 使用独立的本机档案，从旧版升级后需重新领养。旧版档案保留在原处，不会导入。上图分别来自 Mac 和 Wine 下的 Windows x64 程序自测，使用虚构档案。
+0.16.0 使用独立的本机新档，旧版用户也需重新领养。旧档保留在原处，不读取、不导入。同版正常退出再打开，会恢复同一位伙伴、昵称、性格、已保存的互动习惯和偏好。没玩完的那一轮不会接着演。上图分别来自 Mac 和 Wine 下的 Windows x64 程序自测，使用虚构档案。
 
 ## 不碰它，会发生什么
 
-打开一个普通窗口，给上方留一只半伙伴的高度。让伙伴站在桌面底边，移开指针，保留自主活动和正常动效。**不用打开主动交流。** 精力充足时，它通常在半分钟左右开始找位置。星月会拍拍翅膀飞上去，晴芽会撑起青伞。矮一点的窗沿，轻轻一跳就够了。
+打开一个普通窗口，露出一段宽窗沿，给上方留一只半伙伴的高度。让伙伴站在桌面底边，关掉菜单和面板，移开指针。精力充足、能自主活动、动效正常时，它会留意附近的落脚处。星月会拍拍翅膀飞上去，晴芽会撑起青伞。矮一点的窗沿，轻轻一跳就够了。
 
 ![左边的星月和右边的晴芽各自飞上窗沿，随后演示贴墙下滑、挂顶和短跳](docs/images/roam/companions.gif)
 
 - **到了窗上**，它会张望、玩一会儿或休息。准备离开时会等脚下的窗口稳定，再往下落。你可以随时把它接住。
+- **旁边还有一扇窗**，试着对齐两扇窗的上沿，留一道小缝。只有一侧能安全跳过去、路线又稳定时，星月可能抬爪，晴芽可能伸出伞尖。它也许只指一下，也许会蓄力起跳。到了新窗沿，它会待一会儿再下来，同一趟不会自己跳回去。
+- **想让它留下**，在它指路或蓄力时把指针移到身上就能让它停下，轻点还能摸摸它。已经离地就按住身体拖动，半空也能接住。
 - **窗被挪走了**，它不会追着窗口飞。下面有合适的窗沿就落上去，否则回到地面。没有合适的窗口，两位伙伴各有九种原地活动。
 - **想试试贴墙**，把伙伴轻放在屏幕侧边的高处。晴芽会探头，用手和雨靴交替撑住墙面。放在顶边，她会用弯伞柄挂住，星月则用小爪子。
-- **刚刚手动放好**，它会在原地陪你五分钟。暂停自主活动或开启减弱动效，都能关掉主动上窗。
+- **刚刚手动放好**，它会在原地陪你五分钟，仍能摸摸它。这五分钟里，它不会自己上窗、跳去邻窗、吹泡泡或邀你敲拍。暂停自主活动或开启减弱动效也会停下这些自主动作。角色缺少哪项能力，就跳过那一项。
 
 动图来自两份独立测试档案，按真实动作、时间和位置合成。山谷、明信片和编号是演示标记。正式桌面只显示领养的那一位。寻找落点只在本机使用窗口编号、层叠顺序与位置，不读取窗口标题、内容或屏幕像素。详见[如何试出这些动作](docs/desktop-playtest.md#让伙伴自己挑一扇窗)。
 
 ## 把泡泡送上天
 
-等伙伴站稳，右键选 **一起玩 → 吹泡泡…**。按住空格或「吹泡泡」让泡泡长大，松开后，在面板上滚一下滚轮，或者点「送风」。不用麦克风。焦点在「吹泡泡」上时按回车，可以直接吹出中泡。
+想自己开一局，等伙伴站稳，右键选 **一起玩 → 吹泡泡…**。只要没暂停自主活动，刚放好或减弱动效时也能用这个面板和「学节奏…」的小鼓。
+
+按住空格或「吹泡泡」让泡泡长大，松开后，在面板上滚一下滚轮，或者点「送风」。不用麦克风。焦点在「吹泡泡」上时按回车，可以直接吹出中泡。
 
 <p align="center">
   <img src="docs/images/bubble/star-lift.png" width="310" alt="星月的浅色面板显示接住啦">
@@ -86,7 +109,7 @@
 | 两侧都收窄，中间仍站得下 | 并拢小爪，展开双翼 | 踮起雨靴，用伞保持平衡 |
 | 两扇普通窗口顶部齐平，间隔很小，站在相邻一端 | 抬爪指向对岸 | 用伞尖指路 |
 
-看到合适的邻窗后，右键伙伴，选 **一起玩 → 向左跳 / 向右跳**。方向变灰时，试着对齐两边的窗顶、把伙伴放近边缘，给上方留出空间。只有你选定方向才会起跳。半空失去落脚点，伙伴会沿原来的弧线继续落下，你也可以伸手接住。
+想自己选方向，不必等它指路。右键伙伴，选 **一起玩 → 向左跳 / 向右跳**。方向变灰时，试着对齐两边的窗顶、把伙伴放近边缘，给上方留出空间。半空失去落脚点，伙伴会沿原来的弧线继续落下，你也可以伸手接住。
 
 动图用了两份虚构档案和模拟窗口。夜空、星星罐和并排标签只在演示中出现。[查看试玩步骤与边界](docs/desktop-playtest.md#试试窗沿小剧场)
 
@@ -438,11 +461,13 @@ Nx 按当前主机选择客户端。构建先编译核心并核验素材，测�
 
 `cargo build --locked --release -p pet_core` 生成 `target/release/libpet_core.a` 或 `target/release/pet_core.dll`。macOS 静态链接带上 `-liconv`，最低部署版本由 `.cargo/config.toml` 设为 14.0。SQLite 随核心编译，无需单独安装。档案由原生端提供本地路径，保存唯一身份、领养时间、随机种子、昵称、心情、习惯及暂停、尺寸、减弱动效设置。改名保留原身份。
 
-正式领养在 `profiles-0.15.sqlite3` 保存一位伙伴。`pet_life` 保存个体状态，`pet_proactive` 保存开关、最近显示时间、未回应次数和去重记录。手动试读不更改这些值。详见[本地个体和离线结算](libs/contracts/LIFE.md)、[主动记录](libs/pet-core/src/store/PROACTIVE.md)。
+开发版在 `profiles-0.16.sqlite3`（`PV16`，`user_version=4`）保存一位伙伴。`pet_life` 保存个体状态，`pet_proactive` 保存开关、最近显示时间、未回应次数和去重记录。手动试读不更改这些值。节拍、跨窗路线和提示进度只在本次会话有效。详见[本地个体和离线结算](libs/contracts/LIFE.md)、[主动记录](libs/pet-core/src/store/PROACTIVE.md)。
 
-共享核心提供 53 个导出函数，接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主按松手前 48 毫秒的指针位置差计算双轴速度，短甩用实际有效跨度。向右、向下为正，停稳 50 毫秒传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。`pv_roam_scene` 按需确认起飞和着陆条件，采样失败时放弃这次飞行。`pv_ledge` 负责窗边动作、角落和手动短跳，`pv_ledge_pair` 提供动作前两拍的物理格，`pv_ledge_api_version` 返回 1。`pv_chain_api_version` 返回 1，`pv_chain` 用于启用接龙、确认提示实际出现及在操作中断时撤回提示。`pv_bubble_api_version` 返回 1，`pv_bubble` 处理面板、每轮输入和状态读取。
+共享核心提供 55 个导出函数，接口见 [pet_core.h](libs/contracts/pet_core.h)。同一会话串行调用，以绝对逻辑点传入可用区和拖动位置。宿主按松手前 48 毫秒的指针位置差计算双轴速度，短甩用实际有效跨度。向右、向下为正，停稳 50 毫秒传零。通过 `pv_release_2d` 松手。`pv_windows` 提交前后有序的窗口矩形，`pv_support` 返回当前落脚窗口。`pv_roam_scene` 按需确认起飞和着陆条件，采样失败时放弃这次飞行。`pv_ledge` 负责窗边动作、角落及手动和自主跨窗，`pv_ledge_pair` 提供动作前两拍的物理格，`pv_ledge_api_version` 返回 1。`pv_chain_api_version` 返回 1，`pv_chain` 用于启用接龙、确认提示实际出现及在操作中断时撤回提示。`pv_bubble_api_version` 返回 1，`pv_bubble` 处理面板、每轮输入和状态读取。
 
-正常启动用 `pv_local_identity` 只读查询。首次打开时显示两位伙伴的肖像，确认后才加载所选图集。`pv_pack_create` 按 Pack API 6 编译 schema 7 清单，也能读取合规的 schema 6 包，`pv_pack_is_bundled` 校验内置清单，宿主再核对目录、包编号和图片摘要。`pv_open_pack_ex` 以 `PV_OPEN_SINGLE` 打开正式会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。鼓面通过 `pv_echo` 传入点拍并取回进度。拖动与敲击前按清醒时间结算一次，切屏等同步边界通过 `pv_play_reset` 撤销临时动作。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
+`pv_companion_api_version` 返回 1。`pv_companion` 分别启用自主跨窗、托泡泡和听拍，处理地面自玩时的状态、按下与取消。沿用两份内置包及 102 个非零公开事件码。详见[自玩与加入](libs/contracts/COMPANION.md)。
+
+正常启动用 `pv_local_identity` 只读查询。首次打开时显示两位伙伴的肖像，确认后才加载所选图集。`pv_pack_create` 按 Pack API 6 编译 schema 7 清单，也能读取合规的 schema 6 包，`pv_pack_is_bundled` 校验内置清单，宿主再核对目录、包编号和图片摘要。`pv_open_pack_ex` 以 `PV_OPEN_SINGLE` 打开正式会话。`pv_identity` 提供当前伙伴编号和激活代次，`pv_life_sync` 同步时钟与可见状态。普通触摸按下时 `pv_probe_touch_v2` 记录画面和部位，确认单击时调用 `pv_commit_touch`，双击或拖动时调用 `pv_cancel_touch`。`pv_step_v2` 返回实际事件、片段、图格、朝向和输入印记。`next_ms` 为零时等下一次事件。鼓面通过 `pv_echo` 传入点拍并取回进度。拖动与敲击前按清醒时间结算一次，切屏等同步边界通过 `pv_play_reset` 撤销临时动作，地面自玩另用 `pv_companion` 取消。详见[交互契约与回放用例](libs/contracts/POINTER.md)。
 
 `npm run test:core` 运行 Rust 测试及 C11、C++17 联库检查。构建核心后可用 `node --test assets/tests/author-core.test.mjs` 运行真实制包回归。双端自测在临时目录分别领养星月和晴芽，验证重启、偏好与禁止切换。从同一份星月素材生成挥爪与单帧对照，另用几何色块核对图格、基线与动作时钟。测试包不随应用分发。
 
