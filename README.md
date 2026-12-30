@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载 v0.6.0（仅星月）</strong></a>　·　
+  <a href="https://github.com/lyhxiangyang/PetVerse/releases/latest"><strong>下载 PetVerse</strong></a>　·　
   <a href="docs/qingya.md">认识晴芽</a>　·　
   <a href="docs/ci.md">检查与发版说明</a>　·　
   <a href="LICENSE">许可条款</a>　·　
@@ -22,7 +22,7 @@
 
 ## 第一次见面
 
-**0.15.0 开发版已内置星月龙猫和晴芽。** [公开下载](https://github.com/lyhxiangyang/PetVerse/releases/latest)仍是 v0.6.0，只有星月。
+本页介绍的 **v0.15.0（构建 17）** 内置星月龙猫和晴芽。v0.6.0 只有星月。实际可下载的版本以[发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)标注为准。
 
 <p align="center">
   <img src="docs/images/adoption/welcome.png" width="408" alt="Mac 初次打开时并排展示星月与晴芽，两张卡都没有预选，确认按钮不可用">
@@ -33,7 +33,7 @@
 2. 填一个昵称，或留空沿用「星月」「晴芽」。改选时，自己填的名字会保留。
 3. 看清按钮上的名字，点 **领养星月** 或 **领养晴芽**。每份本机档案只能领养一位，确认后可以改名，**暂时不能更换伙伴**。
 
-退出再打开，同一位伙伴会回来，昵称、性格、互动习惯和偏好都在。0.15 使用独立的本机档案，首次打开会让你重新选择，不导入旧版研发档案。上图分别来自 Mac 和 Wine 下的 Windows x64 程序自测，使用虚构档案。
+退出再打开，同一位伙伴会回来，昵称、性格、互动习惯和偏好都在。v0.15.0 使用独立的本机档案，从旧版升级后需重新领养。旧版档案保留在原处，不会导入。上图分别来自 Mac 和 Wine 下的 Windows x64 程序自测，使用虚构档案。
 
 ## 不碰它，会发生什么
 
@@ -384,20 +384,18 @@
 
 ## 下载与启动
 
-| 正式试玩版 | 启动方法 |
+| 适用系统 | v0.15.0 启动方法 |
 | --- | --- |
-| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `macOS-arm64` 的 ZIP，解压后打开 `PetVerse.app`。应用采用临时签名，未经公证。 |
-| [Windows · x64](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `Windows-x64` 的 ZIP，完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和 `starmoon`。程序未做发行签名。 |
+| [macOS 14+ · Apple Silicon](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `macOS-arm64` 的 ZIP，解压后打开 `PetVerse.app`。应用内含两个角色包，采用临时签名，未经公证。 |
+| [Windows 10 1703 及以上版本或 Windows 11 · x64](https://github.com/lyhxiangyang/PetVerse/releases/latest) | 下载文件名中含 `Windows-x64` 的 ZIP，完整解压后双击 `PetVerse.exe`。请保留同目录的 `pet_core.dll` 和两个完整的角色目录 `starmoon/`、`qingya/`。程序未签名。 |
 
 在[正式发布页](https://github.com/lyhxiangyang/PetVerse/releases/latest)核对版本、验证范围和 `SHA256SUMS`。系统可能限制运行，请保留系统安全设置。日常提交只做检查。候选打包与正式发布均按仓库所有者的明确要求分别进行。
 
-使用 0.15 开发版时，Windows 请把 `starmoon/` 和 `qingya/` 两个目录都留在程序旁边。macOS 将两包保存在应用内。
-
-**找不到伙伴了？** 点 Mac 菜单栏的月亮或 Windows 通知区域的龙猫图标，也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
+**找不到伙伴了？** 在 Mac 菜单栏点月亮，选「找回桌宠」。在 Windows 通知区域单击伙伴头像。也可以重新打开应用。昵称和互动状态保存在本机，两台电脑各自领养。
 
 **伙伴能看到什么？** 客户端在本机处理伙伴自身的鼠标事件，拖动时短暂使用松手前的位置来计算速度。窗沿和全屏判断使用窗口几何、前后顺序与系统状态通知。它不截屏，不后台追踪鼠标，不保存窗口标题或操作历史，也不上传档案。圆角、透明窗口、无边框全屏以及系统漏发的显示状态通知都可能影响判断。找不到可用窗沿时，伙伴仍可在桌面底边活动。
 
-开发预览中，双击的 12 句本地预设回应与主动交流的 36 句互不占用。习惯记录的是互动偏好，不读取聊天内容。成长外形、自主跨屏、模型自由对话和用户长期记忆仍在规划中。下载前请核对正式发布页的版本号。
+双击的 12 句本地预设回应与主动交流的 36 句互不占用。习惯记录的是互动偏好，不读取聊天内容。成长外形、自主跨屏、模型自由对话和用户长期记忆仍在规划中。
 
 ## 授权与维护
 
