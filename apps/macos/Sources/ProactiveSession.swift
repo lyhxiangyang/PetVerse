@@ -38,6 +38,8 @@ final class ProactiveSession {
 
     func toggle(_ flag: UInt32, origin: UInt64) {
         guard engine.matches(origin), engine.persistent, engine.proactive.available else { return }
+        app.beginInput()
+        defer { app.endInput() }
         dismiss()
         app.settleProactive(sync: false)
         let old = engine.proactive.options
@@ -89,6 +91,7 @@ final class ProactiveSession {
     private func close() {
         let manual = panel?.manual == true
         dismiss()
+        app.roamChanged()
         if !manual { app.render() }
         else if active { app.scheduleWake() }
     }
@@ -101,6 +104,8 @@ final class ProactiveSession {
 
     func preview(after style: BubbleStyle? = nil) {
         guard !app.busy, panel == nil || panel?.manual == true else { return }
+        app.beginInput()
+        defer { app.endInput() }
         let start = style.flatMap { Self.order.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         for index in Self.order.indices {
             let style = Self.order[(start + index) % Self.order.count]
@@ -128,6 +133,7 @@ final class ProactiveSession {
         token = ticket
         panel = window
         view = next
+        app.roamChanged()
         window.contentView = next
         window.setFrame(next.placement.rect, display: false)
         window.invalidateShadow()

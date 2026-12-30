@@ -71,6 +71,7 @@ bool App::echoInput(Epoch epoch, Ticket token, unsigned op) {
         stepAt(sample);
     }
     echoBusy_ = false;
+    if (current(epoch) && !quitting_ && canRoam() && !roamReady_) step();
     if (std::exchange(echoClosing_, false) && drum_.window() &&
         drum_.epoch_ == epoch && (opening || drum_.state_.token == token)) closeEcho();
     if (!drum_.window() && !quitting_ && current(epoch) && speechEnabled_) {

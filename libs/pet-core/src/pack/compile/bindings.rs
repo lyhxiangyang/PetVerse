@@ -30,6 +30,7 @@ pub(super) struct Compiled {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
     Base,
+    Ledge,
     Motion,
     Show,
     Offer,
@@ -38,6 +39,20 @@ enum Role {
 
 fn role(event: Event, clip: &Clip) -> Result<Role> {
     let (role, limit) = match event {
+        LedgeHide | LedgeReveal | LedgeBalance | CrossPoint => (Role::Ledge, 600),
+        LedgeFish | LedgeNap | CornerNest => (Role::Ledge, 1400),
+        CrossReady => (Role::Ledge, 420),
+        CrossAir => (Role::Ledge, 450),
+        CrossLand => (Role::Ledge, 350),
+        RoamFlyReady | RoamHopReady => {
+            check(
+                clip.duration == 620,
+                Error(-6, "preparation must last 620 ms"),
+            )?;
+            (Role::Motion, 620)
+        }
+        RoamFlyUp | RoamHopUp => (Role::Motion, 60000),
+        RoamFlyDown | RoamHopDown => (Role::Motion, 2000),
         Front => (Role::Base, 60000),
         Walk | Run | Hold | Fall | Rise | Glide | Peek | Climb | Hang | Rest | Stand | Land
         | LandEntry | LandPlaceLedge | LandCatchLedge | LandClimb | LandHard | LandGlide
@@ -61,8 +76,27 @@ fn role(event: Event, clip: &Clip) -> Result<Role> {
         | Manual | IdleLook | IdlePlay | IdleRest | IdleHop | IdleTidy | IdleStretch | IdleRoll
         | IdleWave | IdleSurprise => (Role::Show, 60000),
     };
+    if role == Role::Ledge {
+        let min = match event {
+            LedgeFish | LedgeNap | CornerNest => 800,
+            CrossReady | CrossLand => limit,
+            _ => 300,
+        };
+        let first = clip.beat(0).1;
+        check(
+            clip.duration >= min
+                && clip.frames.len() >= 2
+                && (40..=100).contains(&first)
+                && clip.beat(first.into()).1 >= 40
+                && clip.zones == 0
+                && clip.auto_join.is_none()
+                && clip.manual_join.is_none()
+                && clip.mirror,
+            Error(-6, "invalid ledge animation"),
+        )?;
+    }
     let loop_ok = match event {
-        Front | Walk | Run => clip.looping,
+        Front | Walk | Run | RoamFlyUp | RoamHopUp => clip.looping,
         Hold | Fall | Rise | Glide | Peek | Climb | Hang | Rest | Stand => true,
         _ => !clip.looping,
     };
@@ -137,7 +171,7 @@ impl<'a> Resolver<'a> {
         )?;
         let assigned = role(event, &self.clips[key])?;
         check(
-            self.roles[key].is_none_or(|r| r == assigned),
+            self.roles[key].is_none_or(|r| r == assigned && r != Role::Ledge),
             Error(-6, "incompatible clip reuse"),
         )?;
         self.roles[key] = Some(assigned);
@@ -145,6 +179,22 @@ impl<'a> Resolver<'a> {
     }
 
     fn resolve(&mut self, event: Event, value: &Value, kind: Capability) -> Result<Binding> {
+        if event.ledge() {
+            check(kind == Capability::Direct && value.is_string(), BAD)?;
+            let key = self.clip(value)?;
+            check(!self.reactions.values().any(|r| r.0 == key), BAD)?;
+        }
+        if matches!(
+            event,
+            RoamFlyReady | RoamFlyUp | RoamFlyDown | RoamHopReady | RoamHopUp | RoamHopDown
+        ) {
+            check(kind == Capability::Direct && value.is_string(), BAD)?;
+            let key = self.clip(value)?;
+            check(
+                self.clips[key].auto_join.is_none(),
+                Error(-6, "roam phases cannot auto-join"),
+            )?;
+        }
         if kind == Capability::Default {
             check(
                 !matches!(event, Front | Offer | Hit),
@@ -229,6 +279,22 @@ fn validate_dependencies(events: &Events) -> Result<()> {
     let has = |e: Event| events[e as usize].is_some();
     check(has(Front), Error(-5, "missing pose.base"))?;
     check(
+        has(LedgeHide) == has(LedgeReveal)
+            && has(CrossReady) == has(CrossAir)
+            && has(CrossReady) == has(CrossLand)
+            && (!has(CrossPoint) || has(CrossReady)),
+        Error(-6, "incomplete ledge group"),
+    )?;
+    for [ready, up, down] in [
+        [RoamFlyReady, RoamFlyUp, RoamFlyDown],
+        [RoamHopReady, RoamHopUp, RoamHopDown],
+    ] {
+        check(
+            has(ready) == has(up) && has(up) == has(down),
+            Error(-6, "incomplete roam group"),
+        )?;
+    }
+    check(
         has(EchoFirst) == has(EchoSecond) && has(EchoSecond) == has(EchoThird),
         Error(-6, "incomplete echo"),
     )?;
@@ -242,43 +308,41 @@ fn validate_dependencies(events: &Events) -> Result<()> {
     )
 }
 
-fn activities(events: &Events) -> Result<Vec<Activity>> {
-    use Category::*;
-    // Preserve the original candidate order and weights. Omitted events
-    // contribute no weight and consume no slots in the resulting pool.
-    let mut seen = BTreeSet::new();
-    let mut activities = Vec::new();
-    for (event, category, base, divisors, delta, previous) in [
-        (IdleLook, Idle, 32, [0, 0, 0], 0, true),
-        (IdlePlay, Play, 10, [3, 6, 0], -12, true),
-        (IdleRest, Rest, 14, [0, 0, 3], 20, true),
-        (IdleHop, Play, 14, [8, 5, 0], -12, true),
-        (IdleTidy, Idle, 20, [0, 0, 6], 0, false),
-        (IdleStretch, Rest, 12, [0, 0, 4], 20, false),
-        (IdleRoll, Play, 12, [5, 6, 0], -12, false),
-        (IdleWave, Play, 12, [10, 4, 0], -12, false),
-        (IdleSurprise, Idle, 20, [0, 0, 0], 0, false),
-    ] {
-        if let Some(Binding { clip, .. }) = events[event as usize] {
-            check(seen.insert(clip), Error(-6, "duplicate idle clip"))?;
-            activities.push(Activity {
-                event,
-                clip,
-                category,
-                base,
-                divisors,
-                delta,
-                previous,
-            });
+fn idle(event: Event) -> bool {
+    matches!(
+        event,
+        IdleLook
+            | IdlePlay
+            | IdleRest
+            | IdleHop
+            | IdleTidy
+            | IdleStretch
+            | IdleRoll
+            | IdleWave
+            | IdleSurprise
+    )
+}
+
+// Keep the public event for playback. The routine scores Play once, even
+// when the eight allowed variants span all four of its legacy event codes.
+fn validate_activities(items: &mut [Activity]) -> Result<()> {
+    let mut clips = BTreeSet::new();
+    let mut play = 0;
+    items.sort_by_key(|item| item.event.code());
+    for item in items {
+        check(clips.insert(item.clip), Error(-6, "duplicate idle clip"))?;
+        if matches!(item.event, IdlePlay | IdleHop | IdleRoll | IdleWave) {
+            play += 1;
         }
     }
-    Ok(activities)
+    check(play <= 8, LIMIT)
 }
 
 pub(super) fn compile(m: &Object, clips: &[Clip], names: &motion::Names) -> Result<Compiled> {
     let mut resolver = Resolver::new(m, clips)?;
     let mut events = [None; Event::COUNT];
     let mut parts = vec![None; names.len()];
+    let mut activities = Vec::new();
     let max = Event::COUNT - 2 + MAX_PARTS;
     let direct = table(m, "events", max)?.ok_or(REFERENCE)?;
     // Resolve both sources, even when the first one wins.
@@ -296,11 +360,30 @@ pub(super) fn compile(m: &Object, clips: &[Clip], names: &motion::Names) -> Resu
                     .ok_or(Error(-5, "unknown or aggregate event"))?;
                 (event, &mut events[event as usize])
             };
-            let binding = resolver.resolve(event, value, kind)?;
-            slot.get_or_insert(binding);
+            let selected = slot.is_none() && idle(event);
+            let values = if value.is_array() {
+                check(kind == Capability::Direct && idle(event), BAD)?;
+                let array = list(value, 1, 8)?;
+                check(array.iter().all(Value::is_string), BAD)?;
+                array
+            } else {
+                std::slice::from_ref(value)
+            };
+            for value in values {
+                let binding = resolver.resolve(event, value, kind)?;
+                slot.get_or_insert(binding);
+                if selected {
+                    activities.push(Activity {
+                        event,
+                        clip: binding.clip,
+                        previous: matches!(event, IdleLook | IdleRest),
+                    });
+                }
+            }
         }
     }
     validate_dependencies(&events)?;
+    validate_activities(&mut activities)?;
     let offer = invitation(&events, clips)?;
     let menu = resolver.menu(m, offer.is_some())?;
     resolver.validate_options()?;
@@ -308,7 +391,7 @@ pub(super) fn compile(m: &Object, clips: &[Clip], names: &motion::Names) -> Resu
         events,
         parts,
         menu,
-        activities: activities(&events)?,
+        activities,
         offer,
     })
 }

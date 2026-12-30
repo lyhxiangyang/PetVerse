@@ -35,6 +35,12 @@ extension SelfTest {
         try expect(first.engine.frame.event == PV_EVT_POSE_BASE && first.engine.frame.has(PV_FLAG_CAN_SIT),
                    "预览初始姿态不是可坐下的基础姿态")
         for surface in [root, bar] {
+            let branch = surface.item(withTitle: "一起玩")?.submenu
+            try expect((branch != nil) == pack.canCross, "预览跳窗入口与能力不符")
+            if let branch {
+                try expect(branch.items.map(\.title) == ["向左跳", "向右跳"] && branch.items.allSatisfy { !$0.isEnabled },
+                           "预览可跳真实窗口")
+            }
             let echo = surface.item(withTitle: "学节奏…")
             try expect((echo != nil) == CharacterPack.echoEvents.allSatisfy(pack.supports),
                        "节奏入口与外包实际能力不符")
@@ -209,14 +215,22 @@ extension SelfTest {
         report["can_run"] = still.has(PV_FLAG_CAN_RUN)
         var started: [String] = []
         var moved = false
-        for _ in 0..<250 {
+        func advancePassive() throws {
             let before = passive.engine.frame
             try expect(passive.engine.step(100), "自主回放停止")
             let after = passive.engine.frame
-            moved = moved || after.x != still.x
+            moved = moved || after.rect != still.rect
             if before.idle && !after.idle { started.append(pack.text(PV_TEXT_CLIP_ID, after.clip)) }
         }
+        for _ in 0..<250 { try advancePassive() }
         report["autonomous_starts"] = started
+        // A second draw may repeat. Keep the same pet and cadence through
+        // the actual third start, with a hard limit of 60 s from adoption.
+        for _ in 250..<600 {
+            if started.count >= 3 { break }
+            try advancePassive()
+        }
+        report["autonomous_coverage"] = started
         report["autonomous_moved"] = moved
 
         // Exercise the same sleep and wake path even for old/minimal packs.

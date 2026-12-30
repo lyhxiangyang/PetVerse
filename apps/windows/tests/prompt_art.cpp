@@ -104,7 +104,7 @@ void PromptTest::save(const fs::path& path, const fs::path& dark) const {
     }
     DeleteObject(mask);
     require(clear > image.width() && ink > 30, "speech transparency or text missing");
-    encode(image, path);
+    if (!path.empty()) encode(image, path);
     if (dark.empty()) return;
     Surface board(image.width() + 64, image.height() + 64);
     {

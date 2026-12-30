@@ -38,7 +38,7 @@ for file in {starmoon,qingya}/{atlas.png,manifest.json,portrait.png}; do
 done
 
 # Omit debug paths to static library objects before signing the executable.
-xcrun swiftc -target arm64-apple-macos14.0 -O -whole-module-optimization -Xlinker -S \
+xcrun swiftc -target arm64-apple-macos14.0 -warnings-as-errors -O -whole-module-optimization -Xlinker -S \
   -module-name PetVerse -import-objc-header "$header" apps/macos/Sources/*.swift \
   "$library" -liconv -lz -framework CryptoKit -framework AppKit -framework CoreGraphics -framework ImageIO \
   -o "$bundle/Contents/MacOS/PetVerse"

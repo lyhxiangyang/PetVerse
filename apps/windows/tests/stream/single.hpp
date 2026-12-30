@@ -28,20 +28,33 @@ inline void singleStream(const Pack& pack, const std::filesystem::path& input) {
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     };
     auto original = bytes();
-    check(original.size() >= 72 && original.substr(68, 4) == "PV11" &&
-          original.substr(60, 4) == std::string("\0\0\0\3", 4), "SINGLE header");
+    check(original.size() >= 72 && original.substr(68, 4) == "PV13" &&
+          original.substr(60, 4) == std::string("\0\0\0\4", 4), "SINGLE header");
     void* refused = nullptr;
     check(pv_open_pack_ex(file.c_str(), model, PV_OPEN_LOCAL, &refused) == PV_STORE_VERSION &&
           !refused && original == bytes(), "LOCAL opened a SINGLE file");
     const FixedProfile local(input, "local-reject");
     check(pv_open_pack_ex(local.path.string().c_str(), model, PV_OPEN_SINGLE, &refused) == PV_STORE_VERSION &&
           !refused, "SINGLE opened a LOCAL file");
-    original.replace(68, 4, "PV10");
-    std::ofstream(path, std::ios::binary).write(original.data(), static_cast<std::streamsize>(original.size()));
-    check(pv_local_identity(file.c_str(), &reopened) == PV_STORE_VERSION && !reopened.epoch &&
-          pv_open_pack_ex(file.c_str(), model, PV_OPEN_SINGLE, &refused) == PV_STORE_VERSION && !refused &&
-          original == bytes(), "old profile accepted or modified");
+    const auto reject = [&](const char* application, char version) {
+        auto fixture = original;
+        fixture.replace(68, 4, application);
+        fixture[63] = version;
+        std::ofstream(path, std::ios::binary).write(fixture.data(), static_cast<std::streamsize>(fixture.size()));
+        check(pv_local_identity(file.c_str(), &reopened) == PV_STORE_VERSION && !reopened.epoch &&
+              pv_open_pack_ex(file.c_str(), model, PV_OPEN_SINGLE, &refused) == PV_STORE_VERSION &&
+              !refused && fixture == bytes(), "incompatible SINGLE profile accepted or modified");
+    };
+    reject("PV10", 3);
+    reject("PV10", 4);
+    reject("PV11", 3);
+    reject("PV11", 4);
+    reject("PV12", 3);
+    reject("PV12", 4);
+    reject("PV12", 5);
+    reject("PV13", 3);
+    reject("PV13", 5);
     check(std::filesystem::remove(path), "SINGLE test cleanup");
-    std::cout << "PASS PV11, v3, read-only probe, PV10 refusal, SINGLE and LOCAL separation\n";
+    std::cout << "PASS PV13, v4, read-only probe, PV10/PV11/PV12 and v3/v5 refusal, SINGLE and LOCAL separation\n";
 }
 } // namespace pv::test

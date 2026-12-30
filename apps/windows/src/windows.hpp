@@ -84,8 +84,8 @@ struct Monitor {
     Area bounds{};
 };
 
-WindowSnapshot desktopWindows(const Monitor& screen);
-Foreground foregroundWindow(const Monitor& screen);
+WindowSnapshot desktopWindows(const Monitor& screen, Foreground& cover);
+Foreground foregroundWindow(const Monitor& screen, bool forScene = false);
 
 // Lock notifications describe transitions. A process may start on an
 // already inactive desktop, before it has a window to receive them.
@@ -204,6 +204,9 @@ class Core {
     decltype(&pv_proactive_preview) example_ = bind<decltype(&pv_proactive_preview)>("pv_proactive_preview");
     decltype(&pv_echo) echo_ = bind<decltype(&pv_echo)>("pv_echo");
     decltype(&pv_play_reset) reset_ = bind<decltype(&pv_play_reset)>("pv_play_reset");
+    decltype(&pv_roam_scene) scene_ = bind<decltype(&pv_roam_scene)>("pv_roam_scene");
+    decltype(&pv_ledge) ledge_ = bind<decltype(&pv_ledge)>("pv_ledge");
+    decltype(&pv_ledge_pair) pair_ = bind<decltype(&pv_ledge_pair)>("pv_ledge_pair");
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
     void* session_ = nullptr;
@@ -222,11 +225,17 @@ public:
         require(version() == PV_ABI_VERSION && bind<decltype(&pv_pack_api_version)>("pv_pack_api_version")() ==
                     PV_PACK_API_VERSION && lifeVersion() == PV_LIFE_API_VERSION &&
                     bind<decltype(&pv_proactive_api_version)>("pv_proactive_api_version")() ==
-                    PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION, "pet_core.dll ABI mismatch");
+                    PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION &&
+                    ledgeVersion() == PV_LEDGE_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
     unsigned echoVersion() { return bind<decltype(&pv_echo_api_version)>("pv_echo_api_version")(); }
+    unsigned ledgeVersion() { return bind<decltype(&pv_ledge_api_version)>("pv_ledge_api_version")(); }
+    int ledgePair(unsigned event, unsigned* cells) const { return pair_(pack_, event, cells); }
+    int ledge(Epoch epoch, Ticket token, unsigned op, const WindowSnapshot* list, PvLedgeState& out) {
+        return ledge_(session_, epoch, token, op, list ? list->data() : nullptr, list ? list->count() : 0, &out);
+    }
     ~Core() {
         close();
         if (pack_) freePack_(pack_);
@@ -360,6 +369,9 @@ public:
                 s.points(area.right), s.points(area.bottom));
     }
     void windows(const WindowSnapshot& list) { windows_(session_, list.data(), list.count()); }
+    int scene(Epoch epoch, unsigned op, const WindowSnapshot* list = nullptr) {
+        return scene_(session_, epoch, op, list ? list->data() : nullptr, list ? list->count() : 0);
+    }
     std::uint64_t support() const { return support_(session_); }
     bool perform(Epoch epoch, unsigned index) { return perform_(session_, epoch, index) == PV_PACK_OK; }
     Ticket probe(const Frame& f, Point local, int side) {

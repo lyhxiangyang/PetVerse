@@ -1,6 +1,7 @@
 #pragma once
 #include "fixtures.hpp"
 #include "../play.hpp"
+#include "../roam_contacts.hpp"
 
 namespace pv::test {
 
@@ -136,6 +137,7 @@ public:
     void painted() const {
         check(pv_pack_uses_tile(pack_.handle.get(), frame_.physical) == 1, "unbound play tile");
     }
+    void capture(const char*) const {}
     void image(bool) const {} // Native owner-drawn evidence only on Windows.
 };
 
@@ -144,8 +146,8 @@ inline std::bitset<actionCount> exercisePlay(const Pack& star, const Pack& rain)
     std::bitset<actionCount> seen;
     for (const auto* pack : {&star, &rain}) {
         const bool qingya = pack == &rain;
-        check(pack->info.schema == PV_PACK_SCHEMA && pack->info.clip_count == (qingya ? 46U : 43U) &&
-              pack->text(PV_TEXT_VERSION, 0) == (qingya ? "1.1.0" : "0.10.0"), "play pack version");
+        check(pack->info.schema == PV_PACK_SCHEMA && pack->info.clip_count == (qingya ? 92U : 80U) &&
+              pack->text(PV_TEXT_VERSION, 0) == (qingya ? "1.3.0" : "0.12.0"), "play pack version");
         const auto events = eventCount([&](unsigned code) {
             unsigned kind = 0;
             check(!pv_pack_capability(pack->handle.get(), code, &kind), "play event lookup");
@@ -155,6 +157,9 @@ inline std::bitset<actionCount> exercisePlay(const Pack& star, const Pack& rain)
             PlayStream driver(*pack, size);
             const auto evidence = playScenes(driver, size, qingya);
             seen |= evidence.star;
+            driver.command(Command::Normal);
+            driver.command(Command::Resume);
+            seen |= contacts(driver, qingya, size);
             std::cout << "PASS " << pack->text(PV_TEXT_DISPLAY_NAME, 0) << " " << size << "pt " << events
                       << " events, ride, brake, catch, place, swing, release, echo, reduced, stale\n";
         }

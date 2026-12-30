@@ -5,10 +5,6 @@ import AppKit
 /// rectangle even when its top or one side is on a different display.
 @MainActor
 enum WindowSnapshot {
-    static func current(in area: CGRect) -> [PvWindow] {
-        query(in: area).windows
-    }
-
     struct Result {
         let windows: [PvWindow]
         let reliable: Bool
@@ -16,7 +12,7 @@ enum WindowSnapshot {
 
     static func query(in area: CGRect) -> Result {
         guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                    kCGNullWindowID) as? [NSDictionary], !rows.isEmpty
+                                                    kCGNullWindowID) as? [NSDictionary]
         else { return Result(windows: [], reliable: false) }
         var reliable = true
         let windows = select(rows, in: area, onFailure: { reliable = false }) { pid in
@@ -34,21 +30,25 @@ enum WindowSnapshot {
         var owners: [pid_t: Bool] = [:]
         let ownPID = getpid()
         for row in rows {
-            guard let pid = (row[kCGWindowOwnerPID] as? NSNumber)?.int32Value, pid > 0 else { onFailure(); continue }
-            // The probe only admits its own two fixtures. Normal use always
-            // excludes this process, including its menus and chat windows.
-            guard fixtures == nil ? pid != ownPID : pid == ownPID else { continue }
-            guard let layer = row[kCGWindowLayer] as? Int else { onFailure(); continue }
-            guard layer == Int(CGWindowLevelForKey(.normalWindow)) else { continue }
-            guard let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, id != 0,
-                  let shown = row[kCGWindowIsOnscreen] as? Bool,
-                  let alpha = row[kCGWindowAlpha] as? Double, alpha.isFinite,
-                  let bounds = row[kCGWindowBounds] as? NSDictionary,
+            let pid = (row[kCGWindowOwnerPID] as? NSNumber)?.int32Value
+            if fixtures == nil ? pid == ownPID : pid != ownPID { continue }
+            // A known exclusion cannot conceal a normal, visible window.
+            // Defer failures until we rule out irrelevant layers and screens.
+            let layer = row[kCGWindowLayer] as? Int
+            if let layer, layer != Int(CGWindowLevelForKey(.normalWindow)) { continue }
+            let shown = row[kCGWindowIsOnscreen] as? Bool
+            let alpha = row[kCGWindowAlpha] as? Double
+            if shown == false || (alpha.map { $0.isFinite && $0 <= 0 } ?? false) { continue }
+            guard let bounds = row[kCGWindowBounds] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite
             else { onFailure(); continue }
-            guard fixtures?.contains(id) ?? true, shown, alpha > 0, rect.size.width > 0, rect.size.height > 0,
-                  !rect.intersection(area).isEmpty else { continue }
+            guard rect.size.width > 0, rect.size.height > 0 else { onFailure(); continue }
+            guard !rect.intersection(area).isEmpty else { continue }
+            guard let pid, pid > 0, layer != nil, shown == true, alpha?.isFinite == true,
+                  let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, id != 0
+            else { onFailure(); continue }
+            guard fixtures?.contains(id) ?? true else { continue }
             if fixtures == nil {
                 let regular = owners[pid] ?? isRegular(pid)
                 owners[pid] = regular

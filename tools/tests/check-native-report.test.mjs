@@ -9,6 +9,8 @@ import {
   checkAdoptionImages, checkDefault, checkGrid, checkPlayImages, checkProactiveImages, proactiveLines,
 } from '../check-native-report.mjs';
 import { bindings, checkBuiltinPlay } from '../native-pack.mjs';
+import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs';
+import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const framework = read('libs/pet-core/src/speech/zh-CN.json');
@@ -38,7 +40,7 @@ const proactive = {
   durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
 };
 const companions = {
-  schema: 5, store_version: 3, distinct_instances: true, same_pack: true, reopened_active: true,
+  schema: 6, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
   state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
   framework_speech: true,
 };
@@ -49,13 +51,13 @@ const adoption = {
   wrong_pack_rejected: true, preview_isolated: true, silent_start: true,
 };
 const play = {
-  api: 1, events: 82, sizes: [96, 104], packs: ['starmoon', 'qingya'],
+  api: 1, events: 98, sizes: [96, 104], packs: ['starmoon', 'qingya'],
   ride: true, brake: true, catch: true, place: true, swing: true, release: true,
   echo: true, keyboard: true, cancel: true, reduced: true, stale: true,
 };
 const common = {
-  companions, adoption, play, native_store: true,
-  bubbles, proactive, physical_tiles: 220, transition_tiles: 8, transition_seen: range(207, 215),
+  companions, adoption, play, roam, ledge, native_store: true,
+  bubbles, proactive, physical_tiles: 253, transition_tiles: 8, transition_seen: range(207, 215),
   pointer_delay_ms: 0, hover_gate_ms: 200, glide_tail_pt: [35.72233, 35.72233, 38.62977, 38.62977],
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
@@ -72,8 +74,8 @@ const macReport = {
     reunion_input: ['baseline', 'pending', 'crossing', 'playing', 'dwell', 'pressPending', 'pressPlaying'],
     display_sleep_reunions: [false, false, true],
   },
-  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 44),
-  atlas_frames: 220, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
+  sizes_pt: [96, 104], render_scales: [1, 2], actions: range(1, 81),
+  atlas_frames: 255, live_tiles: [...range(4, 8), ...range(95, 135)], performance_tiles: range(135, 207),
   performance_reduced_tiles: [140, 153, 165, 177, 189, 201], performance_drag_interruptions: 6,
   autonomous_performances: [22, 23, 24, 25, 26], unique_replies_per_button: [4, 4, 4],
   hover_invite_ms: 1200, highfive_withdraw_ms: 3717, passive_elapsed_ms: 360000, window_source: 'synthetic',
@@ -85,11 +87,11 @@ const macReport = {
   windowserver_body_hits: 1, windowserver_clear_passes: 1,
 };
 const winReport = {
-  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 43,
+  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 80,
   life: {
     ...commonLife, locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
   },
-  tiles: 220, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
+  tiles: 255, swatTiles: 4, performanceTiles: 72, replies: 12, panels: 5, clockTestMs: 360000, pngs: 33,
   zoneTouches: 24, transitionTouches: 4, windowLosses: 3, floorSamples: 0, spreadMs: 320, tossMs: 886,
   autonomousShows: 15, firstFloorActivityMs: 3000, flightSamples: 1, flightTicks: 4, glideSpeed: 176,
   throws: speeds.map((speed, i) => ({ speed, travel: travel[i], rise: rise[i], duration: duration[i] })),
@@ -209,6 +211,8 @@ function playImage(index, width = 288, height = 144) {
 }
 const playNames = ['star-input', 'star-replay', 'qingya-input', 'qingya-replay'];
 const playPngs = playNames.map((_, i) => encode(playImage(i)));
+const roamPngs = pictures();
+const ledgePngs = pictures(sourceCells('ledge'));
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -229,6 +233,10 @@ function fixture(t, mac) {
   mkdirSync(join(dir, 'play'));
   const playFile = name => join(dir, 'play', name + '.png');
   playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
+  for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs]]) {
+    mkdirSync(join(dir, group));
+    for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
+  }
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -249,40 +257,85 @@ function fixture(t, mac) {
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.11.0，星月与晴芽分别为 0.10.0 和 1.1.0', () => {
-  assert.equal(star.version, '0.10.0');
-  assert.equal(qingya.version, '1.1.0');
+test('宿主和锁文件为 0.13.0，星月与晴芽分别为 0.12.0 和 1.3.0', () => {
+  assert.equal(star.version, '0.12.0');
+  assert.equal(qingya.version, '1.3.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.11.0');
+    assert.equal(item.version, '0.13.0');
   }
 });
 
-test('C 头保留 ABI 2，Pack API 3，Echo API 1，82 个非零事件与 45 个入口', () => {
+test('C 头保留 ABI 2，Pack API 4，Echo API 1，Ledge API 1，98 个非零事件与 49 个入口', () => {
   const header = readFileSync('libs/contracts/pet_core.h', 'utf8');
-  const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(\d+)u\b/gm)]
+  const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(0x[0-9a-fA-F]+|\d+)u\b/gm)]
     .map(([, name, code]) => [name, Number(code)]));
   assert.equal(macros.PV_ABI_VERSION, 2);
-  assert.equal(macros.PV_PACK_API_VERSION, 3);
-  assert.equal(macros.PV_PACK_SCHEMA, 5);
+  assert.equal(macros.PV_PACK_API_VERSION, 4);
+  assert.equal(macros.PV_PACK_SCHEMA, 6);
+  assert.equal(macros.PV_LIFE_API_VERSION, 1);
+  assert.equal(macros.PV_PROACTIVE_API_VERSION, 2);
   assert.equal(macros.PV_ECHO_API_VERSION, play.api);
+  assert.equal(macros.PV_LEDGE_API_VERSION, ledge.api);
+  assert.deepEqual([macros.PV_FLAG_LEDGE_DUE, macros.PV_FLAG_CROSS_AIR], [0x200000, 0x400000]);
+  for (const [prefix, names, start] of [
+    ['', 'STATE ENABLE FIXTURE RESET SAMPLE MISS OPEN LEFT RIGHT VERIFY AIR CANCEL', 1],
+    ['PHASE_', 'IDLE MENU READY DUE AIR CORNER', 0], ['DIR_', 'LEFT RIGHT', 1],
+  ]) {
+    for (const [i, name] of names.split(' ').entries()) {
+      const key = 'PV_LEDGE_' + prefix + name;
+      assert.equal(macros[key], start + i, key);
+    }
+  }
+  assert.match(header, /^uint32_t pv_ledge_api_version\(void\);/m);
+  assert.match(header, /^int32_t pv_ledge\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t op,\s+const PvWindow \*rows, uint32_t count, PvLedgeState \*out\);/m);
+  assert.match(header, /^int32_t pv_ledge_pair\(const PvPack \*pack, uint32_t event, uint32_t cells\[2\]\);/m);
   const events = Object.keys(macros).filter(name => name.startsWith('PV_EVT_') && name !== 'PV_EVT_NONE');
   assert.equal(events.length, play.events);
   assert.equal(new Set(events.map(key => macros[key])).size, play.events);
   assert.equal(macros.PV_EVT_NONE, 0);
   assert.ok(events.every(key => macros[key] !== 0));
-  const names = ['RIDE_LEFT', 'RIDE_RIGHT', 'RIDE_UP', 'RIDE_DOWN', 'RIDE_STOP', 'DRAG_SWING',
-    'ECHO_FIRST', 'ECHO_SECOND', 'ECHO_THIRD'];
-  assert.deepEqual(names.map(key => macros['PV_EVT_' + key]), [1501, 1502, 1503, 1504, 1505, 1506, 1511, 1512, 1513]);
+  assert.equal(eventTable.length, play.events);
+  for (const [code, key] of eventTable) {
+    assert.equal(macros['PV_EVT_' + key.toUpperCase().replaceAll('.', '_')], code, key);
+  }
+  assert.deepEqual([macros.PV_ROAM_READY, macros.PV_ROAM_BUSY, macros.PV_ROAM_FRESH, macros.PV_ROAM_FAILED],
+    [1, 2, 3, 4]);
+  assert.deepEqual([macros.PV_FLAG_SCENE_DUE, macros.PV_FLAG_ROAM_AIR], [0x80000, 0x100000]);
+  assert.match(header, /^int32_t pv_roam_scene\(void \*ctx, uint64_t epoch, uint32_t op, const PvWindow \*windows, uint32_t count\);/m);
   const api = new Set([...header.matchAll(/^\w+\s+(pv_\w+)\(/gm)].map(match => match[1]));
-  assert.equal(api.size, 45);
-  for (const key of ['pv_echo_api_version', 'pv_echo', 'pv_play_reset']) assert.ok(api.has(key), key);
+  assert.equal(api.size, 49);
+  const names = `
+    version close name bounds windows roam_scene support drag cancel_drag release_2d command
+    pack_api_version pack_create pack_is_bundled pack_uses_tile pack_close pack_text pack_capability
+    local_identity open_pack_ex identity list_instances adopt adopt_new select_instance rename speech_text
+    reply_ex step_v2 perform probe_touch_v2 probe_intent commit_touch cancel_touch echo_api_version echo
+    play_reset life_api_version life_sync life_snapshot proactive_api_version proactive_state proactive_set
+    proactive_event proactive_text proactive_preview ledge_api_version ledge ledge_pair`.trim().split(/\s+/);
+  assert.deepEqual(api, new Set(names.map(name => 'pv_' + name)));
+});
+
+test('双包 98 码逐项检查直绑和动作号，区分部位和菜单入口', () => {
+  for (const pack of [star, qingya]) {
+    checkBuiltinEvents(pack);
+    for (const key of Object.keys(pack.events)) {
+      const events = { ...pack.events, [key]: key === 'pose.base' ? 'drag.hold' : pack.events['pose.base'] };
+      assert.throws(() => checkBuiltinEvents({ ...pack, events }), key);
+    }
+    assert.throws(() => checkBuiltinEvents({ ...pack, manual: pack.manual.toReversed() }), /manual action codes/);
+    assert.throws(() => checkBuiltinEvents({ ...pack, defaults: { 'idle.look': pack.events['idle.look'] } }));
+    const action = bindings(pack).event('pose.base');
+    const still = { ...action, frames: action.frames.map(() => action.frames[0]), reduced: action.frames[1] };
+    const actions = pack.actions.with(pack.actions.indexOf(action), still);
+    assert.throws(() => checkBuiltinEvents({ ...pack, actions }), /distinct cells/);
+  }
 });
 
 test('两包新动作须按原顺序直绑完整，还原落点、摆动和回演收势', () => {
   for (const [pack, start] of [[star, 32], [qingya, 33]]) {
     checkBuiltinPlay(pack);
-    for (let i = start; i < pack.actions.length; i++) {
+    // Keep all of the original play beats. The six roam clips have separate timing tests.
+    for (let i = start; i < (pack === star ? 43 : 46); i++) {
       const action = pack.actions[i];
       const events = { ...pack.events, [action.id]: undefined };
       assert.throws(() => checkBuiltinPlay({ ...pack, events }), /direct binding/);
@@ -315,7 +368,7 @@ test('真实清单必须分开包身份、动作、框架语料与本机权限',
   assert.equal(new Set(packs.map(m => m.packId)).size, 4);
   for (const pack of packs) {
     bindings(pack);
-    for (const schema of [undefined, 3, 4, 6, '5', true]) assert.throws(() => bindings({ ...pack, schema }), /schema/);
+    for (const schema of [undefined, 3, 4, 5, 7, '5', '6', true]) assert.throws(() => bindings({ ...pack, schema }), /schema/);
     for (const packId of [undefined, 'test.grid', pack.packId.toUpperCase(), '6030aed3-ceea-304d-92da-93ac68652895',
       '6030aed3-ceea-404d-12da-93ac68652895']) assert.throws(() => bindings({ ...pack, packId }));
     for (const field of ['id', 'welcome', 'welcomeBubble', 'replies', 'proactive', 'help', 'autonomy',
@@ -335,6 +388,7 @@ test('框架按编号提供主动语料，固定六条独白试看与六张代�
   const expected = proactiveLines(framework, event);
   const check = lines => proactiveLines({ ...framework, proactive: { lines } }, event);
   assert.deepEqual(check(expected.toReversed()), expected);
+  assert.throws(() => check(expected.with(0, { ...expected[0], text: '新句子' })), /speech changed/);
   assert.deepEqual(styles.map(style => expected.find(x => x.example && x.bubble === style).id),
     ['B03', 'B10', 'B01', 'B24', 'B06', 'B33']);
   for (const lines of [undefined, {}, expected.slice(1), [...expected, expected[0]]]) {
@@ -360,7 +414,12 @@ test('框架按编号提供主动语料，固定六条独白试看与六张代�
   }
   for (const change of [{ loop: true }, { fps: 1 }]) {
     const actions = star.actions.map(a => a.id === 'touch.pat' ? { ...a, ...change } : a);
-    assert.throws(() => proactiveLines(framework, bindings({ ...star, actions }).event), /B07/);
+    const pack = { ...star, actions };
+    if (change.loop) assert.throws(() => bindings(pack), /touch.pat loop/);
+    else assert.throws(() => proactiveLines(framework, bindings(pack).event), /B07/);
+    // Also reach the speech check when the shared touch effect fails first.
+    const changed = key => key === 'answer.cozy' ? { ...event(key), ...change } : event(key);
+    assert.throws(() => proactiveLines(framework, changed), /B07/);
   }
   for (const clip of [undefined, 'idle.wash']) {
     const altered = structuredClone(star);
@@ -369,6 +428,30 @@ test('框架按编号提供主动语料，固定六条独白试看与六张代�
     assert.equal(bindings(altered).event('idle.play').id, 'h.starplay');
     assert.throws(() => proactiveLines(framework, bindings(altered).event));
   }
+});
+
+test('晴芽独立核对十六项邀请，替代动作、过长时序和循环片段无效', () => {
+  const check = pack => proactiveLines(framework, bindings(pack).event, pack.packId);
+  const invites = check(qingya).filter(line => line.invite);
+  assert.equal(invites.length, 16);
+  assert.equal(new Set(invites.map(line => line.invite.event)).size, 12);
+  for (const { invite } of invites) {
+    const m = structuredClone(qingya);
+    const clip = m.events[invite.event];
+    delete m.events[invite.event];
+    assert.throws(() => check(m), /missing event/);
+    m.events[invite.event] = 'wave';
+    assert.throws(() => check(m), /answer binding/);
+    m.events[invite.event] = clip;
+    const a = m.actions.find(action => action.id === clip);
+    a.loop = true;
+    assert.throws(() => check(m), /non-looping clip|idle\..* loop/);
+    delete a.loop;
+    delete a.fps;
+    a.ms = a.frames.map(() => 2001);
+    assert.throws(() => check(m), /clip duration/);
+  }
+  assert.throws(() => proactiveLines(framework, bindings(qingya).event, star.packId), /B07/);
 });
 
 for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]]) {
@@ -402,7 +485,9 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
         version: expanded ? '1.1.0' : '1.0.0', menu_first_clips: expanded ? ['blink', 'flash'] : ['blink'],
         reduced_clip: clip, ledge_error_104_pt: 0,
         greet_clip: clip, can_walk: false, can_run: false, autonomous_moved: false,
-        autonomous_starts: ['tap', expanded ? 'flash' : 'tap'], zone_flipped: false, turned_zone_flipped: true,
+        autonomous_starts: ['tap', expanded ? 'flash' : 'tap'],
+        autonomous_coverage: ['tap', expanded ? 'flash' : 'tap', 'tap'],
+        zone_flipped: false, turned_zone_flipped: true,
         menu_clips: clips, face_clips: clips, menu_next_ms: next, face_next_ms: next, reduced_clips: clips,
         reduced_next_ms: [250, 250, 250, 250, 250, 221, 220, 201, 200, 111, 110, 81, 80, 1, 0],
         zone_clips: expanded ? clips : taps, zone_next_ms: expanded ? next : tapNext,
@@ -439,7 +524,27 @@ for (const [stage, mac] of [['a', false], ['b', false], ['a', true], ['b', true]
       }
     }
     if (mac) {
-      assert.throws(() => check({ autonomous_starts: ['tap'] }));
+      const sequence = coverage => ({ autonomous_starts: coverage.slice(0, 2), autonomous_coverage: coverage });
+      for (const starting of [undefined, null, 'tap', ['tap'], ['tap', 'tap', 'tap']]) {
+        assert.throws(() => check({ autonomous_starts: starting }), /autonomous_starts/);
+      }
+      for (const coverage of [undefined, null, 'tap', [...report.autonomous_coverage, 'tap'], report.autonomous_starts]) {
+        assert.throws(() => check({ autonomous_coverage: coverage }), /autonomous_coverage/);
+      }
+      assert.throws(() => check({ autonomous_moved: true }), /autonomous_moved/);
+      for (const i of [0, 1, 2]) {
+        assert.throws(() => check(sequence(report.autonomous_coverage.with(i, 'blink'))), /coverage clips/);
+      }
+      if (expanded) {
+        for (const [first, other] of [['tap', 'flash'], ['flash', 'tap']]) {
+          check(sequence([first, first, other]));
+          check(sequence([first, other, other]));
+          check(sequence([first, other, first]));
+          assert.throws(() => check(sequence([first, first, first])), /coverage clips/);
+          assert.throws(() => check({ ...sequence([first, first, other]), autonomous_starts: [first, other] }),
+            /coverage prefix/);
+        }
+      } else assert.throws(() => check(sequence(['tap', 'tap', 'flash'])), /coverage clips/);
       assert.throws(() => check({ turned_zone_clip: undefined, greet_reply: undefined }));
     }
   });
@@ -495,6 +600,37 @@ test('鼓面实绘不得通过目录或文件链接替代', t => {
 });
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 主报告顶层须有完整 roam，兼容层也须在存储校验前核验八张图', t => {
+    const { dir, check } = fixture(t, mac);
+    assert.throws(() => check({ roam: undefined, nested: { roam } }), /roam object/);
+    assert.throws(() => check({ roam: { ...roam, events: 82 } }), /roam\.events/);
+    for (const key of Object.keys(roam)) {
+      assert.throws(() => check({ roam: { ...roam, [key]: false } }), new RegExp('roam\\.' + key));
+    }
+    for (const [file, data] of roamPngs) {
+      const path = join(dir, 'roam', file);
+      rmSync(path);
+      assert.throws(() => check({ native_store: false }), new RegExp(file));
+      writeFileSync(path, data);
+    }
+  });
+
+  test(name + ' 主报告独立要求 ledge 和二十张原生图，缺图须在存储校验前定位', t => {
+    const { dir, check } = fixture(t, mac);
+    assert.throws(() => check({ ledge: undefined, nested: { ledge } }), /ledge object/);
+    assert.throws(() => check({ ledge: { ...ledge, events: 88 } }), /ledge\.events/);
+    for (const key of Object.keys(ledge)) {
+      assert.throws(() => check({ ledge: { ...ledge, [key]: false } }), new RegExp('ledge\\.' + key));
+    }
+    assert.equal(ledgePngs.size, 20);
+    for (const [file, data] of ledgePngs) {
+      const path = join(dir, 'ledge', file);
+      rmSync(path);
+      assert.throws(() => check({ native_store: false }), new RegExp(file));
+      writeFileSync(path, data);
+    }
+  });
+
   test(name + ' 主报告须精确记录 play 版本、事件数、两档大小、两个包和十一项实测', t => {
     const { check } = fixture(t, mac);
     for (const invalid of [undefined, null, false, true, 1, 'true', []]) {
@@ -506,21 +642,22 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
       const invalid = Array.isArray(value) ?
         [{ ...value }, value.join(','), value.toReversed(), value.slice(1), [...value, value[0]],
           value.with(1, value[0]), value.map(v => typeof v === 'string' ? v.toUpperCase() : String(v))] :
-        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 73, value + 1, String(value)];
+        value === true ? [false, 0, 1, 'true', [], {}] : [0, true, 73, 88, value + 1, String(value)];
       for (const wrong of [undefined, null, ...invalid]) {
         assert.throws(() => check({ play: { ...play, [key]: wrong } }), new RegExp('play\\.' + key));
       }
     }
   });
 
-  test(name + ' 主报告保留八个实际过渡格，拒绝旧 32 段和缺失复用格', t => {
+  test(name + ' 主报告保留八个实际过渡格，拒绝旧 32、43 段和缺失复用格', t => {
     const { check } = fixture(t, mac);
     const key = mac ? 'atlas_frames' : 'tiles';
-    for (const actions of mac ? [range(1, 33), range(1, 44).with(31, 33)] : [32, 44, '43']) {
+    for (const actions of mac ? [range(1, 33), range(1, 44), range(1, 71), range(1, 81).with(31, 33),
+      range(1, 81).with(69, 69), range(1, 81).with(79, 79)] : [32, 43, 44, 70, '70', '80']) {
       assert.throws(() => check({ actions }), /actions/);
     }
-    for (const bad of [207, 218, 226, '220']) assert.throws(() => check({ [key]: bad }), new RegExp(key));
-    for (const bad of [209, 226, '220']) assert.throws(() => check({ physical_tiles: bad }), /physical_tiles/);
+    for (const bad of [207, 218, 220, 226, 228, 232, '228', 254, '255']) assert.throws(() => check({ [key]: bad }), new RegExp(key));
+    for (const bad of [209, 220, 225, 226, 231, 232, '226', 252, '253']) assert.throws(() => check({ physical_tiles: bad }), /physical_tiles/);
     for (const bad of [range(207, 213), range(207, 226), range(207, 215).toReversed()]) {
       assert.throws(() => check({ transition_seen: bad }), /transition_seen/);
     }
@@ -660,7 +797,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
     }
     assert.throws(() => check({ companions: { ...companions, instance_id: 'synthetic' } }), /companions data/);
     assert.throws(() => check({ actions: mac ? range(1, 27) : 26 }), /actions/);
-    assert.throws(() => check({ actions: mac ? range(1, 44).with(19, 21) : '43' }), /actions/);
+    assert.throws(() => check({ actions: mac ? range(1, 81).with(19, 21) : '80' }), /actions/);
   });
 
   test(name + ' 身份、再领养、心形、闪星分别实绘，不可缺失、损坏、留白或重复', t => {
@@ -947,7 +1084,7 @@ for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
   });
 }
 
-test('macOS 的 43 段动作总览仍须遵守 PNG 单边 8192 像素上限', t => {
+test('macOS 的 80 段动作总览仍须遵守 PNG 单边 8192 像素上限', t => {
   const { check, dir } = fixture(t, true);
   for (const width of [8192, 8193, 10148]) {
     const sheet = surface(width, 2);

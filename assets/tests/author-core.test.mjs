@@ -1,13 +1,17 @@
 // Run after cargo build --offline --locked --release -p pet_core. These use the production parser.
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { decode, encode } from '../tools/png.mjs'
-import { filenames, read, run, scratch } from './author-helpers.mjs'
+import { buildReplay, filenames, read, run, scratch } from './author-helpers.mjs'
+import './author-schema.mjs'
+import './author-ledge.mjs'
+import './scenes.mjs'
+import './ledge.mjs'
 import { writeGrids } from './grid.mjs'
 import { directory as qingya, ends, physical, readQingya } from './qingya.mjs'
 
@@ -15,34 +19,6 @@ const star = fileURLToPath(new URL('../starmoon/', import.meta.url))
 const manifest = dir => join(dir, 'manifest.json')
 const write = (dir, value) => writeFileSync(manifest(dir), JSON.stringify(value))
 const hash = data => createHash('sha256').update(data).digest('hex')
-
-function buildReplay(dir, file) {
-  const root = fileURLToPath(new URL('../../', import.meta.url))
-  const release = resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'release')
-  const windows = process.platform === 'win32'
-  const exe = join(dir, windows ? 'replay.exe' : 'replay')
-  const source = fileURLToPath(new URL(file, import.meta.url))
-  const env = { ...process.env }
-  function compile(compiler, args) {
-    // cl writes diagnostics to stdout. Keep both streams out of successful test logs.
-    const { error, status, signal, stdout, stderr } = spawnSync(compiler, args, { cwd: dir, encoding: 'utf8' })
-    if (error || status !== 0) {
-      const details = [stdout, stderr].filter(Boolean).join('\n')
-        .replaceAll(dir, '<tmp>').replaceAll(release, '<release>').replaceAll(root, '')
-      throw new Error(`${compiler} ${file} (${error?.code ?? signal ?? status})\n${details}`)
-    }
-  }
-  if (windows) {
-    compile('cl.exe', ['/nologo', '/std:c11', '/W4', '/WX', '/utf-8', '/TC', source,
-      '/Fe' + exe, '/Fo' + join(dir, 'replay.obj'), '/link', join(release, 'pet_core.dll.lib')])
-    env.PATH = release + ';' + process.env.PATH
-  } else {
-    const flags = process.platform === 'darwin' ? ['-mmacosx-version-min=14.0', '-liconv'] : ['-lpthread', '-ldl', '-lm']
-    compile('cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', source,
-      join(release, 'libpet_core.a'), ...flags, '-o', exe])
-  }
-  return { exe, env }
-}
 
 test('内存预览实测单格停表、分区、心形、闪星与星月六种反应，逐拍核验图格和截止', t => {
   const dir = scratch(t)
@@ -61,7 +37,7 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.1.0', 46, 135])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.3.0', 92, 202])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,
@@ -110,8 +86,8 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   const result = run(['check', ...dirs, star])
   assert.equal(new Set(result.map(m => m.packId)).size, 5)
   assert.deepEqual(result.flatMap(m => m.hints), [])
-  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [43, 220]])
-  assert.equal(result.at(-1).version, '0.10.0')
+  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [80, 253]])
+  assert.equal(result.at(-1).version, '0.12.0')
   const moving = run(['action', dirs[1], 'blink'])
   assert.deepEqual(moving, {
     id: 'blink', cell: 128, loop: false, reducedTile: 2,
@@ -128,7 +104,7 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   run(['action', dirs[0], 'absent'], /动作 ID/)
 })
 
-test('作者工具按映射裁出星月末行摇摆与晴芽末格回弹，保留每拍边界', () => {
+test('作者工具按映射裁出星月摇摆与晴芽三拍回弹，保留每拍边界', () => {
   assert.deepEqual(run(['action', star, 'drag.swing']), {
     id: 'drag.swing', cell: 256, loop: false, reducedTile: 25,
     beats: [
@@ -141,10 +117,21 @@ test('作者工具按映射裁出星月末行摇摆与晴芽末格回弹，保�
   assert.deepEqual(run(['action', qingya, 'echo.third']), {
     id: 'echo.third', cell: 256, loop: false, reducedTile: 1,
     beats: [
-      { start: 0, end: 85, logical: 133, tile: 133, x: 256, y: 2816 },
-      { start: 85, end: 160, logical: 134, tile: 134, x: 512, y: 2816 }
+      { start: 0, end: 85, logical: 133, tile: 133, x: 1792, y: 2304 },
+      { start: 85, end: 160, logical: 134, tile: 134, x: 2048, y: 2304 }
     ]
   })
+})
+
+test('两包末个实画格按新行宽裁片，星月用 cellMap，晴芽保持逻辑号', () => {
+  assert.deepEqual(run(['action', star, 'cross.land']).beats[1],
+    { start: 90, end: 350, logical: 258, tile: 252, x: 2560, y: 5632 })
+  assert.deepEqual(run(['action', qingya, 'cross.land']).beats[1],
+    { start: 90, end: 350, logical: 201, tile: 201, x: 1280, y: 3584 })
+  assert.deepEqual(run(['action', star, 'land.glide']).beats[0],
+    { start: 0, end: 70, logical: 231, tile: 225, x: 1280, y: 5120 })
+  assert.deepEqual(run(['action', qingya, 'answer.gaze']).beats[1],
+    { start: 260, end: 1010, logical: 174, tile: 174, x: 1536, y: 3072 })
 })
 
 test('按顺序检查分区覆盖，空区仍遮挡后区，提示不阻止合法包另存', t => {
@@ -248,7 +235,7 @@ test('作者工具严格拒绝旧清单、部分节拍和无效的乘窗、摇�
     run(['clone', src, dst], error)
     assert(!existsSync(dst))
   }
-  for (const schema of [3, 4, 6]) reject({ ...m, schema }, /manifest\.json \(-3\)/)
+  for (const schema of [3, 4, 5, 7]) reject({ ...m, schema }, /manifest\.json \(-3\)/)
 
   // Different event and clip names, with a mix of direct, named and default
   // bindings. The physical cells alone must not grant a missing beat.

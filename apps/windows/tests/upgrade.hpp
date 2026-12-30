@@ -5,10 +5,10 @@
 
 namespace pv::test {
 
-inline void fixedProfile(Core& core, const fs::path& file) {
+inline void fixedProfile(Core& core, const fs::path& file, WORD fixture = 2) {
     const auto module = GetModuleHandleW(nullptr);
-    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(2), RT_RCDATA);
-    require(resource && !fs::exists(file), "v3 test fixture");
+    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(fixture), RT_RCDATA);
+    require(resource && !fs::exists(file), "v4 test fixture");
     const auto data = LockResource(LoadResource(module, resource));
     const auto bytes = SizeofResource(module, resource);
     require(data && bytes, "empty fixture resource");
@@ -16,7 +16,7 @@ inline void fixedProfile(Core& core, const fs::path& file) {
     out.write(static_cast<const char*>(data), bytes);
     out.close();
     require(out.good(), "write isolated fixture");
-    core.open(file);
+    core.open(file, fixture == 2 ? PV_OPEN_LOCAL : PV_OPEN_SINGLE);
 }
 
 // The system connection only accesses fictional files under Profiles.
@@ -80,7 +80,7 @@ inline bool nativeStore(Core& core, const fs::path& root) {
            "INSERT INTO verified SELECT count(*)=0 FROM sqlite_master WHERE name='pet_life';");
     db.close();
 
-    const auto file = root / L"v3.sqlite3";
+    const auto file = root / L"v4.sqlite3";
     const auto start = [&] {
         core.open(file);
         require(core.sync(stamp, 0), "store sync");
@@ -91,16 +91,17 @@ inline bool nativeStore(Core& core, const fs::path& root) {
         core.close();
     };
     start();
-    require(!core.namePet(0, false, L"合成甲"), "create v3 profile");
+    require(!core.namePet(0, false, L"合成甲"), "create v4 profile");
     const auto first = core.identity();
-    require(!core.another(first.epoch, L"合成乙"), "second v3 profile");
+    require(!core.another(first.epoch, L"合成乙"), "second v4 profile");
     const auto other = core.identity();
     require(core.sync(stamp, 0) && core.life().days == 1, "new profile day");
     require(!core.select(other.epoch, first.instance_id), "activate first");
     finish();
     db.open(file);
     db.run("CREATE TEMP TABLE verified(n INTEGER CHECK(n=1));"
-           "INSERT INTO verified SELECT count(*) FROM pragma_user_version WHERE user_version=3;"
+           "INSERT INTO verified SELECT count(*) FROM pragma_user_version WHERE user_version=4;"
+           "INSERT INTO verified SELECT count(*)=28 FROM pragma_table_info('pet_life');"
            "INSERT INTO verified SELECT count(*)=2 AND count(DISTINCT instance_id)=2 "
            "AND count(DISTINCT pack_id)=1 FROM pet JOIN pack USING(pack_id) "
            "JOIN pet_life USING(instance_id) JOIN pet_proactive USING(instance_id) WHERE trait_version=1;"
@@ -113,7 +114,7 @@ inline bool nativeStore(Core& core, const fs::path& root) {
     const auto epoch = core.identity().epoch;
     const auto traits = core.life();
     require(core.name() == L"合成甲" && traits.mood == 71 &&
-            !core.configureSpeech(epoch, PV_PRO_ON | PV_PRO_IDLE), "real v3 permission");
+            !core.configureSpeech(epoch, PV_PRO_ON | PV_PRO_IDLE), "real v4 permission");
     db.open(file);
     db.run("BEGIN IMMEDIATE;");
     require(core.namePet(epoch, true, L"不应保存") == PV_STORE_BUSY && core.name() == L"合成甲" &&

@@ -31,7 +31,7 @@ function bounds({ width, height, data }, threshold) {
 
 // Each source pixel spans p units, each output pixel q. All intersections
 // and premultiplied channel sums are integers. Round once to straight RGBA.
-function sample(src, anchor, [p, q], name, threshold, mirror, size = cell) {
+function sample(src, anchor, [p, q], name, threshold, mirror, { size = cell, contact } = {}) {
   const { width, height, data } = src
   const [sx, sy, dx = 136, dy = baseline + 1] = anchor
   const out = surface(size, size)
@@ -41,7 +41,12 @@ function sample(src, anchor, [p, q], name, threshold, mirror, size = cell) {
   // Test the projected extent before sampling, so cropping cannot hide a bad anchor.
   const [x0, y0, x1, y1] = bounds(src, threshold)
   assert(x0 > 0 && y0 > 0 && x1 < width && y1 < height, name + ' touches source edge')
-  assert(x0 * p - ox >= 3 * q && y0 * p - oy >= 3 * q &&
+  // A hand or hook may meet its assigned wall, never cross or miss it.
+  // Keep the gutter on every free edge, including the far side of the cell.
+  assert(contact === undefined || (!mirror && ['left', 'top'].includes(contact)), name + ' invalid contact')
+  const nearX = x0 * p - ox, nearY = y0 * p - oy
+  assert((contact === 'left' ? nearX === 0 : nearX >= 3 * q) &&
+    (contact === 'top' ? nearY === 0 : nearY >= 3 * q) &&
     x1 * p - ox <= (size - 3) * q && y1 * p - oy <= (size - 3) * q, name + ' exceeds gutter')
   const area = q * q
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -72,30 +77,39 @@ function sample(src, anchor, [p, q], name, threshold, mirror, size = cell) {
   return finalize(out, name, .18)
 }
 
+function divisions(size, count, edges, name) {
+  const cuts = edges ?? Array.from({ length: count + 1 }, (_, i) => Math.floor(i * size / count))
+  assert(cuts.length === count + 1 && cuts[0] === 0 && cuts[count] === size &&
+    cuts.every((v, i) => Number.isInteger(v) && (!i || v > cuts[i - 1])), name + ' invalid cuts')
+  return cuts
+}
+
 // Decode the original once per sheet. Each cel is sampled directly from
 // its own slot, including the portrait, which never passes through the atlas.
 export function readSheet(source, sheet) {
   // Remove the isolated low-alpha specks before filtering. Even a single
   // nonzero output alpha can intercept a click. Keep real water droplets.
-  const { name, width, height, columns, rows, anchors, scale, edges, grounded = [],
-    mirror = [], threshold = 32 } = sheet
+  const { name, width, height, columns, rows, anchors, scale, edges, xEdges, grounded = [],
+    contact = [], mirror = [], threshold = 32 } = sheet
   assert.equal(anchors.length, columns * rows, name + ' slot count')
+  const xs = divisions(width, columns, xEdges, name), ys = divisions(height, rows, edges, name)
   const image = decode(fs.readFileSync(new URL(name + '.png', source)), false, (w, h) => {
     assert.deepEqual([w, h], [width, height], name + ' dimensions')
   })
   function slot(i) {
     const x = i % columns, y = Math.floor(i / columns)
-    const left = Math.floor(x * width / columns), top = edges?.[y] ?? Math.floor(y * height / rows)
-    const w = Math.floor((x + 1) * width / columns) - left
-    const h = (edges?.[y + 1] ?? Math.floor((y + 1) * height / rows)) - top
-    return copy(surface(w, h), image, 0, 0, left, top, w, h)
+    const w = xs[x + 1] - xs[x], h = ys[y + 1] - ys[y]
+    return copy(surface(w, h), image, 0, 0, xs[x], ys[y], w, h)
   }
   return {
     frame(i) {
       const label = name + '[' + i + ']'
       assert(Array.isArray(anchors[i]), label + ' missing or discarded anchor')
-      const frame = sample(slot(i), anchors[i], scale(i), label, threshold, mirror.includes(i))
-      const last = bounds(frame, 128)[3] - 1
+      const frame = sample(slot(i), anchors[i], scale(i), label, threshold, mirror.includes(i), { contact: contact[i] })
+      const [left, top, , bottom] = bounds(frame, 128)
+      if (contact[i] === 'left') assert.equal(left, 0, label + ' wall contact')
+      if (contact[i] === 'top') assert.equal(top, 0, label + ' hook contact')
+      const last = bottom - 1
       if (grounded === true || grounded.includes(i)) assert.equal(last, baseline, label + ' ground contact')
       else assert(last <= baseline - 5, label + ' too close to ground')
       return frame
@@ -103,7 +117,7 @@ export function readSheet(source, sheet) {
     portrait() {
       const src = slot(0)
       const [l, t, r, b] = bounds(src, threshold)
-      return sample(src, [(l + r) / 2, (t + b) / 2, 256, 256], [6, 5], 'portrait', threshold, false, 512)
+      return sample(src, [(l + r) / 2, (t + b) / 2, 256, 256], [6, 5], 'portrait', threshold, false, { size: 512 })
     }
   }
 }

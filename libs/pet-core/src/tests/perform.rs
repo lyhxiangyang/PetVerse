@@ -22,13 +22,13 @@ fn check_safe_fall(p: &mut Pet, x: f64) {
     for _ in 0..3_000 {
         let f = step(p, 1);
         assert_eq!(f.x, x);
-        if f.action == 8 {
+        if f.action == 58 {
             assert_eq!(f.y, AREA.floor(f.size));
-            assert_eq!(step(p, 349).action, 8);
+            assert_eq!(step(p, 349).action, 58);
             assert_eq!(step(p, 1).action, 15);
             return;
         }
-        assert!(matches!(f.action, 6 | 7));
+        assert!(matches!(f.action, 6 | 7 | 32 | 60));
     }
     panic!("did not land");
 }
@@ -74,7 +74,13 @@ fn raise_hold_and_withdraw_match_the_clock_on_every_millisecond() {
     assert_eq!(due, 3_717);
     let end = step(&mut regular, 1);
     assert_eq!(step(&mut scheduled, due - last), end);
-    assert_eq!((end.action, end.x, end.y), (15, start.x, start.y));
+    assert_eq!((end.action, end.x, end.y), (64, start.x, start.y));
+    for (t, tile) in [(144, 100), (1, 95), (304, 95), (1, 95)] {
+        let f = step(&mut regular, t);
+        assert_eq!(step(&mut scheduled, t), f);
+        assert_eq!((f.tile, f.x, f.y), (tile, start.x, start.y));
+    }
+    assert_eq!(regular.frame().action, 15);
     assert_eq!(regular.profile, profile);
     assert!(regular.reward_due());
 }
@@ -250,6 +256,18 @@ fn chat_uses_the_normal_pat_and_drag_or_air_reject_delayed_zone_clicks() {
                 }
             }
         }
+        if matches!(mode, Event::Peek | Event::Hang) {
+            assert_eq!(
+                h.step(0).event,
+                if mode == Event::Hang {
+                    Event::PlaceTop
+                } else {
+                    Event::PlaceSide
+                }
+                .code()
+            );
+            h.step(125);
+        }
         let before = h.step(0);
         assert_eq!(before.event, mode.code());
         assert!(h.commit(stale) < 0);
@@ -261,6 +279,8 @@ fn chat_uses_the_normal_pat_and_drag_or_air_reject_delayed_zone_clicks() {
     }
     h.command(13);
     h.command(11);
+    assert_eq!(h.step(0).event, Event::ChatOpen.code());
+    h.step(740);
     for (u, v) in [(0.50, 0.42), (0.50, 0.66), (0.24, 0.56), (0.32, 0.88)] {
         let front = h.step(0);
         assert_eq!(h.probe(&front, u, v), 0);
@@ -348,7 +368,7 @@ fn menu_switches_win_over_hover_and_the_pending_invitation() {
 fn hover_can_interrupt_each_automatic_activity_but_not_the_equivalent_menu_command() {
     let mut p = pet(57);
     let mut seen = std::collections::HashSet::new();
-    for _ in 0..40 {
+    for _ in 0..4 * 30 {
         p.recover();
         let f = step(&mut p, 3_000);
         let current = event(&p);
@@ -407,6 +427,10 @@ fn paused_or_reduced_menu_plays_once_then_returns_to_sleep() {
                     _ => 1_000,
                 }
             );
+            if action == 20 {
+                assert_eq!(f.action, 64);
+                f = step(&mut p, 450);
+            }
             assert_eq!((f.action, f.next_ms), (15, 0));
             p.hover(false);
             p.hover(true);
@@ -459,6 +483,8 @@ fn chat_drag_recovery_and_preference_changes_cancel_pending_or_active_performanc
                 13 => p.recover(),
                 11 => {
                     p.chat(true);
+                    assert_eq!(event(&p), Event::ChatOpen);
+                    p.advance(740);
                     for (show, _) in SHOWS {
                         assert!(!p.perform(show));
                     }

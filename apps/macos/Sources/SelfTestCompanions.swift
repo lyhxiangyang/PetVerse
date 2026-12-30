@@ -193,7 +193,7 @@ extension SelfTest {
                    sqlite3_column_int(row, 6) == engine.proactive.saved_options && sqlite3_column_int(row, 7) == count,
                    "种子、两轴性格、授权、冷却或关系未按伙伴恢复")
         let version = sqlite3_column_int(row, 8)
-        try expect(version == 3, "原生组件读出的版本不符")
+        try expect(version == 4, "原生组件读出的版本不符")
         return version
     }
 
@@ -363,7 +363,7 @@ extension SelfTest {
     func testCompanions(in temp: URL) throws {
         try FileManager.default.createDirectory(at: output.appendingPathComponent("companions/effects"),
                                                 withIntermediateDirectories: true)
-        let file = temp.appendingPathComponent("profiles-v3.sqlite3")
+        let file = temp.appendingPathComponent("profiles-v4.sqlite3")
         let clock = Clock()
         let app = try lifeHost(clock, storage: .file(file))
         defer { app.stop() }

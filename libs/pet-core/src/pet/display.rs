@@ -40,12 +40,20 @@ impl Pet {
             Mode::Still(_) => IDLE,
             Mode::Held => HELD,
             Mode::Air(..) => AIRBORNE,
+            Mode::Cross(_) => AIRBORNE | CROSS_AIR,
+            Mode::Roam(..) => AIRBORNE | ROAM_AIR,
             Mode::Peek(_) | Mode::Climb(_) | Mode::Hang(_) => EDGE,
             Mode::Pat | Mode::PatReturn => PAT,
             Mode::Hover { .. } => HOVER_GREETING,
             Mode::HighFive(Invitation::Offer) => INVITING,
             _ => 0,
         };
+        if self.ledge_due() {
+            flags |= LEDGE_DUE;
+        }
+        if self.roam.requested() {
+            flags |= SCENE_DUE;
+        }
         if self.hover_eligible() {
             flags |= HOVER_ELIGIBLE;
         }
@@ -88,7 +96,11 @@ impl Pet {
     pub fn display(&self) -> PvFrameEx {
         let prefs = self.profile.prefs;
         let age = self.now - self.since;
-        let cue = self.cue.or_else(|| self.play_cue());
+        let scene = self.ledge_frame();
+        let cue = self
+            .cue
+            .or_else(|| self.play_cue())
+            .or_else(|| scene.map(|(cue, _)| cue));
         let (event, key) = match cue {
             Some(cue) => (cue.event, self.pack.key(cue.event)),
             None => (Self::event(self.mode, age), self.key(self.mode, age)),
@@ -98,9 +110,11 @@ impl Pet {
             && !self.has_motion(event);
         let mut next = self
             .deadline()
+            .min(self.roam_deadline())
             .min(self.hover_deadline())
             .min(self.reaction_at())
             .min(self.play_deadline())
+            .min(self.ledge_deadline())
             .saturating_sub(self.now);
         let mut clock = age;
         let mut still = prefs.reduced || (borrowed && key == self.pack.base());
@@ -109,6 +123,15 @@ impl Pet {
             Mode::PatReturn => {
                 still = true;
                 next = next.min(42);
+            }
+            Mode::Roam(route, _) => {
+                next = next.min(16);
+                let apex = route.apex_ms();
+                if age < apex {
+                    next = next.min(apex - age);
+                } else {
+                    clock -= apex;
+                }
             }
             Mode::Air(f, ..) => {
                 next = next.min(16);
@@ -123,7 +146,7 @@ impl Pet {
                 }
             }
             Mode::Land(_) if prefs.reduced => next = next.min(42),
-            Mode::Travel { .. } => next = next.min(16),
+            Mode::Cross(_) | Mode::Travel { .. } => next = next.min(16),
             Mode::Hang(_) if self.y > self.area.top && age < ATTACH_MS => {
                 next = next.min(16).min(ATTACH_MS - age)
             }
@@ -189,7 +212,8 @@ impl Pet {
                 next = next.min(LAND_TURN_MS - age);
             }
         }
-        let left = (join || clip.mirror) && self.ride.facing(self.left) != self.pack.left;
+        let facing = scene.map_or(self.left, |(_, left)| left);
+        let left = (join || clip.mirror) && self.ride.facing(facing) != self.pack.left;
         let next_ms = if next == u64::MAX - self.now {
             0
         } else {

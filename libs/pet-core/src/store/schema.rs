@@ -7,13 +7,13 @@ use uuid::Uuid;
 
 use super::{InstanceId, Mode, PackId, StoreError, ensure, life, proactive};
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
-// Both formats share the v3 tables. Publish the mode marker atomically with
+// Both formats share the v4 tables. Publish the mode marker atomically with
 // the schema so a racing LOCAL client cannot claim a new SINGLE database.
 fn application_id(mode: Mode) -> i32 {
     if mode == Mode::Single {
-        i32::from_be_bytes(*b"PV11")
+        i32::from_be_bytes(*b"PV13")
     } else {
         0
     }
@@ -73,7 +73,7 @@ const CORE: [Table; 5] = [
     ("identity", IDENTITY, 2),
     ("pack", PACK, 7),
     ("pet", PET, 14),
-    ("pet_life", life::CREATE, 14),
+    ("pet_life", life::CREATE, 28),
     ("app_state", STATE, 3),
 ];
 const SPEECH: Table = ("pet_proactive", proactive::CREATE, 9);
@@ -174,7 +174,7 @@ pub(super) fn open(path: &str, mode: Mode) -> Result<Connection, StoreError> {
     Ok(db)
 }
 
-// Only the grammar used by the v3 templates is accepted. Ignore formatting
+// Only the grammar used by the v4 templates is accepted. Ignore formatting
 // *between* tokens, never inside a string, an identifier or a multi-byte
 // operator. In particular the space in a GLOB pattern changes the check.
 fn tokens(sql: &str) -> impl Iterator<Item = &[u8]> {

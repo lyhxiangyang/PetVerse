@@ -49,7 +49,14 @@ final class CharacterPack {
 
     static func checkABI() throws {
         guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
-              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 3, PV_PACK_SCHEMA == 5,
+              pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 4, PV_PACK_SCHEMA == 6,
+              pv_ledge_api_version() == PV_LEDGE_API_VERSION, PV_LEDGE_API_VERSION == 1,
+              MemoryLayout<PvLedgeState>.size == 24, MemoryLayout<PvLedgeState>.stride == 24,
+              MemoryLayout<PvLedgeState>.offset(of: \.token) == 0,
+              MemoryLayout<PvLedgeState>.offset(of: \.phase) == 8,
+              MemoryLayout<PvLedgeState>.offset(of: \.directions) == 12,
+              MemoryLayout<PvLedgeState>.offset(of: \.contact_ms) == 16,
+              MemoryLayout<PvLedgeState>.offset(of: \.reserved) == 20,
               pv_echo_api_version() == PV_ECHO_API_VERSION, PV_ECHO_API_VERSION == 1,
               MemoryLayout<PvEchoState>.size == 24, MemoryLayout<PvEchoState>.stride == 24,
               MemoryLayout<PvEchoState>.offset(of: \.token) == 0,
@@ -98,8 +105,9 @@ final class CharacterPack {
         info = layout
         if let role {
             guard pv_pack_is_bundled(handle) == 1, text(PV_TEXT_ID) == role.rawValue,
-                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.10.0" : "1.1.0"),
-                  Self.playEvents.allSatisfy(supports) else {
+                  text(PV_TEXT_VERSION) == (role == .starmoon ? "0.12.0" : "1.3.0"),
+                  Self.bundledEvents.count == 98,
+                  Self.bundledEvents.allSatisfy({ capability($0) == PV_CAP_DIRECT }) else {
                 throw PetError.pack("内置角色与版本不符，请检查应用资源。")
             }
         }
@@ -123,6 +131,24 @@ final class CharacterPack {
         let kind = capability(event)
         return kind == PV_CAP_DIRECT || kind == PV_CAP_DEFAULT
     }
+
+    static let ledgeEvents = Array(PV_EVT_LEDGE_HIDE...PV_EVT_CORNER_NEST) + Array(PV_EVT_CROSS_POINT...PV_EVT_CROSS_LAND)
+
+    var canCross: Bool {
+        [PV_EVT_CROSS_READY, PV_EVT_CROSS_AIR, PV_EVT_CROSS_LAND].allSatisfy { capability($0) == PV_CAP_DIRECT }
+    }
+
+    func ledgePair(_ event: UInt32) -> [UInt32]? {
+        var pair: [UInt32] = [0, 0]
+        guard pv_ledge_pair(handle, event, &pair) == PV_PACK_OK, pair[0] != pair[1],
+              pair.allSatisfy({ $0 < info.physical_count }) else { return nil }
+        return pair
+    }
+
+    static let bundledEvents: [UInt32] = [
+        1000...1020, 1101...1128, 1201...1209, 1301...1303,
+        1401...1412, 1501...1506, 1511...1513, 1601...1606
+    ].flatMap { Array($0) } + ledgeEvents
 
     static let echoEvents = [PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD]
     static let playEvents = [

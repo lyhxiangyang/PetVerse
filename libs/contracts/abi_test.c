@@ -62,7 +62,9 @@ CHECK_LAYOUT(offsetof(PvEchoState, input_count) == 12, "echo input");
 CHECK_LAYOUT(offsetof(PvEchoState, replay_count) == 16, "echo replay");
 CHECK_LAYOUT(offsetof(PvEchoState, flags) == 20, "echo flags");
 
-static unsigned char seen[226];
+/* This exhaustive oracle covers all 232 original tiles with the ledge API off.
+ * ledge_test.h checks the separately opted-in clips on both actors. */
+static unsigned char seen[232];
 
 static PvPack *bundle;
 static const int64_t now_ms = INT64_C(1704099600000);
@@ -133,7 +135,7 @@ static void pat(void *s) {
 /* This oracle is specific to the artwork under test. Neither the host nor
  * the public API needs the layout or preassigned action numbers. */
 static uint32_t expected_cell(uint32_t tile) {
-    assert(tile < 226);
+    assert(tile < sizeof seen);
     if (tile == 46) return 0;
     uint32_t cell = tile - (tile > 46 ? 1u : 0u);
     for (uint32_t last = 146; last <= 194; last += 12) {
@@ -149,29 +151,66 @@ static PvFrame read_frame(void *s, uint32_t ms) {
                                      183, 195, 207};
     const PvFrameEx displayed = step_ex(s, ms);
     const PvFrame f = displayed.base;
-    assert(f.adopted && f.action >= 1 && f.action <= 43);
+    assert(f.adopted && f.action >= 1 && f.action <= 70);
     if (displayed.flags & PV_FLAG_TRANSITION) {
         assert(f.tile >= 207 && f.tile < 215 && !f.reduced && f.next_ms && f.next_ms <= 42);
         assert(f.action == 1 || f.action == 3 || f.action == 4 ||
                (f.action >= 8 && f.action <= 11) || (f.action >= 15 && f.action <= 19) ||
-               (f.action >= 22 && f.action <= 34));
+               (f.action >= 22 && f.action <= 34) || (f.action >= 56 && f.action <= 59));
         assert(!displayed.zone_set);
     } else if (f.action > 26) {
-        static const uint32_t events[] = {PV_EVT_DRAG_CATCH, PV_EVT_DRAG_WAIT, PV_EVT_THROW_UP,
-                                          PV_EVT_LAND_HARD, PV_EVT_LAND_SOFT, PV_EVT_LEDGE_LOST,
-                                          PV_EVT_LAND_PLACE_LEDGE, PV_EVT_LAND_CATCH_LEDGE,
-                                          PV_EVT_RIDE_LEFT, PV_EVT_RIDE_RIGHT, PV_EVT_RIDE_UP,
-                                          PV_EVT_RIDE_DOWN, PV_EVT_RIDE_STOP, PV_EVT_DRAG_SWING,
-                                          PV_EVT_ECHO_FIRST, PV_EVT_ECHO_SECOND, PV_EVT_ECHO_THIRD};
-        static const uint32_t art[][4] = {{32,30,28,28}, {186,187,188,187}, {34,36,39,33},
-                                         {43,44,45,46}, {44,45,46,46}, {190,192,34,190},
-                                         {213,214,0,46}, {219,42,45,46}, {215,216,215,216},
-                                         {215,216,215,216}, {42,43,42,43}, {217,45,217,45},
-                                         {218,44,0,0}, {220,25,221,25}, {222,225,222,225},
-                                         {223,225,223,225}, {224,225,224,225}};
-        const uint32_t *tiles = art[f.action - 27];
-        assert(events[f.action - 27] == displayed.event);
-        assert(f.tile == tiles[0] || f.tile == tiles[1] || f.tile == tiles[2] || f.tile == tiles[3]);
+        static const struct { uint32_t event, count, tiles[8]; } art[] = {
+            {PV_EVT_DRAG_CATCH, 3, {32, 30, 28}},
+            {PV_EVT_DRAG_WAIT, 3, {186, 187, 188}},
+            {PV_EVT_THROW_UP, 2, {34, 36}},
+            {PV_EVT_LAND_HARD, 4, {43, 44, 45, 46}},
+            {PV_EVT_LAND_SOFT, 3, {44, 45, 46}},
+            {PV_EVT_LEDGE_LOST, 2, {190, 192}},
+            {PV_EVT_LAND_PLACE_LEDGE, 4, {213, 214, 0, 46}},
+            {PV_EVT_LAND_CATCH_LEDGE, 4, {219, 42, 45, 46}},
+            {PV_EVT_RIDE_LEFT, 3, {215, 216, 0}},
+            {PV_EVT_RIDE_RIGHT, 3, {215, 216, 0}},
+            {PV_EVT_RIDE_UP, 3, {42, 43, 0}},
+            {PV_EVT_RIDE_DOWN, 3, {217, 45, 0}},
+            {PV_EVT_RIDE_STOP, 3, {218, 44, 0}},
+            {PV_EVT_DRAG_SWING, 3, {220, 25, 221}},
+            {PV_EVT_ECHO_FIRST, 3, {222, 225, 95}},
+            {PV_EVT_ECHO_SECOND, 3, {223, 225, 95}},
+            {PV_EVT_ECHO_THIRD, 3, {224, 225, 95}},
+            {PV_EVT_AIR_RISE, 2, {221, 226}},
+            {PV_EVT_DRAG_UNHOOK, 3, {186, 34, 25}},
+            {PV_EVT_DRAG_LIFT, 2, {32, 25}},
+            {PV_EVT_PLACE_SIDE, 2, {220, 25}},
+            {PV_EVT_PLACE_TOP, 2, {25, 186}},
+            {PV_EVT_THROW_LEVEL, 2, {221, 187}},
+            {PV_EVT_THROW_DOWN, 2, {30, 32}},
+            {PV_EVT_AIR_APEX, 3, {33, 34, 36}},
+            {PV_EVT_AIR_CEILING, 2, {230, 30}},
+            {PV_EVT_AIR_WALL_UP, 2, {186, 187}},
+            {PV_EVT_AIR_WALL_DOWN, 2, {32, 229}},
+            {PV_EVT_EDGE_HANG_DROP, 2, {186, 32}},
+            {PV_EVT_LAND_ENTRY, 4, {42, 45, 0, 46}},
+            {PV_EVT_LAND_CLIMB, 4, {218, 44, 0, 46}},
+            {PV_EVT_LAND_GLIDE, 4, {231, 42, 45, 46}},
+            {PV_EVT_LAND_THROW, 4, {43, 217, 45, 46}},
+            {PV_EVT_LEDGE_BLOCKED, 2, {230, 32}},
+            {PV_EVT_LEDGE_ADJUST, 3, {217, 45, 0}},
+            {PV_EVT_TRAVEL_TURN, 2, {0, 217}},
+            {PV_EVT_CHAT_OPEN, 3, {112, 114, 95}},
+            {PV_EVT_INVITE_TIMEOUT, 2, {100, 95}},
+            {PV_EVT_ROAM_FLY_READY, 8, {211, 212, 213, 214, 0, 42, 43, 217}},
+            {PV_EVT_ROAM_FLY_UP, 3, {226, 227, 228}},
+            {PV_EVT_ROAM_FLY_DOWN, 2, {36, 229}},
+            {PV_EVT_ROAM_HOP_READY, 8, {211, 212, 213, 214, 0, 42, 43, 44}},
+            {PV_EVT_ROAM_HOP_UP, 2, {226, 228}},
+            {PV_EVT_ROAM_HOP_DOWN, 2, {229, 32}},
+        };
+        CHECK_LAYOUT(sizeof art / sizeof art[0] == 70 - 26, "Starmoon extension clips");
+        const uint32_t k = f.action - 27;
+        assert(art[k].event == displayed.event);
+        uint32_t i = 0;
+        while (i < art[k].count && f.tile != art[k].tiles[i]) ++i;
+        assert(i < art[k].count);
     } else if (f.reduced && f.action == 21) {
         assert(f.tile == 140);
     } else {
@@ -179,8 +218,8 @@ static PvFrame read_frame(void *s, uint32_t ms) {
     }
     assert(f.mood <= 100 && f.facing_left <= 1 && isfinite(f.x) && isfinite(f.y));
     assert(displayed.physical == expected_cell(f.tile));
-    /* Only the new placement reuses transition cells 213/214 as ordinary art. */
-    if (f.action != 33)
+    /* Placement and both preparation clips reuse transition cells as ordinary art. */
+    if (f.action != 33 && f.action != 65 && f.action != 68)
         assert(!!(displayed.flags & PV_FLAG_TRANSITION) == (f.tile >= 207 && f.tile < 215));
     seen[f.tile] = 1;
     return f;
@@ -199,9 +238,13 @@ static void check_wall(void *s, PvFrame grip, uint32_t duration, uint32_t steps)
     PvFrame f = grip;
     double quick_start = 0, quick_end = 0, last_start = 0, regrip = 0;
     for (uint32_t t = 0; t < duration; ++t) {
-        assert(f.action == 13 && f.x == grip.x && f.facing_left == grip.facing_left);
+        const int caught = grip.action == 53 && t < 170;
+        assert(f.action == (caught ? 53u : 13u) && f.x == grip.x && f.facing_left == grip.facing_left);
         assert(f.y < floor_y && f.next_ms > 0);
-        if (t < 200) assert(f.y == grip.y && f.tile == 79 && f.next_ms == 200 - t);
+        if (caught) {
+            assert(f.y == grip.y && f.tile == (t < 80 ? 186u : 187u));
+            assert(f.next_ms == (t < 80 ? 80u : 170u) - t);
+        } else if (t < 200) assert(f.y == grip.y && f.tile == 79 && f.next_ms == 200 - t);
         if (t == 200) assert(f.tile == 80 && f.y == grip.y && f.next_ms == 16);
         if (t == 250) assert(f.tile == 80 && f.y > grip.y);
         if (t == 420) {
@@ -213,14 +256,14 @@ static void check_wall(void *s, PvFrame grip, uint32_t duration, uint32_t steps)
         if (t >= 1170 && t < 1345)
             assert(f.tile == 79 && f.y == regrip && f.next_ms == 1345 - t);
         if (t == duration - 400) last_start = f.y;
-        if ((f.tile - 79) % 4) assert(f.next_ms <= 16);
+        if (!caught && (f.tile - 79) % 4) assert(f.next_ms <= 16);
         if (t == duration - 1) assert(f.next_ms == 1);
         const double previous = f.y;
         f = read_frame(s, 1);
         assert(f.y >= previous);
     }
     assert((quick_end - quick_start) / 490 >= 1.35 * (floor_y - last_start) / 400);
-    assert(f.action == 8 && f.x == grip.x && f.y == floor_y);
+    assert(f.action == 57 && f.x == grip.x && f.y == floor_y);
 }
 
 static void test_wall_interrupts(void) {
@@ -233,7 +276,7 @@ static void test_wall_interrupts(void) {
         const double sign = right ? 1 : -1;
         pv_drag(s, edge - sign * 100, 400);
         pv_release_2d(s, sign * 640, -640);
-        assert(read_frame(s, 241).action == 6);
+        assert(read_frame(s, 241).action == 44);
         check_wall(s, read_frame(s, 1), 2270, 7);
         pv_drag(s, edge, 224);
         pv_release_2d(s, 0, 0);
@@ -253,7 +296,7 @@ static void test_wall_interrupts(void) {
             if (!event) {
                 pv_drag(s, before.x, before.y);
                 const PvFrame held = read_frame(s, 0);
-                assert(held.action == 5 && held.y == before.y && held.x == before.x);
+                assert(held.action == 45 && held.y == before.y && held.x == before.x);
                 assert(read_frame(s, 3000).action == 5);
                 continue;
             }
@@ -270,6 +313,28 @@ static void test_wall_interrupts(void) {
 
 /* Exercise the linked core on a negative-origin desktop. No host-side physics
  * or test-only hooks. Every real tile must cross the C boundary. */
+static void stationary_catalog(void) {
+    void *s = open_local();
+    assert(!pv_adopt(s, ""));
+    pv_bounds(s, 0, 0, 1000, 720);
+    /* Keep one adoption. Four Play rotations are guaranteed by 120
+     * opportunities, including the 24-miss guard and tied intents. */
+    uint32_t mask = 0;
+    for (int i = 0; i < 120; ++i) {
+        command(s, PV_CMD_RECOVER);
+        PvFrame f = read_frame(s, 3000);
+        const uint32_t event = step_ex(s, 0).event;
+        assert(event >= PV_EVT_IDLE_LOOK && event <= PV_EVT_IDLE_SURPRISE);
+        mask |= 1u << (event - PV_EVT_IDLE_LOOK);
+        do {
+            assert(f.next_ms && f.next_ms <= 250 && f.y == 624);
+            f = read_frame(s, f.next_ms);
+        } while (step_ex(s, 0).event == event);
+    }
+    assert(mask == 0x1ff);
+    pv_close(s);
+}
+
 static void test_motion(void *s) {
     PvFrame f;
     command(s, PV_CMD_STAND);
@@ -303,9 +368,9 @@ static void test_motion(void *s) {
     for (int i = 0; i < 400; ++i) {
         f = read_frame(s, 10);
         assert(f.x == -500);
-        if (f.action == 8) break;
+        if (f.action == 58) break;
     }
-    sample(s, 8, 9, 42);
+    sample(s, 58, 9, 42);
 
     pv_drag(s, -500, 624);
     pv_release_2d(s, 640, -640);
@@ -316,21 +381,22 @@ static void test_motion(void *s) {
         const PvFrame prev = f;
         f = read_frame(s, 1);
         assert(f.x >= prev.x && f.x <= -100 && !f.facing_left);
-        if (f.action == 8) {
+        if (f.action == 58) {
             assert(fabs(f.x + 229.025473) < .001 && f.y == 624);
             landing = t;
             break;
         }
         if (t < 320) {
             assert(!apex && f.y < prev.y);
-            assert(f.action == (t < 170 ? 29u : 6u));
-            if (t < 170) assert(f.tile == (t < 44 ? 34u : t < 86 ? 36u : t < 128 ? 39u : 33u));
+            assert(f.action == (t < 64 ? 29u : 44u));
+            if (t < 64) assert(f.tile == (t < 32 ? 34u : 36u));
+            else if (t < 250) assert(f.tile == (t < 120 ? 221u : 226u));
         } else if (!apex) {
-            assert(f.action == 7 && fabs(f.y - 542.08) < .001 && fabs(f.x + 375.946441) < .001);
+            assert(f.action == 51 && fabs(f.y - 542.08) < .001 && fabs(f.x + 375.946441) < .001);
             apex = t;
         } else {
             const double speed = (f.y - prev.y) * 1000 / 80;
-            assert(f.action == 7 && speed >= 0 && speed <= 2.4);
+            assert(f.action == (t < apex + 167 ? 51u : 7u) && speed >= 0 && speed <= 2.4);
             if (t > apex + 200) assert(fabs(speed - 2.2) < 1e-8);
         }
     }
@@ -340,34 +406,44 @@ static void test_motion(void *s) {
         const double sign = right ? 1 : -1;
         pv_drag(s, edge - sign * 100, 400);
         pv_release_2d(s, sign * 640, -640);
-        assert(read_frame(s, 252).action == 6);
+        assert(read_frame(s, 252).action == 44);
         f = read_frame(s, 1);
-        assert(f.action == 13 && f.x == edge && f.facing_left == right);
+        assert(f.action == 53 && f.x == edge && f.facing_left == right);
         check_wall(s, f, 2530, 8);
     }
 
+    pv_drag(s, -500, -22);
+    pv_release_2d(s, 0, -640);
+    assert(read_frame(s, 100).tile == 230);
+    pv_drag(s, -500, 574);
+    pv_release_2d(s, 0, 0);
+    assert(read_frame(s, 250).tile == 43);
     pv_drag(s, -995, -25);
     pv_cancel_drag(s);
     assert(read_frame(s, 0).action == 6);
     pv_drag(s, -995, -25);
     pv_release_2d(s, 0, 0);
-    sample(s, 14, 8, 167);
-    f = read_frame(s, 2830);
+    assert(read_frame(s, 0).action == 48 && read_frame(s, 60).tile == 186);
+    assert(read_frame(s, 65).tile == 87);
+    for (uint32_t tile = 88; tile <= 94; ++tile)
+        assert(read_frame(s, read_frame(s, 0).next_ms).tile == tile);
+    f = read_frame(s, 2832);
     assert(f.action == 14 && f.y == -30 && f.x == -995);
-    assert(read_frame(s, 1).action == 6);
+    assert(read_frame(s, 1).action == 55);
 
     for (uint32_t right = 0; right < 2; ++right) {
         const double edge = right ? -96 : -1000;
         pv_drag(s, edge + (right ? -5 : 5), 224);
         pv_release_2d(s, 20, 10);
-        sample(s, 12, 8, 250);
+        assert(read_frame(s, 0).action == 47 && read_frame(s, 60).tile == 25);
+        assert(read_frame(s, 65).tile == 71 && read_frame(s, 125).tile == 72);
+        sample(s, 12, 7, 250);
         f = read_frame(s, 250);
         assert(f.action == 13 && f.facing_left == right && f.x == edge && f.y == 224);
         check_wall(s, f, 3020, 10);
     }
 
-    /* Every adoption has a different seed, but the bounded gap guarantees
-     * coverage of all nine stationary activities. Follow advertised wakeups. */
+    /* Follow advertised wakeups. Six intents cover nine stationary clips. */
     command(s, PV_CMD_RECOVER);
     f = read_frame(s, 0);
     for (uint32_t t = 0; t < 240000;) {
@@ -384,8 +460,7 @@ static void test_motion(void *s) {
     read_frame(s, 1000);
     sample(s, 15, 4, 250);
     assert(read_frame(s, 0).mood == mood);
-    /* The activity mix can differ during one placement. Keep the same
-     * adoption and observe beyond the eligible absence bound. */
+    /* Keep the original placement trace and its independent reward clock. */
     for (int block = 0; block < 3; ++block) {
         pv_drag(s, -500, 624);
         pv_release_2d(s, 0, 0);
@@ -478,7 +553,7 @@ static void test_transitions(uint32_t size, uint32_t left) {
     uint32_t turns = 0;
     for (uint32_t age = 0; age < 1000;) {
         const PvFrame prev = f;
-        assert(prev.action == 18 && prev.next_ms && prev.next_ms <= 16);
+        assert((prev.action == 18 || prev.action == 62) && prev.next_ms && prev.next_ms <= 16);
         age += prev.next_ms;
         f = read_frame(s, prev.next_ms);
         const double dx = speed * (.6 - fabs(.6 - age * .001));
@@ -487,7 +562,7 @@ static void test_transitions(uint32_t size, uint32_t left) {
             assert(prev.tile == 212 && f.tile == 212);
             ++turns;
         }
-        if (prev.tile < 207 && f.tile >= 207)
+        if (prev.tile < 207 && f.tile >= 207 && f.tile < 215)
             assert(prev.tile != 121 && prev.tile != 125 && prev.tile != 126);
     }
     assert(turns == 1 && f.tile == 214 && f.action == 15);
@@ -514,13 +589,13 @@ static void test_inertia(void) {
             pv_release_2d(s, speeds[i], -speeds[i]);
             PvFrame f = read_frame(s, 0);
             double rise = 0;
-            for (int t = 0; t < 5000 && f.action != 8; ++t) {
+            for (int t = 0; t < 5000 && f.action != 58; ++t) {
                 const double x = f.x;
                 f = read_frame(s, 1);
                 assert(f.x >= x && f.x <= 1404);
                 if (y - f.y > rise) rise = y - f.y;
             }
-            assert(f.action == 8 && f.y == 624);
+            assert(f.action == 58 && f.y == 624);
             assert(rise > prev_rise && f.x - 500 > prev_range);
             prev_rise = rise;
             prev_range = f.x - 500;
@@ -545,7 +620,7 @@ static void test_glide_tail(void) {
             for (uint32_t t = 1; t <= end; ++t) {
                 const PvFrame f = read_frame(s, 1);
                 assert((f.x - x) * sign > 0);
-                assert(t == end ? f.action == 8 : t < 170 ? f.action == 29 : (f.action == 6 || f.action == 7));
+                assert(t == end ? f.action == 58 : t < 64 ? f.action == 29 : (f.action == 44 || f.action == 51 || f.action == 7));
                 x = f.x;
                 if (t == end - 400) tail = x;
                 if (t == 3 * end / 4) quarter = x;
@@ -626,7 +701,8 @@ static void test_windows(void *s) {
     assert(pv_support(s) == id && f.x == -470 && f.y == 340 - 250 * f.size / 256);
     pv_windows(s, windows, 1);
     assert(!pv_support(s) && read_frame(s, 0).action == 32);
-    assert(read_frame(s, 166).tile == 34 && read_frame(s, 1).action == 7);
+    assert(read_frame(s, 40).tile == 192 && read_frame(s, 40).action == 6);
+    assert(read_frame(s, 86).tile == 33 && read_frame(s, 1).action == 7);
     f = read_frame(s, 1833);
     assert(pv_support(s) == 1 && f.y == 600 - 250 * f.size / 256);
     pv_windows(s, NULL, 0);
@@ -698,7 +774,8 @@ static void test_hover_and_manual_overrides(void *s) {
     command(s, PV_CMD_ENTER);
     assert(read_frame(s, 200).action == 17);
     command(s, PV_CMD_OPEN_CHAT);
-    assert(!read_frame(s, 0).next_ms);
+    assert(read_frame(s, 0).action == 63);
+    assert(!read_frame(s, 740).next_ms);
     command(s, PV_CMD_CLOSE_CHAT);
     command(s, PV_CMD_LEAVE);
     assert(read_frame(s, 280000).x == f.x); /* manual requests preserved quiet time */
@@ -749,6 +826,9 @@ static void test_perform(void) {
         assert(f.action == 20 && f.tile == tile && f.next_ms && f.next_ms <= 84);
         f = read_frame(s, f.next_ms);
     }
+    assert(f.action == 64 && f.next_ms == 145 && f.mood == start.mood + 5);
+    assert(read_frame(s, 145).tile == 95);
+    f = read_frame(s, 305);
     assert(f.action == 15 && f.mood == start.mood + 5);
 
     static const uint32_t clips[] = {20, 22, 23, 24, 25, 26};
@@ -786,6 +866,10 @@ static void test_perform(void) {
             f = read_frame(s, f.next_ms);
         }
         assert(elapsed == duration[index]);
+        if (!index) {
+            assert(f.action == 64 && f.tile == 95 && f.reduced);
+            f = read_frame(s, 450);
+        }
         assert(f.action == 15 && !f.next_ms && f.mood == start.mood + 5);
     }
     pv_close(s);
@@ -844,13 +928,15 @@ static void test_pack_errors(void) {
     assert(pv_pack_create(old, sizeof old - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
     const uint8_t v4[] = "{\"schema\":4}";
     assert(pv_pack_create(v4, sizeof v4 - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
+    const uint8_t v5[] = "{\"schema\":5}";
+    assert(pv_pack_create(v5, sizeof v5 - 1, &pack, &info, NULL, 0) == PV_PACK_BAD_SCHEMA);
     uint32_t kind = UINT32_MAX;
     assert(pv_pack_capability(bundle, PV_EVT_NONE, &kind) == PV_PACK_INVALID_ARG && !kind);
     assert(pv_pack_capability(bundle, 1129, &kind) == PV_PACK_INVALID_ARG && !kind);
     assert(pv_pack_capability(NULL, PV_EVT_POSE_BASE, &kind) == PV_PACK_INVALID_ARG && !kind);
     assert(pv_pack_capability(bundle, PV_EVT_POSE_BASE, NULL) == PV_PACK_INVALID_ARG);
     assert(capability(bundle, PV_EVT_POSE_BASE) == PV_CAP_DIRECT);
-    assert(capability(bundle, PV_EVT_AIR_RISE) == PV_CAP_DEFAULT);
+    assert(capability(bundle, PV_EVT_AIR_RISE) == PV_CAP_DIRECT);
     assert(capability(bundle, PV_EVT_INVITE_OFFER) == PV_CAP_DIRECT);
     assert(capability(bundle, PV_EVT_INVITE_HIT) == PV_CAP_DIRECT);
     assert(capability(bundle, PV_EVT_MANUAL) == PV_CAP_DIRECT);
@@ -867,7 +953,7 @@ static void test_pack_errors(void) {
     /* Unused map entries do not require opaque padding. The three set bits
      * come from frames, reduced and path, respectively, after remapping. */
     const uint8_t sparse[] =
-        "{\"schema\":5,\"packId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"1.0.0\","
+        "{\"schema\":6,\"packId\":\"00000000-0000-4000-8000-000000000001\",\"version\":\"1.0.0\","
         "\"displayName\":\"A\",\"defaultName\":\"B\","
         "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
         "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
@@ -915,9 +1001,38 @@ static void test_program(void *s, uint32_t flash) {
     assert(end.clip == 0 && end.physical == 0 && (end.flags & PV_FLAG_IDLE));
 }
 
+/* A report must preserve the first two starts in order. Observe the third
+ * unconditionally, on the very same clock, even if both clips already ran. */
+static void grid_autonomy(const PvPack *pack, uint32_t extended) {
+    void *s = open_session(":memory:", pack, PV_OPEN_PREVIEW);
+    assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
+    pv_bounds(s, 0, 0, 1000, 720);
+    command(s, PV_CMD_RECOVER);
+    const PvFrameEx start = step_ex(s, 0);
+    uint32_t coverage[3] = {0}, count = 0, mask = 0, previous = 0;
+    for (uint32_t t = 100; t <= 60000 && count < 3; t += 100) {
+        const PvFrameEx f = step_ex(s, 100);
+        assert(f.base.x == start.base.x && f.base.y == start.base.y && f.base.mood == start.base.mood);
+        assert((f.flags & PV_FLAG_IDLE) || f.event == PV_EVT_IDLE_LOOK ||
+               (extended && f.event == PV_EVT_IDLE_PLAY));
+        if (!(f.flags & PV_FLAG_IDLE) && f.event != previous) {
+            assert(f.clip == (f.event == PV_EVT_IDLE_LOOK ? 2u : 3u));
+            coverage[count++] = f.clip;
+            mask |= 1u << f.clip;
+            assert((count <= 2) == (t <= 25000));
+        }
+        if (t == 25000) assert(count == 2);
+        previous = f.event;
+    }
+    assert(count == 3 && mask == (extended ? 12u : 4u));
+    assert(!extended || coverage[0] != coverage[1] || coverage[1] != coverage[2]);
+    pv_close(s);
+}
+
 static void test_grid(const char *path, uint32_t extended) {
     PvPackInfo info;
     PvPack *pack = load_manifest(path, &info);
+    grid_autonomy(pack, extended);
     assert(info.cell == 128 && info.baseline == 112 && info.columns == 3 && info.rows == 2 + extended);
     assert(info.menu_count == 1 + extended && info.zone_count == 1);
     assert(info.clip_count == 4 + 2 * extended && info.logical_count == info.physical_count);
@@ -1052,9 +1167,9 @@ static void test_grid(const char *path, uint32_t extended) {
 static void test_real_press(void) {
     PvPackInfo info;
     PvPack *pack = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 20);
-    assert(info.physical_count == 220 && info.logical_count == 226);
-    for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i));
+    assert(info.cell == 256 && info.baseline == 250 && info.columns == 11 && info.rows == 23);
+    assert(info.physical_count == 253 && info.logical_count == 259);
+    for (uint32_t i = 0; i < info.physical_count; ++i) assert(pv_pack_uses_tile(pack, i) == 1u);
     void *s = open_session(":memory:", pack, PV_OPEN_LOCAL);
     pv_pack_close(pack);
     assert(!pv_life_sync(s, now_ms, 0, 0) && !pv_adopt(s, ""));
@@ -1125,7 +1240,7 @@ static PvLifeSnapshot status_of(void *s) {
 static void test_offer_boundaries(void) {
     /* Same timing as the bundle, no ordinary touch. */
     const uint8_t no_pat[] =
-        "{\"schema\":5,\"packId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"1.0.0\","
+        "{\"schema\":6,\"packId\":\"00000000-0000-4000-8000-000000000002\",\"version\":\"1.0.0\","
         "\"displayName\":\"A\",\"defaultName\":\"B\","
         "\"cell\":32,\"columns\":3,\"rows\":2,\"baseline\":28,"
         "\"sha256\":{\"atlas.png\":\"0000000000000000000000000000000000000000000000000000000000000000\","
@@ -1500,15 +1615,17 @@ static void test_instances(const char *path) {
 }
 
 #include "single_test.h"
+#include "roam_test.h"
+#include "ledge_test.h"
 #include "play_test.h"
 
 int main(int argc, char **argv) {
     assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
     PvPackInfo info;
     bundle = load_manifest("assets/starmoon/manifest.json", &info);
-    assert(info.clip_count == 43 && info.menu_count == 6);
+    assert(info.clip_count == 80 && info.menu_count == 6);
     assert(pv_version() == PV_ABI_VERSION && PV_ABI_VERSION == 2);
-    assert(PV_PACK_API_VERSION == 3 && PV_PACK_SCHEMA == 5);
+    assert(PV_PACK_API_VERSION == 4 && PV_PACK_SCHEMA == 6);
     test_play();
     test_instances(argv[1]);
     test_single_profiles(argv[1], argv[2], argv[3]);
@@ -1562,7 +1679,7 @@ int main(int argc, char **argv) {
     pv_drag(s, -500, 0);
     assert(read_frame(s, 0).action == 5);
     pv_release_2d(s, 1000, 0); /* 2D level throw with the full velocity curve. */
-    assert(read_frame(s, 16).action == 6);
+    assert(read_frame(s, 16).action == 49);
     f = read_frame(s, 300);
     assert(f.action == 7 && fabs(f.x + 347.971310345) < .001);
     pv_drag(s, -700, 616);
@@ -1602,6 +1719,7 @@ int main(int argc, char **argv) {
     command(s, PV_CMD_NORMAL);
     f = read_frame(s, 0);
     assert(f.y == 624 && !f.paused && !f.reduced && f.next_ms == 250);
+    stationary_catalog();
     test_motion(s);
     test_inert_probes(s);
     test_windows(s);
@@ -1617,8 +1735,9 @@ int main(int argc, char **argv) {
         test_transitions(96, side);
         test_transitions(104, side);
     }
+    for (size_t i = 0; i < sizeof seen; ++i) if (!seen[i]) fprintf(stderr, "unseen tile %u\n", (unsigned)i);
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     pv_pack_close(bundle);
-    puts("C ABI v2 + pack API v3 + life API v1 + proactive API v2 + echo API v1 OK (6 bubbles, 226 logical tiles, 220 physical tiles)");
+    puts("C ABI v2 + pack API v4 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 OK (6 bubbles, 259 logical tiles, 253 used physical tiles)");
     return 0;
 }

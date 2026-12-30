@@ -117,7 +117,8 @@ fn one_and_two_action_pools_run_indefinitely_without_moving_or_rewarding() {
     for (bytes, n) in [(GRID_A, 1), (GRID_B, 2)] {
         let mut p = simulation(&serde_json::from_slice(bytes).unwrap());
         let start = p.frame();
-        let mut previous = None;
+        let mut previous = [None; 2];
+        let mut seen = std::collections::HashSet::new();
         let mut count = 0;
         let mut elapsed = 0;
         while elapsed < 600000 {
@@ -136,9 +137,10 @@ fn one_and_two_action_pools_run_indefinitely_without_moving_or_rewarding() {
                 };
                 assert_eq!(f.event, expected.code());
                 if n == 2 {
-                    assert_ne!(previous, Some(f.clip));
+                    assert_ne!(previous, [Some(f.clip); 2]);
                 }
-                previous = Some(f.clip);
+                previous = [previous[1], Some(f.clip)];
+                seen.insert(f.clip);
                 count += 1;
                 let duration = p.pack.clips[f.clip as usize].duration as u32;
                 p.advance(duration);
@@ -149,6 +151,7 @@ fn one_and_two_action_pools_run_indefinitely_without_moving_or_rewarding() {
                 p.advance(f.base.next_ms);
             }
         }
+        assert_eq!(seen.len(), n);
         assert!(count > 24 && p.reward_due());
     }
 }
@@ -624,4 +627,84 @@ fn a_long_finite_reaction_is_clipped_by_the_motion_window_only() {
     assert_eq!(p.display().zone_set, 0);
     assert_eq!(p.display().flags & TAPPABLE, 0);
     assert!(p.reward_due());
+}
+
+#[test]
+fn grids_keep_a_single_stationary_three_start_trace() {
+    for (bytes, extended) in [(GRID_A, false), (GRID_B, true)] {
+        let pack = Arc::new(Pack::parse(bytes).unwrap());
+        for seed in 0..64 {
+            let mut p = Pet::with_pack(pet(seed).profile, Some(AREA), false, pack.clone());
+            let start = p.frame();
+            let mut starts = Vec::new();
+            let mut coverage = Vec::new();
+            let mut idle = true;
+            for tick in 1..=600 {
+                p.advance(100);
+                let f = p.display();
+                assert_eq!(
+                    (f.base.x, f.base.y, f.base.mood),
+                    (start.x, start.y, start.mood)
+                );
+                if f.flags & IDLE == 0 {
+                    let id = pack.clips[f.clip as usize].id.as_str();
+                    assert!(id == "tap" || (extended && id == "flash"));
+                    assert_eq!(f.event, if id == "tap" { 1201 } else { 1202 });
+                    if idle {
+                        coverage.push(id);
+                    }
+                }
+                idle = f.flags & IDLE != 0;
+                if tick == 250 {
+                    assert_eq!(coverage.len(), 2);
+                    starts = coverage.clone();
+                }
+                if coverage.len() == 3 {
+                    break;
+                }
+            }
+            assert_eq!(coverage.len(), 3);
+            assert_eq!(starts.as_slice(), &coverage[..2]);
+            assert!(coverage.contains(&"tap"));
+            assert_eq!(coverage.contains(&"flash"), extended);
+        }
+    }
+}
+
+#[test]
+fn array_playback_rotates_by_seed_while_reporting_the_actual_clip_and_zone() {
+    let mut data: Value = serde_json::from_slice(GRID_A).unwrap();
+    data["actions"][1]["zones"] = json!("front");
+    data["events"]["idle.look"] = json!(["blink", "tap"]);
+    let mut p = simulation(&data);
+    assert_eq!(p.pack.key(Event::IdleLook), 1);
+    let start = p.frame();
+    for k in 0..8 {
+        let mut waited = 0;
+        while p.display().flags & IDLE != 0 {
+            let dt = p.frame().next_ms;
+            assert!(dt > 0);
+            waited += dt;
+            assert!(waited <= 20000);
+            p.advance(dt);
+        }
+        let f = p.display();
+        let (clip, tile, zone, duration) = if k % 2 == 0 {
+            (2, 3, 0, 500)
+        } else {
+            (1, 4, 1, 400)
+        };
+        assert_eq!(
+            (f.event, f.clip, f.base.tile, f.zone_set),
+            (1201, clip, tile, zone)
+        );
+        assert_eq!(
+            (f.base.x, f.base.y, f.base.mood),
+            (start.x, start.y, start.mood)
+        );
+        p.advance(duration - 1);
+        assert_eq!((p.display().clip, p.frame().next_ms), (clip, 1));
+        p.advance(1);
+        assert_ne!(p.display().flags & IDLE, 0);
+    }
 }

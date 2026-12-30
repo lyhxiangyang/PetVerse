@@ -3,6 +3,7 @@
 #include "prompt.hpp"
 #include "drum.hpp"
 #include "menu_state.hpp"
+#include "ledge.hpp"
 #include "status.hpp"
 #include <wtsapi32.h>
 #include <exception>
@@ -30,6 +31,8 @@ class App {
     friend class Prompt;
     friend class Drum;
     friend struct PlayTest;
+    friend struct RoamTest;
+    friend struct LedgeTest;
     Core& core_;
     Assets& assets_;
     const bool testing_;
@@ -67,6 +70,7 @@ class App {
     HPOWERNOTIFY displayNotification_ = nullptr;
     bool sessionNotification_ = false;
     bool shellNotification_ = false;
+    bool shellFullscreen_ = false;
     Epoch epoch_ = 0, menuEpoch_ = 0;
     MenuTouch menuTouch_;
     PreferenceNotices preferenceNotices_;
@@ -83,6 +87,15 @@ class App {
     std::tuple<int, unsigned, bool, bool> painted_{};
     Gesture gesture_;
     Hover hover_;
+    Hover body_; // local input also blocks departures without a greeting binding
+    bool roamReady_ = false;
+    bool contextPress_ = false;
+    bool menuHandoff_ = false, blockJump_ = false, trackingPopup_ = false;
+    Ticket menuSerial_ = 0;
+    JumpOffer jumpOffer_{};
+    LedgeBridge ledge_;
+    Awake stepDeadline_ = 0;
+    unsigned testOpens_ = 0, testPicks_ = 0, testVerifies_ = 0, testCross_ = 0, testCorners_ = 0;
     Velocity speed_;
     WindowWatch windows_;
     Deadline animation_;
@@ -91,6 +104,8 @@ class App {
     const MSG* dispatched_ = nullptr;
     const WindowSnapshot* testWindows_ = nullptr;
     unsigned testReads_ = 0;
+    unsigned testGround_ = 0, testAir_ = 0, testLate_ = 0, testFailed_ = 0;
+    Time testCaptureMs_ = 0;
     std::optional<Point> testPointer_;
     bool testCovered_ = false;
     Foreground testForeground_{{}, false, false, false, true};
@@ -131,14 +146,26 @@ class App {
     void displayHint(bool foreground);
     std::optional<Monitor> monitorAt(Point point) const;
     bool fullscreen() const;
-    void settleBoundary();
+    void settleBoundary(bool freezing = false);
     void sync(bool find, Visibility target);
     void refreshVisibility();
     void setSource(bool Visibility::*source, bool on);
     void saveExit();
     void adoptPreview();
     void interruptReunion();
-    void refreshWindows();
+    bool canRoam() const;
+    bool setRoam(bool ready);
+    void retireRoam();
+    bool formal() const;
+    bool jumpBusy() const;
+    void bindLedge();
+    bool cancelJump();
+    void offerJump();
+    bool chooseJump(unsigned choice);
+    Frame advanceWindows(Time delta);
+    WindowSnapshot sampleWindows(bool corner = false, bool* permitted = nullptr);
+    bool refreshLedge(Sample reason);
+    bool refreshWindows(Sample reason = Sample::Passive);
     void render();
     void advanceFrame(Awake sample, bool advance);
     void stepAt(Awake sample, bool advance = false);
@@ -188,7 +215,7 @@ class App {
     bool dispatch(Epoch epoch, unsigned choice, const MenuTouch& contact = {});
     HMENU menu() const;
     void beginMenu();
-    bool endMenu(Epoch epoch, unsigned choice);
+    bool endMenu(Epoch epoch, Ticket serial, unsigned choice);
     void popup(Point point, bool fromTray);
     void tray(bool enable);
     void quit();

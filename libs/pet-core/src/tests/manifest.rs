@@ -5,12 +5,14 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+mod variants;
+
 #[test]
 fn compiled_geometry_and_semantic_codes() {
     let star = Pack::parse(BUNDLED).unwrap();
     assert_eq!(
         (star.info.columns, star.info.rows, star.info.logical_count),
-        (11, 20, 226)
+        (11, 23, 259)
     );
     let original = [
         "idle.stand",
@@ -66,8 +68,14 @@ fn compiled_geometry_and_semantic_codes() {
     }
     for data in [BUNDLED, GRID_A, GRID_B] {
         let pack = Pack::parse(data).unwrap();
-        assert!(pack.used.iter().all(|&yes| yes));
-        assert_eq!(pack.info.schema, 5);
+        let count = if data == BUNDLED {
+            253
+        } else {
+            pack.used.len()
+        };
+        assert!(pack.used[..count].iter().all(|&yes| yes));
+        assert!(pack.used[count..].iter().all(|&yes| !yes));
+        assert_eq!(pack.info.schema, 6);
         for (index, clip) in pack.clips.iter().enumerate() {
             assert_eq!(clip.code, index as u32 + 1);
             assert!(clip.sample(0).1 > 0);
@@ -111,91 +119,18 @@ fn rejects(v: &Value) {
 
 #[test]
 fn activities_use_framework_parameters_in_fixed_order() {
-    use crate::pack::Category;
     use Event::*;
     let star = Pack::parse(BUNDLED).unwrap();
     let expected = [
-        (
-            IdleLook,
-            "idle.look",
-            Category::Idle,
-            32,
-            [0, 0, 0],
-            0,
-            true,
-        ),
-        (
-            IdlePlay,
-            "h.starplay",
-            Category::Play,
-            10,
-            [3, 6, 0],
-            -12,
-            true,
-        ),
-        (
-            IdleRest,
-            "idle.rest",
-            Category::Rest,
-            14,
-            [0, 0, 3],
-            20,
-            true,
-        ),
-        (
-            IdleHop,
-            "h.pounce",
-            Category::Play,
-            14,
-            [8, 5, 0],
-            -12,
-            true,
-        ),
-        (
-            IdleTidy,
-            "idle.wash",
-            Category::Idle,
-            20,
-            [0, 0, 6],
-            0,
-            false,
-        ),
-        (
-            IdleStretch,
-            "idle.yawn",
-            Category::Rest,
-            12,
-            [0, 0, 4],
-            20,
-            false,
-        ),
-        (
-            IdleRoll,
-            "play.roll",
-            Category::Play,
-            12,
-            [5, 6, 0],
-            -12,
-            false,
-        ),
-        (
-            IdleWave,
-            "h.flutter",
-            Category::Play,
-            12,
-            [10, 4, 0],
-            -12,
-            false,
-        ),
-        (
-            IdleSurprise,
-            "h.sneeze",
-            Category::Idle,
-            20,
-            [0, 0, 0],
-            0,
-            false,
-        ),
+        (IdleLook, "idle.look", true),
+        (IdlePlay, "h.starplay", false),
+        (IdleRest, "idle.rest", true),
+        (IdleHop, "h.pounce", false),
+        (IdleTidy, "idle.wash", false),
+        (IdleStretch, "idle.yawn", false),
+        (IdleRoll, "play.roll", false),
+        (IdleWave, "h.flutter", false),
+        (IdleSurprise, "h.sneeze", false),
     ];
     assert_eq!(star.activities.len(), expected.len());
     for (activity, row) in star.activities.iter().zip(expected) {
@@ -203,10 +138,6 @@ fn activities_use_framework_parameters_in_fixed_order() {
             (
                 activity.event,
                 star.clips[activity.clip].id.as_str(),
-                activity.category,
-                activity.base,
-                activity.divisors,
-                activity.delta,
                 activity.previous
             ),
             row
@@ -221,8 +152,8 @@ fn activities_use_framework_parameters_in_fixed_order() {
     rejects(&v);
     v["events"]["idle.play"] = json!("blink");
     let changed = parse(&v).unwrap();
-    assert_eq!(changed.activities[1].category, Category::Play);
-    assert_eq!(changed.activities[1].delta, -12);
+    assert_eq!(changed.activities[1].event, IdlePlay);
+    assert!(!changed.activities[1].previous);
     for bad in [json!("Play"), json!(0), json!(""), json!(null)] {
         v["events"]["idle.play"] = json!({"clip":"blink","category":bad});
         rejects(&v);
@@ -265,7 +196,7 @@ fn reunion_is_optional_independent_of_hover_and_bounded() {
 fn strict_utf8_duplicates_even_after_unescaping_and_exact_document_end() {
     let bytes = serde_json::to_string(&grid_a()).unwrap();
     for (old, new) in [
-        (r#""schema":5"#, r#""schema":5,"schem\u0061":3"#),
+        (r#""schema":6"#, r#""schema":6,"schem\u0061":3"#),
         (
             r#""pose.base":"sit""#,
             r#""pose.base":"sit","pose.base":"sit""#,
@@ -304,8 +235,9 @@ fn geometry_names_paths_and_numeric_budgets() {
         ("schema", json!(2)),
         ("schema", json!(3)),
         ("schema", json!(4)),
-        ("schema", json!(5.0)),
-        ("schema", json!(6)),
+        ("schema", json!(5)),
+        ("schema", json!(6.0)),
+        ("schema", json!(7)),
         ("script", json!("x")),
         ("atlas", json!("../image.png")),
         ("id", json!("../a")),
@@ -726,7 +658,15 @@ fn rejects_speech_policy_personal_data_and_old_schema_at_all_entry_points() {
         v["actions"][1][key] = json!(1);
         rejects(&v);
     }
-    for schema in [json!(1), json!(2), json!(3), json!(4), json!(6), json!("5")] {
+    for schema in [
+        json!(1),
+        json!(2),
+        json!(3),
+        json!(4),
+        json!(5),
+        json!(7),
+        json!("6"),
+    ] {
         let mut v = grid_a();
         v["schema"] = schema;
         v["welcome"] = json!("legacy");
@@ -757,7 +697,7 @@ fn capabilities_distinguish_author_grants_from_safe_picture_fallbacks() {
     use Event::*;
     let mut v = minimal();
     let pack = parse(&v).unwrap();
-    assert_eq!(Event::COUNT, 82);
+    assert_eq!(Event::COUNT, 98);
     for event in Event::ALL {
         let expected = match event {
             Front => Capability::Direct,

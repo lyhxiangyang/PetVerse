@@ -126,14 +126,14 @@ inline void companionStream(const Pack& pack, const Pack& grid, const std::files
     syncLife(active.get(), PV_HOST_EXIT, adoption + 35 * 60000);
     active.reset();
     sql("CREATE TEMP TABLE verified(n INTEGER CHECK(n=1));"
-        "INSERT INTO verified SELECT count(*) FROM pragma_user_version WHERE user_version=3;"
+        "INSERT INTO verified SELECT count(*) FROM pragma_user_version WHERE user_version=4;"
         "INSERT INTO verified SELECT count(*)=2 AND count(DISTINCT instance_id)=2 AND count(DISTINCT pack_id)=1 "
         "FROM pet JOIN pack USING(pack_id) JOIN pet_life USING(instance_id) JOIN pet_proactive USING(instance_id);"
         "INSERT INTO verified SELECT count(*) FROM app_state s JOIN pet p ON s.active_instance_id=p.instance_id "
         "JOIN pet_proactive USING(instance_id) WHERE nickname='小星团' AND options=1;"
         "INSERT INTO verified SELECT count(*) FROM pet JOIN pet_proactive USING(instance_id) "
         "WHERE nickname='第二位' AND options=0;");
-    std::cout << "PASS v3 same-name profiles, independent handles, busy writes, stale input and 35-minute switch\n";
+    std::cout << "PASS v4 same-name profiles, independent handles, busy writes, stale input and 35-minute switch\n";
 }
 
 } // namespace pv::test

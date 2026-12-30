@@ -2,10 +2,13 @@
 //! immutable temperament axes use a separate, stateless mapping of the seed.
 use crate::{
     action::{Event, Key},
-    pack::{Category, Pack},
+    pack::Pack,
     store::{LifeRecord, Profile},
 };
 use std::sync::Arc;
+
+mod idle;
+pub(crate) use idle::Intent;
 
 pub(crate) const CALM: u32 = 0;
 pub(crate) const PLAYFUL: u32 = 1;
@@ -67,8 +70,7 @@ pub(crate) struct Routine {
     pub quiet_until: u64,
     pack: Arc<Pack>,
     last_run: bool,
-    gaps: Vec<u32>,
-    weights: Vec<u64>,
+    variants: [usize; 6],
 }
 
 impl Routine {
@@ -78,7 +80,12 @@ impl Routine {
     }
 
     pub fn restore(seed: u64, life: LifeRecord, pack: Arc<Pack>) -> Self {
-        let n = pack.activities.len();
+        let mut variants = [0; 6];
+        for item in &pack.activities {
+            if let Some(intent) = Intent::from_event(item.event) {
+                variants[intent as usize] += 1;
+            }
+        }
         Self {
             life,
             traits: Temperament::from_seed(seed),
@@ -89,8 +96,7 @@ impl Routine {
             quiet_until: life.quiet_left_ms.into(),
             pack,
             last_run: false,
-            weights: vec![0; n],
-            gaps: vec![2; n],
+            variants,
         }
     }
 
@@ -143,7 +149,10 @@ impl Routine {
     }
 
     fn draw(&mut self, total: u64) -> u64 {
-        let rng = &mut self.life.rng_state;
+        Self::draw_from(&mut self.life.rng_state, total)
+    }
+
+    fn draw_from(rng: &mut u64, total: u64) -> u64 {
         *rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
         ((u128::from(*rng >> 32) * u128::from(total)) >> 32) as u64
     }
@@ -170,7 +179,7 @@ impl Routine {
 
     pub fn settle(&mut self, now: u64, habit: u32) {
         self.set_pose(Event::Front, now, habit);
-        if !self.gaps.is_empty() {
+        if !self.pack.activities.is_empty() {
             self.play_at = now + 3000;
         }
         if self.pack.binding(Event::Walk).is_some() {
@@ -209,6 +218,14 @@ impl Routine {
         self.move_at = self.move_at.max(now + 2_000);
     }
 
+    // A completed scenery clip defers only imminent ordinary deadlines.
+    // Keep the selected posture, life, RNG and intent order intact.
+    pub fn after_scene(&mut self, now: u64) {
+        self.pose_at = self.pose_at.max(now + 2_000);
+        self.play_at = self.play_at.max(now + 2_000);
+        self.move_at = self.move_at.max(now + 2_000);
+    }
+
     pub fn face_front(&mut self) {
         self.pose = Event::Front;
     }
@@ -242,11 +259,8 @@ impl Routine {
                 14_000 + 45 * pace
             };
             self.play_at = now + delay + self.draw(1501);
-            let Some(i) = self.activity(profile.mood, profile.habit) else {
-                return Decision::Wait;
-            };
-            let item = &self.pack.activities[i];
-            return Decision::Show(item.event, item.clip, item.previous);
+            // This draw always stands, even if recovery leaves no legal show.
+            return self.show(profile).unwrap_or(Decision::Wait);
         }
         // A clip can end facing front partway through a loaf. Preserve
         // the outstanding deadline but time the next pose from what is
@@ -281,75 +295,6 @@ impl Routine {
         })
     }
 
-    fn weight(&self, i: usize, mood: u32, habit: u32) -> u64 {
-        let item = &self.pack.activities[i];
-        let energy = self.life.energy;
-        let [m, e, f] = item.divisors;
-        let base = item.base
-            + mood.checked_div(m).unwrap_or(0)
-            + energy.checked_div(e).unwrap_or(0)
-            + (100 - energy).checked_div(f).unwrap_or(0);
-        let activity = self.traits.activity;
-        let calm = habit.saturating_sub(self.life.play_habit);
-        let (factor, strength) = match item.category {
-            Category::Play => (
-                25 + activity * activity / 32 + 120 * u32::from(self.life.mind == PLAYFUL),
-                self.life.play_habit,
-            ),
-            Category::Rest => (
-                25 + 3 * (100 - activity) + 160 * u32::from(self.life.mind == RESTING),
-                calm,
-            ),
-            Category::Idle => (
-                90 + self.traits.curiosity + 30 * u32::from(self.life.mind == CALM),
-                calm,
-            ),
-        };
-        prefer(u64::from(base * factor), strength)
-    }
-
-    fn activity(&mut self, mood: u32, habit: u32) -> Option<usize> {
-        let n = self.gaps.len() as u32;
-        let recent = 2.min(n.saturating_sub(1));
-        let mut oldest = 0;
-        for i in 0..self.gaps.len() {
-            let allowed = self.gaps[i] >= recent
-                && (self.life.mind != RESTING || self.pack.activities[i].delta >= 0);
-            self.weights[i] = if allowed {
-                oldest = oldest.max(self.gaps[i]);
-                self.weight(i, mood, habit)
-            } else {
-                0
-            };
-        }
-        // The guard only compares eligible candidates. A recovering pet
-        // can skip a turn even if the only clip is long overdue.
-        if oldest >= 24.max(3 * n) {
-            for (&gap, w) in self.gaps.iter().zip(&mut self.weights) {
-                if gap < oldest {
-                    *w = 0;
-                }
-            }
-        }
-        let total = self.weights.iter().sum();
-        if total == 0 {
-            return None;
-        }
-        let mut roll = self.draw(total);
-        for (i, &w) in self.weights.iter().enumerate() {
-            if roll < w {
-                for gap in &mut self.gaps {
-                    *gap = gap.saturating_add(1);
-                }
-                self.gaps[i] = 0;
-                self.spend(self.pack.activities[i].delta, mood);
-                return Some(i);
-            }
-            roll -= w;
-        }
-        unreachable!("weighted roll is less than total")
-    }
-
     pub fn trip_ms(&mut self, action: Event, manual: bool) -> u64 {
         match (action, manual) {
             (Event::Run, true) => 1_000,
@@ -361,167 +306,4 @@ impl Routine {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mood_and_energy_influence_which_clips_appear_early() {
-        let playful = |energy, mood| {
-            (0..4_096)
-                .filter(|&seed| {
-                    let mut r = Routine::new(seed, crate::pack::bundled().unwrap());
-                    r.life.energy = energy;
-                    let i = r.activity(mood, 0).unwrap();
-                    r.pack.activities[i].delta < 0
-                })
-                .count()
-        };
-        assert!(playful(100, 50) > playful(0, 50));
-        assert!(playful(50, 100) > playful(50, 0));
-    }
-
-    #[test]
-    fn weighted_draws_exclude_the_last_two_and_bound_each_absence() {
-        for seed in 0..64 {
-            let mut r = Routine::new(seed, crate::pack::bundled().unwrap());
-            let count = r.pack.activities.len();
-            assert_eq!(count, 9);
-            let mut last = vec![None; count];
-            for turn in 0..500 {
-                r.life.energy = 75;
-                r.life.mind = CALM;
-                let action = r.activity((turn * 37) % 101, 0).unwrap();
-                if let Some(previous) = last[action].replace(turn) {
-                    assert!(turn - previous >= 3);
-                }
-                if turn >= 36 {
-                    assert_eq!(last.iter().flatten().count(), count);
-                    for seen in last.iter().flatten() {
-                        assert!(turn - seen <= 24.max(3 * count as u32));
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn preference_is_one_bounded_bonus_for_each_eligible_category() {
-        let mut r = Routine::new(3, crate::pack::bundled().unwrap());
-        for energy in [0, 24, 45, 75, 100] {
-            for mood in [0, 65, 100] {
-                r.life.energy = energy;
-                r.refresh_mind(mood);
-                for play in 0..=20 {
-                    r.life.play_habit = 0;
-                    let base: Vec<_> = (0..r.gaps.len()).map(|i| r.weight(i, mood, 0)).collect();
-                    r.life.play_habit = play;
-                    for (i, &u) in base.iter().enumerate() {
-                        let h = if r.pack.activities[i].category == Category::Play {
-                            play
-                        } else {
-                            20 - play
-                        };
-                        let w = r.weight(i, mood, 20);
-                        assert_eq!(w, u + u * u64::from(h) / 100);
-                        assert!(w >= u && 100 * (w - u) <= 20 * u);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn training_changes_activity_and_reunion_draws_at_fixed_temperament_and_energy() {
-        use crate::pack::BUNDLED;
-        use serde_json::{Value, json};
-        let mut v: Value = serde_json::from_slice(BUNDLED).unwrap();
-        v["events"]["reunion.calm"] = json!("idle.yawn");
-        v["events"]["reunion.play"] = json!("h.flutter");
-        let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
-        let (quiet, lively) = (Event::ReunionCalm, Event::ReunionPlay);
-        assert_ne!(pack.key(quiet), pack.key(lively));
-        let draws = |seed, play| {
-            let mut active = 0;
-            let mut greeting = 0;
-            let mut r = Routine::new(seed, pack.clone());
-            for stream in 1..=4096 {
-                r.life = LifeRecord::new(stream, 1);
-                r.life.play_habit = play;
-                r.refresh_mind(65);
-                r.gaps.fill(2);
-                let i = r.activity(65, 20).unwrap();
-                active += u32::from(r.pack.activities[i].category == Category::Play);
-                r.life.rng_state = stream;
-                greeting += u32::from(r.reunion(20) == Some(lively));
-            }
-            (active, greeting)
-        };
-        let pats = draws(3, 0);
-        let hits = draws(3, 20);
-        println!("paired first draws, pats {pats:?}, hits {hits:?} across 4096 streams");
-        assert!(hits.0 > pats.0 && hits.1 > pats.1);
-        assert!(draws(20, 0).1 > draws(11, 20).1);
-        v["events"]["reunion.calm"] = json!("h.flutter");
-        v["events"]["reunion.play"] = json!("idle.yawn");
-        let swapped = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
-        let mut a = Routine::new(3, pack);
-        let mut b = Routine::new(3, swapped);
-        for _ in 0..100 {
-            let event = a.reunion(0).unwrap();
-            assert_eq!(Some(event), b.reunion(0));
-            assert_ne!(a.pack.key(event), b.pack.key(event));
-        }
-    }
-
-    #[test]
-    fn a_resting_pet_skips_ineligible_draws_until_recovery_even_if_overdue() {
-        use crate::pack::BUNDLED;
-        let mut v: serde_json::Value = serde_json::from_slice(BUNDLED).unwrap();
-        // Keep only energy-consuming framework activities. A pack cannot
-        // override their costs or force an activity during recovery.
-        v["events"].as_object_mut().unwrap().retain(|key, _| {
-            !key.starts_with("idle.") || matches!(key.as_str(), "idle.play" | "idle.hop")
-        });
-        let pack = Arc::new(Pack::parse(&serde_json::to_vec(&v).unwrap()).unwrap());
-        let mut r = Routine::new(3, pack);
-        assert_eq!(r.gaps.len(), 2);
-        assert!(r.pack.activities.iter().all(|a| a.delta < 0));
-        r.gaps.fill(40);
-        r.life.energy = 20;
-        r.refresh_mind(65);
-        assert_eq!(r.life.mind, RESTING);
-        let state = r.life.rng_state;
-        assert_eq!(r.activity(65, 20), None);
-        assert_eq!(r.life.rng_state, state);
-        r.spend(24, 65);
-        assert_eq!(r.life.mind, RESTING);
-        r.spend(1, 65);
-        assert_ne!(r.life.mind, RESTING);
-        assert!(r.activity(65, 20).is_some());
-    }
-
-    #[test]
-    fn inconsistent_resting_values_cannot_underflow_recovery_credit() {
-        let mut profile = Profile {
-            name: String::new(),
-            seed: 1,
-            mood: 65,
-            habit: 0,
-            prefs: crate::store::Preferences {
-                paused: false,
-                reduced: false,
-                size: 96,
-            },
-        };
-        for (energy, credit) in [(45, 1), (100, 1999), (u32::MAX, u32::MAX), (44, u32::MAX)] {
-            let mut r = Routine::new(1, crate::pack::bundled().unwrap());
-            r.life.energy = energy;
-            r.life.rest_ms = credit;
-            r.life.mind = RESTING;
-            r.accrue(1, true, &mut profile);
-            assert!((45..=100).contains(&r.life.energy));
-            assert!(r.life.rest_ms < 2000);
-            assert_ne!(r.life.mind, RESTING);
-        }
-    }
-}
+mod tests;

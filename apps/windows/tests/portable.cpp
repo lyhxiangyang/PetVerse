@@ -4,6 +4,8 @@
 #include "../src/proactive.hpp"
 #include "../src/sprite.hpp"
 #include "../src/status.hpp"
+#include "sample_clock.hpp"
+#include "ledge_clock.hpp"
 
 #include <array>
 #include <cstring>
@@ -14,6 +16,9 @@
 namespace pv {
 
 void checkPortable() {
+    test::sampleClock();
+    test::ledgeClock();
+    test::rejectDuplicateBeats();
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
     };
@@ -205,6 +210,16 @@ void checkPortable() {
           "unclipped front-to-back geometry at 150 percent");
     for (unsigned i = 3; i <= 300; ++i) list.add(i, desktop, desktop, {96});
     check(list.full() && list.count() == 256 && list.data()[255].id == 256, "front 256 windows");
+
+    check(!list.reliable(), "truncated enumeration was trusted");
+    WindowSnapshot duplicate;
+    duplicate.add(1, desktop, desktop, {144});
+    duplicate.add(1, desktop, desktop, {144});
+    check(!duplicate.reliable() && duplicate.count() == 1, "duplicate id was trusted");
+    duplicate = {};
+    check(duplicate.reliable(), "complete empty list");
+    duplicate.fail();
+    check(!duplicate.reliable() && !duplicate.count(), "unknown occlusion reported as empty");
 
     WindowWatch watch;
     const Time epoch = 0xffffff90U;

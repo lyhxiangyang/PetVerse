@@ -23,6 +23,9 @@ extension SelfTest {
                 if count == 1 { try expect(app.interaction == nil, "单击打开了状态气泡") }
             }
             let bubble = try require(app.interaction, "双击未展示状态气泡")
+            try expect(engine.frame.event == PV_EVT_CHAT_OPEN, "状态气泡缺少互动开场")
+            clock.advance(740)
+            app.advanceFrame()
             let view = bubble.view
             let state = try require(engine.life, "双击后没有快照")
             let expected = large ? "相伴第 91 天 · 爱热闹 · 喜欢被摸摸" : "相伴第 8 天 · 慢性子 · 悠闲自在"

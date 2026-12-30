@@ -77,14 +77,15 @@ extension Engine {
     }
 }
 
-/// All dialogue and gesture instructions come from the same core as the session.
+/// Keep the core's dialogue and gesture text intact. Only the host knows
+/// whether this window is allowed to observe real ledges.
 struct FrameworkSpeech {
     let welcome: Dialogue
     let choices: [String]
     let performances: [String]
     let help, compact, pat, accept, offer: String
 
-    init?(handle: UnsafeMutableRawPointer, pack: CharacterPack) {
+    init?(handle: UnsafeMutableRawPointer, pack: CharacterPack, mode: UInt32) {
         var bubble: UInt32 = 0
         func read(_ field: UInt32, _ index: UInt32 = 0) -> String {
             var bytes = [CChar](repeating: 0, count: Int(PV_SPEECH_TEXT_CAPACITY))
@@ -96,7 +97,15 @@ struct FrameworkSpeech {
         guard !text.isEmpty, let style = BubbleStyle(code: bubble) else { return nil }
         welcome = Dialogue(text: text, style: style)
         choices = ReplyKind.allCases.map { read(PV_SPEECH_CHAT_LABEL, $0.rawValue) }
-        help = read(PV_SPEECH_HELP)
+        let guide = read(PV_SPEECH_HELP)
+        guard !guide.isEmpty else { return nil }
+        if mode == PV_OPEN_PREVIEW {
+            help = guide + "临时预览不读取真实窗口，伙伴也不会自行上窗。"
+        } else if mode == PV_OPEN_SINGLE && pack.supports(PV_EVT_ROAM_FLY_UP) && pack.supports(PV_EVT_ROAM_HOP_UP) {
+            help = guide + "伙伴有时会自己飞上窗沿，遇到低窗会跳上去，歇一会儿再下来。手动放稳后的五分钟内，伙伴不会主动离开窗沿。窗沿宽时，它会钓星或打盹，挤了会躲一躲。在桌角，它会给自己搭个窝。邻窗近而稳时，右键或点菜单栏，打开「一起玩」选「向左跳」或「向右跳」。方向变灰时请等一等。指向邻窗后也要等你选，它才会跳过去。选择「暂停自主活动」或「减弱动效」可停止这些活动。"
+        } else {
+            help = guide
+        }
         compact = read(PV_SPEECH_COMPACT_HELP)
         pat = read(PV_SPEECH_PAT_LABEL)
         accept = read(PV_SPEECH_ACCEPT_LABEL)
@@ -105,7 +114,7 @@ struct FrameworkSpeech {
         performances = (0..<pack.info.menu_count).map { index in
             invited && index == 0 ? read(PV_SPEECH_INVITE_LABEL) : pack.text(PV_TEXT_MENU_LABEL, index)
         }
-        guard !choices.contains(""), !performances.contains(""), !help.isEmpty, !compact.isEmpty,
+        guard !choices.contains(""), !performances.contains(""), !compact.isEmpty,
               !invited || (!offer.isEmpty && !accept.isEmpty),
               !pack.supports(PV_EVT_TOUCH_PAT) || !pat.isEmpty else { return nil }
     }

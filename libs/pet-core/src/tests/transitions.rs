@@ -261,8 +261,15 @@ fn pause_chat_reduced_motion_and_loss_of_support_discard_the_transition() {
                 paused,
                 reduced,
             });
+            if chat {
+                assert_eq!(event(&p), Event::ChatOpen);
+                p.advance(740);
+            }
             let still = step(&mut p, 0);
-            assert_eq!((still.tile, still.next_ms), (103, 0));
+            assert_eq!(
+                (still.tile, still.next_ms),
+                (if chat { 95 } else { 103 }, 0)
+            );
             assert_eq!(step(&mut p, 7), still);
             p.preferences(Preferences {
                 size,
@@ -304,9 +311,15 @@ fn walk_and_run_keep_speed_and_plant_before_and_after_both_turns() {
                 let mut due = 0;
                 let mut scheduled = prev;
                 let mut turn = Vec::new();
+                let mut cue = Vec::new();
                 for t in 0..total {
                     let f = step(&mut p, u32::from(t > 0));
-                    assert_eq!(f.action, p.pack.clips[p.pack.key(action)].code);
+                    if event(&p) == Event::TravelTurn {
+                        assert_eq!(f.action, 62);
+                        cue.push(f.tile);
+                    } else {
+                        assert_eq!(f.action, p.pack.clips[p.pack.key(action)].code);
+                    }
                     assert!((1..=16).contains(&f.next_ms));
                     if t == due {
                         scheduled = f;
@@ -322,15 +335,19 @@ fn walk_and_run_keep_speed_and_plant_before_and_after_both_turns() {
                     if prev.facing_left != f.facing_left {
                         assert_eq!((prev.tile, f.tile), (212, 212));
                     }
-                    if (prev.tile >= 207) != (f.tile >= 207) {
+                    if (207..=214).contains(&prev.tile) != (207..=214).contains(&f.tile) {
                         assert!(!matches!(prev.tile, 121 | 125 | 126));
                         assert!(!matches!(f.tile, 121 | 125 | 126));
                     }
-                    if t > 100 && f.tile >= 207 && turn.last() != Some(&(f.tile, f.facing_left)) {
+                    if t > 100
+                        && (207..=214).contains(&f.tile)
+                        && turn.last() != Some(&(f.tile, f.facing_left))
+                    {
                         turn.push((f.tile, f.facing_left));
                     }
                     prev = f;
                 }
+                assert_eq!(cue, [[0; 40], [217; 40]].concat());
                 assert_eq!(due, total);
                 let (a, b) = (left as u32, (!left) as u32);
                 assert_eq!(

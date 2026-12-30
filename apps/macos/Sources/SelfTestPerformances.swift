@@ -142,9 +142,14 @@ extension SelfTest {
             try tick()
         }
         try expect(withdrawn == Array(135...140) + Array((135...139).reversed()) &&
-                   elapsed(start) == 3717 && engine.frame.mood == mood && engine.frame.idle,
+                   elapsed(start) == 3717 && engine.frame.mood == mood &&
+                   engine.frame.event == PV_EVT_INVITE_TIMEOUT && engine.frame.action == 64,
                    "未接掌时没有自然收爪，或改变了心情")
         facts["highfive_withdraw_ms"] = elapsed(start)
+        _ = try capturePose(app)
+        for _ in 0..<16 where !engine.frame.idle { try tick() }
+        try expect(engine.frame.idle && engine.frame.mood == mood && elapsed(start) == 4167,
+                   "击掌超时没有完成 450ms 收势或误奖心情")
 
         // 点在抬爪前，双击期限内才出现举爪，不能把早先的点击补算成击掌。
         try choose(20)
@@ -178,7 +183,9 @@ extension SelfTest {
         try tap()
         try tap(2)
         try expect(app.interaction != nil && engine.frame.mood == beforeDouble &&
-                   app.gesture.deadline == nil && engine.frame.idle, "击掌与双击互动冲突")
+                   app.gesture.deadline == nil && engine.frame.event == PV_EVT_CHAT_OPEN, "击掌与双击互动冲突")
+        for _ in 0..<16 where !engine.frame.idle { try tick() }
+        try expect(engine.frame.idle && app.nextWake == nil, "双击互动回应后没有停表")
         app.closeInteraction()
         try raisePaw()
         try expect(app.pet.accessibilityPerformPress() && engine.frame.tile == 141 &&
@@ -201,7 +208,15 @@ extension SelfTest {
                 try expect(engine.frame.tile == tile && engine.frame.rect == origin, "减弱动效时播放了多张表演图")
                 try tick()
             }
-            let expected = code == 20 ? 2800 : (code <= 24 ? 1500 : 1000)
+            if code == 20 {
+                try expect(elapsed(start) == 2800 && engine.frame.event == PV_EVT_INVITE_TIMEOUT,
+                           "减弱动效举爪窗口时长错误")
+                for _ in 0..<4 where engine.frame.event == PV_EVT_INVITE_TIMEOUT {
+                    try expect(engine.frame.tile == 95 && engine.frame.rect == origin, "减弱动效超时没有保持代表格")
+                    try tick()
+                }
+            }
+            let expected = code == 20 ? 3250 : (code <= 24 ? 1500 : 1000)
             try expect(elapsed(start) == expected && engine.frame.idle && engine.frame.paused == 1 &&
                        engine.frame.reduced == 1 && app.nextWake == nil, "减弱动效下表演超时或未恢复静止")
         }
@@ -253,6 +268,11 @@ extension SelfTest {
             app.menuWillOpen(held)
             time += 0.001
             app.advanceFrame()
+            try expect(app.pet.displayed.awaitingHighFive == accepting, "菜单中推进了接受窗口")
+            // A late redraw can still invalidate an old item. Exercise both
+            // edges of the offer independently of the frozen menu timer.
+            try expect(engine.step(1), "无法重放迟到的一帧")
+            app.render()
             let current = app.pet.displayed
             try expect(current.input_stamp == original.input_stamp && current.awaitingHighFive != accepting &&
                        current.has(accepting ? PV_FLAG_CAN_PAT : PV_FLAG_CAN_ACCEPT), "持有菜单时未跨过举掌边界")

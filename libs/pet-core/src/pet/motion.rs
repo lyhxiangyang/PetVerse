@@ -10,7 +10,9 @@ pub(super) enum Cause {
     Place { soft: bool },
     Throw,
     Drop,
+    Depart(u64),
     Reset,
+    CrossReset,
 }
 
 #[derive(Clone, Copy)]
@@ -95,12 +97,14 @@ impl Pet {
         }
         if !matches!(self.mode, Mode::Held) {
             let event = match self.mode {
-                Mode::Air(..) => Some(Event::DragCatch),
+                Mode::Air(..) | Mode::Roam(..) | Mode::Cross(_) => Some(Event::DragCatch),
                 Mode::Peek(_) | Mode::Hang(_) | Mode::Climb(_) => Some(Event::DragUnhook),
                 _ if self.support.is_some() => Some(Event::DragLift),
                 _ => None,
             };
             self.interrupt();
+            self.discard_lift();
+            self.discard_cross();
             self.support = None;
             self.set_mode(Mode::Held);
             if let Some(event) = event {
@@ -224,7 +228,7 @@ impl Pet {
         }
     }
 
-    fn can_glide(&self) -> bool {
+    pub(super) fn can_glide(&self) -> bool {
         !self.profile.prefs.reduced && self.has_motion(Event::Glide)
     }
 
@@ -239,12 +243,12 @@ impl Pet {
             (self.floor() - self.y).max(0.),
             vx,
             manual,
-            self.can_glide(),
+            !matches!(cause, Cause::CrossReset) && self.can_glide(),
         );
         self.launch(f, cause);
     }
 
-    fn launch(&mut self, flight: Flight, cause: Cause) {
+    pub(super) fn launch(&mut self, flight: Flight, cause: Cause) {
         if flight.horizontal() != 0. {
             self.left = flight.horizontal() < 0.;
         }
@@ -271,7 +275,7 @@ impl Pet {
         let (speed, glided) = flight.impact();
         let event = match cause {
             Cause::Entry => Event::LandEntry,
-            Cause::Reset => Event::Land,
+            Cause::Reset | Cause::CrossReset => Event::Land,
             _ if hit.is_some() => Event::LandCatchLedge,
             _ if speed >= 5. => Event::LandHard,
             _ if glided => Event::LandGlide,
@@ -297,6 +301,9 @@ impl Pet {
     pub(super) fn land(&mut self, manual: bool, event: Event) {
         self.y = self.support.map_or(self.floor(), |s| s.y);
         self.adjusted = false;
+        if self.support.is_some() {
+            self.visit();
+        }
         if manual {
             self.routine.quiet_until(self.now + LAND_MS + QUIET_MS);
         }

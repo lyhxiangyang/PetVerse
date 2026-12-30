@@ -1,5 +1,5 @@
-// Only the fixed-seed replay uses this resource. Normal adoption and the
-// independent Windows SQLite tests create their own files via the real ABI.
+// Fictional, closed fixtures for deterministic replay only. Fresh adoption
+// and reopen tests create their own files via the real SINGLE ABI.
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -9,34 +9,56 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const store = process.env.PV_STORE_SRC || join(root, 'libs/pet-core/src/store');
-const assets = join(process.env.PV_EXCHANGE || join(root, 'assets'), 'starmoon');
-const bytes = readFileSync(join(assets, 'manifest.json'));
-const { schema, packId, version } = JSON.parse(bytes);
-assert.equal(schema, 5);
-assert.equal(packId, 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05');
-assert.equal(version, '0.10.0');
-const target = join(process.argv[2], 'test-profile.sqlite3');
-const db = new DatabaseSync(':memory:');
-db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=3;');
-// Import the six exact CREATE statements. Refuse any schema drift instead
-// of maintaining a second, possibly less restrictive copy in this client.
+const assets = process.env.PV_EXCHANGE || join(root, 'assets');
 const sources = ['schema', 'life', 'proactive'].map(file =>
   readFileSync(join(store, file + '.rs'), 'utf8').replaceAll('\r\n', '\n')).join('\n');
-for (const table of ['identity', 'pack', 'pet', 'pet_life', 'app_state', 'pet_proactive']) {
+const tables = ['identity', 'pack', 'pet', 'pet_life', 'app_state', 'pet_proactive'].map(table => {
   const statement = sources.match(new RegExp('"(CREATE TABLE ' + table + ' [(][^"]+?[)] STRICT)"'));
-  assert.ok(statement, 'Missing v3 schema for ' + table);
-  db.exec(statement[1]);
+  assert.ok(statement, 'Missing v4 schema for ' + table);
+  return statement[1];
+});
+
+function fixture(name, packId, version, digest, seed, energy, single) {
+  const target = join(process.argv[2], name + '.sqlite3');
+  const db = new DatabaseSync(':memory:');
+  const instance = '10000000-0000-4000-8000-000000000001';
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=4;');
+  if (single) db.exec('PRAGMA application_id=0x50563133;');
+  for (const statement of tables) db.exec(statement);
+  db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
+  db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
+    .run(packId, ...version.split('.').map(Number), digest);
+  db.prepare('INSERT INTO pet (instance_id,pack_id,adopted_at,seed,nickname) VALUES (?,?,?,?,?)')
+    .run(instance, packId, single ? 1672563600 : 1704067200, seed, '小星团');
+  db.prepare(`INSERT INTO pet_life
+    (instance_id,version,offset_min,days,last_seen_ms,away,energy,play_habit,mind,
+     rng_state,mood_ms,rest_ms,quiet_left_ms,reward_left_ms)
+    VALUES (?,1,NULL,1,0,0,?,0,0,?,0,0,0,0)`).run(instance, energy, seed);
+  db.prepare('INSERT INTO pet_proactive VALUES (?,1,0,0,0,0,zeroblob(512),zeroblob(56),NULL)').run(instance);
+  db.prepare('INSERT INTO app_state VALUES (1,?,1)').run(instance);
+  const life = db.prepare('SELECT * FROM pet_life').get();
+  assert.equal(Object.keys(life).length, 28);
+  assert.deepEqual(Object.values(life).slice(14), Array(14).fill(0));
+  assert.deepEqual(Buffer.from(db.prepare('SELECT manifest_sha256 FROM pack').get().manifest_sha256), digest);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
+  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  rmSync(target, { force: true });
+  db.prepare('VACUUM INTO ?').run(target);
+  db.close();
+  const bytes = readFileSync(target);
+  assert.equal(bytes.readUInt32BE(60), 4);
+  assert.equal(bytes.readUInt32BE(68), single ? 0x50563133 : 0);
 }
-const instance = '10000000-0000-4000-8000-000000000001';
-db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
-db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
-  .run(packId, ...version.split('.').map(Number), createHash('sha256').update(bytes).digest());
-db.prepare('INSERT INTO pet (instance_id,pack_id,adopted_at,seed,nickname) VALUES (?,?,1704067200,-42,?)')
-  .run(instance, packId, '小星团');
-db.prepare('INSERT INTO pet_life VALUES (?,1,NULL,1,0,0,75,0,0,-42,0,0,0,0)').run(instance);
-db.prepare('INSERT INTO pet_proactive VALUES (?,1,0,0,0,0,zeroblob(512),zeroblob(56),NULL)').run(instance);
-db.prepare('INSERT INTO app_state VALUES (1,?,1)').run(instance);
-assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
-rmSync(target, { force: true });
-db.prepare('VACUUM INTO ?').run(target);
-db.close();
+
+for (const [folder, id, expected] of [
+  ['starmoon', 'fb6c7cf4-b606-4283-8bf0-b0661dcdba05', '0.12.0'],
+  ['qingya', '75e07656-3743-44e9-9d76-f0a1153be1d3', '1.3.0'],
+]) {
+  const bytes = readFileSync(join(assets, folder, 'manifest.json'));
+  const { schema, packId, version } = JSON.parse(bytes);
+  assert.deepEqual([schema, packId, version], [6, id, expected]);
+  const digest = createHash('sha256').update(bytes).digest();
+  if (folder === 'starmoon') fixture('test-profile', id, version, digest, -42, 75, false);
+  for (const seed of [4, 19]) fixture(folder + '-' + seed, id, version, digest, seed, 75, true);
+  fixture(folder + '-tired', id, version, digest, 19, 20, true);
+}

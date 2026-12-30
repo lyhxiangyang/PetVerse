@@ -103,7 +103,8 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     };
     const auto advance = [&] {
         const auto wake = driver.delay();
-        check(wake && wake <= 250, "missing transition wake");
+        check(wake && (wake <= 250 || (f.event == PV_EVT_INVITE_TIMEOUT && f.tile == 95 && wake == 305)),
+              "missing transition wake");
         driver.tick(wake);
         return wake;
     };
@@ -112,6 +113,8 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
     driver.command(size == 96 ? Command::Small : Command::Large);
     driver.command(Command::Find);
     driver.drop(left ? -size : -1000, -400);
+    check(f.action == 47 && f.has(PV_FLAG_EDGE) && f.facing_left == unsigned(left), "side contact");
+    driver.tick(125);
     check(f.action == 12 && f.facing_left == unsigned(left), "transition orientation");
     // Capture loss on the floor uses the four-frame ordinary landing.
     // A deliberate gentle release gets its own two-frame animation below.
@@ -195,7 +198,7 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         const unsigned action = run ? 18 : 3;
         const Time duration = run ? 1000 : 1250;
         const double speed = size * 5. / 6 * (run ? 2.5 : 1.);
-        const double room = left ? start.x + 1000 : -size - start.x;
+        const double distanceToEdge = left ? start.x + 1000 : -size - start.x;
         std::bitset<10> gait;
         bool approach = false, depart = false, turnIn = false, turnOut = false;
         record(scene, 0);
@@ -205,10 +208,15 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         for (;;) {
             record(scene, elapsed);
             const double distance = elapsed * speed / 1000;
-            const auto dx = std::min(distance, 2 * room - distance);
+            const auto dx = std::min(distance, 2 * distanceToEdge - distance);
             check(std::abs(f.x - start.x - (left ? -dx : dx)) < .001 && f.y == start.y,
                   "transition changed travel speed or turnaround point");
             if (elapsed >= duration) break;
+            if (f.event == PV_EVT_TRAVEL_TURN) {
+                check(f.action == 62 && !transition(f) && f.next_ms <= 16, "wrong turn cue");
+                elapsed += advance();
+                continue;
+            }
             check(f.action == action && f.next_ms <= 16, "trip interrupted");
             const bool outward = f.facing_left == unsigned(left);
             if (!transition(f)) {
@@ -259,8 +267,13 @@ void transitions(Driver& driver, WindowSnapshot& list, Timeline& log, int size) 
         now += advance();
     } while (now < 4917);
     record("hover", now);
-    check(now == 4917 && f.action == 15 && f.tile == 95 && greeting.all() && invited && raised,
-          "incomplete hover, invitation or return to sit");
+    check(now == 4917 && f.action == 64 && f.event == PV_EVT_INVITE_TIMEOUT && greeting.all() && invited && raised,
+          "incomplete hover, invitation or timeout");
+    while (now < 5367) {
+        now += advance();
+        record("hover", now);
+    }
+    check(now == 5367 && f.action == 15 && f.tile == 95, "timeout did not return to sit");
     driver.leave();
 
     // 趴着时点选洗脸和伸懒腰。起身可选用不同中间格，但不能吃掉

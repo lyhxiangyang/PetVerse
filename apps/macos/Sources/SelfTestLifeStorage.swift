@@ -2,7 +2,7 @@ import AppKit
 import SQLite3
 
 extension SelfTest {
-    /// Keep an independent connection to the synthetic v3 file. A failed open,
+    /// Keep an independent connection to the synthetic v4 file. A failed open,
     /// a failed reward and an interrupted wake exercise different transactions.
     func testLifeStorage(in temp: URL, report: inout [String: Any]) throws {
         let file = try seededFile(in: temp, seed: 1, habit: 2)
@@ -11,7 +11,7 @@ extension SelfTest {
         clock.advance(8 * 3_600_000)
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
-        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 v3 合成档")
+        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 v4 合成档")
         func execute(_ sql: String) throws {
             try expect(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK, "操作合成档失败")
         }
@@ -38,7 +38,7 @@ extension SelfTest {
             let app = try lifeHost(clock, storage: storage)
             defer { app.stop() }
             let engine = app.engine
-            let start = try require(engine.life, "v3 没有快照")
+            let start = try require(engine.life, "v4 没有快照")
             try expect(start.days == 1 && start.energy == 75 && start.flags == 0 && start.calm_habit == 2 &&
                        start.play_habit == 0 && start.mood == 65, "首次打开伪造离线或更改习惯")
             app.trigger(.pause)
@@ -90,7 +90,7 @@ extension SelfTest {
             report["restored_habits"] = [state.calm_habit, state.play_habit]
         }
         let version = try scalar("PRAGMA user_version")
-        try expect(version == 3, "重开时意外修改版本")
+        try expect(version == 4, "重开时意外修改版本")
         report["user_version"] = version
         try execute("PRAGMA ignore_check_constraints=ON; UPDATE pet_life SET energy=101;")
         try rejectOpen()
@@ -143,6 +143,10 @@ extension SelfTest {
                    "写锁期间错误播放重逢或未保留重试")
         try expect(writer.unlock(), "无法释放唤醒写锁")
         app.showInteraction()
+        try expect(!app.engine.savePending && app.engine.life?.flags == 0 &&
+                   app.engine.frame.event == PV_EVT_CHAT_OPEN, "互动开场补播重逢或延迟重试")
+        clock.advance(740)
+        app.advanceFrame()
         try expect(!app.engine.savePending && app.engine.life?.flags == 0 && app.nextWake == nil, "主动事件没有重试或补播了重逢")
         report["wake_write_retried"] = !app.engine.savePending
     }

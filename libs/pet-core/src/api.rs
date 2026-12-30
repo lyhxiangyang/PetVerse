@@ -19,7 +19,7 @@ const BUFFER_TOO_SMALL: i32 = -10;
 
 #[unsafe(no_mangle)]
 extern "C" fn pv_pack_api_version() -> u32 {
-    3
+    4
 }
 
 #[unsafe(no_mangle)]
@@ -96,7 +96,7 @@ unsafe extern "C" fn pv_pack_uses_tile(pack: *const Arc<Pack>, physical: u32) ->
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn pv_pack_text(
+pub(super) unsafe extern "C" fn pv_pack_text(
     pack: *const Arc<Pack>,
     field: u32,
     index: u32,
@@ -405,10 +405,16 @@ impl Session {
     }
 
     fn take_ticket(&mut self, token: u64) -> Option<Ticket> {
-        self.tickets
+        let ticket = self
+            .tickets
             .iter_mut()
             .find(|slot| slot.is_some_and(|t| t.token == token))?
-            .take()
+            .take();
+        let pressed = self.pending_touch();
+        if let Some(pet) = &mut self.pet {
+            pet.roam_press(pressed);
+        }
+        ticket
     }
 
     fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
@@ -420,7 +426,7 @@ impl Session {
             || f.input_stamp != displayed.input_stamp
             || displayed.reserved != 0
             || f.flags & flags::TAPPABLE == 0
-            || f.flags != displayed.flags
+            || (f.flags ^ displayed.flags) & !(flags::SCENE_DUE | flags::LEDGE_DUE) != 0
             || f.event != displayed.event
             || f.clip != displayed.clip
             || f.physical != displayed.physical
@@ -460,6 +466,7 @@ impl Session {
             support: pet.support(),
         });
         // A miss must never cancel a reunion or change speech timing.
+        pet.roam_press(true);
         pet.hover(false);
         pet.cancel_ride();
         pet.cancel_reunion();

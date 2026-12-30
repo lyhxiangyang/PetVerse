@@ -1,4 +1,4 @@
-//! Immutable, validated schema 5 data. All names and event indirections
+//! Immutable, validated schema 6 data. All names and event indirections
 //! except display strings disappear before the first frame.
 mod compile;
 mod json;
@@ -61,21 +61,10 @@ pub(crate) struct PvPackInfo {
     pub portrait_sha256: [u8; 32],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Category {
-    Play,
-    Rest,
-    Idle,
-}
-
 #[derive(Debug)]
 pub(crate) struct Activity {
     pub event: Event,
     pub clip: Key,
-    pub category: Category,
-    pub base: u32,
-    pub divisors: [u32; 3],
-    pub delta: i32,
     pub previous: bool,
 }
 

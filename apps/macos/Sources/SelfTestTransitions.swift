@@ -167,7 +167,7 @@ extension SelfTest {
             let start = try snap()
             app.trigger(run ? .run : .walk)
             let trip = try play(name, after: start) { engine.frame.tile == 95 }
-            let moving = trip.dropFirst().prefix { $0.frame.action == (run ? 18 : 3) }
+            let moving = trip.dropFirst().prefix { $0.frame.action == (run ? 18 : 3) || $0.frame.event == PV_EVT_TRAVEL_TURN }
             let duration = run ? 1000 : 1250
             let gait = run ? 119...126 : 8...17
             try expect(start.tile == 95 && moving.count > 12 &&
@@ -190,6 +190,9 @@ extension SelfTest {
             let entering = moving[..<pivot].reversed().prefix { (211...214).contains($0.tile) }
             let leaving = moving[pivot...].prefix { (211...214).contains($0.tile) }
             let begin = pivot - entering.count, end = pivot + leaving.count
+            let turn = moving[end...].prefix { $0.frame.event == PV_EVT_TRAVEL_TURN }
+            try expect(turn.map(\.tile) == [0, 217] && trip[end + 1].ms - trip[end].ms == 40 &&
+                       trip[end + 2].ms - trip[end].ms == 80, "折返回应没有逐格显示")
             let before = trip[pivot - 1].frame, after = trip[pivot].frame
             try expect(before.action == after.action && before.tile == after.tile &&
                        before.facing_left != after.facing_left && after.poseChanged(since: before) &&
@@ -199,7 +202,7 @@ extension SelfTest {
                        leaving.map(\.tile) == leaving.map(\.tile).sorted() &&
                        moving[pivot...].allSatisfy { $0.left != left } &&
                        abs(trip[pivot].ms - start.ms - 600) <= 1 &&
-                       gait.contains(trip[begin - 1].tile) && gait.contains(trip[end].tile),
+                       gait.contains(trip[begin - 1].tile) && gait.contains(trip[end + turn.count].tile),
                        "\(name)折返没有按期转向或镜像错误")
             show(name + "起步", Array(trip.prefix(8)))
             show(name + "折返", Array(trip[(begin - 1)...end]))
@@ -244,7 +247,8 @@ extension SelfTest {
         show("准备击掌", Array(offer.suffix(8)))
         try mouse(.mouseMoved, app, at: CGPoint(x: box.minX + 2, y: box.minY + 2))
         let withdraw = try play("收爪正坐") { engine.frame.idle }
-        try expect(withdraw.last?.tile == 95 && ms - resting.ms == 4917, "收爪后没有准时保持正坐")
+        try expect(withdraw.first { $0.frame.event == PV_EVT_INVITE_TIMEOUT }?.ms == resting.ms + 4917 &&
+                   withdraw.last?.tile == 95 && ms - resting.ms == 5367, "收爪后没有准时保持正坐")
 
         _ = try loaf()
         presses += try testTransitionInput(app, tick: tick)
@@ -307,6 +311,11 @@ extension SelfTest {
             try tick()
             try expect(app.pet.tile == 212, "安静模式前没有开始转身")
             app.trigger(mode)
+            if mode == .openChat {
+                try expect(engine.frame.event == PV_EVT_CHAT_OPEN && !engine.frame.has(PV_FLAG_TRANSITION),
+                           "打开互动没有取代未完成的转身")
+                for _ in 0..<16 where !engine.frame.idle { try tick() }
+            }
             try expect(engine.frame.next_ms == 0 && app.nextWake == nil && app.pet.tile < 207 &&
                        !engine.frame.has(PV_FLAG_TRANSITION) &&
                        !engine.frame.has(PV_FLAG_HOVER_PENDING), "安静模式下过渡未停表")

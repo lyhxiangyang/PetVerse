@@ -60,6 +60,8 @@ final class EchoSession {
 
     func open(origin: UInt64) {
         guard !changing, app.accepts(origin), !app.busy, available else { return }
+        app.beginInput()
+        defer { app.endInput() }
         app.proactive.dismiss()
         guard let time = app.settlePlayInput(opening: true) else { return }
         defer { app.render(advancedAt: time) }

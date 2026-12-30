@@ -72,8 +72,9 @@ bool App::decision(PvProactiveState& state, unsigned op) {
     if (op != PV_PRO_POLL && op != PV_PRO_ENV) {
         settleBoundary();
         if (core_.support()) {
-            refreshWindows();
+            const bool reliable = refreshWindows();
             windows_.sampled(now());
+            if (!reliable) return false;
             frame_ = core_.step();
         }
         if (screen_.scale.pixels(frame_.x) != speechAnchor_.x ||
@@ -170,6 +171,7 @@ void App::promptAction(Epoch epoch, Ticket token, Action action, std::optional<P
             if (prompt_.prepare(entry, 0, layout) && prompt_.present()) return;
         }
         prompt_.close();
+        step();
         updateSpeech();
         schedule();
         return;

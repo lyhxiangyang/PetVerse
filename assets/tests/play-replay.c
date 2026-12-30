@@ -1,17 +1,7 @@
 /* Emit only visible changes for the JS atlas comparison. Synthetic milliseconds,
  * one fictitious window, original manifest bytes on stdin, memory preview only. */
-#include "../../libs/contracts/pet_core.h"
-#include <assert.h>
-#include <stdio.h>
+#include "replay-input.h"
 #include <stdlib.h>
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#endif
-
-#ifdef NDEBUG
-#error "Play replay requires assertions"
-#endif
 
 static void *ctx;
 static uint64_t epoch;
@@ -120,19 +110,10 @@ static void play(uint32_t size, uint32_t catch_ms) {
 }
 
 int main(int argc, char **argv) {
-    static uint8_t data[PV_PACK_MAX_JSON + 1];
-#ifdef _WIN32
-    /* Bundled identity covers the original bytes, including line endings. */
-    assert(_setmode(_fileno(stdin), _O_BINARY) != -1);
-#endif
-    const size_t len = fread(data, 1, sizeof data, stdin);
     PvPackInfo info;
-    PvPack *pack = NULL;
+    PvPack *pack = read_pack(&info);
     PvIdentity id = {0};
-    assert(argc == 3 && !ferror(stdin) && len <= PV_PACK_MAX_JSON);
-    assert(pv_version() == PV_ABI_VERSION && pv_pack_api_version() == PV_PACK_API_VERSION);
-    assert(pv_life_api_version() == PV_LIFE_API_VERSION && pv_echo_api_version() == PV_ECHO_API_VERSION);
-    assert(!pv_pack_create(data, (uint32_t)len, &pack, &info, NULL, 0));
+    assert(argc == 3);
     assert(pv_pack_is_bundled(pack) == 1);
     assert(!pv_open_pack_ex(":memory:", pack, PV_OPEN_PREVIEW, &ctx));
     pv_pack_close(pack);

@@ -233,7 +233,7 @@ struct AdoptionTest {
         const auto items = app.menu();
         scan(items, entry, found);
         DestroyMenu(items);
-        require(app.roster_.empty() && found && app.endMenu(app.menuEpoch_, entry), "product menu routing");
+        require(app.roster_.empty() && found && app.endMenu(app.menuEpoch_, app.menuSerial_, entry), "product menu routing");
         app.check();
     }
 
@@ -246,7 +246,7 @@ struct AdoptionTest {
         app.beginMenu();
         const auto items = test::menuItems(app.menu());
         require(items.size() == core.info().menu_count && !items.empty() &&
-                app.endMenu(app.menuEpoch_, items.back().choice) && app.frame_.event == PV_EVT_MANUAL,
+                app.endMenu(app.menuEpoch_, app.menuSerial_, items.back().choice) && app.frame_.event == PV_EVT_MANUAL,
                 "product performance not dispatched");
         menu(app, Command::Find);
         for (const auto action : {Command::Another, Command::ConfirmAnother, Command::Adopt}) {
@@ -266,7 +266,11 @@ struct AdoptionTest {
                 test::caption(GetDlgItem(panel, 153)) == wide(who.pack_id, 36), "identity card mismatch");
         SendMessageW(panel, WM_CLOSE, 0, 0);
         menu(app, Command::Help);
-        require(app.panel_.view() == View::Help && app.assets_.help == core.speech(PV_SPEECH_HELP).text,
+        require(app.panel_.view() == View::Help && app.assets_.help == core.speech(PV_SPEECH_HELP).text &&
+                app.assets_.help.find(L"探头") != std::wstring::npos &&
+                app.assets_.help.find(L"挂住") != std::wstring::npos &&
+                app.assets_.help.find(L"往下爬") != std::wstring::npos &&
+                test::caption(app.panel_.window()).find(L"上窗") != std::wstring::npos,
                 "wrong help for active pack");
         SendMessageW(app.panel_.window(), WM_CLOSE, 0, 0);
     }
@@ -290,6 +294,12 @@ struct AdoptionTest {
                 !app.testSignals_.gates && !app.testSignals_.reads && !app.testSignals_.readers &&
                 core.configureSpeech(app.epoch_, PV_PRO_ON) != PV_PACK_OK,
                 "external pack acquired persistent identity or permission");
+        SendMessageW(app.pet_, shellMessage, ABN_FULLSCREENAPP, TRUE);
+        require(app.visibility_.fullscreen && !app.testReads_ && !app.timer_.active(),
+                "preview ignored shell fullscreen or sampled windows");
+        SendMessageW(app.pet_, shellMessage, ABN_FULLSCREENAPP, FALSE);
+        require(!app.visibility_.hidden() && !app.testReads_ && !app.ledge_.enabled(),
+                "preview resumed with a desktop source");
     }
 
     // Disabling the primary button sends synchronous messages. Try to
@@ -386,22 +396,33 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
-        require(before.size() >= 72 && before.substr(68, 4) == "PV11" && test::fileVersion(file) == 3,
+        require(before.size() >= 72 && before.substr(68, 4) == "PV13" && test::fileVersion(file) == 4,
                 "unexpected SINGLE format");
         if (!index) {
-            // Create a separate fictional PV10 header. A probe or attempted
-            // SINGLE/LOCAL cross-open must leave every byte untouched.
-            const auto old = profiles / L"profiles-0.10.sqlite3";
-            auto prior = before;
-            prior.replace(68, 4, "PV10");
-            std::ofstream(old, std::ios::binary).write(prior.data(), static_cast<std::streamsize>(prior.size()));
             Core check(executableDir() / L"pet_core.dll");
             check.configure(root / pack.folder / L"manifest.json");
-            PvIdentity rejected{};
-            require(check.localIdentity(old, rejected) == PV_STORE_VERSION && !rejected.epoch &&
-                    check.openStatus(old, PV_OPEN_SINGLE) == PV_STORE_VERSION && prior == bytes(old) &&
-                    check.openStatus(file, PV_OPEN_LOCAL) == PV_STORE_VERSION && before == bytes(file),
-                    "old or incompatible profile accepted or overwritten");
+            require(check.openStatus(file, PV_OPEN_LOCAL) == PV_STORE_VERSION && before == bytes(file),
+                    "LOCAL accepted or overwrote SINGLE");
+            const auto reject = [&](const char* application, char version) {
+                const auto old = profiles / L"old-version.sqlite3";
+                auto prior = before;
+                prior.replace(68, 4, application);
+                prior[63] = version;
+                std::ofstream(old, std::ios::binary).write(prior.data(), static_cast<std::streamsize>(prior.size()));
+                PvIdentity rejected{};
+                require(check.localIdentity(old, rejected) == PV_STORE_VERSION && !rejected.epoch &&
+                        check.openStatus(old, PV_OPEN_SINGLE) == PV_STORE_VERSION && prior == bytes(old),
+                        "old or incompatible profile accepted or overwritten");
+            };
+            reject("PV10", 3);
+            reject("PV10", 4);
+            reject("PV11", 3);
+            reject("PV11", 4);
+            reject("PV12", 3);
+            reject("PV12", 4);
+            reject("PV12", 5);
+            reject("PV13", 3);
+            reject("PV13", 5);
         }
         {
             const auto& other = bundledPacks[1 - index];

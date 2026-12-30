@@ -250,3 +250,144 @@ BOTTOM LEFT. Third beat, she leans LEFT beaming with both eyes shut and plants t
 BOTTOM RIGHT. Recovery. Same stance as the portrait. Smiling, eyes open. Lightly raising her umbrella, tip lifted slightly ABOVE the ground, no splash.
 No additional items. Distinguish left/right weight clearly. Each cutout fully inside each equal square cell, with 8% empty transparent margins at every edge.
 ```
+
+## v1.2.0 借风上窗、贴边和邀请应答
+
+[定位表](../tools/qingya/cels.mjs)从完整的 3 × 3 画纸提取 40 格。选片按 1 起，成品逻辑格按 0 起。保留旧格 0–134，只有指定的手指和伞钩可以接触画布边缘。成品按面积缩放，动作由[节拍表](../tools/qingya/motion.mjs)驱动。
+
+除升高伞钩的修订稿外，本节五张原画使用同一组参考图和以下角色描述，再分别接各自的分镜。
+
+```text
+References: qingya/portrait.png, qingya-source/glide.png
+
+Production animation sprites for PetVerse. Reference 1 is the EXACT approved original anime rain courier Qingya, reference 2 is her animation model. Match her precise compact chibi proportions, trim lively fine colorful ink outlines, beautiful glossy soft cel shading. Identical face, expressive big honey amber anime eyes, rosy cheeks, short outward flick dark teal bob, hood always up, bright golden sunflower YELLOW glossy hood, TWO green leaves on a slender sprout from her hood, flared yellow raincoat with TWO brown toggles and patch pockets, navy shorts and bright lacquer RED rain boots with buckles. Has ONLY ONE small jade-teal umbrella with a curved J handle, folded when not in use. Human character, two hands and two boots only. Every frame has the same character size with head width just over half her standing height. Excellent silhouette clarity at 96 px. Crisp detail, no white border, no sticker. No other objects or characters, no labels, text, lines, frames, shadows, ground, watermark or scenery. True transparent alpha background, clean sharp edges. Include every leaf, boot and umbrella tip. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+```
+
+### [迎风、送风与回望](qingya-breeze.png)
+
+选第 1、2、4、5、7、8 张为 135–140。撑伞的 135 保持靴底触地，136 在取格时水平翻转一次，让伞杆在脸右侧，衔接 23、22 借风上升。137、138 斜举开伞来回送风。139 蹭帽，140 扭身回看。
+
+原画 SHA-256 为 `e3ffdba13611580db8d1830d4d32af249218c65fc801b15a8dde457ec2cbb474`。
+
+```text
+Only the TOP and MIDDLE rows have a fully OPEN small round teal umbrella canopy, delicate green radial ribs and teal curved handle in her hands. In the bottom row it is closed again. The sprout stays attached to her yellow hood! This is a flying and wind animation sheet. Same clear, high quality, glossy outlines and saturation. Short chibi legs. No painted effects or decorations.
+TOP ROW: Front three-quarter view in the same direction as the action sheet. The umbrella center sits just slightly to viewer RIGHT above her head and the shaft goes beside her cheek, NOT through her face or hood. (1) Preparing for takeoff, tall stance on tip toes, boots still touching ground. She raises her open canopy, wind starting to billow yellow coat, eyes looking up. (2) Wind pulls her straight up by her open umbrella. BOTH hands holding on tight high overhead. Body hanging, smiling open mouth. Both knees bent and red boots tucked behind her, coat hem flaring, sprout pressing down. (3) Stronger lift with canopy pitched slightly right, leg extended, leaves bent sideways.
+MIDDLE ROW: (4) On the ground in a wide stance, waving umbrella down to one side like a fan, canopy tilted to viewer RIGHT, coat and sprout ruffle to left. (5) Same view, sweeping open umbrella UP on a diagonal to viewer RIGHT, delighted squint, coat and leaves blowing to viewer right. (6) As she lands, feet reaching down in front, canopy level, eyes looking towards her boots.
+BOTTOM ROW: Sitting on the ground legs in FRONT of her body, teal umbrella tightly folded. (7) Snuggling her yellow hood to one shoulder, eyes shut, cuddly smile, hand on hood. (8) Twisting at shoulders, turning and looking back down over her shoulder at the ground behind her with an inquisitive expression. (9) Further twist, stretches arm behind toward ground as if her shadow stepped on her heel. There is no visible shadow. ALL silhouettes and open umbrellas completely separate, contained in respective squares.
+```
+
+### [举钩与松手](qingya-hook.png)
+
+只取第 8 张为 156。伞尖和叶片均留出空隙，举起及松开伞钩时一只手能自由活动。挂住后的摆动用下一张修订稿。
+
+原画 SHA-256 为 `5109fa1adc304e1eafa70289975336a9dd410d4e44cbefb12219ee9a1d85f67c`。
+
+```text
+All nine poses are FULL BODY and display the exact sunflower yellow raincoat and ONE FOLDED teal umbrella, like portrait in reference 1. The second image is for character consistency only. All umbrella canopies are tightly folded. Absolutely NO walls, scaffolding, string or visible ground.
+TOP ROW: Three poses peeking AROUND the left edge. Her little hands grip an INVISIBLE vertical edge at the far LEFT of each sprite, no painted wall. Boots against that same left edge, body angled outward, face looking outwards toward the viewer's RIGHT. (1) Shy, hands at shoulder height, shoulder close to cheek, looking sideways with a mischievous squint. (2) Leaning much further to the RIGHT, eyes wide and smiling brightly, one hand holds on at far left, other holds folded umbrella. (3) Lean back a little and look straight down at her red boots, a concerned pout.
+MIDDLE ROW: Three related swing poses. She is hanging in midair suspended by the inverted J-shaped HOOK of her CLOSED teal umbrella. This hook is the very TOPMOST part of each sprite, pointing down like a candy cane. The umbrella is long and folded, absolutely vertical beside her head to viewer LEFT and kept fully in frame. Both small hands clutch the handle above the folded canopy. Her face is turned forward. Legs swinging (4) BOTH dangling boots swing LEFT towards her umbrella, joyful. (5) Boots dangling down, close together, looking down. (6) Knees swing RIGHT far away from her umbrella, grinning.
+BOTTOM ROW: (7) Letting go, the J hook is now at shoulder height, legs dangle straight, other hand protecting hood. (8) Holding J hook up HIGH above head in one hand as if about to hook it onto the top edge, free palm raised, eyes looking up. (9) Exhausted happy squat on red boots, holding on to closed umbrella like a cane, eyes shut, sprout drooping. No cropped parts. No fixtures or visible edges. Keep 9 figures fully separated with generous transparent gutters.
+```
+
+### [探头和举伞悬挂](qingya-hook-high.png)
+
+第 1–3 张为 141–143，手指贴左缘，向外探身再看下方。第 4–6 张为 144–146，在 y = 856 分开后两行，保住中间下垂的靴底。三格伞钩对齐 (94, 0)，双手握伞，双腿向两边摆。第三行碰到画纸底边，整行不用。
+
+修订稿 SHA-256 为 `44c477e08a29ee6877ad4fef78a69956e77f6fdb7ae6c1e6a5a702a379a049cf`。
+
+```text
+References: qingya-source/qingya-hook.png
+
+Edit this PetVerse sprite sheet, keeping the original artwork and the exact proportions.
+Make ONLY one precise change to the THREE characters in the MIDDLE ROW, cells 4,5,6. They are hanging from the top of a screen by the curved hook of their folded green umbrella. The handle hook must reach MUCH HIGHER than the little green sprout above their heads. Raise and extend the bright teal umbrella's slender handle upwards above their hands by about half the height of the yellow hood, stop the hook 10 pixels before the top of the cell and lower their bodies very slightly. Let the sprout leaves bend to the side, lower than the hook. TOP of teal hook is the highest point of their silhouette. Keep both hands clasped tightly on the shaft, natural arms, the small shiny teal folded canopy and the three distinct leg swings. Do not paint the edge of the screen or any line. Protect the exact yellow raincoat, hood, tiny green leaves and red boots, original small body proportions and expression, hair and lighting. Preserve the first and third rows and the square 3 by 3 layout with wide clear spaces, nine distinct full sprites isolated on fully transparent alpha background. No frame or shadow.
+```
+
+### [交替换握与落脚](qingya-wall.png)
+
+前八张为 147–154，画面左边缘定位在指尖，右侧由核心指定翻转。每阶第一张停住，接下来三张随下滑进度切换，两组交替。过滤 alpha 低于 120 的微弱外沿，避免把接触点定在指尖外。155 松手离墙，双靴落地再起身。
+
+原画 SHA-256 为 `44baa3ff9aba7d10cbaa628cb8416c60ef941b604d4ca3270932754bb0605f79`。
+
+```text
+ANIMATION SHEET FOR CLIMBING DOWN the LEFT edge of a screen. Body remains fully visible. View from behind her RIGHT shoulder in three-quarter side view, her face in LEFT profile, hands and feet extending to viewer's LEFT touching an invisible vertical wall. The grip boundary is the leftmost part of the entire cutout, both hands can be seen extending LEFT of her hood. No drawn wall or ladder or footholds! Chin tipped down towards the next foothold, focused and playful. A short CLOSED umbrella hangs by its strap from her wrist or back on the RIGHT of her body, never towards the wall. All leaves, sleeves, shorts, boots are present. Short chibi proportions, compact hands and feet. Show distinct but connected poses, like a tiny rock climber.
+ROW ONE: (1) Hold tight high near hand and lower far hand, near red knee bent up high with boot against wall, other boot low. (2) Near hand releases to chest as the high near boot slips down; far hand still touching wall. (3) Knees draw up, shoulders drop, far hand extends higher, near red boot searches lower.
+ROW TWO: (4) Near hand reaches down to LEFT past far wrist to a new lower grip, near boot braced low. (5) Both hands touching wall again but reversed, far hand high, near hand low, far knee up and near leg straightened. (6) Far hand begins to release to chest. Near hand holds, far boot slides down.
+ROW THREE: (7) Knees bent, still clinging to wall with near hand alone. (8) Far hand reaching down beyond near, legs extend one at a time, ready to grip as in pose 1. (9) At bottom of wall, standing slightly crouched on both planted red boots with one hand out to viewer LEFT for balance and other holding closed umbrella, turning face outward with a relieved happy smile. No painted wall, floor or shadows. Exactly three isolated figures per row.
+```
+
+### [抱伞打滚和整理衣帽](qingya-roll.png)
+
+第 1–6 张为 157–162。身体横卧时越过等分线，在 x = 370、840 和 y = 400、800 的空隙切开。依次倒向左肩、翻起靴子、仰面、向右翻身、撑肘坐起。第 7–9 张为 163–165，整理嫩芽、拉齐帽沿、拂去袖上水珠。
+
+原画 SHA-256 为 `915a1f14fb719feb818126c3749a8b2f53bf5f3cd511848dbc047a3175b57dd5`。
+
+```text
+All nine poses keep her familiar hood up, OPEN eyes or squinted joyful smiles. ONE folded small teal umbrella hugged tightly across her chest or gathered in her hands. Clear outline. Same proportions throughout. Her dark navy SHORTS and red rain boots are always visible, fully dressed, long yellow jacket. First six poses are an active, joyful, family friendly gymnastics side roll across a flat floor, camera level with her face. Rotate the WHOLE BODY including sprout and head. No drawn floor. Use true foreshortening and changing contacts. Maintain a compact ball as she tumbles.
+TOP ROW: (1) Sitting, round back and chin tucked, hugging both knees in, leaning far to viewer LEFT about to roll. (2) Has fallen sideways. Whole body and head now HORIZONTAL, cheek all the way down on LEFT, bottoms of red boots on RIGHT. (3) Curled tighter, head at bottom LEFT, both boots pointing diagonally upwards to the RIGHT, rolling onto rounded back.
+MIDDLE ROW: (4) Lying flat on upper BACK, knees tucked towards chest, red boots both point straight UP into the air, laughing upside down face, sprout near the ground. (5) Rolling over, whole body HORIZONTAL the other way, head down on RIGHT, red boots pointing LEFT, winking. (6) Pushing up on elbow and righting herself, head reaching upward to the RIGHT and boots close together on the LEFT, sitting on right hip, happy dizzy expression.
+BOTTOM ROW: 3 related SITTING grooming poses in front view. Legs stretched out ahead, two red boots visible, closed umbrella on lap. (7) Both hands on yellow hood, leaning forward tidying bright green sprout on top. (8) Carefully pulls her yellow hood straight, two green leaves now upright. (9) Brushes rain droplets from her sleeve with other hand, pleased with the result. NO drawn ground or motion trails, clean separate sprites.
+```
+
+### [喷嚏星雨、拨星和跳高](qingya-sparks.png)
+
+第 1–3 张为 166–168，从吸气到袖边冒出四颗星再落至胸前。过滤 alpha 小于 96 的背景颗粒，保留独立星形。第 4–6 张为 169–171，星星在掌心、指尖和脸颊之间弹动。第 7–9 张为 172–174，屈膝、起跳、落地仰望。173 的靴底抬离地面，星星始终在上方。
+
+原画 SHA-256 为 `16fd6dad3968b3f87a427103dc3e06570a9c65abe3c25d3e55c64c56aa5d5be7`。
+
+```text
+Sparkly playful expression key poses. Holding ONE folded short teal umbrella. In these poses she has a little golden FIVE-point star toy like a tiny gold cookie, approximately the size of her eye. Every star shape must stay near the body well inside the sprite, no surrounding effects, no graphic symbols, no glowing mist. Same body size and position within each row.
+ROW 1, sitting in front view on her bottom with both boots in front. (1) About to sneeze. Nose lifted and wrinkled, tiny eyes nearly closed, mouth parted, shoulders shrug. No stars yet. (2) Sneezes into one sleeve, eyes tightly shut, head dips and sprout whips forward, four little yellow stars with dark golden edges pop out close to her face, at shoulder level. (3) Sitting upright, surprised round mouth, five gold stars drifting down by her chest and on her shoulders like a tiny shower.
+ROW 2, sitting with both red boots in front, umbrella under left arm. (4) A single tiny gold 5-point star rests in her upturned palm on the viewer RIGHT, holds it at shoulder height and looks at it closely, smile. (5) Flicks the single shiny star with the tip of her index finger, looking to the right in wonder. (6) Same single shiny star bouncing back toward her cheek, other hand trying to catch it.
+ROW 3, excited jump with a tiny star that always stays over her head. (7) Starting the jump with her folded umbrella, knees bent, eyes sparkling, the little GOLD STAR floats just a bit above and to the right of her sprout. (8) In mid jump trying to reach out and touch that same little gold star, both red boots off the ground, left leg tucked up. (9) On her feet looking up at the golden star, one hand shading her eyes, head tilted up in wonder. Every character and every gold star must stay inside its own square, with a generous transparent EMPTY perimeter on ALL four sides of each cell.
+```
+
+## v1.3.0 窗沿与桌角
+
+本次只收录以下三张 1254 × 1254 的透明原稿和对应提示。三张均参考[头像](../qingya/portrait.png)和[滑翔原画](glide.png)。[定位表](../tools/qingya/cels.mjs)按行取全九格，按锚点等比缩放，保留原画朝向。原画从 1 数，图集从 0 数。除腾空三格外，最下方 alpha ≥ 128 的像素均对齐 y = 250。
+
+### [撑伞躲藏、探头、平衡和小窝](qingya-hide.png)
+
+第 1–3 张为 175–177，伞从身前撑开，逐渐遮住脸。第 4 张为 178，从伞边探头后接 175 收伞。第 5、6 张为 179、180，收拢的伞横向伸出，用 14/25 的比例给两端留足空间。第 7–9 张为 181–183，抱膝坐下，拉起雨衣裹住身体。
+
+原画 SHA-256 为 `d57e133d111902de643e3ac31940e7491797d07835b5ee5af0b6f2461cc3c7f5`。
+
+```text
+References: qingya/portrait.png, qingya-source/glide.png
+
+Production animation sprites for PetVerse. Reference 1 is the EXACT approved original anime rain courier Qingya, reference 2 is her animation model. Match her precise compact chibi proportions, trim lively fine colorful ink outlines, beautiful glossy soft cel shading. Identical face, expressive big honey amber anime eyes, rosy cheeks, short outward flick dark teal bob, hood always up, bright golden sunflower YELLOW glossy hood, TWO green leaves on a slender sprout from her hood, flared yellow raincoat with TWO brown toggles and patch pockets, navy shorts and bright lacquer RED rain boots with buckles. Has ONLY ONE small jade-teal umbrella with a curved J handle, folded when not in use. Human character, two hands and two boots only. Every frame has the same character size with head width just over half her standing height. Excellent silhouette clarity at 96 px. Crisp detail, no white border, no sticker. No other objects or characters, no labels, text, lines, frames, shadows, ground, watermark or scenery. True transparent alpha background, clean sharp edges. Include every leaf, boot and umbrella tip. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+Nine poses, new clean sprite animation keyframes, playful little courier. No background. First four: peek-a-boo, standing in same spot with red boots together facing the viewer. 1. Looks to viewer's right in curiosity, closed umbrella in front. 2. Half open umbrella in front of body, eyes and smile clearly visible above. 3. Completely hides behind a round teal umbrella seen from the top, held like a little shield by the girl. Face totally hidden, only red boots, yellow hood top, and two leaves poke out over it. 4. Peeks from behind that teal umbrella down to viewer's right, revealing half her face with ONE bright big amber eye, the rest still hidden. One umbrella with rounded panels, no face printed on it.
+5 and 6 are balance poses. She stands in her normal yellow raincoat on tiptoes with red boots squeezed close together like a tightrope walker. Umbrella fully FOLDED held out horizontally as a balancing pole. 5 leans left, one arm and umbrella extended to the right. 6 leans right, opposite arm out, wide-eyed with puffed cheeks and bent leaves.
+Third row 7,8,9: the quiet nest. Seated facing viewer's right in 3/4 view on invisible ground. 7 sitting with knees up, hugs her shins, her single closed umbrella tucked at side. 8 wraps yellow raincoat over knees, eyes half closing, red boots stick out. 9 curled up like a little round yellow seed, cheeks above high collar, sleepy smile, sprout leaning to one side, boots peeking out. NO props apart from her own umbrella. Keep every full figure well inside its own square, especially the umbrella, tips and leaves.
+```
+
+### [伞柄钓珠和倚伞午睡](qingya-fishing.png)
+
+前两行从 y = 413 的间隙分开，为嫩芽顶端的水珠留出空间。第 1–6 张为 184–189，对齐靴底，伞柄探到脚边再勾起水珠，水珠跃上嫩芽。保留第 6 张珠子两侧的晃动短线。第 7–9 张为 190–192，打哈欠后倚着伞柄入睡，按帽子的位置对齐，容许一只靴子翘起。
+
+原画 SHA-256 为 `9f2afce0f19b10bd5bce52e0ead819c9be4e80ad48e15a49e46a9b8b79f4076a`。
+
+```text
+References: qingya/portrait.png, qingya-source/glide.png
+
+Production animation sprites for PetVerse. Reference 1 is the EXACT approved original anime rain courier Qingya, reference 2 is her animation model. Match her precise compact chibi proportions, trim lively fine colorful ink outlines, beautiful glossy soft cel shading. Identical face, expressive big honey amber anime eyes, rosy cheeks, short outward flick dark teal bob, hood always up, bright golden sunflower YELLOW glossy hood, TWO green leaves on a slender sprout from her hood, flared yellow raincoat with TWO brown toggles and patch pockets, navy shorts and bright lacquer RED rain boots with buckles. Has ONLY ONE small jade-teal umbrella with a curved J handle, folded when not in use. Human character, two hands and two boots only. Every frame has the same character size with head width just over half her standing height. Excellent silhouette clarity at 96 px. Crisp detail, no white border, no sticker. No other objects or characters, no labels, text, lines, frames, shadows, ground, watermark or scenery. True transparent alpha background, clean sharp edges. Include every leaf, boot and umbrella tip. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+Tiny rain courier sitting on an invisible wide windowsill. Show the entire character seated with both boots forward, all upright, 3/4 looking to viewer's RIGHT. The top two rows tell a story about fishing up ONE large luminous turquoise water bead using the J shaped handle of her single CLOSED teal umbrella. Keep the hood and sprout unmistakable. The drop touches the handle or her body at all times. No fishing rod, water surfaces or furniture.
+Top row. Left: holding the folded umbrella by its folded fabric carefully, with the hooked handle pointing forward and down on viewer's right, looks down curiously. Middle: leans forward, dips the curved J handle next to a red boot, concentrating. Right: a big shiny turquoise water bead the size of her hand curls around the hook, her round eyes wide.
+Middle row. Left: raising umbrella with hook up at cheek level, the turquoise bead is perched on hook, fascinated. Middle: shiny cyan bead has bounced onto the green leaves and is balanced like a pearl. Looks upward with little O mouth, holds umbrella vertically. Right: bead wobbles on bent sprout, delighted closed-eyed smile, lifted hand trying to touch her sprout, folded umbrella across lap.
+Bottom row: three quiet napping sprites. No water bead. Left: adorable yawn, both hands stacked on the hook of closed vertical umbrella leaning next to her face, leaves droop. Middle: eyes closed peaceful cat-like mouth, rounded shoulders, rests cheek on folded hands on umbrella handle, one red boot tilts to the side. Right: sleeps more deeply on the folded umbrella, leans a bit further, green leaves slouch, tiny smile. NO duplicated umbrella, only one stem and two leaves. Keep 8 percent empty transparent gutters between sprites.
+```
+
+### [伸伞指向和跨窗短跳](qingya-bridge.png)
+
+沿 y = 413、827 切开，给第三行回弹姿势的叶尖留边。九格统一按 8/13 缩放。第 1、2 张为 193、194，竖伞望向右边，再眯眼伸伞指向落点。第 3、4 张为 195、196，伞收向身后，屈膝准备。第 5–7 张为 197–199，腾空时按躯干对齐，留出前伸的靴尖和身后的伞尖。第 8、9 张为 200、201，落脚时保留靴旁水花，随后站直举拳。
+
+原画 SHA-256 为 `576cac9bf7b91400fcf98ccfbfdf789c5bf7f50c65278c29e9014126041bdbc7`。
+
+```text
+References: qingya/portrait.png, qingya-source/glide.png
+
+Production animation sprites for PetVerse. Reference 1 is the EXACT approved original anime rain courier Qingya, reference 2 is her animation model. Match her precise compact chibi proportions, trim lively fine colorful ink outlines, beautiful glossy soft cel shading. Identical face, expressive big honey amber anime eyes, rosy cheeks, short outward flick dark teal bob, hood always up, bright golden sunflower YELLOW glossy hood, TWO green leaves on a slender sprout from her hood, flared yellow raincoat with TWO brown toggles and patch pockets, navy shorts and bright lacquer RED rain boots with buckles. Has ONLY ONE small jade-teal umbrella with a curved J handle, folded when not in use. Human character, two hands and two boots only. Every frame has the same character size with head width just over half her standing height. Excellent silhouette clarity at 96 px. Crisp detail, no white border, no sticker. No other objects or characters, no labels, text, lines, frames, shadows, ground, watermark or scenery. True transparent alpha background, clean sharp edges. Include every leaf, boot and umbrella tip. Create exactly NINE full-body renders in a STRICT 3 columns by 3 rows square sheet, invisible grid of equally-sized SQUARE cells. One full cutout centered on every cell, clear 8% completely transparent gutters at all four boundaries of EACH cell. Make all body parts stay well inside their own cell. Consistent camera, head size and proportions. Each is a distinct key gesture for 2D animation. Follow row order precisely.
+All nine are new poses of the same tiny courier as a stop-motion leap to the viewer's RIGHT. Turn her three quarters, clearly looking toward viewer's RIGHT. Keep her ONE small teal umbrella fully closed with a crook handle. Hold the folded umbrella in one hand only. Short jump with no flying. Keep toes of boots and leaves inside each grid cell.
+Top row: (1) standing in profile looking to the right, head tilted, folded umbrella upright. (2) holds her folded umbrella horizontally in arm extended to the right, pointing toward a destination with umbrella tip, squints one eye to measure the distance. (3) steps into jump preparation, red boots together, leaning forward right, folded umbrella swept behind.
+Middle row: (4) deep crouch knees bent, leaves bent, red boots planted, arms back ready to spring. (5) springs up toward upper right with a big skip, raincoat flares, boots trail behind. (6) JOYFUL leap in midair, knees tucked up, red boots together, stretches free hand to our RIGHT, umbrella closed trailing to the left.
+Bottom row: (7) descending, stretches both boots forward to land, leaves swept back. (8) squashes into knees deeply bent on landing, eyes closed, two tiny aqua splashes touching the outer soles of her red boots. (9) pops back up proudly, hands up, smile, two little drops sticking to her boots, umbrella still firmly closed. Do not put a sheet of water, lines or effects under the boots. Keep umbrella short so every pose stays inside its own square.
+```

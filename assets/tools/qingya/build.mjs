@@ -60,7 +60,10 @@ function sequence(motion) {
 // Count the transparent end of the last row against the decoded pixel budget.
 export function layout(count) {
   assert(Number.isSafeInteger(count) && count > 0, 'Expected a nonempty frame set')
-  const columns = Math.ceil(Math.sqrt(count)), rows = Math.ceil(count / columns)
+  // Extend the existing 14-column atlas by a row before moving any old
+  // drawing to a different column. The transposed grid costs the same.
+  const columns = count > 14 * 14 && count <= 14 * 15 ? 14 : Math.ceil(Math.sqrt(count))
+  const rows = Math.ceil(count / columns)
   assert(columns * cell <= 8192 && rows * cell <= 8192 &&
     columns * rows * cell * cell <= 16_777_216, 'Atlas pixel budget')
   return { columns, rows }
@@ -92,7 +95,7 @@ function build({ source = new URL('../../qingya-source/', import.meta.url),
   assert(portrait, 'Missing portrait source')
   const png = encode(atlas, { filtered: true }), icon = encode(portrait)
   const manifest = {
-    schema: 5, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.1.0',
+    schema: 6, packId: '75e07656-3743-44e9-9d76-f0a1153be1d3', version: '1.3.0',
     displayName: '晴芽', defaultName: '晴芽', cell, columns, rows, baseline,
     facing: 'right', hit: 'alpha',
     sha256: { 'atlas.png': hash(png), 'portrait.png': hash(icon) }

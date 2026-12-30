@@ -22,6 +22,8 @@ Autonomy autonomy(Driver& driver) {
     std::vector<unsigned> choices;
     std::set<unsigned> seen;
     Time previous = 0;
+    unsigned playTurn = 0;
+    constexpr unsigned playActions[]{10, 19, 24, 25};
     unsigned last = home.action;
     bool travelled = false;
     for (Time elapsed = 125; elapsed <= 1200000; elapsed += 125) {
@@ -34,7 +36,7 @@ Autonomy autonomy(Driver& driver) {
               "autonomy reward or placement protection");
         result.samples.push_back({f.action, f.tile, f.facing_left, f.next_ms, life.mind, life.energy,
                                   static_cast<unsigned>((f.x + 1000) * 1000)});
-        const bool travel = f.action == 3 || f.action == 18;
+        const bool travel = f.action == 3 || f.action == 18 || f.event == PV_EVT_TRAVEL_TURN;
         if (elapsed < 300000) check(!travel && f.x == home.x, "walked before five minutes");
         travelled |= travel;
         if (last == f.action) continue;
@@ -43,9 +45,20 @@ Autonomy autonomy(Driver& driver) {
         check(choices.empty() ? elapsed > 0 : elapsed - previous >= 14000, "unexpected autonomy interval");
         previous = elapsed;
         seen.insert(last);
-        if (!choices.empty()) check(last != choices.back(), "immediate repeat");
-        if (choices.size() > 1) check(last != choices[choices.size() - 2], "repeated within two shows");
-        choices.push_back(last);
+        // v4 discounts the last two intents and forbids a third equal
+        // choice. Four play variants share one weight and a persisted turn.
+        const bool play = std::find(std::begin(playActions), std::end(playActions), last)
+                          != std::end(playActions);
+        if (play) {
+            // Fixture seed -42, unsigned modulo 4, plus intent index 1.
+            check(last == playActions[(3 + playTurn) % 4], "play rotation skipped a variant");
+            ++playTurn;
+        }
+        const auto intent = play ? 10u : last;
+        if (choices.size() > 1)
+            check(intent != choices.back() || intent != choices[choices.size() - 2],
+                  "three consecutive shows of one intent");
+        choices.push_back(intent);
     }
     check(seen == std::set<unsigned>{9, 10, 11, 19, 22, 23, 24, 25, 26} &&
           choices.size() >= 15 && travelled, "autonomous action coverage or post-placement movement");
@@ -86,7 +99,7 @@ Glides glides(Driver& driver) {
                 distances.push_back(dx);
             }
             const auto total = distances.back();
-            check(driver.frame().action == 8 && driver.frame().y == 720 - size &&
+            check(driver.frame().action == 58 && driver.frame().y == 720 - size &&
                   std::abs(total - (size == 96 ? 508.83118 : 517.13325)) < .001, "wrong glide endpoint");
             result.tail[index] = total - distances[duration - 400];
             result.quarter[index] = (total - distances[3 * duration / 4]) / total;
@@ -107,7 +120,7 @@ Glides glides(Driver& driver) {
             driver.tick(17);
             check(driver.frame().x == 1200, "pure vertical throw drifted");
         }
-        check(driver.frame().action == 8, "vertical throw did not land");
+        check(driver.frame().action == 58, "vertical throw did not land");
     }
     driver.area(work);
     driver.command(Command::Small);
@@ -143,6 +156,9 @@ inline void writeReport(std::ostream& out, unsigned checked, const std::set<unsi
 // deadline may be introduced beyond the real animation/support schedule.
 template<class Driver>
 Time localInputOnly(Driver& driver) {
+    // Let the 125 ms placement cue finish before checking a stationary
+    // edge visit. No pointer message is synthesized during this interval.
+    if (driver.frame().event == PV_EVT_PLACE_SIDE) driver.tick(125);
     const auto start = driver.frame();
     Time maximum = 0;
     for (int i = 0; i < 24; ++i) {

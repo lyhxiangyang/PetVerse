@@ -17,9 +17,19 @@ final class DesktopController: NSObject, PetInput {
     let feedback = Feedback()
     let offscreen: Bool
     private let smoke: SmokeProbe?
-    private let readWindows: (CGRect) -> [PvWindow]
+    private let readWindows: RoamScene.Query
+    private let roam: RoamScene?
+    private var ledgeEnabled = false
+    var menuVisit: MenuVisit?
+    private var inputDepth = 0
     private let coverage: (CGRect) -> WindowSnapshot.Result
-    private func readCoverage(_ area: CGRect) -> [PvWindow] { coverage(area).windows }
+    private func isCovered(_ display: Desktop.Display, on desktop: Desktop) -> Bool {
+        let start = now
+        let snapshot = coverage(desktop.flip(display.frame))
+        let gate = desktop.gate(on: display, snapshot: snapshot)
+        roam?.clearDisplay = snapshot.complete && gate == PV_PRO_UNAVAILABLE && now >= start && now <= start + 0.100
+        return gate == PV_PRO_BLOCKED
+    }
     private let signals: ProactiveSignals
     let presentProactive: (ProactivePanel) -> Void
     lazy var proactive = ProactiveSession(app: self, signals: signals)
@@ -106,7 +116,8 @@ final class DesktopController: NSObject, PetInput {
          testPresenter: ((ProactivePanel) -> Void)? = nil,
          testSnapshot: ((CGRect) -> WindowSnapshot.Result)? = nil,
          testCoverage: ((CGRect) -> [PvWindow])? = nil,
-         testWindows: ((CGRect) -> [PvWindow])? = nil) {
+         testWindows: ((CGRect) -> [PvWindow])? = nil,
+         testScene: RoamScene.Query? = nil) {
         self.engine = engine
         gesture = PetGesture(discard: engine.cancel)
         self.smoke = smoke
@@ -116,13 +127,22 @@ final class DesktopController: NSObject, PetInput {
         // pack may show a user-requested example with all signal sources inert.
         if offscreen || smoke != nil { presentProactive = testPresenter ?? { _ in } }
         else { presentProactive = { $0.present() } }
-        if offscreen || smoke != nil || !engine.persistent {
+        if offscreen || smoke != nil || engine.mode != PV_OPEN_SINGLE || !engine.frame.hasPet {
             signals = testSignals ?? ProactiveSignals()
-            readWindows = testWindows ?? { _ in [] }
+            readWindows = testScene ?? { WindowSnapshot.Result(windows: testWindows?($0) ?? [], reliable: true) }
+            if offscreen, smoke == nil, engine.mode == PV_OPEN_SINGLE, let testScene {
+                roam = RoamScene(query: testScene, session: testSignals?.session ?? { PV_PRO_UNAVAILABLE })
+            } else { roam = nil }
             coverage = testSnapshot ?? { WindowSnapshot.Result(windows: testCoverage?($0) ?? [], reliable: true) }
         } else {
             signals = .system
-            readWindows = { WindowSnapshot.current(in: $0) }
+            readWindows = { WindowSnapshot.query(in: $0) }
+            // A menu can outlive its original Space or visibility. Check
+            // the pet panel again at observation time, with no global hook.
+            roam = RoamScene(query: readWindows, session: { [weak panel, signals] in
+                guard let panel, signals.visible(panel) else { return PV_PRO_UNKNOWN }
+                return signals.session()
+            })
             coverage = { WindowSnapshot.query(in: $0) }
         }
         if !offscreen && smoke == nil {
@@ -136,6 +156,7 @@ final class DesktopController: NSObject, PetInput {
         }
         desktop = testDesktop ?? .current()
         super.init()
+        lastStep = now
         configurePet()
         if let smoke {
             pet.onDraw = { smoke.draws += 1 }
@@ -155,6 +176,9 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func start(recover: Bool = false) {
+        if roam != nil && CharacterPack.ledgeEvents.contains(where: art.pack.supports) {
+            ledgeEnabled = engine.ledge(offscreen ? PV_LEDGE_FIXTURE : PV_LEDGE_ENABLE) != nil
+        }
         if engine.mode == PV_OPEN_SINGLE { inactiveSession = signals.session() == PV_PRO_BLOCKED }
         if !offscreen {
             if smoke?.active != true { menuBar = installStatusItem() }
@@ -182,16 +206,18 @@ final class DesktopController: NSObject, PetInput {
 
     func updateDisplays(_ replacement: Desktop, recover: Bool = false) {
         guard !stopped else { return }
+        beginInput(freeze: true)
+        defer { endInput() }
         proactive.dismiss()
         // A new Space can reuse precisely the old bounds and window ID.
-        if display != nil && !dormant { resetPlay() }
+        if display != nil && !dormant { invalidateScene(); resetPlay() }
         let previous = display?.id
         let wanted = recover ? nil : previous
         var next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
         if !unavailable {
-            fullScreen = next.map { replacement.covered($0, windows: readCoverage) } ?? false
+            fullScreen = next.map { isCovered($0, on: replacement) } ?? false
             if recover, fullScreen, let free = replacement.displays.dropFirst().first(where: {
-                !replacement.covered($0, windows: readCoverage)
+                !isCovered($0, on: replacement)
             }) {
                 next = free
                 fullScreen = false
@@ -229,13 +255,18 @@ final class DesktopController: NSObject, PetInput {
     /// Render only changed pose/scale/position. Retain the animation timer during drags.
     func render(keepClock: Bool = false, advancedAt: TimeInterval? = nil) {
         guard !dormant, engine.frame.hasPet else { stopClock(); return }
-        if windowInterval != nil {
-            if lastSnapshot == nil { refreshWindows() }
-        } else {
-            lastSnapshot = nil
-            trackingUntil = 0
-        }
         echo.reconcile()
+        updateRoam()
+        // The open/pick calls own menu-time geometry.
+        if !trackingMenu {
+            if windowInterval != nil {
+                if lastSnapshot == nil { refreshWindows() }
+            } else {
+                lastSnapshot = nil
+                trackingUntil = 0
+            }
+            guard !dormant else { return }
+        }
         let state = engine.frame
         var target = desktop.flip(state.rect)
         if smoke?.active == true {
@@ -262,6 +293,11 @@ final class DesktopController: NSObject, PetInput {
         // Only real pointer or panel movement can change that initial hit.
         if moved { endHover() }
         if let cursorPoint { updateHand(at: cursorPoint) }
+        proactive.checkAnchor()
+        if updateRoam(freeze: true) && engine.frame.poseChanged(since: state) {
+            render(advancedAt: advancedAt)
+            return
+        }
         if !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
@@ -276,7 +312,6 @@ final class DesktopController: NSObject, PetInput {
         }
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
-        proactive.checkAnchor()
         if !keepClock || !ticking { startClock(advancedAt: advancedAt) }
     }
 
@@ -298,13 +333,14 @@ final class DesktopController: NSObject, PetInput {
     private var poseFrozen: Bool { (gesture.isDown && !gesture.dragging) || resolvingHighFive }
 
     private var windowInterval: TimeInterval? {
+        if engine.frame.sampledFlight { return nil }
         if engine.frame.flying { return 0.1 }
         guard engine.support != 0 else { return nil }
         return now < trackingUntil ? 0.1 : 0.25
     }
 
-    private func refreshWindows() {
-        guard !dormant, let display else { return }
+    private func refreshWindows(using sample: RoamScene.Sample? = nil) {
+        guard !dormant, let display, !engine.frame.sampledFlight else { return }
         let previous = engine.frame.rect
         let footing = engine.support
         // A press without a touch ticket is still a press. Keep physical
@@ -312,8 +348,27 @@ final class DesktopController: NSObject, PetInput {
         if footing != 0 && echo.panel == nil && (busy || proactive.panel != nil) {
             engine.resetPlay()
         }
-        engine.windows(readWindows(desktop.flip(display.usable)))
-        lastSnapshot = now
+        if let roam, footing != 0 && ledgeEnabled {
+            if !poseFrozen { engine.settleIdle() }
+            roam.observe(engine, on: desktop, display: display, operation: PV_LEDGE_SAMPLE, using: sample)
+            lastSnapshot = now
+            if consumeCover() { return }
+            if let visit = menuVisit, let offer = visit.offer, engine.ledgeState?.token != offer.token {
+                visit.disable()
+                scheduleWake()
+            }
+        } else {
+            let start = now
+            let result = readWindows(desktop.flip(display.usable))
+            lastSnapshot = now
+            guard result.complete, now >= start, now <= start + 0.100 else {
+                // A failed read cannot detach a passenger. A speculative
+                // collision in free flight or on release must be discarded.
+                if footing == 0 { engine.windows([]) }
+                return
+            }
+            engine.windows(result.windows)
+        }
         if (gesture.isDown || gesture.deadline != nil) && footing != 0 && engine.support != footing {
             cancelGesture()
         }
@@ -326,6 +381,9 @@ final class DesktopController: NSObject, PetInput {
     // Animation and window geometry keep independent deadlines.
     var nextWake: TimeInterval? {
         guard !dormant, engine.frame.hasPet, !poseFrozen || engine.support != 0 else { return nil }
+        if trackingMenu {
+            return menuVisit?.expiry.map { max(0.001, $0 - now) }
+        }
         var deadline = poseFrozen ? .infinity : (animationDeadline ?? .infinity)
         if let interval = windowInterval, let lastSnapshot {
             deadline = min(deadline, lastSnapshot + interval)
@@ -370,9 +428,104 @@ final class DesktopController: NSObject, PetInput {
         advanceFrame()
     }
 
+    // All advancing paths, including panel and proactive callbacks, share
+    // the same pre-step flight check. A zero-time read never requests data.
+    private func advanceEngine(_ dt: UInt32, at time: TimeInterval, interrupting: Bool = false) -> Bool {
+        guard !trackingMenu else { return true }
+        guard let roam, let display else { return engine.step(dt) }
+        let prior = engine.frame.sampledFlight
+        guard roam.advance(engine, by: dt, on: desktop, display: display, interrupting: interrupting,
+                           deadline: animationDeadline) else {
+            return false
+        }
+        if roam.covered {
+            lastStep = time
+            fullScreen = true
+            reconcileVisibility()
+            return false
+        }
+        if prior && !engine.frame.sampledFlight {
+            // The last autonomous observation also covers this contact or
+            // fallback. Do not send pv_windows again in the very same wake.
+            lastSnapshot = time
+        }
+        return true
+    }
+
+    private func consumeCover() -> Bool {
+        guard roam?.covered == true else { return false }
+        fullScreen = true
+        reconcileVisibility()
+        return true
+    }
+
+    private func invalidateScene() {
+        invalidateJump()
+        roam?.invalidate(engine)
+        lastSnapshot = nil
+        trackingUntil = 0
+    }
+
+    @discardableResult
+    private func updateRoam(freeze: Bool = false) -> Bool {
+        guard let roam, engine.epoch != 0 else { return false }
+        let ready = !busy && inputDepth == 0 && !handVisible && hoverPoint == nil &&
+            proactive.panel == nil && engine.frame.paused == 0 && engine.frame.reduced == 0
+        guard roam.ready(for: engine) != ready else { return false }
+        // A press has already probed the displayed frame. Never advance it
+        // underneath its pending ticket or deliver a departure over the press.
+        if !freeze && !dormant && !poseFrozen && !trackingMenu {
+            let time = now
+            let dt = Engine.elapsed(from: engine.stationarySince ?? lastStep, to: time)
+            if dt > 0 && !advanceEngine(dt, at: time, interrupting: !ready) { return false }
+            lastStep = time
+        }
+        roam.allow(ready, engine: engine)
+        animationDeadline = nil
+        return true
+    }
+
+    // A command may close one surface and open another synchronously.
+    // Keep the whole hand-off busy, including nested callbacks.
+    func beginInput(freeze: Bool = false) {
+        if !trackingMenu { invalidateJump() }
+        inputDepth += 1
+        if updateRoam(freeze: freeze) && !freeze && !dormant {
+            render(advancedAt: lastStep)
+        }
+    }
+
+    func endInput() {
+        inputDepth -= 1
+        roamChanged()
+    }
+
+    func roamChanged() {
+        if updateRoam() && !dormant { render(advancedAt: lastStep) }
+    }
+
     func advanceFrame(allowDelivery: Bool = true) {
+        if trackingMenu {
+            if let visit = menuVisit, visit.expired(at: now) { invalidateJump() }
+            else if engine.support != 0, let interval = windowInterval, now >= (lastSnapshot ?? 0) + interval {
+                // A callback already in flight may still invalidate a moving
+                // bank. No regular timer is armed during menu tracking.
+                refreshWindows()
+                render(advancedAt: now)
+            }
+            scheduleWake()
+            return
+        }
         guard nextWake != nil else { return }
         let time = now
+        if time < lastStep && ledgeEnabled {
+            if let state = engine.ledgeState { engine.ledge(PV_LEDGE_MISS, token: state.token) }
+            lastSnapshot = nil
+            animationDeadline = nil
+            lastStep = time
+            render(advancedAt: time)
+            return
+        }
         let talkDue = time + 0.0005 >= (proactive.deadline ?? .infinity)
         let prior = engine.frame
         let dt = Engine.elapsed(from: lastStep, to: time)
@@ -382,13 +535,14 @@ final class DesktopController: NSObject, PetInput {
         let before = engine.frame.flying
         if due && before { refreshWindows() }
         if engine.frame.next_ms > 0 && !poseFrozen {
-            guard engine.step(dt) else { stopClock(); return }
+            guard advanceEngine(dt, at: time) else { stopClock(); return }
         }
         if talkDue && prior.next_ms == 0 { engine.settleIdle() }
         if due && !before { refreshWindows() }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
+        lastStep = time
         render(advancedAt: time)
         if talkDue && allowDelivery { proactive.service() }
     }
@@ -397,11 +551,11 @@ final class DesktopController: NSObject, PetInput {
     // the normal animation timer. Never infer elapsed time from wall time.
     @discardableResult
     func settleProactive(sync: Bool = true) -> Bool {
-        guard !dormant, !poseFrozen else { return false }
+        guard !dormant, !poseFrozen, !trackingMenu else { return false }
         let time = now
         if engine.stationarySince != nil { engine.settleIdle() }
         else if time > lastStep {
-            guard engine.step(Engine.elapsed(from: lastStep, to: time)) else { return false }
+            guard advanceEngine(Engine.elapsed(from: lastStep, to: time), at: time) else { return false }
         }
         lastStep = time
         if engine.support != 0 { refreshWindows() }
@@ -415,7 +569,7 @@ final class DesktopController: NSObject, PetInput {
         guard !dormant, !poseFrozen else { return nil }
         let start = engine.stationarySince ?? lastStep
         let time = max(start, now)
-        guard engine.step(Engine.elapsed(from: start, to: time)) else { return nil }
+        guard advanceEngine(Engine.elapsed(from: start, to: time), at: time) else { return nil }
         lastStep = time
         animationDeadline = nil
         if opening { resetPointer() }
@@ -435,9 +589,56 @@ final class DesktopController: NSObject, PetInput {
         endHover()
     }
 
+    private var canJump: Bool {
+        trackingMenu && !dormant && ledgeEnabled && engine.support != 0 && art.pack.canCross &&
+        !gesture.isDown && gesture.deadline == nil && interaction == nil && identityCard == nil &&
+        profile == nil && echo.panel == nil && proactive.panel == nil &&
+        engine.frame.paused == 0 && engine.frame.reduced == 0
+    }
+
+    func beginJump(_ visit: MenuVisit) {
+        guard canJump, let roam, let display else { return }
+        let state = roam.observe(engine, on: desktop, display: display, operation: PV_LEDGE_OPEN)
+        lastSnapshot = now
+        guard !consumeCover(), menuVisit === visit else { return }
+        if let state, state.phase == PV_LEDGE_PHASE_MENU { visit.offer = state }
+        render(advancedAt: now)
+    }
+
+    func endJump(_ visit: MenuVisit) {
+        guard let offer = visit.offer, accepts(visit.origin) else { return }
+        defer { engine.cancelLedge(token: offer.token) }
+        guard let choice = visit.choice, canJump, let display, let roam, !visit.expired(at: now),
+              engine.ledgeState?.token == offer.token else { return }
+        roam.observe(engine, on: desktop, display: display, operation: choice, token: offer.token,
+                     expires: (visit.opened + 12).nextDown)
+        lastSnapshot = now
+        _ = consumeCover()
+    }
+
+    func invalidateJump() {
+        guard ledgeEnabled else { return }
+        if let visit = menuVisit {
+            if let offer = visit.offer { engine.cancelLedge(token: offer.token) }
+            visit.disable()
+        } else {
+            engine.cancelLedge()
+        }
+    }
+
     func trackMenu(_ open: Bool) {
-        trackingMenu = open
+        guard trackingMenu != open else { return }
+        beginInput()
+        defer { endInput() }
         if open {
+            if !dormant && !poseFrozen && !engine.frame.sampledFlight {
+                if engine.stationarySince != nil { engine.settleIdle() }
+                else if now > lastStep {
+                    _ = advanceEngine(Engine.elapsed(from: lastStep, to: now), at: now, interrupting: true)
+                }
+            }
+            trackingMenu = true
+            engine.holdMenu(true)
             echo.close()
             if !dormant {
                 let prior = engine.frame
@@ -447,8 +648,15 @@ final class DesktopController: NSObject, PetInput {
             proactive.dismiss()
             cancelGesture()
             interruptReunion()
+            scheduleWake()
+        } else {
+            trackingMenu = false
+            engine.holdMenu(false)
+            lastStep = now
+            animationDeadline = nil
+            if lastSnapshot != nil { lastSnapshot = lastStep }
+            render(advancedAt: lastStep)
         }
-        if proactive.active { scheduleWake() }
         if !open, let action = menuAction {
             menuAction = nil
             action()
@@ -478,7 +686,8 @@ final class DesktopController: NSObject, PetInput {
             if pet.containsBody(localPoint(point)) {
                 // 非激活窗口也能显示小手。仅在取得光标时确认顶层命中，隔离自测不碰系统指针。
                 if handVisible { return }
-                if offscreen || NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber {
+                if offscreen || smoke != nil || engine.mode != PV_OPEN_SINGLE ||
+                   NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == panel.windowNumber {
                     handVisible = true
                     onHandChange?(true)
                 } else {
@@ -531,12 +740,14 @@ final class DesktopController: NSObject, PetInput {
         defer {
             // With reduced motion the body still receives hits, but the core
             // has no dwell animation to wake us when the pointer moves away.
+            roamChanged()
             if proactive.active && hadHand != handVisible { scheduleWake() }
         }
         switch event.type {
         case .mouseEntered, .cursorUpdate: updateHand(at: screenPoint)
         case .mouseMoved:
             updateHand(at: screenPoint)
+            if handVisible { roamChanged() }
             mouseMoved(to: screenPoint)
         case .mouseExited:
             updateHand(at: nil)
@@ -547,10 +758,13 @@ final class DesktopController: NSObject, PetInput {
             }
         case .leftMouseDown:
             let local = localPoint(screenPoint)
-            guard !trackingMenu, profile == nil, identityCard == nil, pet.containsBody(local) else { return }
+            guard profile == nil, identityCard == nil, pet.containsBody(local) else { return }
+            if trackingMenu { invalidateJump(); return }
             // Snapshot the displayed pixels before leaving hover or changing time.
             // Even a press without a single-click ticket may start a drag.
             let touch = pet.touch(at: local, engine: engine)
+            beginInput(freeze: true)
+            defer { endInput() }
             echo.close()
             engine.resetPlay()
             proactive.dismiss()
@@ -564,8 +778,7 @@ final class DesktopController: NSObject, PetInput {
                                       clickCount: event.clickCount, limits: offscreen ? .synthetic : .system(), touch: touch)
             perform(result, cursor: point)
             guard gesture.isDown else { return }
-            if (PV_EVT_RIDE_LEFT...PV_EVT_RIDE_STOP).contains(pet.displayed.event),
-               engine.frame.poseChanged(since: pet.displayed) { render(advancedAt: lastStep) }
+            if engine.frame.poseChanged(since: pet.displayed) { render(advancedAt: lastStep) }
             pet.pressed = true
             pet.displayIfNeeded()
             if engine.support != 0 { startClock() }
@@ -614,6 +827,7 @@ final class DesktopController: NSObject, PetInput {
             let rect = CGRect(origin: origin, size: engine.frame.rect.size)
             if let next = desktop.target(for: rect, cursor: cursor, current: display?.id), next.id != display?.id {
                 gesture.crossedDisplay()
+                invalidateScene()
                 engine.resetPlay()
                 display = next
                 engine.bounds(desktop.flip(next.usable))
@@ -629,8 +843,13 @@ final class DesktopController: NSObject, PetInput {
     }
 
     @objc func cancelGesture() {
+        let prior = engine.frame
+        invalidateJump()
         let waiting = handVisible || hoverPoint != nil || gesture.deadline != nil
-        defer { if proactive.active && waiting { scheduleWake() } }
+        defer {
+            roamChanged()
+            if proactive.active && waiting { scheduleWake() }
+        }
         resetPointer()
         captureCheck?.invalidate()
         captureCheck = nil
@@ -643,6 +862,8 @@ final class DesktopController: NSObject, PetInput {
         if gesture.cancel() {
             refreshWindows()
             engine.cancelDrag()
+            render()
+        } else if engine.frame.poseChanged(since: prior) {
             render()
         } else if resumeClock {
             startClock()
@@ -701,6 +922,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func settleClick(at time: TimeInterval) {
+        defer { roamChanged() }
         singleClick?.invalidate()
         singleClick = nil
         // 窗沿可能刚在上次采样之后消失。即使这次双击期限更短，也要先确认落脚点。
@@ -721,6 +943,8 @@ final class DesktopController: NSObject, PetInput {
     func activateIntent(_ displayed: PvFrameEx, origin: UInt64) {
         guard accepts(origin), !dormant,
               let ticket = engine.intent(displayed, accepting: displayed.awaitingHighFive, origin: origin) else { return }
+        beginInput(freeze: true)
+        defer { endInput() }
         echo.close()
         proactive.dismiss()
         if engine.support != 0 { refreshWindows() }
@@ -729,6 +953,8 @@ final class DesktopController: NSObject, PetInput {
 
     func performMenuItem(_ index: UInt32, origin: UInt64) {
         guard accepts(origin), !dormant else { return }
+        beginInput()
+        defer { endInput() }
         echo.close()
         endHover()
         proactive.dismiss()
@@ -739,6 +965,14 @@ final class DesktopController: NSObject, PetInput {
     func trigger(_ event: PetEvent, origin: UInt64? = nil) {
         let expected = origin ?? engine.epoch
         guard accepts(expected) else { return }
+        let reset: Bool
+        switch event {
+        case .size96, .size104, .recover, .pause, .reduceMotion: reset = true
+        default: reset = false
+        }
+        beginInput(freeze: reset && engine.frame.sampledFlight)
+        defer { endInput() }
+        if reset { invalidateScene() }
         echo.close()
         endHover()
         proactive.dismiss()
@@ -791,6 +1025,8 @@ final class DesktopController: NSObject, PetInput {
     func showIdentity() {
         guard !dormant, let area = display?.usable, engine.persistent,
               let id = engine.identity, id.epoch != 0, accepts(id.epoch) else { return }
+        beginInput()
+        defer { endInput() }
         echo.close()
         if let identityCard {
             if !offscreen { identityCard.panel.makeKeyAndOrderFront(nil) }
@@ -833,6 +1069,7 @@ final class DesktopController: NSObject, PetInput {
         surface.view.onCopy = nil
         surface.panel.orderOut(nil)
         surface.panel.contentView = nil
+        roamChanged()
         if proactive.active { scheduleWake() }
     }
 
@@ -855,7 +1092,9 @@ final class DesktopController: NSObject, PetInput {
         singleClick = nil
         missedUp = false
         menuAction = nil
+        menuVisit = nil
         trackingMenu = false
+        engine.holdMenu(false)
         gesture = PetGesture(discard: engine.cancel)
         hoverPoint = nil
         updateHand(at: nil)
@@ -890,6 +1129,8 @@ final class DesktopController: NSObject, PetInput {
     func showProfile(_ mode: ProfileCard.Mode) {
         guard !dormant, mode != .adoptAgain || (engine.allowsMultiple && engine.epoch != 0),
               mode != .adopt || (engine.mode != PV_OPEN_SINGLE && !engine.frame.hasPet) else { return }
+        beginInput()
+        defer { endInput() }
         echo.close()
         dismissIdentity()
         proactive.dismiss()
@@ -945,12 +1186,15 @@ final class DesktopController: NSObject, PetInput {
     private func dismissProfile() {
         profile?.panel.orderOut(nil)
         profile = nil
+        roamChanged()
         if proactive.active { scheduleWake() }
         if !engine.frame.hasPet { quit() }
     }
 
     func showInteraction() {
         guard !dormant, engine.frame.hasPet else { return }
+        beginInput()
+        defer { endInput() }
         echo.close()
         if let identityCard {
             if !offscreen { identityCard.panel.makeKeyAndOrderFront(nil) }
@@ -1067,7 +1311,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     @objc private func readerChanged() { proactive.updateReading() }
-    @objc private func interruptInput() {
+    @objc func interruptInput() {
         echo.close()
         cancelGesture()
     }
@@ -1075,9 +1319,11 @@ final class DesktopController: NSObject, PetInput {
 
     @objc private func refreshDisplays() { updateDisplays(offscreen ? desktop : .current()) }
 
-    @objc private func backingChanged() {
+    @objc func backingChanged() {
+        beginInput(freeze: true)
+        defer { endInput() }
         proactive.dismiss()
-        if !dormant { resetPlay() }
+        if !dormant { invalidateScene(); resetPlay() }
         render(keepClock: true)
         if proactive.active { scheduleWake() }
     }
@@ -1105,7 +1351,20 @@ final class DesktopController: NSObject, PetInput {
     /// clock. No polling, app identity, input monitoring or screen pixels.
     @objc func checkCoverage() {
         guard !stopped, !unavailable, let display else { return }
-        let covered = desktop.covered(display, windows: readCoverage)
+        if ledgeEnabled && !dormant && engine.support != 0 &&
+            (menuVisit?.offer != nil || engine.ledgeState?.phase == PV_LEDGE_PHASE_READY) {
+            // This notification already needs a screen-wide list. Reuse it
+            // once, so an observed change cannot disappear before PICK.
+            let start = now
+            let result = coverage(desktop.flip(display.frame))
+            refreshWindows(using: (start, result))
+            if !dormant {
+                render(keepClock: true)
+                proactive.environmentChanged()
+            }
+            return
+        }
+        let covered = isCovered(display, on: desktop)
         guard covered != fullScreen else { proactive.environmentChanged(); return }
         if covered {
             fullScreen = true
@@ -1126,9 +1385,11 @@ final class DesktopController: NSObject, PetInput {
         guard engine.hostFlags != flags else { return }
         proactive.dismiss()
         if engine.hostFlags == 0 {
+            let airborne = engine.frame.sampledFlight
+            invalidateScene()
             if engine.frame.next_ms == 0 {
                 engine.settleIdle()
-            } else if !poseFrozen, animationDeadline != nil {
+            } else if !airborne, !poseFrozen, !trackingMenu, animationDeadline != nil {
                 engine.step(Engine.elapsed(from: lastStep, to: now))
             }
             resetPlay()

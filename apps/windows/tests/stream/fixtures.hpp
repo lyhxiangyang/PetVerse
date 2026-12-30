@@ -26,7 +26,7 @@ inline PvLifeSnapshot snapshotOf(void* session) {
 
 inline void* openSession(const std::string& path, PvPack* pack, unsigned mode = PV_OPEN_LOCAL) {
     void* handle = nullptr;
-    check(!pv_open_pack_ex(path.c_str(), pack, mode, &handle) && handle, "open v3 session");
+    check(!pv_open_pack_ex(path.c_str(), pack, mode, &handle) && handle, "open v4 session");
     return handle;
 }
 
@@ -187,8 +187,8 @@ inline void fixture(const Pack& pack, bool expanded) {
           "grid greeting or reward");
     verify(expanded ? "flash" : "blink", expanded ? flash : blink);
     sit();
-    const PvWindow ledge{7, 40, 360, 920, 600};
-    pv_windows(session.get(), &ledge, 1);
+    const PvWindow fixtureLedge{7, 40, 360, 920, 600};
+    pv_windows(session.get(), &fixtureLedge, 1);
     pv_drag(session.get(), 400, 180);
     pv_release_2d(session.get(), 0, 0);
     const auto perched = step(1500);

@@ -49,7 +49,7 @@ final class SelfTest {
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         let test = SelfTest(art: try Artwork.bundled(), output: output)
         if windowsOnly {
-            try test.testWindows(native: true)
+            try test.testWindows(native: true, in: temp)
             try test.finish("windowserver.json")
             return
         }
@@ -60,7 +60,7 @@ final class SelfTest {
         try test.testProactive(in: temp)
         try test.testManifest(in: temp)
         try test.testWindowFilter()
-        try test.testWindows(native: false)
+        try test.testWindows(native: false, in: temp)
         try test.testGeometryAndInput()
         try test.testVelocity()
         try test.testQuietTime()
@@ -77,6 +77,8 @@ final class SelfTest {
         try test.testPerformances()
         try test.testHoverGate()
         try test.testDesktopPlay(in: temp)
+        try test.testRoam(in: temp)
+        try test.testLedge(in: temp)
         var reopens = 0
         for _ in 0..<3 {
             try test.testReopen(storage)
@@ -227,6 +229,9 @@ final class SelfTest {
         engine.release(velocity: .zero)
         try settle(engine)
         engine.send(.openChat)
+        try expect(engine.frame.event == PV_EVT_CHAT_OPEN && engine.frame.action == 63, "互动没有打开动画")
+        try observe(engine.frame)
+        try settle(engine)
         let start = engine.frame.x
         try expect(engine.frame.next_ms == 0 && engine.frame.idle, "互动未被动休眠")
         clock += 360
@@ -409,6 +414,8 @@ extension SelfTest {
         try mouse(.mouseMoved, app, at: clear)
         try expect(app.hoverPoint == nil, "移入透明区未解除悬停")
         engine.step(3717)
+        try expect(engine.frame.event == PV_EVT_INVITE_TIMEOUT, "未按时进入收爪回应")
+        engine.step(450)
         app.render()
         try expect(engine.frame.idle, "未在收爪后回到待机")
         try mouse(.mouseMoved, app, at: body)
@@ -422,6 +429,11 @@ extension SelfTest {
         for mode in [PetEvent.pause, .reduceMotion, .openChat] {
             if mode == .openChat { app.showInteraction() } else { app.trigger(mode) }
             try mouse(.mouseMoved, app, at: body)
+            if mode == .openChat {
+                try expect(app.hoverPoint == nil && engine.frame.event == PV_EVT_CHAT_OPEN, "悬停抢占互动开场")
+                engine.step(740)
+                app.render()
+            }
             try expect(app.hoverPoint == nil && engine.frame.idle && app.nextWake == nil, "悬停打断安静模式或互动")
             if mode == .openChat { app.closeInteraction() }
             else { app.trigger(mode == .pause ? .resume : .normalMotion) }
@@ -561,7 +573,7 @@ extension SelfTest {
             engine.step(16)
         }
         let driftLimit = 5 * engine.frame.size * 5 / 6
-        try expect(seen.isSuperset(of: [6, 7, 8]) && engine.frame.x > x && engine.frame.x - x <= driftLimit,
+        try expect(seen.isSuperset(of: [49, 6, 7, 58]) && engine.frame.x > x && engine.frame.x - x <= driftLimit,
                    "高抛没有展翅、落地或惯性越界")
         app.render()
         try drag(to: CGPoint(x: 294, y: -670), horizontal: -60, rest: 0.01)
@@ -627,7 +639,7 @@ extension SelfTest {
                     try mouse(.leftMouseDown, app, at: CGPoint(x: box.minX + offset.x, y: box.minY + offset.y))
                     let point = CGPoint(x: x + offset.x, y: y + offset.y)
                     try mouse(.leftMouseDragged, app, at: point, after: 0.2)
-                    try expect(engine.frame.has(PV_FLAG_HELD) && [5,27].contains(engine.frame.action), "无法接管当前动作")
+                    try expect(engine.frame.has(PV_FLAG_HELD) && [5,27,45,46].contains(engine.frame.action), "无法接管当前动作")
                     return point
                 }
             }
@@ -664,7 +676,9 @@ extension SelfTest {
             let frame = engine.frame
             if frame.y < apex.y { apex = frame }
             try expect(frame.x > prior.x, "斜甩反向或提前停止")
-            if prior.action == 7 && frame.action == 7 && frame.y > prior.y {
+            // Apex art overlays the start of the slow descent without
+            // changing its trajectory or terminal speed.
+            if [7, 51].contains(prior.action) && [7, 51].contains(frame.action) && frame.y > prior.y {
                 glideMS += 4
                 descent += frame.y - prior.y
                 lastSpeed = (frame.y - prior.y) * 250
@@ -675,7 +689,7 @@ extension SelfTest {
                    "斜上甩未到达弧线顶点")
         try expect(glideMS > 400 && speed > 0 && speed < 4 && descent > body && abs(lastSpeed - 176) < 1,
                    "顶点后没有展翼慢滑")
-        try expect(engine.frame.action == 8 && abs(engine.frame.x - 670.97453) < 1 && engine.frame.y == floor,
+        try expect(engine.frame.action == 58 && engine.frame.event == PV_EVT_LAND_GLIDE && abs(engine.frame.x - 670.97453) < 1 && engine.frame.y == floor,
                    "斜甩横向滑行距离或落点错误")
         facts["arc_apex"] = [apex.x, apex.y]
         facts["arc_flight_ms"] = flightMS

@@ -53,7 +53,8 @@ fn eight_point_tolerance_is_only_for_a_direct_gentle_placement() {
         assert_eq!(p.support(), 0);
         assert!(step(&mut p, 100).y > y + 4.);
         drop_at(&mut p, 8., y + 5.);
-        assert_eq!((p.frame().action, p.support()), (12, 0));
+        assert_eq!((p.frame().action, p.support()), (47, 0));
+        assert_eq!(step(&mut p, 125).action, 12);
         p.windows(&[]);
         drop_at(&mut p, 300., y + 1.);
         p.windows(&[w]);
@@ -168,12 +169,13 @@ fn a_visible_ledge_must_beat_the_wall_even_inside_one_millisecond() {
                 assert_eq!(f.action, 34);
                 assert_on(&p, 20, x + sign * range(0.7002), before.top);
             } else {
-                assert_eq!(event(&p), Event::Climb);
+                assert_eq!(event(&p), Event::AirWallDown);
                 assert_eq!(
                     (f.action, f.x, f.facing_left, p.support()),
-                    (13, edge, right.into(), 0)
+                    (54, edge, right.into(), 0)
                 );
                 assert!((f.y - height(wall_t)).abs() < 1e-8);
+                assert_eq!(step(&mut p, 170).tile, 79);
             }
         }
     }
@@ -235,7 +237,8 @@ fn follows_unclipped_origins_while_paused_walking_and_resizing() {
     let moved = window(1, -120., 383., 740.);
     p.windows(&[moved]);
     assert_on(&p, 1, 440., moved.top);
-    assert_eq!(p.frame().next_ms, 0);
+    assert_eq!(event(&p), Event::ChatOpen);
+    assert_eq!(step(&mut p, 740).next_ms, 0);
     p.chat(false);
     p.preferences(Preferences {
         size: 104,

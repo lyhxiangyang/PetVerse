@@ -180,6 +180,7 @@ impl Session {
             self.tickets = [None; 2];
         }
         pet.accrue();
+        pet.ledge_clock(ms, offset, rollback);
         pet.set_silent(self.host.silent());
         let mut life = pet.record();
         let prior = life;

@@ -68,6 +68,11 @@ void App::resetCompanion() {
     gesture_ = {};
     speed_ = {};
     hover_ = {};
+    body_ = {};
+    roamReady_ = contextPress_ = false;
+    menuHandoff_ = blockJump_ = false;
+    jumpOffer_ = {};
+    ledge_ = {};
     lastHit_ = {};
     frame_ = {};
     painted_ = {};
@@ -82,6 +87,7 @@ void App::resetCompanion() {
     core_.bounds(screen_);
     core_.sync(calendar(), visibility_.mask());
     changing_ = false;
+    bindLedge();
     step();
     if (!testing_) foregroundNotifications(true);
     updateSpeech(true);

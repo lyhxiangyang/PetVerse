@@ -19,7 +19,7 @@ test('两种模板都能离线创建独立三件套，只有一个循环基础�
     const { info, atlas } = inspectImages(dir, m.cell)
     assert.deepEqual(info, { cell: 128, columns: zones ? 3 : 1, rows: 1, sha256: m.sha256 })
     assert.equal(m.baseline, 112)
-    assert.equal(m.schema, 5)
+    assert.equal(m.schema, 6)
     assert.equal(m.events['pose.base'], 'still')
     const still = { id: 'still', frames: [0], fps: 1, loop: true }
     if (!zones) {

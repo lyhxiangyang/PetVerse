@@ -69,20 +69,26 @@ extension SelfTest {
         let local = dir.appendingPathComponent("本地多实例.sqlite3")
         let old = dir.appendingPathComponent("旧版合成.sqlite3")
         let missing = try Engine.localIdentity(single)
-        try expect(LocalLaunch.profileName == "profiles-0.11.sqlite3" && missing == nil &&
+        try expect(LocalLaunch.profileName == "profiles-0.13.sqlite3" && missing == nil &&
                    !FileManager.default.fileExists(atPath: single.path), "新版本探查误建档或路径错误")
         for storage in [Engine.Storage.single(single), .file(local)] {
             let engine = try makeEngine(storage: storage, uptime: { 100 })
             try expect(engine.save(name: "团子", renaming: false), "隔离格式样本建立失败")
         }
-        // SQLite file headers are big-endian. Keep user_version identical to
-        // prove it is the application ID that rejects an otherwise valid PV10.
-        var data = try Data(contentsOf: single)
-        try expect(data.count > 72 && data[60..<64].elementsEqual([0, 0, 0, 3]) &&
-                   data[68..<72].elementsEqual("PV11".utf8), "正式档头不是 PV11 / 3")
-        data[71] = 0x30
-        try data.write(to: old)
-        for (file, mode) in [(single, PV_OPEN_LOCAL), (old, PV_OPEN_SINGLE), (local, PV_OPEN_SINGLE)] {
+        // Change each big-endian discriminator independently and together.
+        let data = try Data(contentsOf: single)
+        try expect(data.count > 72 && data[60..<64].elementsEqual([0, 0, 0, 4]) &&
+                   data[68..<72].elementsEqual("PV13".utf8), "正式档头不是 PV13 / 4")
+        var cases = [(single, PV_OPEN_LOCAL), (local, PV_OPEN_SINGLE)]
+        for (suffix, version) in [(0x30, 4), (0x31, 4), (0x31, 3), (0x32, 3), (0x32, 5), (0x32, 4), (0x33, 3), (0x33, 5)] {
+            var wrong = data
+            wrong[71] = UInt8(suffix)
+            wrong[63] = UInt8(version)
+            let fixture = old.appendingPathExtension("\(suffix)-\(version)")
+            try wrong.write(to: fixture)
+            cases.append((fixture, PV_OPEN_SINGLE))
+        }
+        for (file, mode) in cases {
             let before = try Data(contentsOf: file)
             var context: UnsafeMutableRawPointer?
             let status = file.path.withCString { pv_open_pack_ex($0, art.pack.handle, mode, &context) }
@@ -112,13 +118,23 @@ extension SelfTest {
         func preview(_ source: URL, bundled: Bool) throws {
             let reads = f.gateReads
             let copy = try Artwork(directory: source)
-            let engine = try PetVerse.temporaryEngine(preview: copy, clock: f.clock.calendar)
-            let app = DesktopController(engine: engine, testDesktop: base, testSignals: f.signals)
+            let engine = try PetVerse.temporaryEngine(preview: copy, uptime: { f.clock.uptime }, clock: f.clock.calendar)
+            var probes = 0
+            let app = DesktopController(engine: engine, testDesktop: base, testSignals: f.signals, testScene: { _ in
+                probes += 1
+                return .init(windows: [], reliable: true)
+            })
             app.start(recover: true)
             defer { app.stop() }
             let menu = NSMenu()
             app.populate(menu, inMenuBar: true)
+            for _ in 0..<600 {
+                f.advance(app, 100)
+                try expect(probes == 0 && !engine.frame.has(PV_FLAG_SCENE_DUE) &&
+                           !engine.frame.has(PV_FLAG_ROAM_AIR | PV_FLAG_LEDGE_DUE | PV_FLAG_CROSS_AIR), "预览发起了自主找窗")
+            }
             try expect((pv_pack_is_bundled(copy.pack.handle) == 1) == bundled && engine.mode == PV_OPEN_PREVIEW &&
+                       engine.speech.help.contains("临时预览不读取真实窗口") && !engine.speech.help.contains("自己飞上窗沿") &&
                        !engine.persistent && engine.proactive.hasExamples && !engine.proactive.available &&
                        !engine.configure(PV_PRO_ON, origin: engine.epoch) && engine.frame.hasPet &&
                        menu.item(withTitle: "查看身份卡…") == nil && !engine.allowsMultiple &&

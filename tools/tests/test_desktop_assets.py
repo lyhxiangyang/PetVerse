@@ -12,8 +12,8 @@ from unittest.mock import patch
 from tools import milestone
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKS = {"starmoon": ("fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.10.0"),
-         "qingya": ("75e07656-3743-44e9-9d76-f0a1153be1d3", "1.1.0")}
+PACKS = {"starmoon": ("fb6c7cf4-b606-4283-8bf0-b0661dcdba05", "0.12.0"),
+         "qingya": ("75e07656-3743-44e9-9d76-f0a1153be1d3", "1.3.0")}
 FILES = ("manifest.json", "atlas.png", "portrait.png")
 with patch.dict(sys.modules, milestone=milestone):
     copy_builtin_packs = runpy.run_path(str(ROOT / "tools/package-desktop.py"))["copy_builtin_packs"]
@@ -37,7 +37,7 @@ class DesktopAssets(unittest.TestCase):
     def test_only_six_matching_files_beside_each_host(self):
         package = json.loads((ROOT / "package.json").read_bytes())
         lock = json.loads((ROOT / "package-lock.json").read_bytes())
-        self.assertEqual([package["version"], lock["version"], lock["packages"][""]["version"]], ["0.11.0"] * 3)
+        self.assertEqual([package["version"], lock["version"], lock["packages"][""]["version"]], ["0.13.0"] * 3)
         (self.built / "not-a-pack").mkdir()
         for relative in ("mac/PetVerse.app/Contents/Resources", "win"):
             with self.subTest(layout=relative):
@@ -51,7 +51,7 @@ class DesktopAssets(unittest.TestCase):
                     for file in FILES:
                         self.assertEqual((pack / file).read_bytes(), (ROOT / "assets" / name / file).read_bytes())
                     manifest = json.loads((pack / "manifest.json").read_bytes())
-                    self.assertEqual(manifest["schema"], 5)
+                    self.assertEqual(manifest["schema"], 6)
                     self.assertEqual((manifest["packId"], manifest["version"]), identity)
 
     def test_missing_extra_or_different_material(self):

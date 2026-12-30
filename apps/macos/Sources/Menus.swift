@@ -1,15 +1,46 @@
 import AppKit
 
 extension DesktopController: NSMenuDelegate {
+    // One identity per populated root. Retired item callbacks cannot dismiss
+    // or select a different menu, even within the same companion epoch.
+    final class MenuID { var retired = false }
+
+    @MainActor final class MenuVisit {
+        let root: NSMenu
+        let id: MenuID
+        let origin: UInt64
+        let opened: TimeInterval
+        var scoped = false
+        var offer: PvLedgeState?
+        var choice: UInt32?
+        var expiry: TimeInterval? { offer == nil ? nil : opened + 12 }
+
+        init(_ root: NSMenu, id: MenuID, engine: Engine) {
+            self.root = root
+            self.id = id
+            origin = engine.epoch
+            opened = engine.uptime()
+        }
+
+        func expired(at now: TimeInterval) -> Bool { now < opened || now >= opened + 12 }
+
+        func disable() {
+            offer = nil
+            choice = nil
+            root.item(withTitle: "一起玩")?.submenu?.items.forEach { $0.isEnabled = false }
+        }
+    }
+
     private enum Command {
         case adopt, chat, echo, rename, help, quit, example, permission(UInt32)
         case adoptAgain, identity, select(String), touch(PvFrameEx)
-        case event(PetEvent), perform(UInt32)
+        case event(PetEvent), perform(UInt32), jump(UInt32)
     }
 
     private struct Selection {
         let origin: UInt64
         let command: Command
+        let id: MenuID
     }
 
     func installStatusItem() -> NSStatusItem {
@@ -18,38 +49,76 @@ extension DesktopController: NSMenuDelegate {
         image?.isTemplate = true
         status.button?.image = image
         status.button?.toolTip = "PetVerse · " + art.pack.text(PV_TEXT_DISPLAY_NAME)
-        let menu = NSMenu()
-        menu.delegate = self
-        status.menu = menu
+        status.button?.target = self
+        status.button?.action = #selector(showStatusMenu(_:))
+        status.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         return status
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        populate(menu, inMenuBar: true)
+    @objc private func showStatusMenu(_ sender: NSStatusBarButton) {
+        guard !offscreen else { return }
+        withMenu(inMenuBar: true) { root in
+            root.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+        }
     }
-
-    private func track(_ menu: NSMenu, open: Bool) {
-        if let first = menu.items.first?.representedObject as? Selection, !accepts(first.origin) { return }
-        trackMenu(open)
-    }
-
-    func menuWillOpen(_ menu: NSMenu) { track(menu, open: true) }
-    func menuDidClose(_ menu: NSMenu) { track(menu, open: false) }
 
     func showContextMenu(_ event: NSEvent) {
         guard currentInput(event) else { return }
-        cancelGesture()
-        guard !offscreen else { return }
-        let menu = NSMenu()
-        populate(menu, inMenuBar: false)
+        withMenu(inMenuBar: false) { root in
+            if !offscreen { NSMenu.popUpContextMenu(root, with: event, for: pet) }
+        }
+    }
+
+    // The native action can precede or follow menuDidClose. Accept either
+    // order, but only on this synchronous stack, never on a later run-loop turn.
+    func withMenu(inMenuBar: Bool, track: (NSMenu) throws -> Void) rethrows {
+        let root = NSMenu()
+        populate(root, inMenuBar: inMenuBar)
+        root.delegate = self
+        menuWillOpen(root)
+        guard let visit = menuVisit, visit.root === root else { return }
+        visit.scoped = true
+        defer { finishMenu(visit) }
+        try track(root)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        let first = menu.items.first?.representedObject as? Selection
+        if let first, !accepts(first.origin) || first.id.retired { return }
+        if let old = menuVisit {
+            guard old.root !== menu else { return }
+            invalidateJump()
+            finishMenu(old)
+        }
+        let eligible = !busy && proactive.panel == nil
         trackMenu(true)
-        let origin = engine.epoch
-        defer { if engine.matches(origin) { trackMenu(false) } }
-        NSMenu.popUpContextMenu(menu, with: event, for: pet)
+        let visit = MenuVisit(menu, id: first?.id ?? MenuID(), engine: engine)
+        menuVisit = visit
+        if eligible { beginJump(visit) }
+        if let branch = menu.item(withTitle: "一起玩")?.submenu {
+            let directions = visit.offer?.directions ?? 0
+            branch.item(withTitle: "向左跳")?.isEnabled = directions & PV_LEDGE_DIR_LEFT != 0
+            branch.item(withTitle: "向右跳")?.isEnabled = directions & PV_LEDGE_DIR_RIGHT != 0
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard let visit = menuVisit, visit.root === menu, !visit.scoped else { return }
+        finishMenu(visit)
+    }
+
+    private func finishMenu(_ visit: MenuVisit) {
+        guard menuVisit === visit else { return }
+        visit.id.retired = true
+        endJump(visit)
+        visit.disable()
+        menuVisit = nil
+        if accepts(visit.origin) { trackMenu(false) }
     }
 
     @discardableResult
     func populate(_ menu: NSMenu, inMenuBar: Bool) -> NSMenu? {
+        let id = MenuID()
         var performances: NSMenu?
         menu.removeAllItems()
         menu.autoenablesItems = false
@@ -58,7 +127,7 @@ extension DesktopController: NSMenuDelegate {
                   checked: Bool = false, enabled: Bool = true, key: String = "", parent: NSMenu? = nil) {
             let entry = NSMenuItem(title: title, action: #selector(menuChoice(_:)),
                                    keyEquivalent: inMenuBar ? key : "")
-            entry.representedObject = Selection(origin: engine.epoch, command: command)
+            entry.representedObject = Selection(origin: engine.epoch, command: command, id: id)
             entry.target = self
             entry.isEnabled = enabled
             entry.state = checked ? .on : .off
@@ -72,6 +141,15 @@ extension DesktopController: NSMenuDelegate {
         } else if state.hasPet {
             if inMenuBar { item("找回桌宠", .event(.recover), symbol: "location") }
             item("本地互动", .chat, symbol: "bubble.left.and.bubble.right", enabled: !dormant)
+            if art.pack.canCross {
+                let play = NSMenuItem(title: "一起玩", action: nil, keyEquivalent: "")
+                let jumps = NSMenu(title: play.title)
+                jumps.autoenablesItems = false
+                item("向左跳", .jump(PV_LEDGE_LEFT), symbol: "arrow.left", enabled: false, parent: jumps)
+                item("向右跳", .jump(PV_LEDGE_RIGHT), symbol: "arrow.right", enabled: false, parent: jumps)
+                play.submenu = jumps
+                menu.addItem(play)
+            }
             if echo.available {
                 item("学节奏…", .echo, symbol: "hand.tap", enabled: echo.canOpen)
             }
@@ -205,8 +283,17 @@ extension DesktopController: NSMenuDelegate {
 
     @objc private func menuChoice(_ sender: NSMenuItem) {
         guard sender.isEnabled, let selected = sender.representedObject as? Selection,
-              accepts(selected.origin) else { return }
+              accepts(selected.origin), !selected.id.retired else { return }
+        if let visit = menuVisit, visit.id !== selected.id { return }
         switch selected.command {
+        case .jump(let command):
+            guard let visit = menuVisit, let offer = visit.offer, visit.choice == nil,
+                  sender.menu === visit.root.item(withTitle: "一起玩")?.submenu,
+                  sender.menu?.supermenu === visit.root, !visit.expired(at: engine.uptime()),
+                  offer.directions & (command == PV_LEDGE_LEFT ? PV_LEDGE_DIR_LEFT : PV_LEDGE_DIR_RIGHT) != 0
+            else { return }
+            visit.choice = command
+            return
         case .adoptAgain, .select: guard engine.allowsMultiple else { return }
         case .adopt: guard engine.mode != PV_OPEN_SINGLE else { return }
         default: break
@@ -220,6 +307,7 @@ extension DesktopController: NSMenuDelegate {
         }
         cancelGesture()
         switch selected.command {
+        case .jump: return
         case .adopt: showProfile(.adopt)
         case .adoptAgain: showProfile(.adoptAgain)
         case .identity: showIdentity()

@@ -1,4 +1,5 @@
 #include "graphics.hpp"
+#include "welcome.hpp"
 #include <bcrypt.h>
 #include <shlwapi.h>
 
@@ -166,14 +167,31 @@ void Portrait::load(Core& core, const fs::path& folder, const char* expectedId, 
     const auto directory = openLocal(root, true);
     loadFile("manifest.json", [&] {
         core.configure(root / L"manifest.json");
-        if (expectedId)
-            require(core.bundled() && utf8(core.text(PV_TEXT_ID)) == expectedId, "unexpected bundled pack");
+        if (expectedId) {
+            const auto& packs = bundledPacks;
+            const auto match = std::find_if(packs.begin(), packs.end(), [expectedId](const BundledPack& item) {
+                return !std::strcmp(item.id, expectedId);
+            });
+            require(match != packs.end() && core.bundled() && utf8(core.text(PV_TEXT_ID)) == expectedId &&
+                    core.text(PV_TEXT_VERSION) == match->version, "unexpected bundled pack");
+        }
     });
     const auto& info = core.info();
     if (tiles) loadFile("atlas.png", [&] {
         decode(root / L"atlas.png", info.atlas_sha256, &info,
                [&](const g::Rect&, const Pixel* pixels, std::ptrdiff_t stride) {
                    tiles->decode(pixels, stride, info, [&](unsigned i) { return core.used(i); });
+                   for (const auto event : ledgeEvents) {
+                       unsigned pair[2]{};
+                       const int result = core.ledgePair(event, pair);
+                       if (!core.supports(event)) {
+                           require(result == PV_PACK_REJECTED && !pair[0] && !pair[1], "unbound ledge pair");
+                           continue;
+                       }
+                       require(result == PV_PACK_OK && pair[0] < info.physical_count &&
+                               pair[1] < info.physical_count, "ledge pair bounds");
+                       checkLedgePair(*tiles, pair[0], pair[1]);
+                   }
                });
     });
     loadFile("portrait.png", [&] {
@@ -217,6 +235,11 @@ void Assets::loadSpeech(const Core& core) {
     welcomeBubble = greeting.bubble;
     help = core.speech(PV_SPEECH_HELP).text;
     canPat = core.supports(PV_EVT_TOUCH_PAT);
+    visitsWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
+                    (core.supports(PV_EVT_ROAM_FLY_READY) || core.supports(PV_EVT_ROAM_HOP_READY));
+    crossesWindows = core.mode() == PV_OPEN_SINGLE && !core.transient() &&
+                     core.supports(PV_EVT_CROSS_READY) && core.supports(PV_EVT_CROSS_AIR) &&
+                     core.supports(PV_EVT_CROSS_LAND);
     compact = core.speech(PV_SPEECH_COMPACT_HELP).text;
     for (unsigned i = 0; i < choices.size(); ++i)
         choices[i] = core.speech(PV_SPEECH_CHAT_LABEL, i).text;

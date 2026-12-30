@@ -50,6 +50,9 @@ impl Session {
             entering,
             self.pack.clone(),
         );
+        if let Some((ms, offset)) = self.host.clock {
+            pet.ledge_clock(ms, offset, false);
+        }
         pet.set_windows(std::mem::replace(
             &mut self.pending_windows,
             Windows::new(self.pack.info),

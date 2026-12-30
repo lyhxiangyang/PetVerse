@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn empty_store_is_a_real_v3_snapshot() {
+fn empty_store_is_a_real_v4_snapshot() {
     let file = Fixture::new();
     let (store, loaded) = file.open_pack(&stamp()).unwrap();
     assert!(loaded.is_none());
@@ -169,6 +169,7 @@ fn two_same_name_adoptions_and_a_second_pack_keep_three_complete_snapshots() {
     let (p, q) = (stamp(), other());
     let life = LifeRecord {
         energy: 31,
+        intents: intents::example(),
         play_habit: 1,
         quiet_left_ms: 300_000,
         reward_left_ms: 5000,
@@ -192,6 +193,7 @@ fn two_same_name_adoptions_and_a_second_pack_keep_three_complete_snapshots() {
         .unwrap();
     let b = s.identity().instance_id.unwrap();
     assert_ne!(a, b);
+    assert_eq!(fresh.life.intents, life::IntentHistory::default());
     assert_eq!(fresh.profile.name, initial.profile.name);
     assert_eq!(fresh.profile.prefs, initial.profile.prefs);
     assert_eq!(

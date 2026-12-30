@@ -34,6 +34,9 @@ export function motion(frames) {
   const [brace, leanBack, float, stop, catchLedge, left, center, right] =
     sheet(frames, 'ride', 9, [0, 1, 2, 3, 4, 5, 6, 7])
   const [leftBoot, rightBoot, tip, rebound] = sheet(frames, 'echo', 4)
+  const hide = sheet(frames, 'qingya-hide', 9)
+  const fishing = sheet(frames, 'qingya-fishing', 9)
+  const bridge = sheet(frames, 'qingya-bridge', 9)
 
   // Each landing gets four beats at 24 fps (183…350 ms). The canopy has
   // its own route to the seat, leaving the ordinary dry and wet routes intact.
@@ -77,7 +80,7 @@ export function motion(frames) {
       id: 'run', frames: [...run, load, spring, leap, stride, crossFast, liftFast],
       fps: 14, loop: true, reduced: run[1], pose: 'side', gait: { startOrder: [1, 5, 2, 6, 7] }
     },
-    { id: 'brake', frames: [brake], ms: [130], reduced: slip },
+    { id: 'brake', frames: [brake, tuck], ms: [40, 40], reduced: slip },
     { id: 'balance', frames: [balance, steady], ms: [85, 95], reduced: steady },
 
     {
@@ -122,7 +125,7 @@ export function motion(frames) {
       id: 'hold', frames: [hang, swayLeft, tuck, swayRight], ms: [310, 350, 130, 360],
       loop: true, reduced: hang
     },
-    { id: 'rise', frames: [raise, grip], ms: [90, 130], reduced: grip },
+    { id: 'rise', frames: [raise, grip], ms: [120, 130], reduced: grip },
     { id: 'fall', frames: [slip, raise, grip], ms: [55, 55, 57], reduced: slip },
 
     // The apex cue covers the first 167 ms of glide, leaving 83 ms of the
@@ -198,6 +201,116 @@ export function motion(frames) {
     { id: 'echo.third', frames: [tip, rebound], ms: [85, 75], reduced: stand, pose: 'standing' }
   ]
 
+  const [wind, soar, fanLow, fanHigh, nuzzle, behind] =
+    sheet(frames, 'qingya-breeze', 9, [0, 1, 3, 4, 6, 7])
+  const [peek, out, below, arcLeft, suspended, arcRight] =
+    sheet(frames, 'qingya-hook-high', 9, [0, 1, 2, 3, 4, 5])
+  const wall = sheet(frames, 'qingya-wall', 9)
+  const [unhook] = sheet(frames, 'qingya-hook', 9, [7])
+  const [hip, side, heels, back, otherSide, elbow, leaves, hood, sleeve] =
+    sheet(frames, 'qingya-roll', 9)
+  const [inhale, sneeze, shower, star, pluck, chime, coil, reach, watch] =
+    sheet(frames, 'qingya-sparks', 9)
+
+  // Each new scene has its own direct event. Keep the existing action codes
+  // stable, including the shorter brake and the longer first beat of rise.
+  const scenes = [
+    // The 125 ms attachment cue runs inside the first beat. Look down just
+    // before switching grips. Climb advances by physical slide progress.
+    {
+      id: 'edge.peek', frames: [peek, out, peek, out, below],
+      ms: [330, 360, 275, 410, 625], reduced: peek
+    },
+    {
+      id: 'edge.climb', frames: wall.slice(0, 8), fps: 12, stepFrames: 4,
+      loop: true, reduced: wall[0]
+    },
+    {
+      id: 'edge.hang', frames: [suspended, arcLeft, suspended, arcRight],
+      ms: [180, 320, 180, 320], loop: true, reduced: suspended
+    },
+    { id: 'reunion.calm', frames: [notice, brim, shy, sit], ms: [240, 330, 520, 210], reduced: shy },
+    { id: 'drag.unhook', frames: [unhook, tuck, hang], ms: [55, 55, 60], reduced: hang },
+    { id: 'place.side', frames: [left, swayLeft], ms: [60, 65], reduced: swayLeft },
+    { id: 'place.top', frames: [grip, unhook], ms: [60, 65], reduced: unhook },
+
+    // A throw doesn't restart the underlying air clock. Leave 56 ms of
+    // raise visible before grip and 87 ms of fall before glide.
+    { id: 'throw.up', frames: [lift, swayLeft], ms: [32, 32], reduced: lift },
+    { id: 'throw.level', frames: [swayRight, slip], ms: [40, 40], reduced: swayRight },
+    { id: 'throw.down', frames: [tuck, raise], ms: [40, 40], reduced: tuck },
+    { id: 'air.ceiling', frames: [unhook, tuck], ms: [85, 80], reduced: tuck },
+    { id: 'air.wall_up', frames: [grip, tuck], ms: [80, 90], reduced: tuck },
+    { id: 'air.wall_down', frames: [tuck, slip], ms: [80, 90], reduced: slip },
+    { id: 'edge.hang_drop', frames: [unhook, lift], ms: [40, 40], reduced: lift },
+    { id: 'land.entry', frames: [bend, eyesShut, cheer], ms: [70, 55, 58], reduced: sit, pose: 'standing' },
+    { id: 'land.climb', frames: [wall[8], bend, stand], ms: [70, 55, 58], reduced: sit, pose: 'standing' },
+    { id: 'ledge.lost', frames: [slip, raise], ms: [40, 40], reduced: slip },
+    { id: 'travel.turn', frames: [angle, stepOut], ms: [40, 40], reduced: stepOut, pose: 'side' },
+    { id: 'chat.open', frames: [notice, blink, sit], ms: [340, 130, 250], reduced: notice },
+
+    // The full roll, grooming and sneeze also answer invitations. Keep
+    // these seated shows within 2 s, even including their recovery beats.
+    {
+      id: 'idle.tidy', frames: [brim, leaves, hood, sleeve, wink, sit],
+      ms: [220, 340, 380, 430, 210, 120], reduced: hood, autoJoin: { limit: 4, fps: 24 }
+    },
+    {
+      id: 'idle.roll', frames: [knees, hip, side, heels, back, otherSide, elbow, knees, hug, sit],
+      ms: [245, 175, 145, 130, 175, 145, 220, 180, 170, 115], reduced: back, autoJoin: { limit: 4, fps: 24 }
+    },
+    {
+      id: 'idle.surprise', frames: [bud[0], inhale, sneeze, shower, grin, sit],
+      ms: [230, 370, 200, 470, 280, 120], reduced: shower, autoJoin: { limit: 4, fps: 24 }
+    },
+    { id: 'answer.cozy', frames: [brim, nuzzle, shy, sit], ms: [235, 720, 340, 160], reduced: nuzzle },
+    {
+      id: 'answer.breeze', frames: [across, crouch, close, touchDown, fanHigh, fanLow,
+        fanHigh, fanLow, touchDown, close, crouch, across, fold, kneel, sitBack, sit],
+      ms: [120, 85, 70, 125, 185, 215, 160, 215, 150, 70, 75, 75, 80, 80, 80, 110], reduced: fanLow
+    },
+    {
+      id: 'answer.spark', frames: [star, pluck, chime, pluck, chime, star, sit],
+      ms: [300, 180, 240, 150, 205, 350, 145], reduced: pluck
+    },
+    { id: 'answer.look', frames: [boots, behind, boots, sit], ms: [250, 620, 265, 145], reduced: behind },
+    { id: 'answer.tap', frames: [behind, boots, tap, sit], ms: [420, 215, 360, 160], reduced: tap },
+    { id: 'answer.gaze', frames: [lookUp, watch, lookUp, sit], ms: [260, 750, 280, 150], reduced: watch },
+    { id: 'answer.rest', frames: [knees, sleepy, doze, wake, hug], ms: [200, 250, 720, 230, 200], reduced: doze },
+    {
+      id: 'answer.hop', frames: [ready, coil, reach, coil, watch, bend, settle, sit],
+      ms: [160, 250, 260, 145, 520, 130, 110, 110], reduced: watch
+    },
+
+    // Only the airborne upstroke loops. Hold the last down beat until
+    // contact. The short hop keeps the umbrella closed throughout.
+    {
+      id: 'roam.fly.ready', frames: [lookUp, sitBack, kneel, fold, across, crouch, close, touchDown, wind],
+      ms: [160, 60, 50, 50, 50, 50, 50, 50, 100], reduced: lookUp
+    },
+    { id: 'roam.fly.up', frames: [soar, lean, drift], ms: [160, 135, 180], loop: true, reduced: soar },
+    { id: 'roam.fly.down', frames: [lower, open], ms: [40, 40], reduced: open },
+    { id: 'roam.hop.ready', frames: [lookUp, settle, ready, splash[1]], ms: [200, 100, 210, 110], reduced: lookUp },
+    { id: 'roam.hop.up', frames: [lift, tuck], ms: [105, 155], loop: true, reduced: tuck },
+    { id: 'roam.hop.down', frames: [swayRight, hang], ms: [40, 40], reduced: hang },
+
+    // Peek past the canopy before folding it. The gesture, preparation,
+    // leap and landing each start at their own first beat.
+    { id: 'ledge.hide', frames: hide.slice(0, 3), ms: [90, 130, 240], reduced: hide[2] },
+    { id: 'ledge.reveal', frames: [hide[3], hide[0]], ms: [100, 280], reduced: hide[0] },
+    { id: 'ledge.balance', frames: hide.slice(4, 6), ms: [90, 270], reduced: hide[4] },
+    {
+      id: 'ledge.fish', frames: fishing.slice(0, 6),
+      ms: [100, 200, 175, 190, 230, 335], reduced: fishing[5]
+    },
+    { id: 'ledge.nap', frames: fishing.slice(6), ms: [100, 390, 650], reduced: fishing[8] },
+    { id: 'corner.nest', frames: hide.slice(6), ms: [100, 340, 660], reduced: hide[8] },
+    { id: 'cross.point', frames: bridge.slice(0, 2), ms: [100, 380], reduced: bridge[1] },
+    { id: 'cross.ready', frames: bridge.slice(2, 4), ms: [100, 320], reduced: bridge[3] },
+    { id: 'cross.air', frames: bridge.slice(4, 7), ms: [100, 190, 130], reduced: bridge[5] },
+    { id: 'cross.land', frames: bridge.slice(7), ms: [90, 260], reduced: bridge[8] }
+  ]
+
   // Coordinates are in unmirrored artwork space. An unbound rectangle
   // would swallow taps, so only expose parts with a real response.
   const zones = {
@@ -267,7 +380,18 @@ export function motion(frames) {
     'drag.swing': 'drag.swing',
     'echo.first': 'echo.first',
     'echo.second': 'echo.second',
-    'echo.third': 'echo.third'
+    'echo.third': 'echo.third',
+    'reunion.play': 'wave',
+    'idle.hop': 'stomp',
+    'idle.wave': 'wave',
+    'answer.tidy': 'idle.tidy',
+    'answer.roll': 'idle.roll',
+    'answer.surprise': 'idle.surprise',
+    'answer.stretch': 'stretch'
+  }
+  for (const { id } of scenes) {
+    assert(!Object.hasOwn(events, id), 'Duplicate event ' + id)
+    events[id] = id
   }
   const manual = [
     { name: '撑伞', clip: 'canopy' },
@@ -278,5 +402,5 @@ export function motion(frames) {
     { name: '踩水花', clip: 'stomp' }
   ]
 
-  return { actions, events, defaults: {}, zones, manual, reactions: {}, transitions }
+  return { actions: [...actions, ...scenes], events, defaults: {}, zones, manual, reactions: {}, transitions }
 }
