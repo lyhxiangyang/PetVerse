@@ -99,6 +99,7 @@ impl Pet {
         let scene = self.ledge_frame();
         let outcome = self.bubble_cue();
         let cue = outcome
+            .or_else(|| self.companion.cue(self.now))
             .or(self.cue)
             .or_else(|| self.play_cue())
             .or_else(|| scene.map(|(cue, _)| cue));
@@ -118,6 +119,7 @@ impl Pet {
             .min(self.growth_deadline())
             .min(self.ledge_deadline())
             .min(self.chain.deadline())
+            .min(self.companion.wake(self.now))
             .saturating_sub(self.now);
         let mut clock = age;
         let mut still = prefs.reduced || (borrowed && key == self.pack.base());

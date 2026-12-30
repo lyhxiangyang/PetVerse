@@ -19,17 +19,19 @@ impl Pet {
     }
 
     pub(crate) fn consume_press_frame(&mut self) {
+        self.clear_withdrawn();
         self.dismissed_bubble = None;
     }
 
     /// Explicit interruptions invalidate pending input. Normal animation
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
+        self.end_companion();
         self.reset_chain();
         self.cancel_survey();
         self.interrupt_ledge();
         self.cancel_play();
-        self.input_stamp = crate::api::next_token().unwrap_or(0);
+        self.renew_stamp();
         self.cue = None;
         self.pending = None;
         self.cancel_reunion();
@@ -38,6 +40,7 @@ impl Pet {
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
             && !self.chain.active()
+            && !self.companion.active()
             && self.panel.is_none()
             && (self.has_motion(Event::Hover) || self.pack.offer.is_some() || self.can_roam())
             && matches!(

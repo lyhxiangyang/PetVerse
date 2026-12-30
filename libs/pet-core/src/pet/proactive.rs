@@ -9,6 +9,7 @@ impl Pet {
             || self.silent
             || self.profile.prefs.paused
             || self.chain.active()
+            || self.companion.active()
             || self.chat
             || self.panel.is_some()
             || self.hovering

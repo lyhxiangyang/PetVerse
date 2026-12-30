@@ -19,8 +19,8 @@ pub(crate) const CAN_TAP: u32 = 4;
 pub(crate) const REDUCED: u32 = 8;
 
 const IDLE: u64 = 12_000;
-const MIN: u64 = 180;
-const MAX: u64 = 1_500;
+pub(super) const MIN: u64 = 180;
+pub(super) const MAX: u64 = 1_500;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub(crate) struct PvEchoState {
 }
 
 #[derive(Clone, Copy)]
-enum Round {
+pub(super) enum Round {
     Listening,
     First(u64),
     Second { last: u64, gap: u64 },
@@ -47,11 +47,12 @@ pub(super) struct Echo {
     round: Round,
 }
 
-impl Echo {
-    fn tap(&mut self, now: u64) -> bool {
-        self.round = match self.round {
+impl Round {
+    // Both the drum panel and the on-body round measure release-to-release.
+    pub(super) fn tap(self, now: u64) -> Option<Self> {
+        Some(match self {
             Round::Listening | Round::Ready => Round::First(now),
-            Round::First(last) | Round::Second { last, .. } if now - last < MIN => return true,
+            Round::First(last) | Round::Second { last, .. } if now - last < MIN => return None,
             Round::First(last) => Round::Second {
                 last: now,
                 gap: now - last,
@@ -60,8 +61,28 @@ impl Echo {
                 let first = now + 300;
                 Round::Reply([first, first + gap, first + gap + (now - last)])
             }
-            Round::Reply(_) => return false,
+            Round::Reply(_) => return None,
+        })
+    }
+}
+
+pub(super) fn beat_cue(beats: [u64; 3], now: u64, end: u64) -> Option<Cue> {
+    let index = beats.partition_point(|&t| t <= now).checked_sub(1)?;
+    // The last frame is the resting rebound, held up to the next beat.
+    let event = [Event::EchoFirst, Event::EchoSecond, Event::EchoThird][index];
+    Some(Cue {
+        event,
+        start: beats[index],
+        end: beats.get(index + 1).copied().unwrap_or(end),
+    })
+}
+
+impl Echo {
+    fn tap(&mut self, now: u64) -> bool {
+        let Some(round) = self.round.tap(now) else {
+            return !matches!(self.round, Round::Reply(_));
         };
+        self.round = round;
         self.idle_at = now + IDLE;
         true
     }
@@ -131,14 +152,7 @@ impl Pet {
         let Round::Reply(beats) = echo.round else {
             return None;
         };
-        let index = beats.partition_point(|&t| t <= self.now).checked_sub(1)?;
-        // The last frame is the resting rebound, held up to the next beat.
-        let event = [Event::EchoFirst, Event::EchoSecond, Event::EchoThird][index];
-        Some(Cue {
-            event,
-            start: beats[index],
-            end: echo.deadline(self.now),
-        })
+        beat_cue(beats, self.now, beats[2] + MIN)
     }
 }
 

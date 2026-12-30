@@ -22,7 +22,7 @@ const EPS: f64 = 1e-9;
 
 #[derive(Default)]
 pub(super) struct Ledge {
-    enabled: bool,
+    pub(super) enabled: bool,
     // Local milliseconds at simulation time zero, independent of persisted
     // calendar age and of monotone observation/lease deadlines.
     local: Option<i64>,
@@ -58,18 +58,32 @@ impl Pet {
     }
 
     pub(super) fn ledge_due(&self) -> bool {
-        matches!(self.ledge.stage, Stage::Due(..) | Stage::Corner(..))
+        matches!(
+            self.ledge.stage,
+            Stage::PointDue(..) | Stage::Due(..) | Stage::Corner(..)
+        )
     }
 
     pub(super) fn ledge_frame(&self) -> Option<(Cue, bool)> {
-        if let Stage::Ready(_, plan, at) | Stage::Due(_, plan, at) = self.ledge.stage {
+        if let Stage::Point(_, plan, at) | Stage::PointDue(_, plan, at) = self.ledge.stage {
+            let event = Event::CrossPoint;
+            return Some((
+                Cue {
+                    event,
+                    start: at - self.pack.clips[self.pack.key(event)].duration,
+                    end: at + VERIFY_MS + 1,
+                },
+                plan.left(),
+            ));
+        }
+        if let Stage::Ready(_, launch, at) | Stage::Due(_, launch, at) = self.ledge.stage {
             return Some((
                 Cue {
                     event: Event::CrossReady,
                     start: at - 420,
                     end: at + VERIFY_MS + 1,
                 },
-                plan.left(),
+                launch.plan.left(),
             ));
         }
         self.ledge.drawing
@@ -78,6 +92,7 @@ impl Pet {
     fn can_observe(&self) -> bool {
         self.autonomous()
             && !self.chain.active()
+            && !self.companion.active()
             && self.area.valid()
             && !self.roam.pressed
             && !self.speaking
@@ -114,6 +129,7 @@ impl Pet {
         if !self.ledge.enabled {
             return;
         }
+        self.withdraw_preflight(true);
         self.ledge.sides.clear(self.now);
         self.ledge.drawing = None;
         if matches!(self.ledge.stage, Stage::Corner(..)) {
@@ -123,6 +139,7 @@ impl Pet {
     }
 
     pub(super) fn interrupt_ledge(&mut self) {
+        self.withdraw_preflight(false);
         self.pause_scene();
         self.ledge.stage = Stage::Idle;
     }
@@ -150,6 +167,7 @@ impl Pet {
         if !self.ledge.enabled {
             return;
         }
+        self.withdraw_preflight(false);
         self.ledge.drawing = None;
         self.ledge.stage = Stage::Idle;
         if self.support.is_none() || matches!(mode, Mode::Land(_)) {
@@ -172,6 +190,7 @@ impl Pet {
     }
 
     pub(super) fn discard_cross(&mut self) {
+        self.companion.finish_flight(self.now);
         if matches!(self.mode, Mode::Cross(_)) {
             self.windows.update(&[]);
         }
@@ -211,8 +230,12 @@ impl Pet {
         }
         if self.now >= self.ledge.stage.deadline() {
             self.ledge.stage = match self.ledge.stage {
-                Stage::Ready(token, plan, at) => Stage::Due(token, plan, at),
-                _ => Stage::Idle,
+                Stage::Point(token, plan, at) => Stage::PointDue(token, plan, at),
+                Stage::Ready(token, launch, at) => Stage::Due(token, launch, at),
+                _ => {
+                    self.withdraw_preflight(false);
+                    Stage::Idle
+                }
             };
         }
         self.corner_due();
@@ -273,7 +296,8 @@ impl Pet {
             [None; 2]
         };
         if op == SAMPLE {
-            if !self.ledge.stage.matches(plans) {
+            if !self.ledge.stage.matches(plans) || (self.auto_preflight() && !self.may_cross()) {
+                self.withdraw_preflight(false);
                 self.ledge.stage = Stage::Idle;
             }
             self.observe_banks(plans);

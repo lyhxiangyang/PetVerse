@@ -373,17 +373,34 @@ pub(super) struct Ticket {
     token: u64,
     stamp: u64,
     support: u64,
-    touch: Touch,
+    claim: Claim,
     direct: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Claim {
+    Ordinary(Touch),
+    Companion,
+}
+
 impl Ticket {
+    pub(super) fn companion(pet: &Pet, token: u64) -> Self {
+        Self {
+            token,
+            stamp: pet.input_stamp,
+            support: pet.support(),
+            claim: Claim::Companion,
+            direct: true,
+        }
+    }
+
     fn valid(&self, pet: &Pet) -> bool {
         self.stamp == pet.input_stamp
             && self.support == pet.support()
-            && match self.touch {
-                Touch::Accept(since) => pet.accepting() == Some(since),
-                Touch::Part(..) | Touch::Pat(_) => true,
+            && match self.claim {
+                Claim::Ordinary(Touch::Accept(since)) => pet.accepting() == Some(since),
+                Claim::Ordinary(_) => true,
+                Claim::Companion => pet.has_companion_ticket(self.token),
             }
     }
 }
@@ -441,8 +458,11 @@ impl Session {
 
     fn probe(&mut self, displayed: &PvFrameEx, press: Press) -> Option<u64> {
         let pet = self.pet.as_mut()?;
-        let f = pet.press_frame(displayed)?;
+        if matches!(press, Press::Accept) && pet.accepting().is_none() {
+            return None;
+        }
         let direct = matches!(press, Press::Body(..));
+        let f = pet.ordinary_press(displayed, direct)?;
         let touch = match press {
             Press::Accept if f.flags & flags::CAN_ACCEPT != 0 => Touch::Accept(pet.accepting()?),
             Press::Pat if f.flags & flags::CAN_PAT != 0 => {
@@ -463,9 +483,9 @@ impl Session {
         let token = next_token()?;
         *slot = Some(Ticket {
             token,
-            touch,
+            claim: Claim::Ordinary(touch),
             direct,
-            stamp: f.input_stamp,
+            stamp: pet.input_stamp,
             support: pet.support(),
         });
         // A miss must never cancel a reunion or change speech timing.
@@ -529,12 +549,20 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
             pet.cancel_chain_press(token);
             return REJECTED;
         }
-        let Some(commit) = pet.commit_ticket(t.touch, token) else {
+        let Claim::Ordinary(touch) = t.claim else {
+            match pet.commit_join() {
+                Ok(true) => s.reward(true),
+                Ok(false) => (),
+                Err(code) => return code,
+            }
+            return 0;
+        };
+        let Some(commit) = pet.commit_ticket(touch, token) else {
             return REJECTED;
         };
         // Accessibility can accept a real offer. A menu pat has no authority
         // to grant a direct contact reward or synthesize a hit effect.
-        if t.direct || matches!(t.touch, Touch::Accept(_)) {
+        if t.direct || matches!(touch, Touch::Accept(_)) {
             if let Some(kind) = commit.reward {
                 s.reward(matches!(kind, action::RewardKind::Play));
             }
@@ -552,6 +580,7 @@ pub(super) unsafe extern "C" fn pv_cancel_touch(ctx: Handle, token: u64) {
         if s.take_ticket(token).is_some() {
             if let Some(pet) = &mut s.pet {
                 pet.cancel_chain_press(token);
+                pet.discard_join(token);
             }
         }
     });

@@ -12,13 +12,21 @@ pub(super) struct Banks {
     single_since: Option<u64>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Launch {
+    pub(super) plan: Crossing,
+    manual: bool,
+}
+
 #[derive(Default)]
 pub(super) enum Stage {
     #[default]
     Idle,
     Menu(u64, Box<Plans>, u64),
-    Ready(u64, Crossing, u64),
-    Due(u64, Crossing, u64),
+    Point(u64, Crossing, u64),
+    PointDue(u64, Crossing, u64),
+    Ready(u64, Launch, u64),
+    Due(u64, Launch, u64),
     Corner(u64, u64),
 }
 
@@ -34,8 +42,10 @@ impl Stage {
     pub(super) fn deadline(&self) -> u64 {
         match *self {
             Self::Idle => u64::MAX,
-            Self::Menu(_, _, until) | Self::Ready(_, _, until) => until,
-            Self::Due(_, _, at) | Self::Corner(_, at) => at + VERIFY_MS + 1,
+            Self::Menu(_, _, until) | Self::Point(_, _, until) | Self::Ready(_, _, until) => until,
+            Self::Due(_, _, at) | Self::PointDue(_, _, at) | Self::Corner(_, at) => {
+                at + VERIFY_MS + 1
+            }
         }
     }
 
@@ -45,8 +55,13 @@ impl Stage {
                 .iter()
                 .zip(plans)
                 .all(|(a, b)| a.is_none_or(|a| b.is_some_and(|b| a.same(b)))),
-            Self::Ready(_, p, _) | Self::Due(_, p, _) => {
-                plans[usize::from(!p.left())].is_some_and(|b| p.same(b))
+            Self::Point(_, p, _) | Self::PointDue(_, p, _) => {
+                mask(plans) == direction(p) && plans.into_iter().flatten().any(|b| p.same(b))
+            }
+            Self::Ready(_, launch, _) | Self::Due(_, launch, _) => {
+                let p = launch.plan;
+                (launch.manual || mask(plans) == direction(p))
+                    && plans[usize::from(!p.left())].is_some_and(|b| p.same(b))
             }
             _ => true,
         }
@@ -60,6 +75,7 @@ pub(in crate::pet) struct Air {
     hit: Option<Contact>,
     sampled: u64,
     promised: bool,
+    manual: bool,
 }
 
 impl Air {
@@ -83,8 +99,10 @@ impl Pet {
             _ => match self.ledge.stage {
                 Stage::Idle => (0, PHASE_IDLE, 0, 0),
                 Stage::Menu(t, ref plans, _) => (t, PHASE_MENU, mask(**plans), 0),
-                Stage::Ready(t, p, _) => (t, PHASE_READY, direction(p), 0),
-                Stage::Due(t, p, _) => (t, PHASE_DUE, direction(p), 0),
+                Stage::Point(t, p, at) => (t, PHASE_POINT, direction(p), (at - self.now) as u32),
+                Stage::PointDue(t, p, _) => (t, PHASE_POINT_DUE, direction(p), 0),
+                Stage::Ready(t, launch, _) => (t, PHASE_READY, direction(launch.plan), 0),
+                Stage::Due(t, launch, _) => (t, PHASE_DUE, direction(launch.plan), 0),
                 Stage::Corner(t, _) => (t, PHASE_CORNER, 0, 0),
             },
         };
@@ -94,6 +112,26 @@ impl Pet {
             directions,
             contact_ms,
             reserved: 0,
+        }
+    }
+
+    pub(in crate::pet) fn auto_preflight(&self) -> bool {
+        match self.ledge.stage {
+            Stage::Point(..) | Stage::PointDue(..) => true,
+            Stage::Ready(_, launch, _) | Stage::Due(_, launch, _) => !launch.manual,
+            _ => false,
+        }
+    }
+
+    pub(in crate::pet) fn withdraw_preflight(&mut self, handoff: bool) {
+        if self.auto_preflight() {
+            let old = handoff.then(|| self.display());
+            self.ledge.stage = Stage::Idle;
+            self.companion.leave_stage(self.now);
+            self.renew_stamp();
+            if let Some(frame) = old {
+                self.remember_frame(frame);
+            }
         }
     }
 
@@ -145,8 +183,26 @@ impl Pet {
         if self.ledge.visit.pointed || !confirmed {
             return;
         }
-        self.ledge.visit.pointed = true;
+        // Preserve the original path unless this epoch opted into crossing.
+        if self.companion.enabled & super::super::companion::CROSS == 0 {
+            self.ledge.visit.pointed = true;
+        } else if !self.companion.can_point() {
+            return;
+        }
         if self.still_scene() && self.ledge.drawing.is_none() {
+            self.ledge.visit.pointed = true;
+            if self.companion.can_point() {
+                self.accrue();
+                if self.choose_cross() {
+                    if let (Some(plan), Some(token)) = (plans[i], next_token()) {
+                        let at =
+                            self.now + self.pack.clips[self.pack.key(Event::CrossPoint)].duration;
+                        self.ledge.stage = Stage::Point(token, plan, at);
+                        self.renew_stamp();
+                        return;
+                    }
+                }
+            }
             self.draw_scene(Event::CrossPoint, i == 0);
         }
     }
@@ -194,20 +250,42 @@ impl Pet {
             return Err(REJECTED);
         }
         let plan = locked[usize::from(op == RIGHT)].ok_or(REJECTED)?;
-        self.ledge.stage = Stage::Ready(next_token().ok_or(INTERNAL)?, plan, self.now + 420);
+        self.ledge.stage = Stage::Ready(
+            next_token().ok_or(INTERNAL)?,
+            Launch { plan, manual: true },
+            self.now + 420,
+        );
         Ok(())
     }
 
     pub(super) fn launch_cross(&mut self, plans: Plans) -> Result<(), i32> {
-        let stage = std::mem::take(&mut self.ledge.stage);
-        let Stage::Due(_, plan, _) = stage else {
-            return Err(REJECTED);
-        };
-        if !stage.matches(plans) || !self.cross_available() {
+        let auto = self.auto_preflight();
+        if !self.ledge.stage.matches(plans)
+            || !self.cross_available()
+            || (auto && !self.may_cross())
+        {
+            self.withdraw_preflight(false);
+            self.ledge.stage = Stage::Idle;
             self.forget_evidence();
             return Err(REJECTED);
         }
         let token = next_token().ok_or(INTERNAL)?;
+        let Launch { plan, manual } = match std::mem::take(&mut self.ledge.stage) {
+            Stage::PointDue(_, plan, _) => {
+                let launch = Launch {
+                    plan,
+                    manual: false,
+                };
+                self.ledge.stage = Stage::Ready(token, launch, self.now + 420);
+                self.renew_stamp();
+                return Ok(());
+            }
+            Stage::Due(_, launch, _) => launch,
+            _ => return Err(REJECTED),
+        };
+        if !manual {
+            self.companion.took_off(self.now);
+        }
         let hit = self.windows.cross_contact(plan, 0, self.area, self.size());
         self.interrupt();
         self.leave_window(self.support());
@@ -219,6 +297,7 @@ impl Pet {
             hit,
             sampled: self.now,
             promised: true,
+            manual,
         }));
         Ok(())
     }
@@ -283,14 +362,14 @@ impl Pet {
                 Event::Land
             }
         };
-        self.land(true, event);
+        self.land(air.manual, event);
     }
 
     pub(in crate::pet) fn stop_cross(&mut self) {
-        if matches!(self.mode, Mode::Cross(_)) {
+        if let Mode::Cross(air) = self.mode {
             self.windows.update(&[]);
             self.clamp();
-            self.drop(0., true, Cause::CrossReset);
+            self.drop(0., air.manual, Cause::CrossReset);
         }
     }
 }

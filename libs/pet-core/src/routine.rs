@@ -66,6 +66,7 @@ pub(crate) struct Routine {
     pub pose: Event,
     pose_at: u64,
     play_at: u64,
+    ground_play: bool,
     move_at: u64,
     pub quiet_until: u64,
     pack: Arc<Pack>,
@@ -92,6 +93,7 @@ impl Routine {
             pose: Event::Front,
             pose_at: u64::MAX,
             play_at: u64::MAX,
+            ground_play: false,
             move_at: u64::MAX,
             quiet_until: life.quiet_left_ms.into(),
             pack,
@@ -177,9 +179,17 @@ impl Routine {
         }
     }
 
+    // Even a pack without idle shows may opt into the same play cadence.
+    pub fn enable_ground_play(&mut self, now: u64) {
+        self.ground_play = true;
+        if self.play_at == u64::MAX {
+            self.play_at = now + 3000;
+        }
+    }
+
     pub fn settle(&mut self, now: u64, habit: u32) {
         self.set_pose(Event::Front, now, habit);
-        if !self.pack.activities.is_empty() {
+        if self.ground_play || !self.pack.activities.is_empty() {
             self.play_at = now + 3000;
         }
         if self.pack.binding(Event::Walk).is_some() {
@@ -234,7 +244,17 @@ impl Routine {
         self.pose_at.min(self.play_at).min(self.move_at)
     }
 
+    #[cfg(test)]
     pub fn decide(&mut self, now: u64, profile: &Profile) -> Decision {
+        self.decide_with(now, profile, |_| false)
+    }
+
+    pub fn decide_with(
+        &mut self,
+        now: u64,
+        profile: &Profile,
+        play: impl FnOnce(&Self) -> bool,
+    ) -> Decision {
         self.refresh_mind(profile.mood);
         let activity = self.traits.activity;
         let pace = u64::from(100 - activity);
@@ -259,7 +279,11 @@ impl Routine {
                 14_000 + 45 * pace
             };
             self.play_at = now + delay + self.draw(1501);
-            // This draw always stands, even if recovery leaves no legal show.
+            // Share one scheduled opportunity. Only a real idle show spends
+            // its intent history, energy and selection draw.
+            if play(self) {
+                return Decision::Wait;
+            }
             return self.show(profile).unwrap_or(Decision::Wait);
         }
         // A clip can end facing front partway through a loaf. Preserve
