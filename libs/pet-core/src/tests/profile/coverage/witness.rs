@@ -40,6 +40,7 @@ const GROUPS: &[(u32, &str)] = &[
         "ledge.hide ledge.reveal ledge.balance ledge.fish ledge.nap corner.nest",
     ),
     (1711, "cross.point cross.ready cross.air cross.land"),
+    (1801, "chain.pair chain.repeat"),
 ];
 
 pub(super) struct Book {
@@ -49,9 +50,10 @@ pub(super) struct Book {
     pub pack: TestPack,
     pub names: BTreeMap<u32, &'static str>,
     cells: u32,
+    raster: Option<raster::Atlas>,
 }
 
-fn hash(bytes: &[u8]) -> String {
+pub(super) fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -74,17 +76,17 @@ impl Book {
         // RGB under zero alpha. No PNG dependency in the Rust crate.
         let (atlas, cells) = match name {
             "starmoon" => (
-                "d72913829f10eb2a6942ed828664784bbcdff6549c0b9558e3f61f82fe9c6be2",
-                253,
+                "24031a47f647591d57b9a8148df332d00e839b294d2fabe394931e7b69192a3d",
+                255,
             ),
             "qingya" => (
-                "6cf7498a99b47f61bee522a4cd4918815cfeef0a091302b6c395b3301487f96e",
-                202,
+                "fe44e1c51e6a0e812120bec82f1c7cbbd24c72a08a5eeb9cf441c934359942e3",
+                214,
             ),
             _ => unreachable!(),
         };
         assert_eq!(source["sha256"]["atlas.png"], atlas);
-        assert_eq!(source["schema"], 6);
+        assert_eq!(source["schema"], 7);
         assert!(matches!(source["facing"].as_str(), Some("left" | "right")));
         assert_eq!(source["defaults"], json!({}));
         let pack = TestPack::new(bytes);
@@ -102,15 +104,20 @@ impl Book {
                 assert_eq!(direct, 1, "{name} {key} must have a direct binding");
             }
         }
-        assert_eq!(names.len(), 98);
+        assert_eq!(names.len(), 100);
         Self {
             name,
+            raster: raster::Atlas::for_export(&path, &source),
             source,
             digest: hash(bytes),
             pack,
             names,
             cells,
         }
+    }
+
+    pub fn draw(&self, frame: &PvFrameEx, hit: Option<[f64; 2]>) -> Option<String> {
+        self.raster.as_ref().map(|atlas| atlas.draw(frame, hit))
     }
 
     // PvFrame.facing_left is the final image flip, not the travel direction.
@@ -152,6 +159,15 @@ impl Host<'_> {
     // after the specified input. A second performance cannot complete it.
     #[track_caller]
     pub fn claim(&mut self, from: usize, code: u32, param: Value) {
+        self.claim_mode(from, code, param, 0);
+    }
+
+    // Reduced captures are always attached to an independent normal run.
+    // They never enter the event, direction or visible-change totals.
+    #[track_caller]
+    pub fn claim_mode(&mut self, from: usize, code: u32, param: Value, mode: u32) {
+        assert!(matches!(mode, 0 | 5 | 9));
+        let ledge = (1701..=1714).contains(&code);
         let samples = &self.samples[from..];
         let valid =
             |s: &host::Sample| s.frame.event == code && s.frame.flags & flags::TRANSITION == 0;
@@ -179,8 +195,19 @@ impl Host<'_> {
         let m = &self.book.source;
         let action = &m["actions"][f.clip as usize];
         assert_eq!(action["id"], clip);
+        if matches!(code, 1019 | 1020 | 1401..=1412 | 1801 | 1802)
+            || self.scene.starts_with("chain.")
+        {
+            assert_eq!(first, 0, "late first sample for {name}");
+            let opening = if mode == 9 {
+                &action["reduced"]
+            } else {
+                &action["frames"][0]
+            };
+            assert_eq!(opening, f.base.tile);
+        }
         let mut pair = [0; 2];
-        if code >= 1701 {
+        if ledge {
             assert_eq!(expected, &clip);
             assert_eq!(self.book.faces_left(f.base.facing_left), param["left"]);
             assert_eq!(
@@ -203,10 +230,19 @@ impl Host<'_> {
             assert_eq!(s.frame.clip, f.clip);
             assert_eq!(
                 (b.size, b.action, b.reduced, b.paused, b.adopted),
-                (self.size, f.clip + 1, 0, 0, 1)
+                (
+                    self.size,
+                    f.clip + 1,
+                    u32::from(mode == 9),
+                    u32::from(mode == 5),
+                    1
+                )
             );
             assert_eq!(s.frame.reserved, 0);
             assert_ne!(s.frame.input_stamp, 0);
+            if mode == 9 {
+                assert_eq!(action["reduced"], b.tile);
+            }
             assert!(
                 action["frames"]
                     .as_array()
@@ -221,7 +257,7 @@ impl Host<'_> {
             assert_eq!(cell, u64::from(s.frame.physical));
             assert!(s.frame.physical < self.book.cells);
             assert_eq!(b.facing_left, f.base.facing_left, "{name}");
-            if code >= 1701 {
+            if ledge {
                 assert_eq!(s.frame.zone_set, 0);
                 assert_eq!(
                     s.support,
@@ -237,11 +273,15 @@ impl Host<'_> {
                     if code == 1713 { air } else { 0 }
                 );
             }
+            if matches!(code, 1801 | 1802) {
+                assert_eq!((s.frame.zone_set, s.support), (0, 0));
+                assert_eq!(self.book.faces_left(b.facing_left), param["left"]);
+            }
             assert_ne!(b.next_ms, 0);
             assert!(s.dt <= if self.display { 17 } else { b.next_ms });
             if different == 0 && s.frame.physical != f.physical {
                 different = s.at - run[0].at;
-                if code >= 1701 {
+                if ledge {
                     assert_eq!(pair[1], s.frame.physical);
                     assert_eq!(action["frames"][1], b.tile);
                     let first_ms = action["ms"][0].as_u64().unwrap() as u32;
@@ -254,17 +294,19 @@ impl Host<'_> {
             frames.push(
                 json!({"at":s.at,"ms":s.dt,"tile":b.tile,"physical":cell,"left":b.facing_left,
                 "flags":s.frame.flags,"zones":s.frame.zone_set,"next_ms":b.next_ms,
-                "x":b.x,"y":b.y,"support":host::alias(s.support)}),
+                "x":b.x,"y":b.y,"support":host::alias(s.support),
+                "event":s.frame.event,"clip":s.frame.clip,"action":b.action,"reserved":s.frame.reserved,
+                "paused":b.paused,"reduced":b.reduced,"rgba":self.book.draw(&s.frame,None)}),
             );
         }
         assert!(
-            different > 0,
-            "{} {} {name} {param} has one physical cell in {} ms",
+            (different > 0) == (mode != 9),
+            "{} {} {name} {param} wrong motion in mode {mode} over {} ms",
             self.book.name,
             self.size,
             until - run[0].at
         );
-        if !self.display {
+        if !self.display && mode == 0 {
             let first_ms = match code {
                 1107 => Some(32),
                 1007 => Some(56),
@@ -294,7 +336,7 @@ impl Host<'_> {
             "life":{"days":life.days,"energy":life.energy,"mood":life.mood,"mind":(code!=1115).then_some(life.mind),
             "flags":life.flags,"quiet_ms":life.quiet_left_ms,"reward_ms":life.reward_left_ms},
             "start":run[0].at,"end":until,"different_ms":different,"frames":frames});
-        if code >= 1701 {
+        if ledge {
             row["pair"] = json!(pair);
             row["life"]["activity"] = json!(life.activity);
             row["life"]["curiosity"] = json!(life.curiosity);

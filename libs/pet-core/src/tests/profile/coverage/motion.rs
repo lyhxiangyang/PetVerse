@@ -196,6 +196,7 @@ fn idle(h: &mut Host, left: bool) {
 
 fn reunion(h: &mut Host, left: bool, event: u32) {
     h.face(left);
+    chain::enable(h);
     h.sleep(30 * 60_000);
     h.advance(749);
     let life = h.life();
@@ -203,7 +204,38 @@ fn reunion(h: &mut Host, left: bool, event: u32) {
     assert_eq!(life.mind, event - 1019);
     assert_eq!((life.flags, h.life().flags), (1, 2));
     h.note("reunion", json!([life.mind, life.flags, h.life().flags]));
-    h.watch(2200, &[event]);
+    assert_eq!(h.frame().event, event);
+    let first = h.samples.len();
+    chain::without_hint(h, 2200);
+    h.claim(first, event, Value::Null);
+    let mut events: Vec<_> = h.samples[first..].iter().map(|s| s.frame.event).collect();
+    events.dedup();
+    assert_eq!(events, [event, 1000]);
+    assert_eq!(h.life().flags, 0);
+    chain::empty(h);
+}
+
+// Autonomy, hence reunion, is off in reduced motion. Also replay the
+// same identity traits one millisecond short of the absence threshold.
+fn no_reunion(h: &mut Host, left: bool, reduced: bool) {
+    h.face(left);
+    chain::enable(h);
+    if reduced {
+        h.cmd(9);
+    }
+    h.sleep(1_800_000 - i64::from(!reduced));
+    assert_eq!(h.life().flags, 0);
+    let start = h.samples.len();
+    h.advance(2950);
+    let mut events: Vec<_> = h.samples[start..].iter().map(|s| s.frame.event).collect();
+    events.dedup();
+    assert!(events.iter().all(|e| !matches!(e, 1019 | 1020)));
+    assert_eq!(h.life().flags, 0);
+    chain::empty(h);
+    h.note(
+        "no_reunion",
+        json!({"events":events,"reduced":h.frame().base.reduced,"flags":h.life().flags}),
+    );
 }
 
 pub(super) fn run(s: &mut Suite) {
@@ -226,7 +258,16 @@ pub(super) fn run(s: &mut Suite) {
         });
         s.scene("idle", 19, |h| idle(h, left));
         for (seed, event) in [(1, 1019), (4, 1020)] {
-            s.scene(&format!("return-{seed}"), seed, |h| reunion(h, left, event));
+            let name = format!("return-{seed}");
+            let mut h = Host::open(s, &name, seed, T, T);
+            reunion(&mut h, left, event);
+            let mut trial = h.report();
+            for (key, reduced) in [("reduced", true), ("short", false)] {
+                let mut other = Host::open(s, &name, seed, T, T);
+                no_reunion(&mut other, left, reduced);
+                trial[key] = other.report();
+            }
+            s.trials.push(trial);
         }
     }
 }
