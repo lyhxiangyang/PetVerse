@@ -11,9 +11,11 @@ import { buildReplay, filenames, read, run, scratch } from './author-helpers.mjs
 import './author-schema.mjs'
 import './author-ledge.mjs'
 import './author-chain.mjs'
+import './author-bubble.mjs'
 import './scenes.mjs'
 import './ledge.mjs'
 import './chains.mjs'
+import './bubbles.mjs'
 import './social.mjs'
 import { writeGrids } from './grid.mjs'
 import { directory as qingya, ends, physical, readQingya } from './qingya.mjs'
@@ -40,7 +42,7 @@ test('晴芽与星月身份独立，真库内存预览核验击掌、失撑、�
   const { m, event, files } = readQingya()
   const [original, result] = run(['check', star, qingya])
   assert.notEqual(original.packId, result.packId)
-  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.4.0', 95, 214])
+  assert.deepEqual([result.version, result.actions, result.usedTiles], ['1.5.0', 97, 220])
   assert.deepEqual(result.hints, [])
   const { exe, env } = buildReplay(dir, './qingya-replay.c')
   const args = [m.packId, ...event('invite.offer').acceptWindowMs,
@@ -90,8 +92,8 @@ test('按真实 Pack API 统计可见物理格，验证最小包、分区、原�
   const result = run(['check', ...dirs, star])
   assert.equal(new Set(result.map(m => m.packId)).size, 5)
   assert.deepEqual(result.flatMap(m => m.hints), [])
-  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [84, 255]])
-  assert.equal(result.at(-1).version, '0.13.0')
+  assert.deepEqual(result.map(m => [m.actions, m.usedTiles]), [[1, 1], [3, 3], [4, 6], [6, 9], [86, 256]])
+  assert.equal(result.at(-1).version, '0.14.0')
   for (const source of dirs.slice(2)) {
     const original = read(source), dest = source + '-copy'
     assert.equal(original.schema, 6)
@@ -137,7 +139,7 @@ test('作者工具按映射裁出星月摇摆与晴芽三拍回弹，保留每�
   })
 })
 
-test('两包末个实画格按新行宽裁片，星月用 cellMap，晴芽保持逻辑号', () => {
+test('两包旧实画格按原行宽裁片，星月用 cellMap，晴芽保持逻辑号', () => {
   assert.deepEqual(run(['action', star, 'chain.repeat']).beats[1],
     { start: 120, end: 640, logical: 260, tile: 254, x: 3584, y: 3840 })
   assert.deepEqual(run(['action', qingya, 'answer.tap']).beats[2],

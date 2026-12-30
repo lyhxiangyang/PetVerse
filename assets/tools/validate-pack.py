@@ -5,7 +5,7 @@ roam.fly / roam.hop group. Its three direct clips are ready (non-looping,
 exactly 620 ms), up (loop: true) and down (non-looping, at most 2000 ms).
 A malformed group returns -6, an unknown clip -5. Keep the original JSON
 bytes intact so duplicate keys and malformed numbers reach the compiler.
-Return used tiles, Ledge API 1 physical pairs and direct chain capabilities.
+Return used tiles, Ledge API 1 physical pairs and direct chain/bubble capabilities.
 Only the caller that verified the PNG bytes can check visible differences.
 """
 import ctypes as c
@@ -16,7 +16,7 @@ import sys
 
 
 class PackInfo(c.Structure):
-    # PvPackInfo, libs/contracts/pet_core.h, Pack API 5.
+    # PvPackInfo, libs/contracts/pet_core.h, Pack API 6.
     _fields_ = [(field, c.c_uint32) for field in (
         "schema", "cell", "columns", "rows", "baseline", "physical_count",
         "logical_count", "clip_count", "menu_count", "zone_count",
@@ -40,9 +40,9 @@ def ledge_pairs(core, handle, used):
     return pairs
 
 
-def chain_events(core, handle):
+def direct_events(core, handle, codes):
     events = []
-    for event in (1801, 1802):
+    for event in codes:
         kind = c.c_uint32()
         if core.pv_pack_capability(handle, event, c.byref(kind)) != 0 or kind.value not in (0, 1):
             sys.exit(f"invalid capability for event {event}")
@@ -56,10 +56,10 @@ def validate(raw):
     root = Path(__file__).resolve().parents[2]
     target = root / os.environ.get("CARGO_TARGET_DIR", "target")
     core = c.CDLL(str(target / "release" / library))
-    if (core.pv_version() != 2 or core.pv_pack_api_version() != 5
+    if (core.pv_version() != 2 or core.pv_pack_api_version() != 6
             or core.pv_ledge_api_version() != 1 or core.pv_chain_api_version() != 1
-            or c.sizeof(PackInfo) != 104):
-        sys.exit("expected ABI 2, Pack API 5, Ledge API 1 and Chain API 1")
+            or core.pv_bubble_api_version() != 1 or c.sizeof(PackInfo) != 104):
+        sys.exit("expected ABI 2, Pack API 6, Ledge API 1, Chain API 1 and Bubble API 1")
     core.pv_pack_create.argtypes = [c.c_char_p, c.c_uint32, c.POINTER(c.c_void_p),
                                     c.POINTER(PackInfo), c.c_char_p, c.c_uint32]
     core.pv_pack_create.restype = c.c_int32
@@ -79,8 +79,11 @@ def validate(raw):
         if not handle or info.schema not in (6, 7) or not 1 <= info.physical_count <= 4096:
             sys.exit("incompatible pack data")
         used = [i for i in range(info.physical_count) if core.pv_pack_uses_tile(handle, i)]
+        bubbles = direct_events(core, handle, (1901, 1902))
+        if bubbles and (len(bubbles) != 2 or info.schema != 7):
+            sys.exit("invalid bubble group")
         return {"schema": info.schema, "used": used, "pairs": ledge_pairs(core, handle, used),
-                "chains": chain_events(core, handle)}
+                "chains": direct_events(core, handle, (1801, 1802)), "bubbles": bubbles}
     finally:
         core.pv_pack_close(handle)
 

@@ -4,12 +4,13 @@
 static void inspect(uint32_t first, uint32_t last) {
     const uint32_t ranges[][2] = {
         {1000, 1020}, {1101, 1128}, {1201, 1209}, {1301, 1303}, {1401, 1412},
-        {1501, 1506}, {1511, 1513}, {1601, 1606}, {1701, 1706}, {1711, 1714}, {1801, 1802}
+        {1501, 1506}, {1511, 1513}, {1601, 1606}, {1701, 1706}, {1711, 1714}, {1801, 1802}, {1901, 1902}
     };
     uint32_t count = 0;
     assert(first <= last);
     assert((!first && !last) || (first >= PV_EVT_REUNION_CALM && last <= PV_EVT_REUNION_PLAY) ||
-           (first >= PV_EVT_ANSWER_COZY && last <= PV_EVT_ANSWER_STRETCH));
+           (first >= PV_EVT_ANSWER_COZY && last <= PV_EVT_ANSWER_STRETCH) ||
+           (first == PV_EVT_BUBBLE_LIFT && last == PV_EVT_BUBBLE_POP));
     assert(pv_pack_is_bundled(pack) == (uint32_t)!first);
     for (size_t i = 0; i < sizeof ranges / sizeof ranges[0]; ++i) {
         for (uint32_t code = ranges[i][0]; code <= ranges[i][1]; ++code) {
@@ -19,7 +20,7 @@ static void inspect(uint32_t first, uint32_t last) {
             ++count;
         }
     }
-    assert(count == 100 && info.schema == 7u);
+    assert(count == 102 && info.schema == 7u);
     for (uint32_t line = 1; line <= 36; ++line) {
         PvProactiveExample e = {0};
         const int32_t result = pv_proactive_preview(ctx, 0, line, &e);

@@ -32,7 +32,8 @@ static uint32_t show(const char *name, uint32_t event, uint32_t cadence) {
     uint32_t t = 0;
     while (f.event == event) {
         assert(t < 4000 && !hint().phase);
-        if (event == PV_EVT_CHAIN_PAIR || event == PV_EVT_CHAIN_REPEAT) {
+        if (event == PV_EVT_CHAIN_PAIR || event == PV_EVT_CHAIN_REPEAT ||
+            event == PV_EVT_BUBBLE_LIFT || event == PV_EVT_BUBBLE_POP) {
             assert(!f.zone_set && !(f.flags & PV_FLAG_TRANSITION));
         }
         sample(&trace, f, t);

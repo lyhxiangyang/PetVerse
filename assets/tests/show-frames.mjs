@@ -96,7 +96,7 @@ export function verifyPress({ m, draw }, n, size, flip, [u, v], part, radius = 0
   }
 }
 
-function different({ data: a }, { data: b }, label) {
+export function different({ data: a }, { data: b }, label) {
   for (const light of [false, true]) {
     let changed = 0
     for (let i = 0; i < a.length; i += 4) {

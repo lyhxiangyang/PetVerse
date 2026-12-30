@@ -38,7 +38,7 @@ export function auditChanges(m) {
     ['umbrella', 'sprout', 'drop', 128.5, 80.5], ['boots', 'boots', 'ripple', 127.5, 227.5]
   ]
   assert.deepEqual(m.chains, rules.map(([from, to, mark, x, y]) => ({ from, to, mark, at: [x / 256, y / 256] })))
-  assert.deepEqual(Object.keys(m.events).slice(100), ['chain.pair', 'chain.repeat'])
+  assert.deepEqual(Object.keys(m.events).slice(100), ['chain.pair', 'chain.repeat', 'bubble.lift', 'bubble.pop'])
   for (const [code, id, frames, ms, reduced] of feather ? star : rain) {
     assert.equal(m.events[id], id)
     assert.deepEqual(m.actions[code - 1], { id, frames, ms, reduced })
