@@ -52,7 +52,7 @@ const chainCases = ['leftChain', 'repeatOnly', 'oldChain', 'partialChain', 'open
 function chainReport(pair, desktop) {
   const touched = [4, 4, 1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 0, 0, 0];
   const report = {
-    ...reports.solo, id: 'e290b1b3-fd6e-4aa1-9eda-386ff917b92c', default_name: '纸船', rows: 2,
+    ...reports.solo, id: 'e290b1b3-fd6e-4aa1-9eda-386ff917b92c', default_name: '纸船', rows: 2, hold_tile: 2,
     face_clip: 'touch', face_tiles: touched, zone_clip: 'touch', zone_tiles: touched, end_clip: 'base',
   };
   if (!desktop) return { ...report, speech_queries: 0, chain_probes: pair ? 2 : 1 };
@@ -137,6 +137,9 @@ test('左向作者包按两端实际回放字段核对已呈现提示、镜像�
       const report = chainReport(pair, darwin);
       const verify = changes => checkStarReport(stage, { ...report, ...changes }, darwin);
       verify({});
+      for (const hold_tile of [0, 1, 3, 4, 5, '2', undefined]) {
+        assert.throws(() => verify({ hold_tile }), new RegExp(stage + ' hold_tile'));
+      }
       const bad = darwin ? {
         schema: 6, ledge_error_104_pt: 1e-4, face_flipped: true, turned_zone_flipped: false,
         zone_next_ms: report.zone_next_ms.with(-1, 0), face_next_ms: report.face_next_ms.with(-1, pair ? 0 : 6000),
