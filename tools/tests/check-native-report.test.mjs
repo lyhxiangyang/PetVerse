@@ -14,6 +14,7 @@ import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs'
 import { bubble, bubblePictures } from './bubble-fixtures.mjs';
 import { chain, chainPictures } from './chain-fixtures.mjs';
 import { companion, companionPictures } from './companion-fixtures.mjs';
+import { desktop, desktopPictures } from './desktop-fixtures.mjs';
 import { management, managementPictures } from './management-fixtures.mjs';
 import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
@@ -67,7 +68,7 @@ const common = {
   glide_last_quarter: [0.13474, 0.13474, 0.13183, 0.13183],
 };
 const macReport = {
-  ...common, result: 'passed', profile_reopens: 3, visible_windows_at_exit: 0,
+  ...common, desktop, result: 'passed', profile_reopens: 3, visible_windows_at_exit: 0,
   life: {
     ...commonLife, reunion_clip: 'reunion.play',
     unlock_reunions: {
@@ -92,7 +93,7 @@ const macReport = {
   windowserver_body_hits: 1, windowserver_clear_passes: 1,
 };
 const winReport = {
-  ...common, passed: true, abi: 2, hidden: true, reopens: 3, actions: 86,
+  ...common, desktop: { ...desktop, runtime: 'windows' }, passed: true, abi: 2, hidden: true, reopens: 3, actions: 86,
   life: {
     ...commonLife, locked_reunion_count: 1, sweep_kept_reunion: true, hover_interrupted: true, foreground_resumed: true,
   },
@@ -222,6 +223,7 @@ const chainPngs = chainPictures();
 const beatPngs = bubblePictures();
 const cuePngs = companionPictures();
 const guidePngs = { mac: managementPictures(), win: managementPictures(false) };
+const desktopPngs = { mac: desktopPictures(), win: desktopPictures(1) };
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -243,7 +245,8 @@ function fixture(t, mac) {
   const playFile = name => join(dir, 'play', name + '.png');
   playNames.forEach((name, i) => writeFileSync(playFile(name), playPngs[i]));
   for (const [group, images] of [['roam', roamPngs], ['ledge', ledgePngs], ['chain', chainPngs],
-    ['bubble', beatPngs], ['companion', cuePngs], ['management', mac ? guidePngs.mac : guidePngs.win]]) {
+    ['bubble', beatPngs], ['companion', cuePngs], ['management', mac ? guidePngs.mac : guidePngs.win],
+    ['desktop', mac ? desktopPngs.mac : desktopPngs.win]]) {
     mkdirSync(join(dir, group));
     for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
   }
@@ -675,6 +678,23 @@ test('鼓面实绘不得通过目录或文件链接替代', t => {
 });
 
 for (const [name, mac] of [['macOS', true], ['Windows', false]]) {
+  test(name + ' 六阶段桌面陪伴须独立取证，兼容层不得计为原生通过', t => {
+    const { check, dir } = fixture(t, mac);
+    const host = (mac ? macReport : winReport).desktop;
+    assert.throws(() => check({ desktop: undefined, nested: { desktop: host } }), /desktop object/);
+    assert.throws(() => check({ desktop: { ...host, runtime: mac ? 'windows' : 'macos' } }), /desktop\.runtime/);
+    assert.throws(() => check({ desktop: { ...host, exact_frames: 1 } }), /desktop\.exact_frames/);
+    assert.throws(() => check({ desktop: { ...host, stale: 0 }, native_store: false }), /desktop\.stale/);
+    assert.throws(() => check({ wine: true }), /native host/);
+    const compat = { desktop: { ...host, runtime: 'wine' } };
+    assert.throws(() => check(compat), /desktop\.runtime/);
+    const file = join(dir, 'desktop', 'qingya-reply.png');
+    writeFileSync(file, readFileSync(join(dir, 'desktop', 'qingya-ask.png')));
+    assert.throws(() => check({ native_store: false, ...(mac ? {} : compat) }), /qingya-reply.*too similar/);
+    unlinkSync(file);
+    assert.throws(() => check({ native_store: false }), /qingya-reply.*missing/);
+  });
+
   test(name + ' 正式管理必须独立取证，拒绝用 LOCAL、包预览或其它入口代替', t => {
     const { check, dir } = fixture(t, mac);
     assert.throws(() => check({ management: undefined, nested: { management } }), /management object/);

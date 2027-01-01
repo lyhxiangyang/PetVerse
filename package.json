@@ -8,7 +8,7 @@
   "scripts": {
     "build": "node tools/workspace.mjs build",
     "test": "npm run test:tools && node tools/workspace.mjs test",
-    "test:tools": "node --test tools/tests/check-native-report.test.mjs tools/tests/test-star-extension.test.mjs tools/tests/test-qingya.test.mjs tools/tests/pack-progress.test.mjs tools/tests/native-pack.test.mjs tools/tests/builtin-variants.test.mjs tools/tests/roam-report.test.mjs tools/tests/chain-pack.test.mjs tools/tests/chain-report.test.mjs tools/tests/bubble-pack.test.mjs tools/tests/bubble-report.test.mjs tools/tests/companion-report.test.mjs tools/tests/management-report.test.mjs",
+    "test:tools": "node --test tools/tests/check-native-report.test.mjs tools/tests/test-star-extension.test.mjs tools/tests/test-qingya.test.mjs tools/tests/pack-progress.test.mjs tools/tests/native-pack.test.mjs tools/tests/builtin-variants.test.mjs tools/tests/roam-report.test.mjs tools/tests/chain-pack.test.mjs tools/tests/chain-report.test.mjs tools/tests/bubble-pack.test.mjs tools/tests/bubble-report.test.mjs tools/tests/companion-report.test.mjs tools/tests/management-report.test.mjs tools/tests/desktop-report.test.mjs",
     "start": "node tools/workspace.mjs start",
     "build:core": "node tools/workspace.mjs build core",
     "test:core": "node tools/workspace.mjs test core",

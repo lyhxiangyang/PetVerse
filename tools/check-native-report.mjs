@@ -4,6 +4,7 @@ import { existsSync, globSync, lstatSync, readdirSync, readFileSync } from 'node
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../assets/tools/png.mjs';
+import { readRegular } from '../assets/tools/pack-info.mjs';
 import { checkBuiltinEvents } from './builtin-events.mjs';
 import { bindings, checkPreview, duration, fields, hitPart, read, samples, speech, starId, qingyaId } from './native-pack.mjs';
 import { checkLedge, checkLedgeImages, checkRoam, checkRoamImages } from './roam-report.mjs';
@@ -11,6 +12,8 @@ import { checkChain, checkChainImages } from './chain-report.mjs';
 import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
 import { checkCompanion, checkCompanionImages } from './companion-report.mjs';
 import { checkManagement, checkManagementImages } from './management-report.mjs';
+import { checkDesktopReplay } from './desktop-report.mjs';
+export { checkDesktop } from './desktop-report.mjs';
 export { checkManagement, checkManagementImages };
 export { checkCompanion, checkCompanionImages };
 export { checkBubble, checkBubbleImages, checkChain, checkChainImages, checkLedge, checkLedgeImages, checkRoam, checkRoamImages };
@@ -287,9 +290,9 @@ const winPreviews = `
   hang front loaf hover run pounce swat highfive wash yawn roll flutter sneeze window-landing window-moved
   window-occluded transitions`.trim().split(/\s+/);
 
-function readPreview(file, checkDimensions) {
+function readPreview(file, checkDimensions, bytes) {
   try {
-    return decode(readFileSync(file), false, checkDimensions);
+    return decode(bytes ?? readFileSync(file), false, checkDimensions);
   } catch (error) {
     throw new Error(`${file}: ${error.message}`, { cause: error });
   }
@@ -382,10 +385,10 @@ function samplePixels(data, width, height) {
   return { pixels, count, squares, sum };
 }
 
-function sampleBubble(file, { lines = false, proactive = false }) {
+function sampleBubble(file, { lines = false, proactive = false, bytes }) {
   const { data, width, height } = readPreview(file, proactive ? (w, h) => {
     assert.ok(w >= h && w <= 5 * h && w <= 2048 && h <= 1536, 'unexpected proactive bubble dimensions');
-  } : undefined);
+  } : undefined, bytes);
   assert.ok(width >= columns && height >= rows, `${file}: too small for a full bubble`);
   if (proactive) {
     for (const x of [0, width - 1]) {
@@ -589,6 +592,54 @@ export function checkProactiveImages(directory, mac, lines = starmoon().proactiv
   }
 }
 
+// The two packs can share dialogue. Compare the actual ask/reply pair for
+// each, not one pack against the other. Layout uses the proactive controls.
+export function checkDesktopImages(directory) {
+  assert.ok(lstatSync(dirname(directory)).isDirectory() && lstatSync(directory).isDirectory(),
+    'expected a desktop directory without a link');
+  const files = new Set(readdirSync(directory));
+  const names = ['star-ask', 'star-reply', 'qingya-ask', 'qingya-reply'];
+  function bytes(name, limit) {
+    assert.ok(files.delete(name), name + ': missing desktop evidence');
+    const file = join(directory, name);
+    try {
+      assert.equal(lstatSync(file).nlink, 1, 'unexpected link');
+      return readRegular(file, limit);
+    } catch (error) {
+      throw new Error(name + ': ' + (error.syscall ? error.code : error.message));
+    }
+  }
+  function exactKeys(value, keys, label) {
+    assert.ok(value && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value, k)), label);
+  }
+  const raw = bytes('layout.json', 1 / 16);
+  let layout;
+  try {
+    layout = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
+  } catch {
+    assert.fail('invalid desktop layout.json');
+  }
+  exactKeys(layout, ['scale', 'lines'], 'desktop layout fields');
+  const { scale, lines } = layout;
+  assert.ok(Number.isFinite(scale) && scale >= 1 && scale <= 4, 'desktop layout scale');
+  exactKeys(lines, names, 'desktop layout lines');
+  let question;
+  for (const name of names) {
+    const asking = name.endsWith('-ask');
+    const keys = ['width', 'height', 'close'];
+    if (asking) keys.push('accept', 'later');
+    exactKeys(lines[name], keys, name + ' desktop controls');
+    assert.ok(Number.isFinite(lines[name].width) && Number.isFinite(lines[name].height), name + ' layout size');
+    const file = name + '.png';
+    const image = sampleBubble(file, { proactive: true, bytes: bytes(file, 8) });
+    checkControls(file, image, lines[name], scale, asking);
+    if (asking) question = image.pixels;
+    else distinct(file, image.pixels, name.replace('-reply', '-ask'), question, false, 0.01);
+  }
+  assert.equal(files.size, 0, 'unexpected desktop files');
+}
+
 export function checkDefault(file, mac) {
   const s = starmoon();
   const directory = dirname(file);
@@ -613,6 +664,7 @@ export function checkDefault(file, mac) {
   checkBubble(r.bubble);
   checkCompanion(r.companion);
   checkManagement(r.management);
+  const runtime = checkDesktopReplay(r.desktop, mac);
   checkLife(r.life, mac);
   checkProactive(r.proactive, s.proactive);
   const manual = checkBubbles(directory, r.bubbles, s.bubbles);
@@ -661,9 +713,11 @@ export function checkDefault(file, mac) {
   checkBubbleImages(join(directory, 'bubble'), mac);
   checkCompanionImages(join(directory, 'companion'), mac);
   checkManagementImages(join(directory, 'management'), mac);
+  checkDesktopImages(join(directory, 'desktop'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');
+  assert.ok(runtime !== 'wine' && (r.wine === undefined || r.wine === false), 'desktop.runtime requires a native host');
 }
 
 // These fixtures use short non-looping clips, with no joins. At the end of a
