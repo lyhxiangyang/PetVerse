@@ -35,6 +35,12 @@ pub(crate) const DIRTY: u32 = 32;
 pub(crate) const AVOID: u32 = 4;
 pub(crate) const ITEM_NAME: u32 = 4;
 
+pub(crate) const QUIET: u32 = 1;
+pub(crate) const LOOK: u32 = 1;
+pub(crate) const WALK: u32 = 2;
+pub(crate) const REST: u32 = 3;
+pub(crate) const NEAR: u32 = 1;
+pub(crate) const WRITING: u32 = 2;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Input {
@@ -88,6 +94,12 @@ impl Pet {
         state.flags = ENABLED;
         if d.dirty {
             state.flags |= DIRTY;
+        }
+        if let Some(b) = d.current {
+            state.phase = b.phase;
+            state.scene = b.scene;
+            state.stage = b.stage;
+            state.left_ms = b.cue.end.saturating_sub(self.now) as u32;
         }
         if d.hidden {
             state.phase = AVOID;

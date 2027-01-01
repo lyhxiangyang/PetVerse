@@ -489,6 +489,7 @@ impl Session {
             support: pet.support(),
         });
         // A miss must never cancel a reunion or change speech timing.
+        pet.finish_desktop();
         pet.consume_press_frame();
         pet.chain_press(token, touch, &f, other);
         pet.roam_press(true);

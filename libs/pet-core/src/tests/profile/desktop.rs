@@ -245,3 +245,137 @@ fn production_binding_rejects_precise_data_and_retains_options() {
     drop(h);
     assert_eq!(open().op(STATE).options, 14);
 }
+
+impl Host {
+    fn run(&self, i: Input, mut ms: u32) -> State {
+        let mut s = self.sample(i);
+        while ms > 0 {
+            let step = ms.min(200);
+            self.step(step);
+            s = self.sample(i);
+            ms -= step;
+        }
+        s
+    }
+    fn arg(&self, op: u32, arg: u32) -> State {
+        self.call(
+            op,
+            Some(Input {
+                arg,
+                ..Default::default()
+            }),
+            &[],
+        )
+        .unwrap()
+    }
+}
+
+#[test]
+fn k01_to_k06_sustained_writing_looks_walks_once_and_never_follows_a_wrap() {
+    for pack in [pack::BUNDLED, pack::QINGYA] {
+        for size in [7, 8] {
+            let h = Host::fixture(pack);
+            assert_eq!(command(h.0, size), 0);
+            let origin = h.step(0).base.x;
+            assert_eq!(h.run(typing(), 1199).phase, 0);
+            let look = h.run(typing(), 1);
+            assert_eq!((look.phase, look.scene, look.token), (LOOK, WRITING, 0));
+            assert_eq!(h.run(typing(), 800).phase, WALK);
+            h.run(typing(), 500);
+            let half = h.step(0).base.x;
+            let wrap = Input {
+                caret: rect(263., 622., 265., 642.),
+                ..typing()
+            };
+            assert_eq!(h.run(wrap, 500).phase, REST);
+            let seated = h.step(0).base.x;
+            assert!(origin > half && half > seated);
+            assert!((origin + seated - 2. * half).abs() < 0.00001);
+            assert_eq!(
+                h.sample(Input {
+                    flags: typing().flags | BEAT,
+                    ..typing()
+                })
+                .stage,
+                5
+            );
+            h.run(typing(), 600);
+            let pause = Input {
+                flags: FRESH | READY | PRECISE | PAUSE,
+                ..typing()
+            };
+            let glance = h.sample(pause);
+            assert_eq!((glance.stage, glance.token), (4, 0));
+            assert_eq!(h.sample(wrap).phase, REST);
+            assert_eq!(h.run(wrap, 1200).token, 0);
+            assert_eq!(h.step(0).base.x, seated);
+            assert_eq!(h.sample(plain()).flags, ENABLED | SAFE);
+        }
+    }
+}
+
+#[test]
+fn k07_to_k09_abort_in_motion_and_freshness_or_revocation_wins_over_a_beat() {
+    for risk in [
+        Input::default(),
+        Input {
+            gate: 1,
+            ..typing()
+        },
+        Input {
+            age_ms: 101,
+            ..typing()
+        },
+        Input {
+            flags: typing().flags | SECURE,
+            ..typing()
+        },
+        Input {
+            flags: typing().flags | IME,
+            candidate: rect(740., 690., 940., 800.),
+            ..typing()
+        },
+    ] {
+        let h = Host::fixture(pack::BUNDLED);
+        assert_eq!(h.run(typing(), 2400).phase, WALK);
+        let x = h.step(0).base.x;
+        let d = h.sample(risk);
+        assert_eq!(d.flags, ENABLED | HIDE);
+        assert_eq!(h.step(1000).base.x, x);
+        assert_eq!(h.sample(plain()).flags, ENABLED | SAFE);
+        assert_eq!(h.step(0).base.x, x);
+    }
+    let h = Host::fixture(pack::BUNDLED);
+    assert_eq!(h.run(typing(), 2500).phase, WALK);
+    h.step(500);
+    assert_eq!(h.op(STATE).flags, ENABLED | HIDE);
+    assert_eq!(h.sample(plain()).phase, 0);
+    for cmd in [5, 9] {
+        assert_eq!(command(h.0, cmd), 0);
+        assert_eq!(h.run(typing(), 2400).flags, ENABLED);
+        assert_eq!(command(h.0, cmd + 1), 0);
+    }
+    h.arg(SET, 0);
+    assert_eq!(h.run(typing(), 3000).flags, ENABLED);
+}
+
+#[test]
+fn unknown_is_stationary_and_missing_actions_are_not_safe_pose_permissions() {
+    let h = Host::fixture(pack::BUNDLED);
+    let x = h.step(0).base.x;
+    assert_eq!(h.run(plain(), 1800).scene, NEAR);
+    let rest = h.run(plain(), 900);
+    assert_eq!(
+        (rest.phase, rest.flags, rest.token),
+        (REST, ENABLED | SAFE, 0)
+    );
+    assert_eq!(h.step(0).base.x, x);
+    let h = Host::fixture(GRID_A);
+    let x = h.step(0).base.x;
+    assert_eq!(h.run(typing(), 2500).phase, REST);
+    assert_eq!(h.step(0).base.x, x);
+    let mut v: serde_json::Value = serde_json::from_slice(GRID_A).unwrap();
+    v["events"].as_object_mut().unwrap().remove("idle.look");
+    let missing = Host::fixture(&serde_json::to_vec(&v).unwrap());
+    assert_eq!(missing.run(typing(), 2500).phase, 0);
+}

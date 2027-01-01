@@ -1,8 +1,9 @@
-//! Desktop v1 leases the current safe position. Cancellation and expiry
-//! precede drawing. A user hold always takes precedence over this layer.
+//! The desktop borrows Still. It never sets a host clock, owns a gesture
+//! ticket, or changes support. Expiry wins a tie with a presentation beat.
 mod api;
 mod geometry;
-use super::{Mode, Pet, PvWindow};
+mod quiet;
+use super::{Cue, Event, Mode, Pet, PvWindow};
 use crate::{
     api::{INVALID, REJECTED, STORAGE},
     store::DesktopRecord,
@@ -10,6 +11,16 @@ use crate::{
 pub(crate) use api::*;
 use geometry::Lane;
 pub(crate) use geometry::Rect;
+
+#[derive(Clone, Copy)]
+struct Beat {
+    scene: u32,
+    phase: u32,
+    stage: u32,
+    cue: Cue,
+    start_x: f64,
+    end_x: f64,
+}
 
 #[derive(Default)]
 pub(super) struct Desktop {
@@ -19,6 +30,10 @@ pub(super) struct Desktop {
     until: u64,
     lane: Option<Lane>,
     exact: bool,
+    front: u64,
+    since: u64,
+    current: Option<Beat>,
+    quiet: quiet::Visit,
     pub(super) hidden: bool,
 }
 
@@ -27,14 +42,24 @@ impl Desktop {
         self.until > p.now && !self.hidden && self.lane.is_some_and(|l| l.admits(p.x, p.y))
     }
     pub(super) fn busy(&self) -> bool {
-        self.hidden
+        self.hidden || self.current.is_some()
+    }
+    pub(super) fn quiet_input(&self) -> bool {
+        self.exact && self.record.options & QUIET != 0
+    }
+    pub(super) fn cue(&self) -> Option<Cue> {
+        self.current.map(|b| b.cue)
+    }
+    pub(super) fn walking(&self) -> bool {
+        self.current.is_some_and(|b| b.phase == WALK)
     }
     pub(super) fn deadline(&self) -> u64 {
-        if self.until == 0 {
+        let expiry = if self.until == 0 {
             u64::MAX
         } else {
             self.until
-        }
+        };
+        self.current.map_or(expiry, |b| expiry.min(b.cue.end))
     }
 }
 
@@ -43,58 +68,151 @@ impl Pet {
         self.desktop.record = record;
     }
 
+    fn present_beat(&mut self, scene: u32, phase: u32, stage: u32, event: Event, duration: u64) {
+        debug_assert!(self.has_motion(event) && duration > 0);
+        self.desktop.current = Some(Beat {
+            scene,
+            phase,
+            stage,
+            cue: Cue {
+                event,
+                start: self.now,
+                end: self.now + duration,
+            },
+            start_x: self.x,
+            end_x: self.x,
+        });
+    }
+
+    pub(crate) fn finish_desktop(&mut self) {
+        if let Some(b) = self.desktop.current.take() {
+            if matches!(b.scene, NEAR | WRITING) {
+                self.desktop.quiet.interrupt(self.now);
+            }
+            self.routine.after_scene(self.now);
+        }
+    }
+
+    // A direct user action may always take ownership of the current
+    // position. A host reset, by contrast, cannot release a safety hide.
     pub(super) fn take_desktop_control(&mut self) {
+        self.finish_desktop();
         self.reset_desktop();
         self.desktop.hidden = false;
     }
 
-    pub(super) fn reset_desktop(&mut self) {
+    pub(crate) fn reset_desktop(&mut self) {
+        if self
+            .desktop
+            .current
+            .is_some_and(|b| b.scene == WRITING && matches!(b.phase, WALK | REST))
+        {
+            self.desktop.hidden = true;
+        }
+        self.finish_desktop();
+        self.desktop.quiet.interrupt(self.now);
         self.desktop.until = 0;
         self.desktop.lane = None;
         self.desktop.exact = false;
     }
 
     pub(super) fn advance_desktop(&mut self) {
-        if self.desktop.deadline() <= self.now {
+        if self.desktop.until != 0 && self.desktop.until <= self.now {
             self.reset_desktop();
+            return;
         }
+        let Some(b) = self.desktop.current else {
+            return;
+        };
+        if b.phase == WALK {
+            let t = (self.now - b.cue.start) as f64 / (b.cue.end - b.cue.start) as f64;
+            self.x = b.start_x + (b.end_x - b.start_x) * t.clamp(0., 1.);
+        }
+        if self.now >= b.cue.end {
+            match b.scene {
+                NEAR | WRITING => self.advance_quiet(b),
+                _ => self.finish_desktop(),
+            }
+        }
+    }
+
+    fn available_for_desktop(&self) -> bool {
+        self.autonomous()
+            && self.now >= self.routine.quiet_until
+            && !self.roam.pressed
+            && !self.speaking
+            && !self.speech_prepared
+            && !self.hovering
+            && self.pending.is_none()
+            && !self.roam.surveying()
+            && !self.companion.active()
+            && !self.chain.active()
+            && !self.ledge_busy()
+            && self.panel.is_none()
+            && self.reunion_at.is_none()
+            && self.cue.is_none()
+            && self.play_cue().is_none()
+            && self.current_transition().is_none()
+            && self.support.is_none()
+            && matches!(self.mode, Mode::Still(_))
     }
 
     fn observe_desktop(&mut self, i: Input, rows: &[PvWindow], muted: bool) {
         let precise = i.flags & PRECISE != 0;
         let risk = i.flags & (RISK | SECURE | IME) != 0;
         let gate = i.gate == 2 || (i.gate == 3 && !precise);
-        if self.silent
-            || i.age_ms > 100
-            || !gate
-            || i.flags & (FRESH | READY) != (FRESH | READY)
-            || !self.autonomous()
-            || muted
-            || self.now < self.routine.quiet_until
-            || !matches!(self.mode, Mode::Still(_))
-            || self.support.is_some()
-        {
+        if self.silent || i.age_ms > 100 || !gate || i.flags & (FRESH | READY) != (FRESH | READY) {
             self.reset_desktop();
             return;
         }
         let lane = i.lane(self, rows);
-        if risk || lane.is_none() {
+        let Some(lane) = lane.filter(|_| !risk) else {
+            let took_stage = self.desktop.busy();
             self.reset_desktop();
-            if risk
-                && !self.roam.pressed
-                && !self.speaking
-                && !self.companion.active()
-                && !self.chain.active()
-                && self.panel.is_none()
-                && self.desktop.record.options != 0
+            if (risk || took_stage)
+                && self.available_for_desktop()
+                && !muted
+                && self.desktop.record.options & 15 != 0
             {
                 self.desktop.hidden = true;
             }
             return;
-        }
+        };
+        // A verified clear origin restores the old surface even if the
+        // feature has just been disabled or an activity has been paused.
         self.desktop.hidden = false;
-        self.desktop.lane = lane;
+        if muted
+            || !self.autonomous()
+            || self.now < self.routine.quiet_until
+            || self.support.is_some()
+            || !matches!(self.mode, Mode::Still(_))
+            || self.desktop.record.options & 15 == 0
+        {
+            self.reset_desktop();
+            return;
+        }
+        let switch = self.desktop.until != 0 && self.desktop.front != i.front;
+        let change = self.desktop.exact != precise;
+        if switch
+            || change
+            || self
+                .desktop
+                .current
+                .is_some_and(|b| !lane.admits(b.end_x, self.y))
+        {
+            self.finish_desktop();
+            self.reset_desktop();
+        }
+        if self.desktop.until == 0 {
+            self.desktop.since = self.now;
+        }
+        self.desktop.front = i.front;
+        self.desktop.lane = Some(lane);
         self.desktop.until = self.now + 500 - u64::from(i.age_ms);
         self.desktop.exact = precise;
+        if !self.available_for_desktop() {
+            return;
+        }
+        self.observe_quiet(i, lane);
     }
 }

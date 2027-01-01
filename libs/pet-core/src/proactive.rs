@@ -351,6 +351,9 @@ impl Session {
         if !talk.available || self.store.is_preview() || self.host.exited() {
             return Err(REJECTED);
         }
+        if options & MUTED != 0 {
+            p.reset_desktop();
+        }
         let old = talk.record.options;
         let pending = talk.deferred.is_some();
         if options == old && !pending {

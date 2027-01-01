@@ -7,6 +7,7 @@ impl Pet {
     pub fn speech_blocked(&self) -> bool {
         !self.area.valid()
             || self.desktop.busy()
+            || self.desktop.quiet_input()
             || self.silent
             || self.profile.prefs.paused
             || self.chain.active()

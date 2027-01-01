@@ -26,6 +26,7 @@ impl Pet {
     /// Explicit interruptions invalidate pending input. Normal animation
     /// boundaries and body leave preserve a previously displayed press.
     pub fn interrupt(&mut self) {
+        self.finish_desktop();
         self.end_companion();
         self.reset_chain();
         self.cancel_survey();
@@ -39,6 +40,8 @@ impl Pet {
 
     pub(super) fn hover_eligible(&self) -> bool {
         self.autonomous()
+            && !self.desktop.busy()
+            && !self.desktop.quiet_input()
             && !self.chain.active()
             && !self.companion.active()
             && self.panel.is_none()

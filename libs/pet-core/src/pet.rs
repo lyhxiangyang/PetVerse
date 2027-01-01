@@ -347,6 +347,7 @@ impl Pet {
     }
 
     fn begin(&mut self, mode: Mode, transition: Transition) {
+        self.finish_desktop();
         self.accrue();
         self.cancel_play();
         self.chain.mode_change();
@@ -585,6 +586,7 @@ impl Pet {
     }
 
     pub fn preferences(&mut self, prefs: Preferences) {
+        self.reset_desktop();
         self.accrue();
         self.interrupt();
         let active = self.autonomous();
@@ -777,7 +779,7 @@ impl Pet {
         match self.mode {
             Mode::Prepare(_) => u64::MAX,
             Mode::Cross(air) => self.since + air.end(self.floor()),
-            Mode::Still(_) if self.desktop.busy() => u64::MAX,
+            Mode::Still(_) if self.desktop.busy() || self.desktop.quiet_input() => u64::MAX,
             Mode::Still(_) if self.companion.active() => self.companion.end(),
             Mode::Still(_) if self.chain.active() => u64::MAX,
             Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
