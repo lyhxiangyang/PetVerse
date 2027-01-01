@@ -1,6 +1,53 @@
 import AppKit
 
 extension SelfTest {
+    private func checkCompactMemory(_ r: DeskRun, page: DesktopController.Surface<DeskBook>) throws {
+        let view = page.view, panel = page.panel
+        let memory = try require(view.memory, "记忆开关不见了")
+        let close = try require(view.controls.last, "缺少关闭")
+        let attached = view.controls.filter { $0.superview === view }
+        let detached = view.controls.filter { $0.superview == nil }
+        try r.check(view.bounds.height == 204 && panel.frame.size == view.bounds.size &&
+                    attached == [memory, close] && memory.nextKeyView === close && close.nextKeyView === memory &&
+                    detached.count == 5 && detached.allSatisfy {
+                        $0.window == nil && !$0.isEnabled && $0.isHidden && $0.isAccessibilityHidden()
+                    } && view.counts.first?.superview == nil &&
+                    !view.subviews.compactMap({ $0 as? NSTextField }).contains { $0.stringValue == "更正偏好" },
+                    "未授权面板残留记忆行、读屏子项、焦点或禁用控件")
+        for key in detached {
+            let point = CGPoint(x: key.frame.midX, y: key.frame.midY)
+            try r.check(view.hitTest(view.convert(point, to: view.superview)) !== key,
+                        "收起的按钮仍有命中")
+        }
+        try r.check(panel.firstResponder === memory, "收起后焦点未回到记忆开关")
+        try helpKey(48, panel)
+        try r.check(panel.firstResponder === close, "未授权时 Tab 到达隐藏控件")
+        try helpKey(48, panel, shift: true)
+        try r.check(panel.firstResponder === memory, "未授权时 Shift-Tab 无法返回")
+    }
+
+    private func checkSimpleSettings(_ r: DeskRun, role: Builtin) throws {
+        for bar in [false, true] {
+            try r.app.withMenu(inMenuBar: bar) { root in
+                _ = try checkManagement(root, r.app, bar: bar)
+                let menu = try require(root.item(withTitle: "设置")?.submenu, "无设置菜单")
+                let excluded = ["桌面陪伴", "安静陪伴", "日常小事", "回应桌面变化", "本地探索"]
+                @MainActor func inspect(_ items: [NSMenuItem]) throws {
+                    for item in items {
+                        try r.check(!excluded.contains(item.title) && !excluded.contains(item.accessibilityLabel() ?? ""),
+                                    "仍有行为开关或快捷入口 \(item.title)")
+                        if let submenu = item.submenu { try inspect(submenu.items) }
+                    }
+                }
+                try inspect(root.items)
+                let rows = menu.items.filter { !$0.isSeparatorItem }
+                try r.check(rows.suffix(2).allSatisfy { $0.keyEquivalent.isEmpty && $0.submenu == nil },
+                            "收藏或记忆仍藏有快捷键或行为清单")
+                deskProof.extra["settings-\(role.directory)-\(bar ? "bar" : "context")"] = rows.map(\.title)
+            }
+        }
+    }
+
     func checkDeskMemory(in temp: URL, role: Builtin) throws {
         for size in [96, 104] {
             let file = temp.appendingPathComponent(UUID().uuidString + ".sqlite3")
@@ -22,7 +69,10 @@ extension SelfTest {
                 trace.append(values(r.state))
                 try r.check(r.engine.desk(PV_DESK_SET, arg: allowed | PV_DESK_SHARE) != PV_PACK_OK &&
                             values(r.state) == trace[0], "一次操作同时授予记忆和展示")
+                try checkSimpleSettings(r, role: role)
                 let page = try openDeskBook(r, page: .memory)
+                try checkCompactMemory(r, page: page)
+                try bookImages(page.view, name: "memory-compact-\(role.directory)-\(size)")
                 let consent = try require(page.view.memory, "缺少记忆开关")
                 let display = try require(page.view.share, "缺少单独展示开关")
                 try r.check(consent.state == .off && !display.isEnabled && display.state == .off &&
@@ -31,8 +81,12 @@ extension SelfTest {
                 let stale = page.view.action
                 try helpKey(49, page.panel, equivalent: true)
                 try r.check(r.state.options == allowed && r.state.calm == 0 && display.isEnabled &&
-                            display.state == .off && r.app.desk.displayPreference == PV_DESK_AUTO,
-                            "开启记忆同时开启了展示或回填旧互动")
+                            display.state == .off && r.app.desk.displayPreference == PV_DESK_AUTO &&
+                            page.view.bounds.height == 386 && page.panel.frame.size == page.view.bounds.size &&
+                            r.app.display?.usable.contains(page.panel.frame) == true &&
+                            page.view.controls.allSatisfy { $0.superview === page.view && !$0.isHidden } &&
+                            !display.isAccessibilityHidden(), "同意后未展开，自动授权展示或回填旧互动")
+                try bookImages(page.view, name: "memory-private-\(role.directory)-\(size)")
                 try helpKey(48, page.panel, equivalent: true)
                 try r.check(page.panel.firstResponder === display, "Tab 没有到达展示设置")
                 try helpKey(48, page.panel, shift: true)
@@ -68,14 +122,15 @@ extension SelfTest {
                 let escape = try openDeskBook(r, page: .memory)
                 try helpKey(53, escape.panel, equivalent: true)
                 try r.check(r.app.book == nil && values(r.state) == trace[2], "Esc 改变了授权、记忆或更正")
-                for (name, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY),
-                                     ("回应桌面变化", PV_DESK_ENV), ("本地探索", PV_DESK_TRIPS)] {
-                    try deskToggle(name, on: r.app)
+                // Exercise stored non-default masks directly. No menu
+                // exposes the four autonomous features as preferences.
+                for flag in [PV_DESK_QUIET, PV_DESK_DAILY, PV_DESK_ENV, PV_DESK_TRIPS] {
                     var changed = trace[2]
                     changed[0] ^= flag
-                    try r.check(values(r.state) == changed, "\(name) 改变了其他设置、授权或记忆")
-                    try deskToggle(name, on: r.app)
-                    try r.check(values(r.state) == trace[2], "\(name) 没有恢复")
+                    try r.check(r.app.desk.change(PV_DESK_SET, arg: changed[0], origin: r.engine.epoch) &&
+                                values(r.state) == changed, "底层开关改变了其他设置、授权或记忆")
+                    try r.check(r.app.desk.change(PV_DESK_SET, arg: trace[2][0], origin: r.engine.epoch) &&
+                                values(r.state) == trace[2], "底层非默认设置没有恢复")
                 }
                 let visible = try openDeskBook(r, page: .memory)
                 r.app.environmentChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
@@ -101,7 +156,9 @@ extension SelfTest {
                 try r.check(r.state.options == allowed && r.state.correction == PV_DESK_PLAY &&
                             r.app.desk.displayPreference == PV_DESK_AUTO, "停止展示删除了记录或仍在展示")
                 display.performClick(nil)
+                try r.check(page.panel.makeFirstResponder(display), "无法聚焦展示控件")
                 memory.performClick(nil)
+                try checkCompactMemory(r, page: page)
                 try r.check(values(r.state) == trace[0] && !display.isEnabled && r.state.preference == PV_DESK_AUTO,
                             "撤销后未清除计数、展示与更正")
                 trace.append(values(r.state))

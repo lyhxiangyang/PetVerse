@@ -138,12 +138,20 @@ final class SelfTest {
         let suite = SelfTest(art: try Artwork.bundled(), output: output)
         try suite.testWindowFilter()
         let stage = ProcessInfo.processInfo.environment["PV_DESK_CHECK"] ?? "all"
-        guard ["guard", "s1", "s2", "s3", "s4", "s5", "all", "store", "management", "quit"].contains(stage) else {
+        guard ["guard", "s1", "s2", "s3", "s4", "s5", "all", "store", "management", "quit", "automatic"].contains(stage) else {
             throw PetError.test("未知离屏阶段 \(stage)")
         }
-        if stage == "quit" {
-            try suite.checkDeskQuit(in: temp)
-            suite.facts["quit"] = suite.deskProof.extra
+        if stage == "quit" || stage == "automatic" {
+            for role in Builtin.allCases {
+                let fixture = SelfTest(art: try Artwork.bundled(role), output: output)
+                fixture.deskProof = suite.deskProof
+                try autoreleasepool {
+                    if stage == "quit" { try fixture.checkDeskQuit(in: temp) }
+                    else { try fixture.checkAutomatic(in: temp, role: role) }
+                }
+                suite.includeAssertions(from: fixture)
+            }
+            suite.facts[stage] = suite.deskProof.extra
         } else if stage == "management" {
             try autoreleasepool { try suite.testManagement(in: temp) }
         } else if stage == "store" {

@@ -1,27 +1,13 @@
 import AppKit
 
 extension SelfTest {
-    func deskToggle(_ title: String, on app: DesktopController) throws {
-        try app.withMenu(inMenuBar: true) { root in
-            _ = try checkManagement(root, app, bar: true)
-            let menu = try require(root.item(withTitle: "设置")?.submenu?.item(withTitle: "桌面陪伴")?.submenu,
-                                   "缺少桌面陪伴设置")
-            let item = try require(menu.item(withTitle: title), "缺少设置 \(title)")
-            try expect(item.isEnabled, "无法操作 \(title)")
-            menu.performActionForItem(at: menu.index(of: item))
-        }
-    }
-
     func checkDaily(in temp: URL, role: Builtin) throws {
         for size in [96, 104] {
             let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"),
                                 size: size, scale: size == 96 ? 1 : 2)
             defer { r.app.stop() }
             try r.run(1800)
-            try deskToggle("日常小事", on: r.app)
-            try r.check(r.state.options == PV_DESK_DEFAULT & ~PV_DESK_DAILY, "关闭日常改变其他授权")
-            try deskToggle("日常小事", on: r.app)
-            try r.check(r.state.options == PV_DESK_DEFAULT, "日常设置未恢复")
+            try r.check(r.state.options == PV_DESK_DEFAULT, "默认行为需要额外配置")
             try r.check(r.app.desk.change(PV_DESK_SET, arg: PV_DESK_DAILY, origin: r.engine.epoch),
                         "无法独立启用日常")
             r.app.checkCoverage()

@@ -36,6 +36,9 @@ final class DeskBook: NSView {
     let page: Page
     private let portrait: NSImage
     private let names: [String]
+    private let usable: CGRect
+    private var details = [NSView]()
+    private var expanded = true
     private var shown: [UInt32] = []
     private(set) var counts = [NSTextField]()
     private(set) var labels = [NSTextField]()
@@ -52,7 +55,9 @@ final class DeskBook: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    init(page: Page, width: CGFloat, names: [String], portrait: NSImage) {
+    init(page: Page, usable: CGRect, names: [String], portrait: NSImage) {
+        self.usable = usable
+        let width = min(398, floor(usable.width - 8))
         self.page = page
         self.names = names
         self.portrait = portrait
@@ -125,6 +130,7 @@ final class DeskBook: NSView {
              size: 13, color: Ink.secondary)
         memory = setting("记住我和这位伙伴的互动", type: .switch,
                          rect: CGRect(x: 26, y: 120, width: width-52, height: 23))
+        let firstDetail = subviews.count
         share = setting("允许在气泡中提起这些记忆", type: .switch,
                         rect: CGRect(x: 26, y: 149, width: width-52, height: 23))
         counts.append(text("", frame: CGRect(x: 10, y: 182, width: width-20, height: 22),
@@ -137,10 +143,42 @@ final class DeskBook: NSView {
         }
         forget = setting("清除记忆…", type: .momentaryPushIn,
                          rect: CGRect(x: width/2 - 82, y: 316, width: 164, height: 36))
+        details = Array(subviews.dropFirst(firstDetail))
+    }
+
+    // Remove the whole detail group, including static labels, from the
+    // view tree and key loop. A disabled control is still visible to AX.
+    private func showDetails(_ visible: Bool) {
+        guard expanded != visible else { return }
+        expanded = visible
+        if !visible, let window, details.contains(where: { $0 === window.firstResponder }) {
+            window.makeFirstResponder(memory)
+        }
+        for view in details {
+            view.isHidden = !visible
+            view.setAccessibilityHidden(!visible)
+            if visible { addSubview(view) }
+            else {
+                view.nextKeyView = nil
+                view.removeFromSuperview()
+            }
+        }
+        let keys = controls.filter { $0.superview === self }
+        for (i, key) in keys.enumerated() { key.nextKeyView = keys[(i + 1) % keys.count] }
+        let height: CGFloat = visible ? 386 : 204
+        if let window {
+            let previous = window.frame
+            let x = max(usable.minX, min(previous.minX, usable.maxX - bounds.width))
+            let y = max(usable.minY, min(previous.maxY - height, usable.maxY - height))
+            window.setFrame(CGRect(x: x, y: y, width: bounds.width, height: height), display: false)
+        } else { setFrameSize(NSSize(width: bounds.width, height: height)) }
+        status.setFrameOrigin(CGPoint(x: 12, y: visible ? 279 : 163))
+        needsDisplay = true
+        if window != nil { NSAccessibility.post(element: self, notification: .layoutChanged) }
     }
 
     @objc private func edit(_ sender: NSButton) {
-        guard sender.isEnabled, window != nil else { return }
+        guard sender.isEnabled, sender.superview === self, window != nil else { return }
         if sender === memory { action?(.consent(PV_DESK_MEMORY, sender.state == .on)) }
         else if sender === share { action?(.consent(PV_DESK_SHARE, sender.state == .on)) }
         else if let i = correction.firstIndex(of: sender) { action?(.correct(UInt32(i))) }
@@ -176,10 +214,11 @@ final class DeskBook: NSView {
                 field.stringValue = String(value)
             }
             message = pending ? "正在外面逛逛，回来就把礼物放在这里。" :
-                (trips ? "礼物一直保留，随时都能来看。" : "在「桌面陪伴」中开启本地探索。")
+                (trips ? "礼物一直保留，随时都能来看。" : "这会儿还不能出门，收藏一直保留。")
             explore?.isEnabled = !pending && trips
         case .memory:
             let allowed = state.options & PV_DESK_MEMORY != 0
+            showDetails(allowed)
             memory?.state = allowed ? .on : .off
             share?.isEnabled = allowed
             share?.state = allowed && state.options & PV_DESK_SHARE != 0 ? .on : .off
@@ -189,7 +228,7 @@ final class DeskBook: NSView {
             }
             counts.first?.stringValue = allowed ? "安静互动 \(state.calm) 次    玩耍互动 \(state.play) 次" : "未开启长期记忆"
             let preference = ["还在了解你的喜好", "喜欢安静陪伴", "喜欢一起玩耍"][Int(state.preference)]
-            message = allowed ? preference : "开启后可以查看、更正或清除记忆。"
+            message = allowed ? preference : "不开启也能照常陪伴和探索。"
             confirming = false
             forget?.isEnabled = allowed
             forget?.title = "清除记忆…"
@@ -219,7 +258,7 @@ final class DeskBook: NSView {
             if !event.isARepeat { panel.cancelOperation(self) }
             return true
         }
-        let keys = controls.filter { $0.isEnabled && !$0.isHidden }
+        let keys = controls.filter { $0.superview === self && $0.isEnabled && !$0.isHidden }
         guard !keys.isEmpty else { return false }
         if event.keyCode == 48 {
             let i = keys.firstIndex { $0 === panel.firstResponder } ?? -1
@@ -248,7 +287,7 @@ final class DeskBook: NSView {
         Ink.sparkle(CGPoint(x: 61, y: 19), 5, color: Ink.gold)
         switch page {
         case .memory:
-            NSBezierPath.rounded(CGRect(x: 15, y: 112, width: bounds.width-30, height: 158), 14).paint(Ink.paper)
+            NSBezierPath.rounded(CGRect(x: 15, y: 112, width: bounds.width-30, height: expanded ? 158 : 41), 14).paint(Ink.paper)
         case .collection:
             let icons = ["star.fill", "leaf.fill", "envelope.fill"]
             let colors = [NSColor.pair(0xBB6908, 0xFFD27E), .pair(0x247766, 0x7DE3AD), Ink.accent]

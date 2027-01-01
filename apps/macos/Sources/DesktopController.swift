@@ -1370,7 +1370,7 @@ final class DesktopController: NSObject, PetInput {
         guard settleProactive(sync: false), let state = desk.state else { return }
         let names = [PV_DESK_STAR, PV_DESK_LEAF, PV_DESK_LETTER].map { engine.deskText(PV_DESK_ITEM_NAME, item: $0) }
         guard !names.contains("") else { return }
-        let view = DeskBook(page: page, width: min(398, floor(area.width - 8)), names: names, portrait: art.portrait)
+        let view = DeskBook(page: page, usable: area, names: names, portrait: art.portrait)
         view.refresh(state, error: error)
         let window = DeskBookPanel(view: view, title: page.title, movable: true)
         book = Surface(panel: window, view: view)

@@ -42,6 +42,7 @@ extension SelfTest {
                 if stage == "s4" { return }
                 try suite.checkDeskTrip(in: temp, role: role)
                 if stage == "s5" { return }
+                try suite.checkAutomatic(in: temp, role: role)
                 try suite.checkDeskMemory(in: temp, role: role)
                 try suite.checkDeskBond(in: temp, role: role)
                 try suite.checkDeskSaveFailure(in: temp)

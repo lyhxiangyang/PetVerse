@@ -140,14 +140,6 @@ final class DeskSession {
         return result == PV_PACK_OK && state != nil && !saveFailed
     }
 
-    func toggle(_ flag: UInt32, origin: UInt64) {
-        guard let state, app.accepts(origin), !app.dormant else { return }
-        app.beginInput()
-        defer { app.endInput() }
-        app.settleProactive(sync: false)
-        change(PV_DESK_SET, arg: state.options ^ flag, origin: origin)
-    }
-
     func schedule(from anchor: TimeInterval) {
         guard let state, !app.dormant, state.next_ms > 0 else { deadline = nil; return }
         let target = max(anchor, submitted ?? anchor) + Double(state.next_ms) / 1000

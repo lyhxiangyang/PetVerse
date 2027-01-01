@@ -70,7 +70,7 @@ extension SelfTest {
         let showTalk = app.engine.proactive.hasExamples || (!preview && app.engine.proactive.available)
         try expect((talk != nil) == showTalk && choices.map(\.title) ==
                    ["标准大小（96 点）","大一些（104 点）","减弱动效"] + (showTalk ? ["主动交流"] : []) +
-                   (app.engine.mode == PV_OPEN_SINGLE && app.desk.enabled ? ["桌面陪伴", "探索收藏…", "陪伴记忆…"] : []) &&
+                   (app.engine.mode == PV_OPEN_SINGLE && app.desk.enabled ? ["探索收藏…", "陪伴记忆…"] : []) &&
                    choices[0].state == (app.engine.frame.size == 96 ? .on : .off) &&
                    choices[1].state == (app.engine.frame.size == 104 ? .on : .off) &&
                    choices[2].state == (app.engine.frame.reduced == 0 ? .off : .on), "设置有越权子项或错误勾选")

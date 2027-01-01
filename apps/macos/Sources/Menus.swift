@@ -6,7 +6,7 @@ extension DesktopController: NSMenuDelegate {
     final class MenuID {}
     fileprivate enum Management {
         case adoptAgain, identity, select(String), rename, help, quit, example, permission(UInt32)
-        case pause, resume, small, large, reduce, normal, recover, desk(UInt32), book(DeskBook.Page)
+        case pause, resume, small, large, reduce, normal, recover, book(DeskBook.Page)
     }
     fileprivate enum Operation {
         case chat, touch(PvFrameEx), invite, bubble, echo, jump(UInt32), manual(UInt32)
@@ -333,20 +333,7 @@ extension DesktopController: NSMenuDelegate {
                 entry.submenu = options
                 settings.addItem(entry)
             }
-            if engine.mode == PV_OPEN_SINGLE, let status = desk.state {
-                let entry = NSMenuItem(title: "桌面陪伴", action: nil, keyEquivalent: "")
-                let options = NSMenu(title: entry.title)
-                options.autoenablesItems = false
-                if desk.saveFailed || status.has(PV_DESK_DIRTY) {
-                    let notice = status.has(PV_DESK_DIRTY) ? "未保存，重开可能恢复旧设置" : "本次更改未保存，请稍后重试"
-                    item(notice, .identity, enabled: false, parent: options)
-                }
-                for (title, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY),
-                                      ("回应桌面变化", PV_DESK_ENV), ("本地探索", PV_DESK_TRIPS)] {
-                    item(title, .desk(flag), checked: status.options & flag != 0, enabled: !dormant, parent: options)
-                }
-                entry.submenu = options
-                settings.addItem(entry)
+            if engine.mode == PV_OPEN_SINGLE, desk.state != nil {
                 item("探索收藏…", .book(.collection), symbol: "shippingbox", enabled: canOpenBook, parent: settings)
                 item("陪伴记忆…", .book(.memory), symbol: "hand.raised", enabled: canOpenBook, parent: settings)
             }
@@ -372,7 +359,6 @@ extension DesktopController: NSMenuDelegate {
         case .rename: showProfile(.rename)
         case .quit: quit()
         case .example: proactive.preview()
-        case .desk(let flag): desk.toggle(flag, origin: origin)
         case .book(let page): openBook(page)
         case .permission(let flag):
             if engine.persistent { proactive.toggle(flag, origin: origin) }
