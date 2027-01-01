@@ -711,6 +711,7 @@ void App::dismiss() {
 }
 
 void App::quit() {
+    if (quitting_) return;
     setHand(false);
     quitting_ = true;
     interruptMenu();
@@ -721,6 +722,10 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch) || inMenu_ || quitting_ || exitStarted_) return;
+    if (code == Command::Exit) {
+        requestQuit(); // includes the native menu mnemonic and keyboard selection
+        return;
+    }
     if (journalCommand(code)) return; // Panel generation and child checks only.
     switch (code) {
     case Command::Pat: case Command::Accept: case Command::Walk: case Command::Run:
@@ -749,9 +754,6 @@ void App::command(Epoch epoch, Command code) {
     case Command::Close:
         if (panel_.view() == View::Adoption) quit();
         else dismiss();
-        return;
-    case Command::Exit:
-        quit();
         return;
     case Command::ConfirmAnother:
         if (panel_.view() == View::Another) changeCompanion(epoch, nullptr, panel_.nickname());
@@ -1252,8 +1254,12 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     case WM_QUERYENDSESSION:
+        exitGuard_.session(true);
+        if (exitDialog_) PostMessageW(exitDialog_, TDM_CLICK_BUTTON, IDCANCEL, 0);
         return TRUE;
     case WM_ENDSESSION:
+        exitGuard_.session(wp != FALSE);
+        if (wp && exitDialog_) PostMessageW(exitDialog_, TDM_CLICK_BUTTON, IDCANCEL, 0);
         if (wp) quit();
         return 0;
     case trayMessage:
@@ -1272,7 +1278,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         else command(epoch_, Command::Find);
         return 0;
     case WM_CLOSE:
-        quit();
+        requestQuit(); // pet window only, including DefWindowProc's SC_CLOSE
         return 0;
     default:
         break;

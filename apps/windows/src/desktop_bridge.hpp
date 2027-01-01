@@ -40,6 +40,7 @@ class DesktopBridge {
     PvDesktopState state_{};
     Awake deadline_ = 0;
     std::optional<Awake> acquired_;
+    bool privacyPending_ = false;
 
     void record(const PvDesktopState& s, Awake tick) {
         if (s.phase > PV_DESK_ANNIVERSARY || s.scene > PV_DESK_CLOSE ||
@@ -57,6 +58,7 @@ class DesktopBridge {
 public:
     const PvDesktopState& state() const { return state_; }
     bool enabled() const { return epoch_ != 0; }
+    bool privacyPending() const { return privacyPending_; }
     bool hidden() const { return (state_.flags & PV_DESK_HIDE) != 0; }
     bool sampled() const { return acquired_.has_value(); }
     bool expired(Awake now) const {
@@ -77,11 +79,19 @@ public:
         if (result != PV_PACK_OK) {
             // Output is cleared on error. Never retry a choice or a write.
             if (op == PV_DESK_STATE || core.desktop(epoch_, PV_DESK_STATE, nullptr, nullptr, next)) {
+                const bool pending = privacyPending_;
                 *this = {};
+                privacyPending_ = pending; // a failed read is not a successful save
                 return result;
             }
         }
+        // DIRTY can also belong to other desktop work. Only remember a
+        // locally applied privacy change, never a refused grant or edit.
+        const bool revoked = op == PV_DESK_SET &&
+            ((state_.options & ~next.options) & (PV_DESK_MEMORY | PV_DESK_SHARE));
+        const bool erased = op == PV_DESK_FORGET && result == PV_LIFE_STORAGE;
         record(next, tick);
+        privacyPending_ = (next.flags & PV_DESK_DIRTY) && (privacyPending_ || revoked || erased);
         if (op == PV_DESK_RESET) acquired_.reset();
         return result;
     }

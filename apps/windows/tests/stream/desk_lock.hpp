@@ -1,6 +1,7 @@
 #pragma once
 
 #include "desk_single.hpp"
+#include "../../src/exit_guard.hpp"
 #include <sqlite3.h>
 
 namespace pv::test {
@@ -55,15 +56,17 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
         check(trial.observations() == Record{both,1,0,PV_DESK_PLAY}, "claimed unsaved removal was durable");
         sql("BEGIN IMMEDIATE");
         check(trial.host.issue(trial.core, trial.now, PV_DESK_FORGET) == PV_LIFE_STORAGE &&
-              trial.observations() == Record{both,0,0,0} && (trial.state().flags & PV_DESK_DIRTY),
+              trial.observations() == Record{both,0,0,0} && (trial.state().flags & PV_DESK_DIRTY) &&
+              trial.host.privacyPending(),
               "forget under lock should hide memory and preserve grants");
         sql("ROLLBACK");
         check(trial.core.sync({trial.noon+31000,0}, 0), "forget retry");
         trial.step(0);
-        check(!(trial.state().flags & PV_DESK_DIRTY), "dirty after retry");
+        check(!(trial.state().flags & PV_DESK_DIRTY) && !trial.host.privacyPending(), "dirty after retry");
         sql("INSERT INTO verified SELECT options=63 AND calm=0 AND play=0 AND correction=0 FROM pet_desktop");
         sql("BEGIN IMMEDIATE");
-        check(trial.edit(PV_DESK_CORRECT, PV_DESK_CALM) == PV_LIFE_STORAGE && !trial.state().correction,
+        check(trial.edit(PV_DESK_CORRECT, PV_DESK_CALM) == PV_LIFE_STORAGE && !trial.state().correction &&
+              !trial.host.privacyPending(),
               "failed correction applied");
         check(trial.edit(PV_DESK_SET, initial) == PV_LIFE_STORAGE && (trial.state().flags & PV_DESK_DIRTY),
               "locked revocation not disclosed");
@@ -75,10 +78,74 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
               "exit retry not durable");
         sql("BEGIN IMMEDIATE");
         check(trial.edit(PV_DESK_SET, remember) == PV_LIFE_STORAGE &&
-              trial.observations() == Record{initial,0,0,0}, "failed grant took effect");
+              trial.observations() == Record{initial,0,0,0} && !trial.host.privacyPending(), "failed grant took effect");
         sql("ROLLBACK");
     }, 60000);
     check(std::filesystem::remove(file), "writer cleanup");
+    for (const bool leave : {false,true}) {
+        verify([&](auto& trial, auto sql) {
+            ExitGuard guard;
+            int prompts = 0, syncs = 0, exits = 0;
+            const auto unexpected = [] { throw std::runtime_error("unexpected exit work"); return 0; };
+            check(guard.allow(true, false, unexpected, unexpected), "ordinary exit");
+            check(!trial.edit(PV_DESK_SET, remember) && !trial.edit(PV_DESK_SET, both) &&
+                  !trial.edit(PV_DESK_CORRECT, PV_DESK_PLAY), "exit grants");
+            trial.pat();
+            sql("BEGIN IMMEDIATE");
+            check(trial.edit(PV_DESK_SET, initial) == PV_LIFE_STORAGE, "exit revoke");
+            trial.reset(); // panel closed, state is read again at menu entry
+            check(trial.host.privacyPending() && guard.allow(false, true, unexpected, unexpected),
+                  "noninteractive exit should not ask");
+            const auto retry = [&] {
+                ++syncs;
+                const bool saved = trial.core.sync({trial.noon + 2000,0}, 0);
+                trial.step(0);
+                check(saved != trial.host.privacyPending(), "live save disagreed with readback");
+                return !trial.host.privacyPending();
+            };
+            const auto ask = [&] {
+                ++prompts;
+                check(!guard.allow(true,true,unexpected,unexpected), "nested confirmation");
+                return leave ? ExitGuard::leaveId : 2; // IDCANCEL: default, X or Esc
+            };
+            const bool allowed = guard.allow(true, trial.host.privacyPending(), retry, ask);
+            check(allowed == leave && prompts == 1 && syncs == 1 && !exits &&
+                  trial.observations() == Record{initial,0,0,0} && trial.host.privacyPending(), "exit decision");
+            if (!allowed) {
+                trial.pat(); // still live and still opted out
+                check(trial.observations() == Record{initial,0,0,0}, "cancel restored memory");
+                sql("ROLLBACK");
+                check(guard.allow(true, trial.host.privacyPending(), retry, unexpected) &&
+                      !trial.host.privacyPending() && syncs == 2, "unlocked retry prompted");
+            }
+            ++exits;
+            const bool saved = trial.core.sync({trial.noon + 3000,0}, PV_HOST_EXIT);
+            check(exits == 1 && saved != leave, "exit checkpoint");
+            if (leave) {
+                trial.core.session.reset(); // keep writer held until after the session is gone
+                sql("ROLLBACK");
+            }
+            std::cout << "exit leave=" << leave << " prompts=" << prompts << " live_sync=" << syncs
+                      << " EXIT=" << exits << " saved=" << saved << '\n';
+        },0);
+        verify([&](auto& trial, auto) {
+            check(trial.observations() == (leave ? Record{both,1,0,PV_DESK_PLAY} : Record{initial,0,0,0}) &&
+                  !trial.host.privacyPending(), "exit persisted state");
+            std::cout << "exit reopen options=" << trial.state().options << " calm=" << trial.state().calm
+                      << " correction=" << trial.state().correction << '\n';
+        },30000);
+        check(std::filesystem::remove(file), "exit fixture cleanup");
+    }
+    ExitGuard guard;
+    const auto retry = [] { return false; };
+    check(!guard.allow(true,true,retry,[&] {
+        guard.session(true);
+        guard.session(false);
+        return ExitGuard::leaveId;
+    }) && !guard.allow(true,true,retry,[] { return 0; }), "shutdown interrupt or dialog failure");
+    check(std::wstring(ExitGuard::warning) == L"这次更改还没保存。现在退出，重开时可能恢复之前的记忆和授权。" &&
+          std::wstring(ExitGuard::stay) == L"暂不退出" && std::wstring(ExitGuard::leave) == L"仍然退出",
+          "privacy exit labels");
     std::cout << "PASS writer busy: line withdrawn, old choice rejected, dirty vs durable, crash, "
                  "forget, grant/correction refusal, sync and EXIT recovery\n";
 }

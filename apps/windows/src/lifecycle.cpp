@@ -219,6 +219,44 @@ void App::sync(bool find, Visibility target) {
     }
 }
 
+int App::confirmQuit() {
+    const TASKDIALOG_BUTTON buttons[]{{IDCANCEL, ExitGuard::stay}, {ExitGuard::leaveId, ExitGuard::leave}};
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.hwndParent = pet_;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    config.pszWindowTitle = L"PetVerse";
+    config.pszContent = ExitGuard::warning;
+    config.cButtons = static_cast<UINT>(std::size(buttons));
+    config.pButtons = buttons;
+    config.nDefaultButton = IDCANCEL;
+    config.lpCallbackData = reinterpret_cast<LONG_PTR>(this);
+    config.pfCallback = [](HWND dialog, UINT event, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
+        auto& app = *reinterpret_cast<App*>(data);
+        if (event == TDN_CREATED) {
+            app.exitDialog_ = dialog;
+            if (app.exitGuard_.interrupted || app.quitting_) PostMessageW(dialog, TDM_CLICK_BUTTON, IDCANCEL, 0);
+        } else if (event == TDN_DESTROYED) app.exitDialog_ = nullptr;
+        return S_OK;
+    };
+    int choice = IDCANCEL;
+    const auto result = TaskDialogIndirect(&config, &choice, nullptr, nullptr);
+    exitDialog_ = nullptr;
+    return SUCCEEDED(result) ? choice : IDCANCEL;
+}
+
+void App::requestQuit() {
+    if (quitting_ || exitStarted_) return;
+    const auto retry = [&] {
+        core_.sync(calendar(), visibility_.mask());
+        readDesktop();
+        panel_.refreshJournal(desk_.state());
+        return desk_.enabled() && !desk_.privacyPending();
+    };
+    if (exitGuard_.allow(!testing_ && formal(), desk_.privacyPending(), retry,
+                         [&] { return confirmQuit(); })) quit();
+}
+
 void App::saveExit() {
     if (exitSaved_) return;
     try {

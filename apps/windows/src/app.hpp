@@ -9,6 +9,7 @@
 #include "companion.hpp"
 #include "status.hpp"
 #include "desk_dialog.hpp"
+#include "exit_guard.hpp"
 #include <wtsapi32.h>
 #include <exception>
 #include <tuple>
@@ -208,6 +209,10 @@ class App {
     bool syncing_ = false;
     bool exitSaved_ = false;
     bool exitStarted_ = false;
+    ExitGuard exitGuard_;
+    HWND exitDialog_ = nullptr;
+    void requestQuit();
+    int confirmQuit();
     bool inMenu_ = false;
     bool quitting_ = false;
     UINT taskbarCreated_ = 0;
