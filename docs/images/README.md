@@ -4,7 +4,7 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
-| [`desktop/` 的问答、动作、收藏与历史对照图](#0180-的桌面陪伴) | Mac AppKit 和 Wine 下 Win32 的 `desktop/` 与 `desktop-extra/` | 问句与回复、独处动作、三类礼物和可选外出 |
+| [`desktop/` 的问答、动作、收藏、记忆与历史对照图](#0180-的桌面陪伴) | Mac AppKit 和 Wine 下 Win32 的 `desktop/` 与 `desktop-extra/` | 问句与回复、独处动作、三类礼物、可选外出和分步许可 |
 | `companion/` 的八张首页图和两张试玩图 | Mac AppKit 和 Wine 下 Win32 的同名 `companion/` 输出 | 两位伙伴的泡泡、三点、亮圈和已收两拍，换向后仍从左往右填亮 |
 | `adoption/welcome.png` | macOS 的 `adoption/welcome.png` | 两张原画完整，均未预选，确认按钮禁用 |
 | `adoption/qingya.png` | Windows 的 `adoption/qingya.png` | 勾选晴芽、昵称留空提示、暂不能更换提示与领养按钮一致 |
@@ -55,6 +55,7 @@
 | [两位伙伴](../desktop-playtest.md#从空地到窗边) | `desktop-extra/desk-starmoon-104-2x.png`、`desktop-extra/daily-qingya-104.png` | 208 × 208，按 104 点展示，分开领养 |
 | [Mac 收藏](desktop/mac-qingya-collection.png) | Mac AppKit 六阶段离屏自测的 `desktop-extra/collection-qingya-104-light.png` | 600 × 772。晴芽有一封折好的信，「出去走走」在下方，记忆从设置单独进入 |
 | [Windows 收藏](desktop/win-qingya-collection.png) | Wine 下 Win32 的 `desktop-extra/qingya-collection.png` | 1028 × 1088。晴芽有一片叶子，可从收藏进入「陪伴记忆」。仅兼容层回放，未验原生 Windows |
+| [Mac 首次打开和仅开启记忆](../desktop-playtest.md#陪伴记忆) | 更新许可文案后另一次 Mac AppKit 离屏自测的 `desktop-extra/memory-compact-starmoon-104-light.png` 和 `desktop-extra/memory-private-starmoon-104-light.png` | 600 × 408 和 600 × 772。同一份星月虚构档案，首次只有一项未选的许可，勾选后两项计数为 0，气泡展示仍未勾选。合成操作未验证系统读屏 |
 | 早期[收藏](desktop/collection-qingya-104-light.png)和[记忆](desktop/memory-starmoon-104-light.png)页面，仅供对照 | `desktop-extra/collection-qingya-104-light.png`、`desktop-extra/memory-starmoon-104-light.png` | 600 × 772。晴芽已获一颗星。星月的记忆和展示默认都关，分别授权后手动更正为玩耍，仍为安静 1 次、玩耍 0 次 |
 
 [两端收藏图](../desktop-playtest.md#想看看收获或邀它出门)只用于核对改版后保持不变的收藏页。两端都直接列出收获，未设置日常行为开关。先从新领养的虚构档案验证无需设置即可相处，再核对可选的「出去走走」。
