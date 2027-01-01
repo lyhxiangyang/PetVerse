@@ -31,6 +31,13 @@
 
 趁它刚安静下来，双击身体。看到「我在旁边坐得很安静吧？」时，选「像朵云」，它会接一句「那就让这朵云再停一会儿。」两项都能选，12 秒不答也会收起。没有可接的话时，双击照常打开带三个按钮的「本地互动」。
 
+<p align="center">
+  <img src="docs/images/desktop/star-ask.png" width="320" alt="星月问「我在旁边坐得很安静吧？」可选「像朵云」或「偷看见啦」">
+  <img src="docs/images/desktop/star-reply.png" width="320" alt="选了「像朵云」后，星月回答「那就让这朵云再停一会儿。」两个选项已收起">
+</p>
+
+这是星月的一次问答，取自 [Mac 开发版离屏自测](docs/images/README.md#0180-的桌面陪伴)。同一位伙伴也可能换个话题。
+
 想让它出门走走，可以[发起本地探索，看看带回了什么](docs/desktop-playtest.md#探索和收藏)。礼物会自动收好。**记住互动和展示记忆默认都关闭**，你可以分别授权。以上玩法无需开启主动交流。
 
 [Mac 与 Windows 的设置入口和试玩步骤](docs/desktop-playtest.md#桌面陪伴) · [更正、清除或停用记忆](docs/desktop-playtest.md#陪伴记忆) · [已测范围](docs/desktop-playtest.md#双端回归)

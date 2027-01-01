@@ -4,6 +4,7 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
+| [`desktop/` 的两张问答和四张试玩图](#0180-的桌面陪伴) | Mac AppKit 的 `desktop/` 与 `desktop-extra/` | 问句与回复、独处动作、探索收藏与授权更正 |
 | `companion/` 的八张首页图和两张试玩图 | Mac AppKit 和 Wine 下 Win32 的同名 `companion/` 输出 | 两位伙伴的泡泡、三点、亮圈和已收两拍，换向后仍从左往右填亮 |
 | `adoption/welcome.png` | macOS 的 `adoption/welcome.png` | 两张原画完整，均未预选，确认按钮禁用 |
 | `adoption/qingya.png` | Windows 的 `adoption/qingya.png` | 勾选晴芽、昵称留空提示、暂不能更换提示与领养按钮一致 |
@@ -43,6 +44,18 @@
 | [windows-help.png](windows-help.png) | Windows 的 `management/qingya-100.png` | 晴芽的伞、嫩芽、三拍、跨窗和双页底部按钮 |
 
 维护者在对应平台运行 `npm ci` 和 `npm test`。Mac 默认目录为 `dist/mac-selftest/`，Windows 以测试日志输出的 `dist/windows-test/<运行标识>/` 为准。仅选取表中的图片，不上传用户桌面、真实昵称或数据库。
+
+### 0.18.0 的桌面陪伴
+
+构建 20 的 Mac AppKit 完整离屏自测使用两位伙伴各自的虚构档案、合成窗口和时钟。下列六张图从同批输出原样复制到本目录的 `desktop/`，保留文件名和透明通道，无真实桌面或输入内容。这里的问答来自普通空地陪伴，不能用来证明能定位打字位置。
+
+| 用途 | 自测输出 | 核对要点 |
+| --- | --- | --- |
+| [首页问答](../../README.md#等它坐好双击接话) | `desktop/star-ask.png`、`desktop/star-reply.png` | 640 × 380 和 640 × 280。选「像朵云」后才显示对应回复，选项消失 |
+| [两位伙伴](../desktop-playtest.md#从空地到窗边) | `desktop-extra/desk-starmoon-104-2x.png`、`desktop-extra/daily-qingya-104.png` | 208 × 208，按 104 点展示，分开领养 |
+| [收藏和记忆](../desktop-playtest.md#陪伴记忆) | `desktop-extra/collection-qingya-104-light.png`、`desktop-extra/memory-starmoon-104-light.png` | 600 × 772。晴芽已获一颗星，星月已分步授权并手动更正偏好，次数不变 |
+
+换图时先按[双端验收说明](../ci.md#桌面陪伴验收)检查同版报告、实际按钮和布局，再逐张对照原图与 SHA-256。只收录文档用到的选图。
 
 ### 0.17.0 的手势帮助
 
