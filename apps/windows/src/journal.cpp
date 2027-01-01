@@ -31,8 +31,8 @@ constexpr JournalRow rows[]{
     {Group::Shelf, id(Command::MemoryPage), 166, 399, 182, 42, L"陪伴记忆"},
 
     {Group::Permission, id(Command::Remember), 42, 100, 410, 34, L"允许在本机记忆互动"},
-    {Group::Permission, scope,  42, 144, 428, 28, L"只记抚摸和玩耍次数，用于调整偏好。不启用也能照常相处。"},
-    {Group::Permission, revoke, 42, 176, 428, 28, L"停用记忆会清除记录和更正，保留收藏。"},
+    {Group::Permission, scope,  42, 144, 428, 28, L"本机记录互动次数、偏好更正和纪念进度。"},
+    {Group::Permission, revoke, 42, 176, 428, 28, L"不开启也能陪伴。停用会清除记忆，保留收藏。"},
     {Group::Records, id(Command::Share), 42, 248, 419, 33, L"允许在气泡中提及记忆"},
     {Group::Records, observations, 36, 297, 442, 28, L""},
     {Group::Records, id(Command::Automatic), 35, 342, 100, 36, L"按记录判断"},
@@ -191,7 +191,7 @@ void Panel::refreshJournal(const PvDesktopState& state, bool privacyPending, boo
     }
     privacyPending_ = privacyPending;
     text(notification, privacyPending ? unsaved : !enabled ? L"当前伙伴已更换，请关闭后再打开。" :
-         confirmForget_ ? L"清除记录和更正，保留记忆开关与收藏。请确认或取消。" :
+         confirmForget_ ? L"清除互动次数、偏好更正和纪念进度，保留开关与收藏。" :
          dirty && pending ? L"礼物还没保存，稍后会自动重试。" : dirty ? L"档案正在等待保存。" :
          journalNotice_.empty() ? L"按 Esc 收起。" : journalNotice_);
     journal_ = state;

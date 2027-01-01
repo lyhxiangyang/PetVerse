@@ -25,6 +25,19 @@ struct JournalTest {
         for (auto code : codes)
             require(!GetDlgItem(app.panel_.window(), id(code)), "collapsed journal still owns a control");
     }
+    void checkLabel(int code, const wchar_t* expected) const {
+        const auto label = GetDlgItem(app.panel_.window(), code);
+        require(label && test::caption(label) == expected && !(GetWindowLongPtrW(label, GWL_STYLE) & WS_TABSTOP),
+                "missing or inaccessible journal explanation");
+        const auto dc = app.panel_.background_.dc();
+        const auto previous = SelectObject(dc, app.panel_.editFont_);
+        SIZE size{};
+        RECT box{};
+        const bool measured = GetTextExtentPoint32W(dc, expected, lstrlenW(expected), &size) &&
+                              GetClientRect(label, &box);
+        SelectObject(dc, previous);
+        require(measured && size.cx <= box.right && size.cy <= box.bottom, "journal explanation clipped");
+    }
     void page(JournalPage expected) const {
         const auto panel = app.panel_.window();
         const auto focus = app.panel_.focus_;
@@ -35,10 +48,13 @@ struct JournalTest {
                     !managementCommand(static_cast<unsigned>(retired), false), "retired behaviour shortcut");
         if (expected == JournalPage::Collection) {
             absent({Command::Remember, Command::CollectionPage});
+            require(!GetDlgItem(panel, 174) && !GetDlgItem(panel, 175), "consent copy on collection");
             require(child(Command::MemoryPage) && child(Command::Explore), "collection actions");
         } else {
             absent({Command::MemoryPage, Command::Explore});
             require(child(Command::CollectionPage) && child(Command::Remember), "memory navigation");
+            checkLabel(174, L"本机记录互动次数、偏好更正和纪念进度。");
+            checkLabel(175, L"不开启也能陪伴。停用会清除记忆，保留收藏。");
         }
         if (expected != JournalPage::Memory) {
             absent({Command::Share,Command::Automatic,Command::Calm,Command::Playful,Command::Forget});
@@ -127,9 +143,7 @@ struct JournalTest {
         const auto checked = [&](Command code) {
             return SendMessageW(child(code), BM_GETCHECK, 0, 0) == BST_CHECKED;
         };
-        require(!checked(Command::Remember) &&
-                test::caption(GetDlgItem(app.panel_.window(), 175)) == L"停用记忆会清除记录和更正，保留收藏。",
-                "journal consent wording or defaults");
+        require(!checked(Command::Remember), "journal consent default");
         key(Command::Remember, VK_TAB);
         require(app.panel_.focus_ == child(Command::CollectionPage), "tab reached a hidden consent control");
         key(Command::CollectionPage, VK_SPACE);
@@ -191,6 +205,7 @@ struct JournalTest {
         key(Command::Forget, VK_SPACE);
         require(test::caption(child(Command::Automatic)) == L"确认清除" &&
                 test::caption(child(Command::Forget)) == L"取消", "unconfirmed forgetting");
+        checkLabel(172, L"清除互动次数、偏好更正和纪念进度，保留开关与收藏。");
         key(Command::Automatic, VK_SPACE);
         unchanged(remember,0,0);
         key(Command::Share, VK_RETURN);
