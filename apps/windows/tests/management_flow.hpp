@@ -167,7 +167,7 @@ struct ManagementTest {
             if (row.separator()) continue;
             if (!row.info.wID) { require(row.disabled(), "selectable notice"); continue; }
             codes.push_back(row.info.wID);
-            if (row.info.wID == id(Command::Examples)) {
+            if (row.info.wID == static_cast<UINT>(id(Command::Examples))) {
                 require(row.disabled() == app.visibility_.hidden(), "hidden example allowed or visible disabled");
             }
         }
