@@ -35,15 +35,15 @@ REQUIRED_FILES = (
 )
 CI_VARS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "CIRCLECI", "BUILDKITE", "JENKINS_URL", "TF_BUILD")
 MACOS_SYS_LINKS = frozenset({"/var", "/tmp", "/etc"})
-CURRENT = ("0.17.0", "19")
-SELF_TEST_TIMEOUT = 180  # Full isolated replay, including Companion and the older scenarios.
+CURRENT = ("0.18.0", "20")
+SELF_TEST_TIMEOUT = 180  # Full isolated replay, including Desktop and the older scenarios.
 # Existing managed bundles are identified by their own saved version and digest.
 # Do not launch old executables or require their assets to match today's layout.
 MANAGED_BUILDS = {("0.1.0", "1"), ("0.2.0", "2"), ("0.3.0", "3"),
                    ("0.4.0", "4"), ("0.4.1", "5"), ("0.5.0", "6"), ("0.6.0", "7"),
                    ("0.7.0", "8"), ("0.7.0", "9"), ("0.8.0", "10"), ("0.9.0", "11"),
                    ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"), ("0.13.0", "15"),
-                   ("0.14.0", "16"), ("0.15.0", "17"), ("0.16.0", "18"), CURRENT}
+                   ("0.14.0", "16"), ("0.15.0", "17"), ("0.16.0", "18"), ("0.17.0", "19"), CURRENT}
 
 
 class PreviewError(RuntimeError):
@@ -379,7 +379,7 @@ def default_run_self_test(app_path: Path) -> None:
         companions = report.get("companions")
         if not isinstance(companions, dict):
             raise PreviewError("隔离自测缺少 companions 报告。")
-        for key, expected in (("schema", 7), ("store_version", 4)):
+        for key, expected in (("schema", 7), ("store_version", 5)):
             if type(companions.get(key)) is not int or companions[key] != expected:
                 raise PreviewError(f"隔离自测的 companions.{key} 不符合预期。")
         checks = ("distinct_instances", "same_pack", "reopened_active", "state_isolated",

@@ -33,8 +33,8 @@ def make_assets_dir(root: Path, *, version: str | None = None) -> Path:
         for pack in ("starmoon", "qingya"):
             shutil.copytree(REPO / "assets" / pack, assets / pack)
         return assets
-    if version in ("0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0"):
-        # Opaque fixtures for managed builds 11–18. Never inspect an installed copy.
+    if version in ("0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0"):
+        # Opaque fixtures for managed builds 11–19. Never inspect an installed copy.
         packs = ("starmoon",) if version == "0.9.0" else ("starmoon", "qingya")
         for name in packs:
             directory = assets / name
@@ -50,6 +50,8 @@ def make_assets_dir(root: Path, *, version: str | None = None) -> Path:
                 meta = {"schema": 7, "version": "0.13.0" if name == "starmoon" else "1.4.0"}
             if version in ("0.15.0", "0.16.0"):
                 meta = {"schema": 7, "version": "0.14.0" if name == "starmoon" else "1.5.0"}
+            if version == "0.17.0":
+                meta = {"schema": 7, "version": "0.14.0" if name == "starmoon" else "1.6.0"}
             (directory / "manifest.json").write_text(json.dumps(meta))
             for filename in ("atlas.png", "portrait.png"):
                 (directory / filename).write_bytes(f"synthetic {version} {name} {filename}".encode())
@@ -79,8 +81,8 @@ def make_app_bundle(
     *,
     name: str = "PetVerse.app",
     bundle_id: str = preview.BUNDLE_ID,
-    short_version: str = "0.17.0",
-    bundle_version: str = "19",
+    short_version: str = "0.18.0",
+    bundle_version: str = "20",
     binary_bytes: bytes = b"#!/bin/sh\nexit 0\n",
     executable: bool = True,
 ) -> Path:
@@ -233,8 +235,10 @@ class PreviewInstallerTests(unittest.TestCase):
         self.last_file.write_bytes(b"SYNTHETIC-PV15")
         self.pv16_file = self.save_dir / "profiles-0.16.sqlite3"
         self.pv16_file.write_bytes(b"SYNTHETIC-PV16")
-        self.new_file = self.save_dir / "profiles-0.17.sqlite3"
-        self.new_file.write_bytes(b"SYNTHETIC-PV17")
+        self.pv17_file = self.save_dir / "profiles-0.17.sqlite3"
+        self.pv17_file.write_bytes(b"SYNTHETIC-PV17")
+        self.new_file = self.save_dir / "profiles-0.18.sqlite3"
+        self.new_file.write_bytes(b"SYNTHETIC-PV18")
         self.save_times = {path: path.stat().st_mtime_ns for path in self.save_dir.iterdir()}
 
     def tearDown(self) -> None:
@@ -247,7 +251,8 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(self.backup_file.read_bytes(), b"SYNTHETIC-PV14")
         self.assertEqual(self.last_file.read_bytes(), b"SYNTHETIC-PV15")
         self.assertEqual(self.pv16_file.read_bytes(), b"SYNTHETIC-PV16")
-        self.assertEqual(self.new_file.read_bytes(), b"SYNTHETIC-PV17")
+        self.assertEqual(self.pv17_file.read_bytes(), b"SYNTHETIC-PV17")
+        self.assertEqual(self.new_file.read_bytes(), b"SYNTHETIC-PV18")
         self.assertEqual({path: path.stat().st_mtime_ns for path in self.save_dir.iterdir()}, self.save_times)
 
     def seed_managed(self, current: Path, previous: Path | None = None) -> None:
@@ -300,17 +305,17 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_release_matches_bundle_plist(self) -> None:
         info = plistlib.loads(Path(__file__).with_name("Info.plist").read_bytes())
-        self.assertEqual(preview.CURRENT, ("0.17.0", "19"))
+        self.assertEqual(preview.CURRENT, ("0.18.0", "20"))
         self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), preview.CURRENT)
         self.assertEqual(info["CFBundleIdentifier"], preview.BUNDLE_ID)
-        self.assertEqual(len(preview.MANAGED_BUILDS), 19)
+        self.assertEqual(len(preview.MANAGED_BUILDS), 20)
         self.assertEqual([pack.version for pack in preview.BUILTINS.values()], ["0.14.0", "1.6.0"])
 
     def test_cli_accepts_explicit_app_and_checks_both_project_packs(self) -> None:
         src = make_app_bundle(self.root / "manual", self.assets_dir)
         rec = MockVerifiers()
         meta = preview.validate_source(src, rec.build())
-        self.assertEqual((meta.bundle_id, meta.short_version, meta.bundle_version), ("app.petverse.starmoon", "0.17.0", "19"))
+        self.assertEqual((meta.bundle_id, meta.short_version, meta.bundle_version), ("app.petverse.starmoon", "0.18.0", "20"))
         self.assertEqual(rec.sig_calls, [src])
         self.assertEqual(rec.self_test_calls, [src])
         with patch.object(preview, "install_preview") as install, patch("builtins.print"):
@@ -339,10 +344,13 @@ class PreviewInstallerTests(unittest.TestCase):
     def test_build_18_with_identical_art_keeps_its_own_profile_and_backup(self) -> None:
         self.check_identical_art("0.16.0", "18")
 
+    def test_build_19_with_identical_art_keeps_its_own_profile_and_backup(self) -> None:
+        self.check_identical_art("0.17.0", "19")
+
     def check_identical_art(self, version: str, build: str) -> None:
         # Force identical resources to isolate app identity from pack versions.
         old = make_app_bundle(self.root / f"v{build}", self.assets_dir, short_version=version, bundle_version=build)
-        current = make_app_bundle(self.root / "v19", self.assets_dir)
+        current = make_app_bundle(self.root / "candidate", self.assets_dir)
         self.seed_managed(old)
         checks = MockVerifiers()
         options = dict(target=self.target, state_dir=self.state_dir, assets_dir=self.assets_dir,
@@ -407,7 +415,7 @@ class PreviewInstallerTests(unittest.TestCase):
         old_art = make_assets_dir(self.root / "old", version="0.3.0")
         v1 = make_app_bundle(self.root / "v1", old_art, short_version="0.3.0", bundle_version="3", binary_bytes=b"#!/bin/sh\necho v1\n")
         v2 = make_app_bundle(self.root / "v2", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v2\n")
-        v3 = make_app_bundle(self.root / "v3", self.assets_dir, bundle_version="19", binary_bytes=b"#!/bin/sh\necho v3\n")
+        v3 = make_app_bundle(self.root / "v3", self.assets_dir, binary_bytes=b"#!/bin/sh\necho v3\n")
         v1_digest, v2_digest = preview.bundle_digest(v1), preview.bundle_digest(v2)
         rec = MockVerifiers()
 
@@ -447,8 +455,8 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(preview.bundle_digest(preserved), v2_digest)
         self.assertEqual(preview.bundle_digest(up.backup_path), v1_digest)
 
-    def test_upgrade_legacy_builds_through_build_18_rotates_only_managed_backup(self) -> None:
-        current = make_app_bundle(self.root / "v19", self.assets_dir)
+    def test_upgrade_legacy_builds_through_build_19_rotates_only_managed_backup(self) -> None:
+        current = make_app_bundle(self.root / "candidate", self.assets_dir)
         rec = MockVerifiers()
 
         def install(dry_run: bool = False) -> preview.InstallResult:
@@ -460,7 +468,7 @@ class PreviewInstallerTests(unittest.TestCase):
         earlier = None
         for build, version in enumerate(("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.5.0", "0.6.0",
                                          "0.7.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0",
-                                         "0.13.0", "0.14.0", "0.15.0", "0.16.0"), 1):
+                                         "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0"), 1):
             with self.subTest(version=version, build=build):
                 old = make_app_bundle(self.root / f"v{build}", make_assets_dir(self.root / version, version=version),
                                       short_version=version, bundle_version=str(build))
@@ -481,8 +489,8 @@ class PreviewInstallerTests(unittest.TestCase):
                 after = state.read_bytes()
                 self.assertEqual(json.loads(after)["previous"]["short_version"], version)
                 self.assertEqual(json.loads(after)["previous"]["bundle_version"], str(build))
-                self.assertEqual(json.loads(after)["current"]["bundle_version"], "19")
-                self.assertEqual(json.loads(after)["current"]["short_version"], "0.17.0")
+                self.assertEqual(json.loads(after)["current"]["bundle_version"], "20")
+                self.assertEqual(json.loads(after)["current"]["short_version"], "0.18.0")
                 self.assertEqual(install().status, "up_to_date")
                 self.assertEqual(state.read_bytes(), after)
                 self.assertEqual(preview.bundle_digest(self.target), preview.bundle_digest(current))
@@ -500,7 +508,8 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_swap_failure_keeps_managed_backup_and_allows_clean_retry(self) -> None:
         for build, version, prior in [(14, "0.12.0", "0.11.0"), (15, "0.13.0", "0.12.0"),
-                                      (16, "0.14.0", "0.13.0"), (17, "0.15.0", "0.14.0"), (18, "0.16.0", "0.15.0")]:
+                                      (16, "0.14.0", "0.13.0"), (17, "0.15.0", "0.14.0"),
+                                      (18, "0.16.0", "0.15.0"), (19, "0.17.0", "0.16.0")]:
             with self.subTest(build=build):
                 self.check_swap_recovery(build, version, prior)
                 shutil.rmtree(self.target)
@@ -512,7 +521,7 @@ class PreviewInstallerTests(unittest.TestCase):
                                    short_version=prior, bundle_version=str(build - 1))
         current = make_app_bundle(base / "current", make_assets_dir(base / "current", version=version),
                                   short_version=version, bundle_version=str(build))
-        candidate = make_app_bundle(base / "v19", self.assets_dir)
+        candidate = make_app_bundle(base / "candidate", self.assets_dir)
         self.seed_managed(current, previous)
         backup = self.state_dir / preview.BACKUP_NAME
         state = self.state_dir / "state.json"
@@ -539,12 +548,12 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(rec.self_test_calls, [candidate] * 3)
 
     def test_reject_unknown_or_changed_managed_app_and_backup(self) -> None:
-        current = make_app_bundle(self.root / "v19", self.assets_dir)
+        current = make_app_bundle(self.root / "candidate", self.assets_dir)
         rec = MockVerifiers()
         for case in ("unknown", "newer", "wrong-build", "state", "changed", "foreign-backup", "bad-schema", "bad-json"):
             with self.subTest(case=case):
-                version, build = {"unknown": ("0.5.0", "5"), "newer": ("0.18.0", "20"),
-                                  "wrong-build": ("0.17.0", "6")}.get(case, ("0.5.0", "6"))
+                version, build = {"unknown": ("0.5.0", "5"), "newer": ("0.19.0", "21"),
+                                  "wrong-build": ("0.18.0", "6")}.get(case, ("0.5.0", "6"))
                 old = make_app_bundle(self.root / case, self.assets_dir,
                                       short_version=version, bundle_version=build)
                 self.seed_managed(old)
@@ -574,11 +583,12 @@ class PreviewInstallerTests(unittest.TestCase):
                 shutil.rmtree(self.state_dir)
 
     def test_refuse_rotating_wrong_identity_or_version_even_if_backup_digest_matches(self) -> None:
-        current = make_app_bundle(self.root / "v19", self.assets_dir)
+        current = make_app_bundle(self.root / "candidate", self.assets_dir)
         for version, build, prior in [("0.9.0", 11, "0.8.0"), ("0.10.0", 12, "0.9.0"),
                                       ("0.11.0", 13, "0.10.0"), ("0.12.0", 14, "0.11.0"),
                                       ("0.13.0", 15, "0.12.0"), ("0.14.0", 16, "0.13.0"),
-                                      ("0.15.0", 17, "0.14.0"), ("0.16.0", 18, "0.15.0")]:
+                                      ("0.15.0", 17, "0.14.0"), ("0.16.0", 18, "0.15.0"),
+                                      ("0.17.0", 19, "0.16.0")]:
             parent = self.root / f"v{build}"
             old = make_app_bundle(parent, make_assets_dir(parent, version=version),
                                   short_version=version, bundle_version=str(build))
@@ -607,10 +617,11 @@ class PreviewInstallerTests(unittest.TestCase):
                 shutil.rmtree(self.target)
                 shutil.rmtree(self.state_dir)
 
-    def test_never_replace_foreign_or_unsigned_build_11_to_18_even_with_matching_record(self) -> None:
-        current = make_app_bundle(self.root / "v19", self.assets_dir)
+    def test_never_replace_foreign_or_unsigned_build_11_to_19_even_with_matching_record(self) -> None:
+        current = make_app_bundle(self.root / "candidate", self.assets_dir)
         for version, build in [("0.9.0", "11"), ("0.10.0", "12"), ("0.11.0", "13"), ("0.12.0", "14"),
-                               ("0.13.0", "15"), ("0.14.0", "16"), ("0.15.0", "17"), ("0.16.0", "18")]:
+                               ("0.13.0", "15"), ("0.14.0", "16"), ("0.15.0", "17"), ("0.16.0", "18"),
+                               ("0.17.0", "19")]:
             self.check_invalid_current(current, version, build)
 
     def check_invalid_current(self, current: Path, version: str, build: str) -> None:
@@ -793,7 +804,8 @@ class PreviewInstallerTests(unittest.TestCase):
                                ("0.14.0", "15"), ("0.14.0", "16"), ("0.14.0", "17"),
                                ("0.15.0", "16"), ("0.15.0", "17"), ("0.15.0", "18"),
                                ("0.16.0", "17"), ("0.16.0", "18"), ("0.16.0", "19"),
-                               ("0.17.0", "18"), ("0.17.0", "20")]:
+                               ("0.17.0", "18"), ("0.17.0", "19"), ("0.17.0", "20"),
+                               ("0.18.0", "19"), ("0.18.0", "21")]:
             wrong = make_app_bundle(self.root / f"{version}-{build}", self.assets_dir, short_version=version, bundle_version=build)
             with self.assertRaises(preview.PreviewError):
                 preview.validate_source(wrong, rec.build(), self.assets_dir)
@@ -853,7 +865,8 @@ class PreviewInstallerTests(unittest.TestCase):
 
     def test_self_test_timeout_and_exit_failure(self) -> None:
         for build, version, prior in [(15, "0.13.0", "0.12.0"), (16, "0.14.0", "0.13.0"),
-                                      (17, "0.15.0", "0.14.0"), (18, "0.16.0", "0.15.0")]:
+                                      (17, "0.15.0", "0.14.0"), (18, "0.16.0", "0.15.0"),
+                                      (19, "0.17.0", "0.16.0")]:
             with self.subTest(build=build):
                 self.check_failed_self_test(build, version, prior)
                 shutil.rmtree(self.target)
@@ -923,14 +936,14 @@ class PreviewInstallerTests(unittest.TestCase):
                 preview._validate_images(self.root, {})
 
     def test_require_all_transitions_in_native_report(self) -> None:
-        src = make_app_bundle(self.root / "v19", self.assets_dir)
+        src = make_app_bundle(self.root / "candidate", self.assets_dir)
         good = {"result": "passed", "actions": list(range(1, 87)),
                 "adoption": {"mode": 3, "packs": ["fb6c7cf4-b606-4283-8bf0-b0661dcdba05",
                                                   "75e07656-3743-44e9-9d76-f0a1153be1d3"],
                              "initial_empty": True, "cancel_clean": True, "can_repick": True, "keyboard": True,
                              "default_names": True, "custom_names": True, "reopened": True, "preferences": True,
                              "single_only": True, "wrong_pack_rejected": True, "preview_isolated": True, "silent_start": True},
-                "companions": {"schema": 7, "store_version": 4, "distinct_instances": True, "same_pack": True,
+                "companions": {"schema": 7, "store_version": 5, "distinct_instances": True, "same_pack": True,
                                "reopened_active": True, "state_isolated": True, "stale_input_rejected": True,
                                "preview_isolated": True, "menu_switch": True, "framework_speech": True},
                 "native_store": True, "play": PLAY, "roam": ROAM, "ledge": LEDGE, "chain": CHAIN, "bubble": BUBBLE,
@@ -1118,6 +1131,8 @@ class PreviewInstallerTests(unittest.TestCase):
             check({**good, "companions": {**companions, "instance_id": "synthetic"}})
         with self.assertRaisesRegex(preview.PreviewError, "companions.schema"):
             check({**good, "companions": {**companions, "schema": 4}})
+        with self.assertRaisesRegex(preview.PreviewError, "companions.store_version"):
+            check({**good, "companions": {**companions, "store_version": 4}})
         for key, expected in companions.items():
             with self.subTest(key=key):
                 for invalid in [{k: v for k, v in companions.items() if k != key},
