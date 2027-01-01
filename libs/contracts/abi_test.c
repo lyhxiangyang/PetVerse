@@ -1621,6 +1621,7 @@ static void test_instances(const char *path) {
 #include "chain_test.h"
 #include "bubble_test.h"
 #include "companion_test.h"
+#include "desktop_test.h"
 
 int main(int argc, char **argv) {
     assert(argc == 4 && argv[1][0] && argv[2][0] && argv[3][0]);
@@ -1633,6 +1634,7 @@ int main(int argc, char **argv) {
     test_chain();
     test_bubble_panel();
     test_companion();
+    test_desktop();
     test_instances(argv[1]);
     test_single_profiles(argv[1], argv[2], argv[3]);
     char buf[512];
@@ -1744,6 +1746,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof seen; ++i) if (!seen[i]) fprintf(stderr, "unseen tile %u\n", (unsigned)i);
     for (size_t i = 0; i < sizeof seen; ++i) assert(seen[i]);
     pv_pack_close(bundle);
-    puts("C ABI v2 + pack API v6 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 + chain API v1 + bubble API v1 + companion API v1 OK (102 events, 6 speech styles, 262 logical tiles, 256 used physical tiles)");
+    puts("C ABI v2 + pack API v6 + life API v1 + proactive API v2 + echo API v1 + ledge API v1 + chain API v1 + bubble API v1 + companion API v1 + desktop API v1 OK (102 events, 6 speech styles, 262 logical tiles, 256 used physical tiles)");
     return 0;
 }

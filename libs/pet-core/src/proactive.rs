@@ -134,6 +134,9 @@ pub(super) struct Proactive {
 }
 
 impl Proactive {
+    pub(crate) fn muted(&self) -> bool {
+        self.record.options & MUTED != 0
+    }
     pub fn from_snapshot(
         record: Option<ProactiveRecord>,
         pet: Option<&Pet>,

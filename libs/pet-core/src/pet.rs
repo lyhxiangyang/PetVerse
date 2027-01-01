@@ -3,6 +3,7 @@
 pub(crate) mod bubble;
 pub(crate) mod chain;
 pub(crate) mod companion;
+pub(crate) mod desktop;
 mod display;
 pub(crate) mod echo;
 #[cfg(test)]
@@ -112,6 +113,7 @@ pub(crate) struct Pet {
     ledge: ledge::Ledge,
     chain: chain::Chain,
     companion: companion::Companion,
+    desktop: desktop::Desktop,
     last_accrual: u64,
     pub last_decision: u64,
     pub silent: bool,
@@ -156,6 +158,7 @@ impl Pet {
             ledge: ledge::Ledge::default(),
             chain: chain::Chain::default(),
             companion: companion::Companion::default(),
+            desktop: desktop::Desktop::default(),
             roam: roam::Roam::new(routine.traits.curiosity),
             routine,
             profile,
@@ -515,6 +518,7 @@ impl Pet {
             return;
         }
         let first = !self.area.valid();
+        self.reset_desktop();
         self.area = area;
         if first {
             let pending = self.reunion_at.take();
@@ -538,6 +542,7 @@ impl Pet {
     }
 
     pub fn recover(&mut self) {
+        self.take_desktop_control();
         self.interrupt();
         self.discard_cross();
         self.discard_lift();
@@ -772,6 +777,7 @@ impl Pet {
         match self.mode {
             Mode::Prepare(_) => u64::MAX,
             Mode::Cross(air) => self.since + air.end(self.floor()),
+            Mode::Still(_) if self.desktop.busy() => u64::MAX,
             Mode::Still(_) if self.companion.active() => self.companion.end(),
             Mode::Still(_) if self.chain.active() => u64::MAX,
             Mode::Still(_) | Mode::Hover { .. } if self.hold_routine() => u64::MAX,
@@ -830,6 +836,7 @@ impl Pet {
             let boundary = self.deadline();
             let reaction = self.reaction_at();
             let next = target
+                .min(self.desktop.deadline())
                 .min(boundary)
                 .min(survey)
                 .min(self.hover_deadline())
@@ -840,6 +847,7 @@ impl Pet {
             self.charge_roam(next - self.now);
             self.charge_ledge(next - self.now);
             self.now = next;
+            self.advance_desktop();
             self.chain.expire(next);
             self.advance_play();
             self.advance_ledge();

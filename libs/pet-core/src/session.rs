@@ -50,6 +50,7 @@ impl Session {
             entering,
             self.pack.clone(),
         );
+        pet.restore_desktop(snapshot.desktop);
         if let Some((ms, offset)) = self.host.clock {
             pet.ledge_clock(ms, offset, false);
         }

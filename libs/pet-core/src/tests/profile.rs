@@ -2,6 +2,7 @@ mod bubble;
 mod chain;
 mod companion;
 mod coverage;
+mod desktop;
 mod idle;
 mod ledge;
 mod lifecycle;
@@ -225,7 +226,7 @@ fn out_of_range_values_do_not_cross_the_abi() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        4
+        5
     );
     db.execute("UPDATE pet SET mood=0", []).unwrap();
     let ctx = file.open();

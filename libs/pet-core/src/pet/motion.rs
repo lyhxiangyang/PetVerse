@@ -96,6 +96,7 @@ impl Pet {
             return;
         }
         if !matches!(self.mode, Mode::Held) {
+            self.take_desktop_control();
             let event = match self.mode {
                 Mode::Air(..) | Mode::Roam(..) | Mode::Cross(_) => Some(Event::DragCatch),
                 Mode::Peek(_) | Mode::Hang(_) | Mode::Climb(_) => Some(Event::DragUnhook),

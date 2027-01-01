@@ -91,6 +91,7 @@ impl Pet {
 
     fn can_observe(&self) -> bool {
         self.autonomous()
+            && !self.desktop.busy()
             && !self.chain.active()
             && !self.companion.active()
             && self.area.valid()

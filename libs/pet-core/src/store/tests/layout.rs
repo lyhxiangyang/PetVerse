@@ -15,7 +15,7 @@ fn assert_local_open(file: &Fixture, expected: i32) {
     }
 }
 
-// Recreate real v4 tables with a controlled DDL change. Let SQLite parse the
+// Recreate real v5 tables with a controlled DDL change. Let SQLite parse the
 // result normally, including implicit indexes, instead of editing its catalog.
 fn rebuilt(mut transform: impl FnMut(&str, &str) -> String) -> Fixture {
     let (source, _) = Store::open_fixture(":memory:", &stamp()).unwrap();
@@ -33,8 +33,8 @@ fn rebuilt(mut transform: impl FnMut(&str, &str) -> String) -> Fixture {
         db.execute_batch(&transform(&name, &sql)).unwrap();
         count += 1;
     }
-    assert_eq!(count, 6);
-    db.execute_batch("INSERT INTO app_state VALUES(1,NULL,0); PRAGMA user_version=4")
+    assert_eq!(count, 7);
+    db.execute_batch("INSERT INTO app_state VALUES(1,NULL,0); PRAGMA user_version=5")
         .unwrap();
     file
 }

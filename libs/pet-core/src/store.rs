@@ -1,5 +1,6 @@
 //! Local, single-active-instance storage. A session owns its connection and
 //! keeps the binding it opened, never following an external pointer change.
+mod desktop;
 mod identity;
 mod life;
 mod proactive;
@@ -13,6 +14,7 @@ use rusqlite::{
     Connection, Error, ErrorCode, OptionalExtension, Result, TransactionBehavior::Immediate, params,
 };
 
+pub(crate) use desktop::DesktopRecord;
 pub(crate) use identity::{Identity, Instance, InstanceId, PackId, PackStamp};
 pub(crate) use life::LifeRecord;
 pub(crate) use proactive::ProactiveRecord;

@@ -176,7 +176,8 @@ fn even_bypassed_checks_and_bad_fixed_slots_fail_closed() {
 fn changed_identity_or_file_version_invalidates_an_existing_handle() {
     for sql in [
         "PRAGMA user_version=3",
-        "PRAGMA user_version=5",
+        "PRAGMA user_version=4",
+        "PRAGMA user_version=6",
         "DELETE FROM pet",
         "DELETE FROM pet_life",
         "UPDATE pet SET seed=99",

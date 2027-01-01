@@ -3,14 +3,15 @@
 use rusqlite::{Connection, Error, Result, params};
 
 use super::{
-    InstanceId, LifeRecord, PackId, PackStamp, Preferences, ProactiveRecord, Profile, StoreError,
-    ensure, nickname,
+    DesktopRecord, InstanceId, LifeRecord, PackId, PackStamp, Preferences, ProactiveRecord,
+    Profile, StoreError, ensure, nickname,
     registry::{self, Registered},
 };
 
 #[derive(Clone, Debug)]
 pub(crate) struct Snapshot {
     pub profile: Profile,
+    pub desktop: DesktopRecord,
     pub life: LifeRecord,
     pub proactive: Option<ProactiveRecord>,
 }
@@ -20,6 +21,7 @@ pub(super) struct Stored {
     pub id: InstanceId,
     pub pack: Registered,
     pub profile: Profile,
+    pub desktop: DesktopRecord,
     pub life: LifeRecord,
     pub profile_rev: i64,
     pub life_rev: i64,
@@ -74,6 +76,7 @@ impl Stored {
         )?;
         Ok(Self {
             id,
+            desktop: DesktopRecord::read(db, id)?,
             pack: Registered::find(db, pack_id)?.ok_or(Error::InvalidQuery)?,
             life: LifeRecord::read(db, id, adopted_at, profile.habit)?,
             profile,
@@ -111,6 +114,10 @@ impl Stored {
         }
         life.write(db, id, 0, true)?;
         ProactiveRecord::insert(db, id)?;
+        db.execute(
+            "INSERT INTO pet_desktop(instance_id) VALUES(?1)",
+            [id.as_str()],
+        )?;
         Ok(Self::read(db, id)?)
     }
 
@@ -128,6 +135,7 @@ impl Stored {
         };
         Ok(Snapshot {
             profile: self.profile.clone(),
+            desktop: self.desktop,
             life: self.life,
             proactive,
         })

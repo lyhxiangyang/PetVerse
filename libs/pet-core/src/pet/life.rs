@@ -89,6 +89,7 @@ impl Pet {
         self.accrue();
         self.interrupt();
         self.hovering = false;
+        self.reset_desktop();
         self.silent = silent;
         if silent {
             self.reset_ledge();
@@ -110,6 +111,7 @@ impl Pet {
 
     pub fn can_reunite(&self) -> bool {
         self.autonomous()
+            && !self.desktop.busy()
             && !self.chain.active()
             && !self.companion.active()
             && self.panel.is_none()

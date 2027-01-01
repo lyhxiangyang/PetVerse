@@ -494,7 +494,7 @@ int32_t pv_pack_capability(const PvPack *pack, uint32_t event, uint32_t *kind);
  * probe a local profile from preview. Use a literal path, no URI or :memory:. */
 int32_t pv_local_identity(const char *path, PvIdentity *out);
 
-/* SINGLE uses profiles-0.17.sqlite3 (application_id PV17, user_version 4).
+/* SINGLE uses profiles-0.18.sqlite3 (application_id PV18, user_version 5).
  * It accepts either bundled pack and a file
  * path. Open only after explicit choice or to restore the probed identity.
  * Verify the requested PV_TEXT_ID and both PNGs before opening. Check
@@ -823,6 +823,140 @@ uint32_t pv_proactive_text(void *ctx, uint32_t line_id, uint32_t field,
  * Preview answers use RESPONSE locally. No events, actions or sampling. */
 int32_t pv_proactive_preview(void *ctx, uint32_t bubble, uint32_t line_id,
                              PvProactiveExample *out);
+
+/* Desktop v1. See DESKTOP.md. This API never advances time.
+ * Zero all unused fields. No pointer, key, title, text or idle input. */
+#define PV_DESKTOP_API_VERSION 1u
+#define PV_DESK_STATE          1u
+#define PV_DESK_ENABLE         2u  /* adopted SINGLE only */
+#define PV_DESK_FIXTURE        3u  /* adopted PREVIEW, synthetic only */
+#define PV_DESK_SAMPLE         4u
+#define PV_DESK_RESET          5u  /* observation lost */
+#define PV_DESK_SET            6u  /* arg = complete options */
+#define PV_DESK_TALK           7u  /* explicit double click before OPEN_CHAT */
+#define PV_DESK_FIRST          8u
+#define PV_DESK_SECOND         9u
+#define PV_DESK_DISMISS       10u
+#define PV_DESK_EXPLORE       11u  /* explicit local outing */
+#define PV_DESK_CORRECT       12u  /* arg = preference 0..2 */
+#define PV_DESK_FORGET        13u  /* clear observations and correction */
+
+/* options. Default QUIET|DAILY|ENV|TRIPS. Memory and display opt in
+ * separately. Revoking MEMORY forgets it. No persistent precise grant. */
+#define PV_DESK_QUIET          1u
+#define PV_DESK_DAILY          2u
+#define PV_DESK_ENV            4u
+#define PV_DESK_TRIPS          8u
+#define PV_DESK_MEMORY        16u
+#define PV_DESK_SHARE         32u
+#define PV_DESK_DEFAULT       15u
+#define PV_DESK_AUTO           0u
+#define PV_DESK_CALM           1u
+#define PV_DESK_PLAY           2u
+
+/* SAMPLE flags. FRESH means complete usable geometry, READY also excludes
+ * competing UI. Gate uses PV_PRO_* independent of speech opt-in. */
+#define PV_DESK_FRESH          1u
+#define PV_DESK_READY          2u
+#define PV_DESK_RISK           4u  /* unsafe or obstructed */
+#define PV_DESK_PRECISE        8u  /* FIXTURE only, valid editor and caret */
+#define PV_DESK_TYPING        16u  /* FIXTURE only */
+#define PV_DESK_PAUSE         32u  /* FIXTURE only, brief pause */
+#define PV_DESK_BEAT          64u  /* FIXTURE only, rhythm change */
+#define PV_DESK_IME          128u  /* FIXTURE only, candidate present */
+#define PV_DESK_SECURE       256u  /* protected control */
+#define PV_DESK_MINIMIZED    512u  /* FIXTURE only, previous front */
+#define PV_DESK_CLOSED      1024u  /* FIXTURE only, previous front */
+
+typedef struct PvDesktopRect {
+    double left, top, right, bottom;
+} PvDesktopRect;
+
+typedef struct PvDesktopInput {
+    uint64_t token, front;                       /* 0,8 */
+    uint32_t flags, age_ms, gate, arg;           /* 16,20,24,28 */
+    PvDesktopRect editor, caret, candidate;      /* 32,64,96 */
+} PvDesktopInput;                                /* 128 bytes */
+
+/* State flags */
+#define PV_DESK_ENABLED        1u
+#define PV_DESK_SAFE           2u
+#define PV_DESK_EXACT          4u
+#define PV_DESK_HIDE           8u  /* hide pet and hit targets together */
+#define PV_DESK_CHOICES       16u
+#define PV_DESK_DIRTY         32u
+#define PV_DESK_CONTEXT       64u  /* TALK is available */
+#define PV_DESK_PENDING      128u  /* a local trip is outstanding */
+
+/* phase */
+#define PV_DESK_IDLE           0u
+#define PV_DESK_LOOK           1u
+#define PV_DESK_WALK           2u
+#define PV_DESK_REST           3u
+#define PV_DESK_AVOID          4u
+#define PV_DESK_ACTIVITY       5u
+#define PV_DESK_REACT          6u
+#define PV_DESK_QUESTION       7u
+#define PV_DESK_REPLY          8u
+#define PV_DESK_AWAY           9u
+#define PV_DESK_RETURN        10u
+#define PV_DESK_GIFT          11u
+#define PV_DESK_KEEP          12u
+#define PV_DESK_REUNION       13u
+#define PV_DESK_ANNIVERSARY   14u
+
+/* scene */
+#define PV_DESK_NONE           0u
+#define PV_DESK_NEAR           1u
+#define PV_DESK_WRITING        2u
+#define PV_DESK_TIDY           3u
+#define PV_DESK_STUDY          4u
+#define PV_DESK_GAME           5u
+#define PV_DESK_NAP            6u
+#define PV_DESK_MISHAP         7u
+#define PV_DESK_MOVE           8u
+#define PV_DESK_STOP           9u
+#define PV_DESK_SHRINK        10u
+#define PV_DESK_GONE          11u
+#define PV_DESK_SWITCH        12u
+#define PV_DESK_CORNER        13u
+#define PV_DESK_STROKE        14u
+#define PV_DESK_REPEAT        15u
+#define PV_DESK_TRIP          16u
+#define PV_DESK_BOND          17u
+#define PV_DESK_SPACE         18u
+#define PV_DESK_CLOSE         19u
+
+/* gift and text IDs */
+#define PV_DESK_STAR           1u
+#define PV_DESK_LEAF           2u
+#define PV_DESK_LETTER         3u
+#define PV_DESK_LINE           1u
+#define PV_DESK_LABEL_A        2u
+#define PV_DESK_LABEL_B        3u
+#define PV_DESK_ITEM_NAME      4u
+#define PV_DESK_TEXT_CAPACITY  512u
+
+typedef struct PvDesktopState {
+    uint64_t token;                               /* 0, dialogue only */
+    uint32_t options, flags, phase, scene;         /* 8..20 */
+    uint32_t event, next_ms, left_ms, bubble;      /* 24..36 */
+    uint32_t gift, stars, leaves, letters;         /* 40..52 */
+    uint32_t calm, play, preference, correction;   /* 56..68 */
+    uint32_t stage, quiet_ms, reserved0, reserved1;/* 72..84 */
+} PvDesktopState;                                 /* 88 bytes */
+
+uint32_t pv_desktop_api_version(void);
+/* Only SAMPLE takes windows, front to back like pv_windows, 0..255 rows.
+ * SAMPLE, SET, CORRECT and token operations FIRST/SECOND/DISMISS require
+ * input. Otherwise input=NULL. On error re-read STATE, never retry tokens.
+ * Call step(elapsed) once, SAMPLE, then step(0) and STATE before paint. */
+int32_t pv_desktop(void *ctx, uint64_t epoch, uint32_t op, const PvDesktopInput *input,
+                   const PvWindow *windows, uint32_t count, PvDesktopState *out);
+/* LINE/LABEL_A/LABEL_B take current token and index 0. ITEM_NAME takes
+ * token 0 and gift ID 1..3. Returns UTF-8 byte length excluding NUL or 0. */
+uint32_t pv_desktop_text(void *ctx, uint64_t epoch, uint64_t token, uint32_t field,
+                         uint32_t index, char *buf, uint32_t capacity);
 
 #ifdef __cplusplus
 }

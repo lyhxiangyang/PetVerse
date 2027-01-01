@@ -1,7 +1,7 @@
 use super::*;
 use crate::pack;
 
-const SINGLE_ID: i32 = 0x50563137; // "PV17" in the SQLite header
+const SINGLE_ID: i32 = 0x50563138; // "PV18" in the SQLite header
 
 fn star() -> PackStamp {
     *pack::bundled().unwrap().stamp()
@@ -44,7 +44,7 @@ fn a_probe_is_read_only_and_does_not_publish_or_reserve_a_pack() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        5
     );
     assert_eq!(
         db.pragma_query_value(None, "application_id", |r| r.get::<_, i32>(0))
@@ -81,7 +81,10 @@ fn prior_single_marker_is_never_opened_as_either_current_format() {
         (4, b"PV16"),
         (5, b"PV16"),
         (3, b"PV17"),
+        (4, b"PV17"),
         (5, b"PV17"),
+        (4, b"PV18"),
+        (6, b"PV18"),
     ] {
         let file = Fixture::new();
         first(&mut single(&file), Some((START, 0)));

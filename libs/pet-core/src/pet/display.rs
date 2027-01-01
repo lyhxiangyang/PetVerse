@@ -258,6 +258,10 @@ impl Pet {
             reserved: 0,
             input_stamp: self.input_stamp,
         };
+        if self.desktop.hidden {
+            frame.flags = 0;
+            frame.zone_set = 0;
+        }
         if self.silent {
             frame.base.next_ms = 0;
             frame.flags = 0;

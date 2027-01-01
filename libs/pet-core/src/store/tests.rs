@@ -104,8 +104,10 @@ fn adoption_and_reward_round_trip_with_the_full_clock_and_rng_bits() {
         mut profile,
         mut life,
         proactive,
+        desktop,
     } = first(&mut store, Some((1_700_000_999_123, 480)));
     assert_eq!(proactive, Some(ProactiveRecord::default()));
+    assert_eq!(desktop, DesktopRecord::default());
     assert_eq!(
         life,
         LifeRecord {
@@ -171,7 +173,7 @@ fn a_busy_writer_neither_waits_nor_partially_rewards() {
 
 #[test]
 fn never_initializes_or_repairs_an_existing_old_unknown_or_truncated_file() {
-    for version in [0, 1, 2, 3, 5, 20, -1] {
+    for version in [0, 1, 2, 3, 4, 6, 20, -1] {
         let file = Fixture::new();
         let db = file.connect();
         db.execute_batch(
@@ -370,7 +372,7 @@ fn an_open_session_cannot_overwrite_a_different_file_version() {
     let mut store = file.open().unwrap();
     let (_, life) = store.load_with_life().unwrap().unwrap();
     file.connect()
-        .pragma_update(None, "user_version", 5)
+        .pragma_update(None, "user_version", 6)
         .unwrap();
     let original = std::fs::read(&file.0).unwrap();
     assert!(store.save_life(76, 8, &life).is_err());

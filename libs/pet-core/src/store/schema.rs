@@ -5,15 +5,15 @@ use std::{fs, path::Path, time::Duration};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use uuid::Uuid;
 
-use super::{InstanceId, Mode, PackId, StoreError, ensure, life, proactive};
+use super::{InstanceId, Mode, PackId, StoreError, desktop, ensure, life, proactive};
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
-// Both formats share the v4 tables. Publish the mode marker atomically with
+// Both formats share the v5 tables. Publish the mode marker atomically with
 // the schema so a racing LOCAL client cannot claim a new SINGLE database.
 fn application_id(mode: Mode) -> i32 {
     if mode == Mode::Single {
-        i32::from_be_bytes(*b"PV17")
+        i32::from_be_bytes(*b"PV18")
     } else {
         0
     }
@@ -69,11 +69,12 @@ const STATE: &str = "CREATE TABLE app_state (
 ) STRICT";
 
 type Table = (&'static str, &'static str, i64);
-const CORE: [Table; 5] = [
+const CORE: [Table; 6] = [
     ("identity", IDENTITY, 2),
     ("pack", PACK, 7),
     ("pet", PET, 14),
     ("pet_life", life::CREATE, 28),
+    ("pet_desktop", desktop::CREATE, 12),
     ("app_state", STATE, 3),
 ];
 const SPEECH: Table = ("pet_proactive", proactive::CREATE, 9);
@@ -174,7 +175,7 @@ pub(super) fn open(path: &str, mode: Mode) -> Result<Connection, StoreError> {
     Ok(db)
 }
 
-// Only the grammar used by the v4 templates is accepted. Ignore formatting
+// Only the grammar used by the v5 templates is accepted. Ignore formatting
 // *between* tokens, never inside a string, an identifier or a multi-byte
 // operator. In particular the space in a GLOB pattern changes the check.
 fn tokens(sql: &str) -> impl Iterator<Item = &[u8]> {
@@ -218,7 +219,7 @@ fn keys_match(db: &Connection, table: &str) -> Result<bool> {
         "identity" => ("id", 0, 2),
         "pack" => ("pack_id", 2, 1),
         "pet" => ("instance_id", 3, 1),
-        "pet_life" | "pet_proactive" => ("instance_id", 1, 1),
+        "pet_life" | "pet_proactive" | "pet_desktop" => ("instance_id", 1, 1),
         "app_state" => ("singleton", 1, 0),
         _ => return Ok(false),
     };
@@ -295,7 +296,7 @@ pub(super) fn inspect(db: &Connection, mode: Mode) -> Result<bool, StoreError> {
 }
 
 pub(super) fn check_links(db: &Connection) -> Result<()> {
-    for table in ["pet", "pack", "pet_life", "app_state"] {
+    for table in ["pet", "pack", "pet_life", "pet_desktop", "app_state"] {
         ensure(
             !db.prepare(&format!("PRAGMA foreign_key_check({table})"))?
                 .exists([])?,
@@ -326,8 +327,8 @@ pub(super) fn check_links(db: &Connection) -> Result<()> {
     let mut invalid = db.prepare(
         "SELECT 1 FROM pack k LEFT JOIN pet p USING(pack_id) WHERE p.instance_id IS NULL
          UNION ALL
-         SELECT 1 FROM pet p LEFT JOIN pet_life l USING(instance_id) CROSS JOIN app_state s
-         WHERE l.instance_id IS NULL OR (p.instance_id IS NOT s.active_instance_id AND l.away<>1)
+         SELECT 1 FROM pet p LEFT JOIN pet_life l USING(instance_id) LEFT JOIN pet_desktop d USING(instance_id) CROSS JOIN app_state s
+         WHERE d.instance_id IS NULL OR l.instance_id IS NULL OR (p.instance_id IS NOT s.active_instance_id AND l.away<>1)
          LIMIT 1",
     )?;
     ensure(!invalid.exists([])?)

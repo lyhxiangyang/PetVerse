@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn empty_store_is_a_real_v4_snapshot() {
+fn empty_store_is_a_real_v5_snapshot() {
     let file = Fixture::new();
     let (store, loaded) = file.open_pack(&stamp()).unwrap();
     assert!(loaded.is_none());
@@ -370,12 +370,15 @@ fn explicit_switch_credits_an_absence_once_and_only_at_activation() {
 fn a_damaged_inactive_instance_is_not_a_missing_or_new_companion() {
     for sql in [
         "DELETE FROM pet_life WHERE instance_id=?1",
+        "DELETE FROM pet_desktop WHERE instance_id=?1",
         "UPDATE pet_life SET away=0 WHERE instance_id=?1",
         // Keep the foreign keys consistent but violate canonical UUID syntax.
         "UPDATE identity SET id=substr(id,1,14)||'7'||substr(id,16) WHERE id=?1;
          UPDATE pet SET instance_id=substr(instance_id,1,14)||'7'||substr(instance_id,16)
            WHERE instance_id=?1;
          UPDATE pet_life SET instance_id=substr(instance_id,1,14)||'7'||substr(instance_id,16)
+           WHERE instance_id=?1;
+         UPDATE pet_desktop SET instance_id=substr(instance_id,1,14)||'7'||substr(instance_id,16)
            WHERE instance_id=?1;
          UPDATE pet_proactive SET instance_id=substr(instance_id,1,14)||'7'||substr(instance_id,16)
            WHERE instance_id=?1",

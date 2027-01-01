@@ -90,6 +90,7 @@ impl Pet {
 
     fn available(&self) -> bool {
         self.roam.enabled
+            && !self.desktop.busy()
             && !self.roam.pressed
             && !self.companion.active()
             && self.can_roam()

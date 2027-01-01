@@ -6,6 +6,7 @@ impl Pet {
     // or ask for an observation while waiting on a press, drag or hover.
     pub fn speech_blocked(&self) -> bool {
         !self.area.valid()
+            || self.desktop.busy()
             || self.silent
             || self.profile.prefs.paused
             || self.chain.active()
