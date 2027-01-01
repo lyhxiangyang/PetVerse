@@ -1,0 +1,83 @@
+import AppKit
+
+extension SelfTest {
+    func testDesk(in temp: URL) throws {
+        for role in Builtin.allCases {
+            let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
+            try autoreleasepool {
+                try suite.checkWithdrawal(in: temp, role: role)
+            }
+            includeAssertions(from: suite)
+        }
+        facts["desk"] = ["offscreen": true, "sizes": [96,104], "scales": [1,2], "liveInput": false] as [String: Any]
+    }
+
+    private func checkWithdrawal(in temp: URL, role: Builtin) throws {
+        let source = TalkFixture()
+        let clock = source.clock
+        let path = temp.appendingPathComponent(UUID().uuidString + ".sqlite3")
+        let engine = try Engine(art: art, storage: .single(path), uptime: { clock.uptime }, calendarClock: clock.calendar)
+        try expect(engine.sync(0) && engine.save(name: "", renaming: false), "离屏陪伴领养失败")
+        let narrow = CGRect(x: -308, y: 24, width: 308, height: 540)
+        let screens = [
+            Desktop.Display(id: 2, frame: narrow.insetBy(dx: 0, dy: -20), usable: narrow, fixtureScale: 2),
+            Desktop.Display(id: 1, frame: base.displays[0].frame, usable: base.displays[0].usable, fixtureScale: 1)
+        ]
+        let desktop = Desktop(top: base.top, displays: screens)
+        let test = DesktopController(engine: engine, testDesktop: desktop, testSignals: source.signals)
+        test.start()
+        defer { test.stop() }
+
+        func sample(_ rows: [PvWindow] = [], _ ok: Bool = true, age: Double = 0,
+                    session: UInt32 = PV_PRO_UNAVAILABLE) -> DeskObservation? {
+            DeskObservation((100, .init(windows: rows, reliable: ok)), at: 100 + age,
+                            desktop: desktop, display: screens[0], session: session)
+        }
+        let rect = desktop.flip(narrow)
+        let row = PvWindow(id: 7, left: -500, top: rect.minY, right: -130, bottom: rect.maxY)
+        let edge = CGRect(x: -130, y: rect.minY, width: 104, height: 104)
+        let active = try require(sample([row], age: 0.1), "100 ms 完整样本被拒")
+        try expect(active.work == rect && active.screen == 2 && active.windows.first?.left == -500 &&
+                   active.clear(edge) && !active.clear(edge.offsetBy(dx: -1, dy: 0)) &&
+                   !active.clear(edge.offsetBy(dx: 27, dy: 0)), "跨屏坐标或遮挡边界错误")
+        try expect(sample([], false) == nil && sample([row,row]) == nil && sample(age: 0.101) == nil &&
+                   sample(age: -0.001) == nil && sample(age: .nan) == nil && sample(session: PV_PRO_UNKNOWN) == nil &&
+                   sample(session: PV_PRO_BLOCKED) == nil, "过期、重复、锁屏或未知信号被接纳")
+        let full = desktop.flip(screens[0].frame)
+        try expect(sample([.init(id: 8, left: full.minX, top: full.minY, right: full.maxX, bottom: full.maxY)]) == nil,
+                   "未拒绝全屏")
+        for display in screens {
+            test.updateDisplays(.init(top: base.top, displays: [display]))
+            for size in [96, 104] {
+                test.trigger(size == 96 ? .size96 : .size104)
+                let scale = Int(display.fixtureScale!)
+                let prefix = "desk-\(role.directory)-\(size)-\(scale)x"
+                let view = test.pet, panel = test.panel
+                try expect(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
+                           panel.styleMask.contains(.nonactivatingPanel) && view.bounds.width == CGFloat(size) &&
+                           view.sprite?.side == size * scale && !panel.ignoresMouseEvents,
+                           "\(prefix) 原生尺寸或焦点错误")
+                var hit: CGPoint?
+                for y in 0..<size {
+                    let point = CGPoint(x: size / 2, y: y)
+                    if view.hitTest(point) === view { hit = point; break }
+                }
+                let body = try require(hit, "\(prefix) 主体不能点击")
+                try expect(view.hitTest(.zero) == nil, "透明处未点透")
+                try export(view, prefix, scale: scale)
+                test.withdrawPet(true)
+                test.render()
+                let blank = try capture(view, scale: scale)
+                try expect(view.hitTest(body) == nil && !view.accessibilityPerformPress() &&
+                           !view.isAccessibilityElement() && !panel.isVisible &&
+                           blank.colorAt(x: Int(body.x) * scale, y: Int(body.y) * scale)?.alphaComponent == 0,
+                           "\(prefix) 退场残留点击或绘制")
+                test.withdrawPet(false)
+                test.render()
+                try expect(view.hitTest(body) === view && view.isAccessibilityElement() &&
+                           !panel.isVisible && !NSApp.isActive && NSApp.keyWindow == nil &&
+                           source.idleReads == 0, "\(prefix) 恢复抢焦点、未恢复命中或越权取样")
+            }
+        }
+    }
+}

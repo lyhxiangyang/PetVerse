@@ -80,6 +80,7 @@ final class SelfTest {
             }
         }
         try autoreleasepool { try test.testAdoption(in: temp) }
+        try autoreleasepool { try test.testDesk(in: temp) }
         try autoreleasepool { try test.testManagement(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try autoreleasepool { try test.testCompanions(in: temp) }
@@ -121,6 +122,18 @@ final class SelfTest {
     }
 
     #if PETVERSE_DEV
+    static func runDeskOnly(output: URL) throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let suite = SelfTest(art: try Artwork.bundled(), output: output)
+        try suite.testWindowFilter()
+        try suite.testDesk(in: temp)
+        try suite.finish("desk-dev.json")
+    }
+
     static func runMenusOnly(output: URL, regression: Bool) throws {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

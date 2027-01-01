@@ -325,7 +325,8 @@ final class DesktopController: NSObject, PetInput {
         } else if target.origin != panel.frame.origin {
             panel.setFrameOrigin(target.origin)
         }
-        let pixels = Int((state.size * panel.backingScaleFactor).rounded())
+        let scale = offscreen ? (display?.fixtureScale ?? panel.backingScaleFactor) : panel.backingScaleFactor
+        let pixels = Int((state.size * scale).rounded())
         guard let sprite = art.sprite(physical: state.physical, pixels: pixels) else {
             companion.interrupt()
             chain.reset()
@@ -343,7 +344,7 @@ final class DesktopController: NSObject, PetInput {
             render(advancedAt: advancedAt)
             return
         }
-        if !offscreen, !panel.isVisible {
+        if !pet.withdrawn, !offscreen, !panel.isVisible {
             panel.display()
             panel.orderFrontRegardless()
             // An already hidden Space may produce no initial occlusion edge.
@@ -372,6 +373,16 @@ final class DesktopController: NSObject, PetInput {
             }
         }
         if !keepClock || !ticking { startClock(advancedAt: advancedAt) }
+    }
+
+    func withdrawPet(_ hidden: Bool) {
+        guard hidden != pet.withdrawn else { return }
+        pet.withdrawn = hidden
+        if hidden {
+            panel.orderOut(nil)
+            feedback.stop()
+            resetPointer()
+        }
     }
 
     private func stopClock() {
@@ -888,7 +899,7 @@ final class DesktopController: NSObject, PetInput {
 
     func petMouse(_ event: NSEvent, at screenPoint: CGPoint) {
         let time = now
-        guard !dormant, engine.frame.hasPet, currentInput(event) else { return }
+        guard !pet.withdrawn, !dormant, engine.frame.hasPet, currentInput(event) else { return }
         if let press = companion.press, event.timestamp < press.stamp { return }
         guard desktop.displays.contains(where: { $0.frame.contains(screenPoint) }) else {
             cancelGesture()
@@ -1239,7 +1250,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func activatePet() -> Bool {
-        guard !dormant, !gesture.isDown, !trackingMenu, profile == nil, keyboardRequest == nil else { return false }
+        guard !pet.withdrawn, !dormant, !gesture.isDown, !trackingMenu, profile == nil, keyboardRequest == nil else { return false }
         let shown = pet.displayed
         if shown.awaitingHighFive {
             guard engine.frame.awaitingHighFive else { return false }

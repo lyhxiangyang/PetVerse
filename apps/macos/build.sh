@@ -7,6 +7,12 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
+flags=(-O -whole-module-optimization)
+if [[ "${1:-}" == --offscreen ]]; then
+  : "${PV_MAC_OUTPUT:?请指定独立的离屏输出目录}"
+  flags=(-D PETVERSE_DEV -Onone)
+fi
+
 header=libs/contracts/pet_core.h
 library=target/release/libpet_core.a
 assets=assets
@@ -14,7 +20,7 @@ assets=assets
 if [[ -n "${PV_EXCHANGE:-}" ]]; then
   header="$PV_EXCHANGE/pet_core.h"
   library="$PV_EXCHANGE/libpet_core.a"
-  assets="$PV_EXCHANGE"
+  assets="${PV_MAC_ASSETS:-$PV_EXCHANGE}"
 fi
 for input in "$header" "$library" "$assets"/{starmoon,qingya}/{manifest.json,atlas.png,portrait.png}; do
   if [[ ! -s "$input" ]]; then
@@ -51,10 +57,17 @@ for file in {starmoon,qingya}/{atlas.png,manifest.json,portrait.png}; do
 done
 
 # Omit debug paths to static library objects before signing the executable.
-xcrun swiftc -target arm64-apple-macos14.0 -warnings-as-errors -O -whole-module-optimization -Xlinker -S \
+xcrun swiftc -target arm64-apple-macos14.0 -warnings-as-errors "${flags[@]}" -Xlinker -S \
   -module-name PetVerse -import-objc-header "$header" apps/macos/Sources/*.swift \
   "$library" -liconv -lz -framework CryptoKit -framework AppKit -framework CoreGraphics -framework ImageIO \
   -o "$bundle/Contents/MacOS/PetVerse"
+
+if [[ "${1:-}" == --offscreen ]]; then
+  mkdir -p "$output/scratch"
+  export TMPDIR="$output/scratch"
+  "$bundle/Contents/MacOS/PetVerse" --self-test-desk "$output/evidence"
+  exit 0
+fi
 
 xcrun swift apps/macos/Icon.swift "$resources/starmoon/portrait.png" "$scratch/PetVerse.iconset"
 /usr/bin/iconutil -c icns "$scratch/PetVerse.iconset" -o "$resources/PetVerse.icns"

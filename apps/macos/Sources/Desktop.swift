@@ -7,6 +7,9 @@ struct Desktop {
         let id: UInt32
         let frame: CGRect
         let usable: CGRect
+        // An ordered-out fixture may cross virtual displays without the
+        // WindowServer changing its backing. Live panels own their scale.
+        var fixtureScale: CGFloat? = nil
     }
 
     let top: CGFloat

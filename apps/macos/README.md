@@ -1,4 +1,4 @@
-# PetVerse for macOS 0.17.0（构建 19）
+# PetVerse for macOS 0.18.0（开发构建 20）
 
 适用于 Apple Silicon 和 macOS 14 及以上版本。安装 Xcode 或 Command Line Tools 后，在仓库根目录构建并自测。以下离线命令沿用本机已有的 Rust 1.86.0 和已缓存依赖。
 

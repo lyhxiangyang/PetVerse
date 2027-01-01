@@ -50,6 +50,16 @@ protocol PetInput: AnyObject {
 final class PetView: NSView {
     weak var input: PetInput?
     var onDraw: (() -> Void)?
+    // Never toggle ignoresMouseEvents back to false on a transparent pet.
+    // orderOut removes the native hit surface. Reject in-flight events,
+    // accessibility actions and cached draws until a new pose is verified.
+    var withdrawn = false {
+        didSet {
+            guard withdrawn != oldValue else { return }
+            setAccessibilityElement(!withdrawn)
+            needsDisplay = true
+        }
+    }
     private(set) var sprite: Sprite?
     private(set) var displayed = PvFrameEx()
     var tile: UInt32 { displayed.tile }
@@ -89,7 +99,7 @@ final class PetView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { true }
     override func accessibilityPerformPress() -> Bool {
-        input?.activatePet() ?? false
+        !withdrawn && (input?.activatePet() ?? false)
     }
 
     func display(sprite: Sprite, frame: PvFrameEx) {
@@ -107,7 +117,7 @@ final class PetView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.clear(bounds)
-        guard let sprite else { return }
+        guard !withdrawn, let sprite else { return }
         context.saveGState()
         if facingLeft {
             context.translateBy(x: bounds.width, y: 0)
@@ -135,7 +145,7 @@ final class PetView: NSView {
     }
 
     func containsBody(_ local: CGPoint) -> Bool {
-        sprite?.contains(local, in: bounds, left: facingLeft) == true
+        !withdrawn && sprite?.contains(local, in: bounds, left: facingLeft) == true
     }
 
     /// Convert the AppKit origin only. Rust unmirrors the displayed press.
@@ -152,7 +162,7 @@ final class PetView: NSView {
     }
 
     private func track(_ event: NSEvent) {
-        guard let window else { return }
+        guard !withdrawn, let window else { return }
         input?.petMouse(event, at: window.convertPoint(toScreen: event.locationInWindow))
     }
 
