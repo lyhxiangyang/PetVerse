@@ -20,6 +20,7 @@ extension PvDesktopState {
         case PV_DESK_SWITCH, PV_DESK_SPACE: return "在观察周围"
         case PV_DESK_CORNER: return "在探索桌角"
         case PV_DESK_STROKE, PV_DESK_REPEAT: return "在回应轻抚"
+        case PV_DESK_TRIP: return phase == PV_DESK_AWAY ? "正在本地探索" : "带着礼物回来了"
         default: return nil
         }
     }

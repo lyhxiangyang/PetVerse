@@ -24,6 +24,7 @@ final class DesktopController: NSObject, PetInput {
     var art: Artwork { engine.art }
     private(set) var pet = PetView()
     private var inputSince: TimeInterval?
+    private(set) var book: Surface<DeskBook>?
     private(set) var identityCard: Surface<IdentityCard>?
     private(set) var switchFailed = false
     let panel: PetPanel
@@ -53,7 +54,7 @@ final class DesktopController: NSObject, PetInput {
             (inMenuBar || !dormant)
     }
     var keyboardReady: Bool {
-        !dormant && engine.frame.hasPet && interaction == nil && profile == nil && identityCard == nil &&
+        !dormant && engine.frame.hasPet && book == nil && interaction == nil && profile == nil && identityCard == nil &&
         proactive.panel == nil && !playing && !gesture.isDown && gesture.deadline == nil &&
         captureCheck == nil && inputDepth == 0 &&
         (offscreen || (panel.isVisible && canAnimate && panel.isOnActiveSpace && !NSApp.isHidden)) &&
@@ -83,7 +84,7 @@ final class DesktopController: NSObject, PetInput {
 
     var busy: Bool { competing || dialogue.panel != nil || pet.withdrawn }
     private var competing: Bool {
-        dormant || playing || interaction != nil || profile != nil || identityCard != nil || trackingMenu ||
+        dormant || playing || book != nil || interaction != nil || profile != nil || identityCard != nil || trackingMenu ||
         gesture.isDown || gesture.deadline != nil || !engine.frame.hasPet
     }
 
@@ -247,6 +248,7 @@ final class DesktopController: NSObject, PetInput {
         statusButton = nil
         if let menuBar { NSStatusBar.system.removeStatusItem(menuBar) }
         menuBar = nil
+        closeBook()
         changeHost(to: PV_HOST_EXIT)
         dismissIdentity()
         profile?.panel.orderOut(nil)
@@ -260,6 +262,7 @@ final class DesktopController: NSObject, PetInput {
         beginInput(freeze: true)
         defer { endInput() }
         proactive.dismiss()
+        closeBook()
         // A new Space can reuse precisely the old bounds and window ID.
         if display != nil && !dormant { invalidateScene(); resetPlay() }
         else if display != nil { desk.reset() }
@@ -409,6 +412,7 @@ final class DesktopController: NSObject, PetInput {
             }
         }
         if desk.enabled {
+            if let book, let snapshot = desk.state { book.view.sync(snapshot) }
             dialogue.reconcile(contrast: signals.contrast)
             if engine.frame.poseChanged(since: state) {
                 render(advancedAt: advancedAt)
@@ -899,7 +903,7 @@ final class DesktopController: NSObject, PetInput {
     // 只跟踪本窗口收到的点。换帧时轮廓可能移出指针，举爪计时仍保留最初的命中。
     private func updateHand(at point: CGPoint?) {
         cursorPoint = nil
-        if let point, !dormant, !trackingMenu, profile == nil, identityCard == nil, interaction == nil, !playing, !gesture.dragging,
+        if let point, !dormant, !trackingMenu, book == nil, profile == nil, identityCard == nil, interaction == nil, !playing, !gesture.dragging,
            panel.frame.contains(point),
            offscreen || (canAnimate && panel.isVisible && panel.isOnActiveSpace && !NSApp.isHidden) {
             cursorPoint = point
@@ -980,7 +984,7 @@ final class DesktopController: NSObject, PetInput {
             }
         case .leftMouseDown:
             let local = localPoint(screenPoint)
-            guard profile == nil, identityCard == nil, pet.containsBody(local) else { return }
+            guard book == nil, profile == nil, identityCard == nil, pet.containsBody(local) else { return }
             if trackingMenu { cancelMenus(); return }
             // Snapshot the displayed pixels before leaving hover or changing time.
             // Even a press without a single-click ticket may start a drag.
@@ -1304,7 +1308,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func activatePet() -> Bool {
-        guard !pet.withdrawn, !dormant, !gesture.isDown, !trackingMenu, profile == nil, keyboardRequest == nil else { return false }
+        guard !pet.withdrawn, book == nil, !dormant, !gesture.isDown, !trackingMenu, profile == nil, keyboardRequest == nil else { return false }
         let shown = pet.displayed
         if shown.awaitingHighFive {
             guard engine.frame.awaitingHighFive else { return false }
@@ -1336,7 +1340,72 @@ final class DesktopController: NSObject, PetInput {
                                       y: (area.midY - frame.height / 2).rounded()))
     }
 
+    var canOpenBook: Bool {
+        guard !dormant, desk.enabled, engine.mode == PV_OPEN_SINGLE, let area = display?.usable else { return false }
+        return area.width >= 288 && area.height >= 386
+    }
+
+    func openBook(_ page: DeskBook.Page, error: String? = nil) {
+        guard canOpenBook, let area = display?.usable else { return }
+        beginInput()
+        defer { endInput() }
+        closeBook()
+        proactive.dismiss()
+        desk.reset()
+        bubble.close()
+        echo.close()
+        closeInteraction()
+        dismissIdentity()
+        dismissProfile()
+        cancelGesture()
+        guard settleProactive(sync: false), let state = desk.state else { return }
+        let names = [PV_DESK_STAR, PV_DESK_LEAF, PV_DESK_LETTER].map { engine.deskText(PV_DESK_ITEM_NAME, item: $0) }
+        guard !names.contains("") else { return }
+        let view = DeskBook(page: page, width: min(398, floor(area.width - 8)), names: names, portrait: art.portrait)
+        view.refresh(state, error: error)
+        let window = ActionPanel(view: view, title: page.title, movable: true)
+        book = Surface(panel: window, view: view)
+        let origin = engine.epoch
+        view.action = { [weak self, weak view] command in
+            guard let self, let view, self.book?.view === view, self.accepts(origin), !self.dormant else { return }
+            switch command {
+            case .close: self.closeBook(resuming: true)
+            case .explore:
+                self.closeBook(resuming: true)
+                guard self.accepts(origin), !self.dormant else { return }
+                if !self.desk.change(PV_DESK_EXPLORE, origin: origin) {
+                    self.openBook(.collection, error: "这会儿还不能出门，稍后再试。")
+                }
+            }
+        }
+        window.onDismiss = { [weak view] in view?.action?(.close) }
+        window.onQuit = { [weak self, weak view] in
+            guard let self, let view, self.book?.view === view, self.accepts(origin) else { return }
+            self.quit()
+        }
+        center(window, in: area)
+        window.initialFirstResponder = view.controls.first(where: \.isEnabled)
+        if !offscreen { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(window.initialFirstResponder)
+        render()
+    }
+
+    func closeBook(resuming: Bool = false) {
+        guard let book else { return }
+        self.book = nil
+        book.view.revoke()
+        book.panel.onDismiss = nil
+        book.panel.onQuit = nil
+        book.panel.orderOut(nil)
+        book.panel.contentView = nil
+        if resuming && !dormant {
+            _ = settleProactive()
+            checkCoverage()
+        }
+    }
+
     func showIdentity() {
+        closeBook()
         guard !dormant, let area = display?.usable, engine.persistent,
               let id = engine.identity, id.epoch != 0, accepts(id.epoch) else { return }
         beginInput()
@@ -1443,6 +1512,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func showProfile(_ mode: ProfileCard.Mode) {
+        closeBook()
         guard !dormant, mode != .adoptAgain || (engine.allowsMultiple && engine.epoch != 0),
               mode != .adopt || (engine.mode != PV_OPEN_SINGLE && !engine.frame.hasPet) else { return }
         beginInput()
@@ -1516,7 +1586,7 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func showInteraction(keyboard: Bool = true) {
-        guard !dormant, !pet.withdrawn, engine.frame.hasPet else { return }
+        guard book == nil, !dormant, !pet.withdrawn, engine.frame.hasPet else { return }
         beginInput()
         defer { endInput() }
         bubble.close()
@@ -1744,6 +1814,7 @@ final class DesktopController: NSObject, PetInput {
             chain.reset()
             cancelGesture()
             feedback.stop()
+            closeBook()
             dismissIdentity()
             closeInteraction()
         }

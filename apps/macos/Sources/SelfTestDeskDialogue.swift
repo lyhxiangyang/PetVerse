@@ -31,7 +31,10 @@ extension SelfTest {
                 trace.append([token == 0 ? 0 : Int(r.state.phase), aliases[token] ?? 0, count])
             }
             func ask(keyboard: Bool = false) throws -> ProactiveView {
-                try r.run(180_000) { r.state.has(PV_DESK_CONTEXT) && r.state.token == 0 && !app.pet.withdrawn }
+                try r.run(180_000) {
+                    r.state.has(PV_DESK_CONTEXT) && r.state.token == 0 && !app.pet.withdrawn &&
+                    !r.frame.awaitingHighFive && !app.busy && app.companion.state?.active != true
+                }
                 try r.check(r.state.has(PV_DESK_CONTEXT) && r.state.token == 0 &&
                             app.dialogue.panel == nil && app.proactive.panel == nil &&
                             r.engine.proactive.options == 0, "无上下文或擅自弹窗")
@@ -39,7 +42,7 @@ extension SelfTest {
                     try r.check(app.pet.accessibilityPerformPress(), "辅助按压未触发情境")
                 } else { try r.tap(twice: true) }
                 let view = try require(app.dialogue.view,
-                                       "\(prefix) \(size) 双击未生成气泡，\(r.state.phase) \(r.state.flags) \(r.state.scene)")
+                                       "\(prefix) \(size) t=\(r.ms) fallback=\(app.interaction != nil) 双击未生成气泡，\(r.state.phase) \(r.state.flags) \(r.state.scene)")
                 let panel = try require(app.dialogue.panel, "实际问句窗口缺失")
                 try r.check(r.state.phase == PV_DESK_QUESTION && r.state.token != 0 && r.state.has(PV_DESK_CHOICES) &&
                             view.drawn && view.choices.count == 2 && app.interaction == nil &&
@@ -88,7 +91,9 @@ extension SelfTest {
             deskProof.report["stale"] = stale
             app.checkCoverage()
             let ignored = try ask()
-            try r.run(30_000) { r.state.token == 0 }
+            try r.run(11_999)
+            try r.check(r.state.phase == PV_DESK_QUESTION && r.state.token != 0, "问句提前关闭")
+            try r.run(1)
             try r.check(r.state.token == 0 && app.dialogue.panel == nil && ignored.window == nil &&
                         ignored.buttons.allSatisfy { !$0.isEnabled }, "无人回应没有收起")
             let interrupted = try ask(keyboard: true)
@@ -100,7 +105,12 @@ extension SelfTest {
             try r.check(keyPanel.firstResponder === interrupted.choices[0], "Shift-Tab 未回到首项")
             try helpKey(36, keyPanel, equivalent: true)
             try r.check(r.state.phase == PV_DESK_REPLY && app.dialogue.view?.choices.count == 0, "回车未答复")
-            let replyPanel = try require(app.dialogue.panel, "缺少键盘答语")
+            try r.run(3999)
+            try r.check(r.state.phase == PV_DESK_REPLY && r.state.token != 0, "答语提前关闭")
+            try r.run(1)
+            try r.check(app.dialogue.panel == nil && r.state.token == 0, "答语超时未收起")
+            _ = try ask(keyboard: true)
+            let replyPanel = try require(app.dialogue.panel, "缺少键盘气泡")
             try helpKey(53, replyPanel, equivalent: true)
             try r.check(app.dialogue.panel == nil && r.state.token == 0, "Esc 未关闭")
             let cut = try ask()

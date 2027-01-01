@@ -35,6 +35,8 @@ extension SelfTest {
                 try suite.checkDeskEnvironment(in: temp, role: role)
                 if stage == "s3" { return }
                 try suite.checkDeskDialogue(in: temp, role: role)
+                if stage == "s4" { return }
+                try suite.checkDeskTrip(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)
@@ -46,10 +48,13 @@ extension SelfTest {
                                                   options: [.prettyPrinted, .sortedKeys])
             try json.write(to: output.appendingPathComponent("desktop/layout.json"), options: .atomic)
         }
-        if stage == "all" {
+        if stage == "all" || stage == "s4" {
             let suite = SelfTest(art: art, output: output)
             try suite.checkDeskPack(in: temp)
             includeAssertions(from: suite)
+            deskProof.extra["minimal_phases"] = suite.deskProof.extra["minimal_phases"]
+        }
+        if stage == "all" {
             let measured: [String: Any] = [
                 "api": pv_desktop_api_version(), "runtime": "macos", "events": events.count,
                 "packs": packs, "sizes": deskProof.sizes.sorted(), "input": "synthetic",

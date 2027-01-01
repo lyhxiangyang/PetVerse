@@ -43,6 +43,7 @@ extension SelfTest {
             let rect = CGRect(x: 0, y: 0, width: width, height: 800)
             let desktop = Desktop(top: 800, displays: [.init(id: 1, frame: rect, usable: rect, fixtureScale: scale)])
             engine.bounds(rect)
+            engine.send(.recover)
             source.engine = engine
             source.cost = cost
             app = DesktopController(engine: engine, testDesktop: desktop, testSignals: source.input.signals,
@@ -90,7 +91,10 @@ extension SelfTest {
 
         func body() throws -> CGPoint {
             let bounds = app.desktop.flip(app.panel.frame), x = bounds.width / 2
-            for y in stride(from: bounds.height / 3, to: bounds.height, by: 1) {
+            // Aim for the centre of the body, away from moving ears and
+            // narrow transparent holes at the silhouette's upper edge.
+            for y in [bounds.height * 0.67, bounds.height * 0.55] +
+                Array(stride(from: bounds.height / 3, to: bounds.height, by: 1)) {
                 if app.pet.hitTest(CGPoint(x: x, y: bounds.height - y)) === app.pet {
                     return CGPoint(x: bounds.minX + x, y: bounds.minY + y)
                 }
