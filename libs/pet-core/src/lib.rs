@@ -87,6 +87,7 @@ impl Session {
                     self.host.checkpoint(pet, &mut self.store);
                 }
             }
+            self.settle_trip();
             self.check_speech();
         }
         if let Some(pet) = &self.pet {

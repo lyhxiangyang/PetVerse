@@ -35,6 +35,13 @@ pub(crate) const DIRTY: u32 = 32;
 pub(crate) const AVOID: u32 = 4;
 pub(crate) const ITEM_NAME: u32 = 4;
 
+pub(crate) const TRIPS: u32 = 8;
+pub(crate) const PENDING: u32 = 128;
+pub(crate) const AWAY: u32 = 9;
+pub(crate) const RETURN: u32 = 10;
+pub(crate) const GIFT: u32 = 11;
+pub(crate) const KEEP: u32 = 12;
+pub(crate) const TRIP: u32 = 16;
 pub(crate) const ENV: u32 = 4;
 pub(crate) const REACT: u32 = 6;
 pub(crate) const MOVE: u32 = 8;
@@ -152,6 +159,7 @@ impl Pet {
             };
         }
         state.quiet_ms = self.routine.quiet_until.saturating_sub(self.now) as u32;
+        self.trip_state(&mut state);
         state.event = self.display().event;
         state
     }
@@ -177,6 +185,7 @@ impl Session {
                 return Err(REJECTED);
             }
             p.desktop.enabled = true;
+            self.settle_trip();
         } else if !p.desktop.enabled {
             return Err(REJECTED);
         } else {
@@ -188,6 +197,9 @@ impl Session {
                         return Err(code);
                     }
                     p.observe_desktop(i, rows, self.proactive.muted());
+                    if !self.host.save_pending && !self.proactive.muted() {
+                        let _ = p.explore(&mut self.store, true);
+                    }
                 }
                 SET => {
                     if i.arg > 63 || i.arg & 48 == 32 {
@@ -225,7 +237,13 @@ impl Session {
                         self.contact(true);
                     }
                 }
-                EXPLORE | CORRECT | FORGET => {
+                EXPLORE => {
+                    if self.proactive.muted() || self.host.save_pending {
+                        return Err(REJECTED);
+                    }
+                    p.explore(&mut self.store, false)?;
+                }
+                CORRECT | FORGET => {
                     return Err(REJECTED);
                 }
                 _ => return Err(INVALID),

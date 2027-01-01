@@ -53,6 +53,7 @@ impl Session {
         pet.restore_desktop(snapshot.desktop);
         if let Some((ms, offset)) = self.host.clock {
             pet.ledge_clock(ms, offset, false);
+            pet.desktop_clock(ms);
         }
         pet.set_windows(std::mem::replace(
             &mut self.pending_windows,

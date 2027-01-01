@@ -6,6 +6,7 @@ mod dialogue;
 mod environment;
 mod geometry;
 mod quiet;
+mod trip;
 use super::{Cue, Event, Mode, Pet, PvWindow};
 use crate::{
     api::{INVALID, REJECTED, STORAGE},
@@ -36,12 +37,14 @@ pub(super) struct Desktop {
     exact: bool,
     front: u64,
     since: u64,
+    after: u64,
     current: Option<Beat>,
     dialogue: Option<dialogue::Dialogue>,
     context: Option<(u32, u64)>,
     quiet: quiet::Visit,
     daily: daily::Daily,
     env: environment::Environment,
+    trip: trip::Trip,
     pub(super) hidden: bool,
 }
 
@@ -81,7 +84,7 @@ impl Pet {
 
     fn present_beat(&mut self, scene: u32, phase: u32, stage: u32, event: Event, duration: u64) {
         debug_assert!(self.has_motion(event) && duration > 0);
-        if !matches!(phase, QUESTION | REPLY) {
+        if !matches!(phase, QUESTION | REPLY | AWAY) {
             self.desktop.context = Some((scene, self.now + duration + 15_000));
         }
         self.desktop.current = Some(Beat {
@@ -105,6 +108,12 @@ impl Pet {
             if matches!(b.scene, NEAR | WRITING) {
                 self.desktop.quiet.interrupt(self.now);
             }
+            self.desktop.after = self.now
+                + if matches!(b.phase, KEEP | QUESTION | REPLY) {
+                    2000
+                } else {
+                    600
+                };
             self.routine.after_scene(self.now);
         }
     }
@@ -153,6 +162,7 @@ impl Pet {
             }
             match b.scene {
                 NEAR | WRITING => self.advance_quiet(b),
+                TRIP => self.trip_beat(b),
                 TIDY..=MISHAP => self.daily_beat(b.scene, b.stage + 1),
                 _ => self.finish_desktop(),
             }
@@ -252,7 +262,13 @@ impl Pet {
             }
             return;
         }
+        if self.desktop.record.gift != 0 {
+            return;
+        }
         self.react_environment(reaction);
+        if self.now < self.desktop.after {
+            return;
+        }
         self.observe_quiet(i, lane);
         self.start_daily();
     }

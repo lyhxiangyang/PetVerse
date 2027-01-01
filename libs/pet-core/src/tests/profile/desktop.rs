@@ -663,3 +663,127 @@ fn daily_dialogue_matches_the_observed_action_and_fully_expires() {
     h.step(1);
     assert_eq!(h.op(STATE).token, 0);
 }
+
+fn counts(s: State) -> [u32; 3] {
+    [s.stars, s.leaves, s.letters]
+}
+
+#[test]
+fn local_trips_bank_exactly_once_before_animation_or_answer_and_keep_without_response() {
+    for pack in [pack::BUNDLED, pack::QINGYA] {
+        let file = FileDb::new();
+        let h = Host::single(&file, pack);
+        assert_eq!(h.call(EXPLORE, None, &[]), Err(-7));
+        h.sample(plain());
+        let start = h.op(EXPLORE);
+        assert_eq!(
+            (start.phase, start.flags & PENDING, counts(start)),
+            (AWAY, PENDING, [0; 3])
+        );
+        assert_eq!(h.call(EXPLORE, None, &[]), Err(-7));
+        assert_eq!(h.run(plain(), 11999).phase, AWAY);
+        let ret = h.run(plain(), 1);
+        assert_eq!((ret.phase, ret.flags & PENDING), (RETURN, 0));
+        let mut expected = [0; 3];
+        expected[ret.gift as usize - 1] = 1;
+        assert_eq!(counts(ret), expected);
+        assert_eq!(h.run(plain(), 1200).phase, GIFT);
+        assert_eq!(h.run(plain(), 3500).phase, KEEP);
+        assert_eq!(h.run(plain(), 1300).phase, 0);
+        assert_eq!(counts(h.op(STATE)), expected);
+        let q = h.op(TALK);
+        assert_eq!(q.scene, TRIP);
+        assert!(
+            h.text(q.token, LINE)
+                .contains(["星星", "叶子", "信"][ret.gift as usize - 1])
+        );
+        assert_eq!(counts(h.answer(q.token, SECOND).unwrap()), expected);
+        assert_eq!(h.answer(q.token, FIRST), Err(-7));
+        drop(h);
+        let h = Host::single(&file, pack);
+        h.step(20000);
+        assert_eq!(counts(h.op(STATE)), expected);
+        assert_eq!(h.op(STATE).flags & PENDING, 0);
+    }
+    let h = Host::fixture(GRID_A);
+    h.sample(plain());
+    assert_eq!(h.call(EXPLORE, None, &[]), Err(-7));
+}
+
+#[test]
+fn interrupted_crashed_and_contended_returns_do_not_lose_or_double_issue_an_item() {
+    for interruption in 0..5 {
+        let file = FileDb::new();
+        let mut h = Host::single(&file, pack::BUNDLED);
+        h.sample(plain());
+        h.op(EXPLORE);
+        h.step(475);
+        match interruption {
+            0 => {
+                h.op(RESET);
+                h.step(13000);
+            }
+            1 => {
+                drop(h);
+                h = Host::single(&file, pack::BUNDLED);
+                assert_ne!(h.op(STATE).flags & PENDING, 0);
+                assert_eq!(unsafe { pv_life_sync(h.0, T + 12000, 0, 0) }, 0);
+            }
+            2 => {
+                let db = file.connect();
+                db.execute_batch("BEGIN IMMEDIATE").unwrap();
+                h.step(13000);
+                let failed = h.op(STATE);
+                assert_eq!(failed.flags & (DIRTY | PENDING), DIRTY | PENDING);
+                assert_eq!(counts(failed), [0; 3]);
+                db.execute_batch("ROLLBACK").unwrap();
+                h.step(1999);
+                assert_eq!(counts(h.op(STATE)), [0; 3]);
+                h.step(1);
+            }
+            3 => {
+                let stale = Host::single(&file, pack::BUNDLED);
+                h.step(12000);
+                stale.step(12000);
+                assert_eq!(counts(stale.op(STATE)), [0; 3]);
+                assert_ne!(stale.op(STATE).flags & DIRTY, 0);
+            }
+            _ => {
+                h.arg(SET, 0);
+                assert_eq!(command(h.0, 5), 0);
+                h.step(12000);
+            }
+        }
+        let after = counts(h.op(STATE));
+        assert_eq!(after.into_iter().sum::<u32>(), 1);
+        for _ in 0..3 {
+            assert_eq!(unsafe { pv_life_sync(h.0, T + 86400000, 0, 0) }, 0);
+        }
+        drop(h);
+        let h = Host::single(&file, pack::BUNDLED);
+        h.step(12000);
+        assert_eq!(counts(h.op(STATE)), after);
+        assert_eq!(h.op(STATE).flags & PENDING, 0);
+    }
+}
+
+#[test]
+fn expedition_rejects_stale_or_uncommitted_launches_and_uses_no_real_files() {
+    let file = FileDb::new();
+    let h = Host::single(&file, pack::BUNDLED);
+    h.sample(plain());
+    let db = file.connect();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(h.call(EXPLORE, None, &[]), Err(-9));
+    assert_eq!(h.op(STATE).flags & PENDING, 0);
+    db.execute_batch("ROLLBACK").unwrap();
+    h.op(EXPLORE);
+    assert_eq!(unsafe { pv_life_sync(h.0, T - 4000, 0, 0) }, 0);
+    h.step(11999);
+    assert_eq!(counts(h.op(STATE)), [0; 3]);
+    h.step(1);
+    assert_eq!(counts(h.op(STATE)).into_iter().sum::<u32>(), 1);
+    let h = Host::fixture(pack::QINGYA);
+    h.run(typing(), 3000);
+    assert_eq!(h.call(EXPLORE, None, &[]), Err(-7));
+}
