@@ -340,7 +340,8 @@ extension DesktopController: NSMenuDelegate {
                 if desk.saveFailed || status.has(PV_DESK_DIRTY) {
                     item("本次更改未保存，请稍后重试", .identity, enabled: false, parent: options)
                 }
-                for (title, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY)] {
+                for (title, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY),
+                                      ("回应桌面变化", PV_DESK_ENV)] {
                     item(title, .desk(flag), checked: status.options & flag != 0, enabled: !dormant, parent: options)
                 }
                 entry.submenu = options

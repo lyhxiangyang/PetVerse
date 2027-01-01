@@ -9,6 +9,7 @@ final class DeskSession {
     private var epoch: UInt64?
     private var fixture: (() -> PvDesktopInput)?
     private(set) var pending: RoamScene.Sample?
+    private var submitted: TimeInterval?
     private(set) var deadline: TimeInterval?
     private(set) var saveFailed = false
     private(set) var observation: DeskObservation?
@@ -33,6 +34,7 @@ final class DeskSession {
     func reset() {
         guard enabled else { return }
         pending = nil
+        submitted = nil
         observation = nil
         deadline = nil
         engine.desk(PV_DESK_RESET)
@@ -50,12 +52,9 @@ final class DeskSession {
         instant + 0.0005 >= (deadline ?? .infinity)
     }
 
-    func sample(on display: Desktop.Display, ready: Bool, session: () -> UInt32,
-                read: RoamScene.Query, force: Bool) {
-        guard enabled, pending != nil || force else { return }
+    func sample(on display: Desktop.Display, ready: Bool, session: () -> UInt32) {
+        guard enabled, let value = pending else { return }
         deadline = nil
-        let start = engine.uptime()
-        let value = pending ?? (start, read(app.desktop.flip(display.frame)))
         pending = nil
         let gate = session()
         let signal = fixture?() ?? PvDesktopInput()
@@ -69,6 +68,7 @@ final class DeskSession {
         input.flags |= PV_DESK_FRESH
         if ready { input.flags |= PV_DESK_READY }
         input.age_ms = UInt32(((now - capture.sampled) * 1000).rounded())
+        submitted = now
         observation = capture
         guard engine.desk(PV_DESK_SAMPLE, sample: input, windows: capture.windows) == PV_PACK_OK
         else { reset(); return }
@@ -106,7 +106,7 @@ final class DeskSession {
 
     func schedule(from anchor: TimeInterval) {
         guard let state, !app.dormant, state.next_ms > 0 else { deadline = nil; return }
-        let target = anchor + Double(state.next_ms) / 1000
+        let target = max(anchor, submitted ?? anchor) + Double(state.next_ms) / 1000
         deadline = min(target, deadline ?? .infinity)
     }
 }

@@ -304,12 +304,22 @@ final class DesktopController: NSObject, PetInput {
 
     private func sampleDesk(force: Bool = false) {
         guard desk.enabled, !dormant, let display else { return }
+        if force && desk.pending == nil {
+            let start = now
+            desk.offer((start, readWindows(desktop.flip(display.frame))))
+        }
+        guard let sample = desk.pending else { return }
+        if desktop.gate(on: display, snapshot: sample.result) == PV_PRO_BLOCKED {
+            fullScreen = true
+            reconcileVisibility()
+            return
+        }
         // The pet can be temporarily ordered out by the core. Its own
         // withdrawal must not become a permanent loss of host visibility.
         let ready = !busy && proactive.panel == nil && !handVisible && companion.press == nil &&
             !chain.visible && companion.state?.active != true &&
             (offscreen || pet.withdrawn || signals.visible(panel))
-        desk.sample(on: display, ready: ready, session: signals.session, read: readWindows, force: force)
+        desk.sample(on: display, ready: ready, session: signals.session)
     }
 
     /// Render only changed pose/scale/position. Retain the animation timer during drags.
@@ -330,6 +340,7 @@ final class DesktopController: NSObject, PetInput {
         }
         bubble.reconcile()
         sampleDesk()
+        guard !dormant else { return }
         desk.applyVisibility()
         let state = engine.frame
         var target = desktop.flip(state.rect)
@@ -715,6 +726,7 @@ final class DesktopController: NSObject, PetInput {
         if (deskDue || talkDue) && prior.next_ms == 0 { engine.settleIdle() }
         if due && !before && (lastSnapshot ?? 0) < time { refreshWindows() }
         if deskDue && !dormant { sampleDesk(force: true) }
+        guard !dormant else { return }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
@@ -1276,6 +1288,7 @@ final class DesktopController: NSObject, PetInput {
         }
         engine.send(event, origin: expected)
         render()
+        if (event == .resume || event == .normalMotion) && desk.enabled { checkCoverage() }
         if event == .resume && proactive.active { proactive.environmentChanged() }
     }
 
@@ -1630,7 +1643,7 @@ final class DesktopController: NSObject, PetInput {
         proactive.dismiss()
         if !dormant { invalidateScene(); resetPlay(); sampleDesk(force: true) }
         render(keepClock: true)
-        if proactive.active { scheduleWake() }
+        if proactive.active || desk.enabled { scheduleWake() }
     }
 
     @objc private func visibilityChanged() {

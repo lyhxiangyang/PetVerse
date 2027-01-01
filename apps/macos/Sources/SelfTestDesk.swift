@@ -31,6 +31,8 @@ extension SelfTest {
                 try suite.checkWriting(role: role)
                 if stage == "s1" { return }
                 try suite.checkDaily(in: temp, role: role)
+                if stage == "s2" { return }
+                try suite.checkDeskEnvironment(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)

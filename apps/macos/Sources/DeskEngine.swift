@@ -14,6 +14,12 @@ extension PvDesktopState {
         case PV_DESK_GAME: return "在自己玩"
         case PV_DESK_NAP: return "在打盹"
         case PV_DESK_MISHAP: return "遇到了一点小意外"
+        case PV_DESK_MOVE: return "在留意移动的窗口"
+        case PV_DESK_STOP: return "停下来看看"
+        case PV_DESK_SHRINK, PV_DESK_GONE, PV_DESK_CLOSE: return "在望向空出来的地方"
+        case PV_DESK_SWITCH, PV_DESK_SPACE: return "在观察周围"
+        case PV_DESK_CORNER: return "在探索桌角"
+        case PV_DESK_STROKE, PV_DESK_REPEAT: return "在回应轻抚"
         default: return nil
         }
     }
