@@ -22,7 +22,9 @@ impl Visit {
 
 impl Pet {
     fn quiet_pose(&self) -> Event {
-        if self.routine.traits.activity < 55 && self.has_motion(Event::Rest) {
+        if (self.desktop.record.preference() == CALM || self.routine.traits.activity < 55)
+            && self.has_motion(Event::Rest)
+        {
             Event::Rest
         } else {
             Event::Front
@@ -67,7 +69,14 @@ impl Pet {
             return;
         }
         let precise = self.desktop.exact;
-        let delay = if precise { 1200 } else { 1800 };
+        let delay = match (precise, self.desktop.record.preference()) {
+            (true, CALM) => 1600,
+            (true, PLAY) => 1000,
+            (true, _) => 1200,
+            (false, CALM) => 2200,
+            (false, PLAY) => 1500,
+            _ => 1800,
+        };
         if self.desktop.busy()
             || self.now < self.desktop.quiet.after
             || self.now - self.desktop.since < delay

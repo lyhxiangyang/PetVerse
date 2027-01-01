@@ -5,6 +5,7 @@ mod daily;
 mod dialogue;
 mod environment;
 mod geometry;
+mod memory;
 mod quiet;
 mod trip;
 use super::{Cue, Event, Mode, Pet, PvWindow};
@@ -32,6 +33,7 @@ pub(super) struct Desktop {
     enabled: bool,
     record: DesktopRecord,
     dirty: bool,
+    observe_after: u64,
     until: u64,
     lane: Option<Lane>,
     exact: bool,

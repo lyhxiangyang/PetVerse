@@ -36,7 +36,9 @@ impl Pet {
         let traits = self.routine.traits;
         let first = if self.routine.life.energy < 35 {
             NAP
-        } else if traits.activity >= 72 {
+        } else if d.record.preference() == CALM {
+            STUDY
+        } else if d.record.preference() == PLAY || traits.activity >= 72 {
             GAME
         } else if traits.curiosity >= 60 {
             STUDY

@@ -26,6 +26,20 @@ impl Host {
             .unwrap();
         Self::single(file, bytes)
     }
+    // Preview adoption normally supplies a random temperament. Reconstruct
+    // the same synthetic seed before opt-in for identity-only comparisons.
+    fn same_seed(bytes: &[u8], seed: u64) -> Self {
+        let h = Self(preview(bytes));
+        h.setup();
+        with_session(h.0, (), |s| {
+            let pet = s.pet.take().unwrap();
+            let mut profile = pet.profile;
+            profile.seed = seed;
+            s.pet = Some(Pet::with_pack(profile, s.area, false, s.pack.clone()));
+        });
+        h.op(FIXTURE);
+        h
+    }
     fn fixture(bytes: &[u8]) -> Self {
         let h = Self(preview(bytes));
         h.setup();
@@ -786,4 +800,186 @@ fn expedition_rejects_stale_or_uncommitted_launches_and_uses_no_real_files() {
     let h = Host::fixture(pack::QINGYA);
     h.run(typing(), 3000);
     assert_eq!(h.call(EXPLORE, None, &[]), Err(-7));
+}
+
+fn memory(s: State) -> [u32; 5] {
+    [s.options, s.calm, s.play, s.correction, s.preference]
+}
+
+#[test]
+fn memory_requires_two_explicit_grants_and_real_non_duplicate_interactions() {
+    let file = FileDb::new();
+    let h = Host::single(&file, pack::QINGYA);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [15, 0, 0, 0, 0]);
+    assert_eq!(
+        h.call(
+            SET,
+            Some(Input {
+                arg: 63,
+                ..Default::default()
+            }),
+            &[]
+        ),
+        Err(-7)
+    );
+    assert_eq!(
+        h.call(
+            CORRECT,
+            Some(Input {
+                arg: 1,
+                ..Default::default()
+            }),
+            &[]
+        ),
+        Err(-7)
+    );
+    h.arg(SET, 31);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [31, 1, 0, 0, 0]);
+    h.step(4999);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [31, 1, 0, 0, 0]);
+    h.step(1);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [31, 2, 0, 0, 0]);
+    h.step(5000);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [31, 3, 0, 0, CALM]);
+    h.arg(SET, 63);
+    assert_eq!(memory(h.arg(CORRECT, PLAY)), [63, 3, 0, PLAY, PLAY]);
+    drop(h);
+    let h = Host::single(&file, pack::QINGYA);
+    assert_eq!(memory(h.op(STATE)), [63, 3, 0, PLAY, PLAY]);
+    assert_eq!(h.run(plain(), 1499).phase, 0);
+    assert_eq!(h.run(plain(), 1).scene, NEAR);
+    let q = h.op(TALK);
+    assert!(h.text(q.token, LINE).contains("记得"));
+    assert_eq!(memory(h.arg(SET, 31)), [31, 3, 0, PLAY, PLAY]);
+    assert!(h.text(q.token, LINE).is_empty());
+    assert_eq!(h.arg(CORRECT, 0).preference, CALM);
+    drop(h);
+    let h = Host::single(&file, pack::QINGYA);
+    assert_eq!(h.run(plain(), 2199).phase, 0);
+    assert_eq!(h.run(plain(), 1).scene, NEAR);
+    let q = h.op(TALK);
+    assert!(!h.text(q.token, LINE).contains("记得"));
+    assert_eq!(memory(h.op(FORGET)), [31, 0, 0, 0, 0]);
+    h.arg(CORRECT, PLAY);
+    assert_eq!(memory(h.arg(SET, 15)), [15, 0, 0, 0, 0]);
+    drop(h);
+    let h = Host::single(&file, pack::QINGYA);
+    assert_eq!(memory(h.op(STATE)), [15, 0, 0, 0, 0]);
+    assert_eq!(memory(h.arg(SET, 31)), [31, 0, 0, 0, 0]);
+}
+
+#[test]
+fn earned_play_and_affection_lead_identical_seeds_to_different_reunions() {
+    for (play, preference, expected) in [
+        (false, CALM, Event::ReunionCalm),
+        (true, PLAY, Event::ReunionPlay),
+    ] {
+        let file = FileDb::new();
+        let h = Host::seeded(&file, pack::BUNDLED, 19);
+        h.arg(SET, 31);
+        for _ in 0..3 {
+            assert_eq!(command(h.0, 13), 0);
+            if play {
+                assert_eq!(unsafe { api::pv_perform(h.0, epoch(h.0), 0) }, 0);
+                for _ in 0..100 {
+                    if h.step(20).flags & flags::CAN_ACCEPT != 0 {
+                        break;
+                    }
+                }
+                assert_ne!(h.step(0).flags & flags::CAN_ACCEPT, 0);
+            }
+            assert!(tap(h.0, 0.5, 0.5) >= 0);
+            h.step(5000);
+        }
+        assert_eq!(h.op(STATE).preference, preference);
+        assert_eq!(unsafe { pv_life_sync(h.0, T + 20000, 0, 1) }, 0);
+        assert_eq!(unsafe { pv_life_sync(h.0, T + 1820000, 0, 0) }, 0);
+        let mut s = h.run(plain(), 749);
+        assert_ne!(s.phase, REUNION);
+        h.step(1);
+        s = h.op(STATE);
+        assert_eq!((s.phase, s.event), (REUNION, expected.code()));
+        let other = FileDb::new();
+        let fresh = Host::seeded(&other, pack::BUNDLED, 19);
+        assert_eq!(memory(fresh.op(STATE)), [15, 0, 0, 0, 0]);
+    }
+}
+
+#[test]
+fn display_permission_anniversary_and_privacy_changes_survive_reopen() {
+    let file = FileDb::new();
+    let h = Host::single(&file, pack::BUNDLED);
+    let db = file.connect();
+    let set = |arg| {
+        h.call(
+            SET,
+            Some(Input {
+                arg,
+                ..Default::default()
+            }),
+            &[],
+        )
+    };
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(set(31), Err(-9));
+    assert_eq!(h.op(STATE).options, 15);
+    db.execute_batch("ROLLBACK").unwrap();
+    set(31).unwrap();
+    h.arg(CORRECT, CALM);
+    assert_eq!(unsafe { pv_life_sync(h.0, T + 6 * 86400000, 0, 0) }, 0);
+    assert_eq!(h.sample(plain()).phase, 0);
+    set(63).unwrap();
+    let a = h.sample(plain());
+    assert_eq!((a.phase, a.scene, a.token), (ANNIVERSARY, BOND, 0));
+    assert_ne!(a.flags & CONTEXT, 0);
+    drop(h);
+    let h = Host::single(&file, pack::BUNDLED);
+    assert_ne!(h.sample(plain()).phase, ANNIVERSARY);
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(
+        h.call(
+            SET,
+            Some(Input {
+                arg: 15,
+                ..Default::default()
+            }),
+            &[]
+        ),
+        Err(-9)
+    );
+    assert_ne!(h.op(STATE).flags & DIRTY, 0);
+    assert_eq!(memory(h.op(STATE)), [15, 0, 0, 0, 0]);
+    assert!(tap(h.0, 0.5, 0.5) >= 0);
+    assert_eq!(memory(h.op(STATE)), [15, 0, 0, 0, 0]);
+    db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(unsafe { pv_life_sync(h.0, T + 6 * 86400000, 0, 8) }, 0);
+    drop(h);
+    let h = Host::single(&file, pack::BUNDLED);
+    assert_eq!(memory(h.op(STATE)), [15, 0, 0, 0, 0]);
+}
+
+#[test]
+fn identity_only_changes_are_inert_and_refused_speech_is_not_evidence() {
+    let mut data: serde_json::Value = serde_json::from_slice(pack::BUNDLED).unwrap();
+    data["packId"] = serde_json::json!("12345678-0123-4123-a123-123456789abc");
+    data["displayName"] = serde_json::json!("合成形态");
+    data["defaultName"] = serde_json::json!("虚构伙伴");
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let run = |bytes: &[u8]| {
+        let h = Host::same_seed(bytes, 19);
+        h.arg(SET, 31);
+        h.arg(CORRECT, CALM);
+        let initial = h.run(plain(), 2200);
+        let q = h.op(TALK);
+        let line = h.text(q.token, LINE);
+        h.run(plain(), 12000);
+        assert_eq!(memory(h.op(STATE)), [31, 0, 0, CALM, CALM]);
+        (initial.phase, initial.event, q.bubble, line)
+    };
+    assert_eq!(run(pack::BUNDLED), run(&bytes));
 }

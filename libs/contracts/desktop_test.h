@@ -54,6 +54,45 @@ static void desktop_single(const char *path, const PvPack *pack) {
     assert(!pv_desktop(s, e, PV_DESK_STATE, NULL, NULL, 0, &d) && d.token == reply);
     assert(!pv_desktop(s, e, PV_DESK_RESET, NULL, NULL, 0, &d));
     assert(!d.token && !(d.flags & (PV_DESK_CONTEXT | PV_DESK_CHOICES | PV_DESK_SAFE)));
+    desktop_sample(s, 0);
+    assert(!pv_desktop(s, e, PV_DESK_EXPLORE, NULL, NULL, 0, &d));
+    assert(d.phase == PV_DESK_AWAY && d.flags & PV_DESK_PENDING);
+    assert(pv_desktop(s, e, PV_DESK_EXPLORE, NULL, NULL, 0, &d) == PV_PACK_REJECTED);
+    d = desktop_sample(s, 12000);
+    assert(!(d.flags & PV_DESK_PENDING) && d.phase == PV_DESK_RETURN);
+    const uint32_t gift = d.gift;
+    assert(gift >= PV_DESK_STAR && gift <= PV_DESK_LETTER);
+    assert(d.stars + d.leaves + d.letters == 1);
+    assert(pv_desktop_text(s, e, 0, PV_DESK_ITEM_NAME, gift, buf, sizeof buf));
+    assert(desktop_sample(s, 1200).phase == PV_DESK_GIFT);
+    assert(desktop_sample(s, 3500).phase == PV_DESK_KEEP);
+    assert(desktop_sample(s, 1300).phase == PV_DESK_IDLE);
+
+    PvDesktopInput edit;
+    memset(&edit, 0, sizeof edit);
+    edit.arg = PV_DESK_DEFAULT | PV_DESK_MEMORY;
+    assert(!pv_desktop(s, e, PV_DESK_SET, &edit, NULL, 0, &d));
+    const PvFrameEx frame = step_ex(s, 0);
+    const uint64_t ticket = pv_probe_touch_v2(s, &frame, .5, .5);
+    assert(ticket && pv_commit_touch(s, ticket) >= 0);
+    edit.arg |= PV_DESK_SHARE;
+    assert(!pv_desktop(s, e, PV_DESK_SET, &edit, NULL, 0, &d));
+    assert(d.calm == 1 && !d.play && !d.preference);
+    edit.arg = PV_DESK_PLAY;
+    assert(!pv_desktop(s, e, PV_DESK_CORRECT, &edit, NULL, 0, &d));
+    assert(d.preference == PV_DESK_PLAY);
+    pv_close(s); /* simulate unclean exit, no EXIT */
+    s = open_session(path, pack, PV_OPEN_SINGLE);
+    assert(!pv_life_sync(s, now_ms+30000, 0, 0));
+    assert(!pv_desktop(s, e, PV_DESK_ENABLE, NULL, NULL, 0, &d));
+    assert(d.calm == 1 && d.correction == PV_DESK_PLAY && !d.play);
+    assert(d.stars == (gift == PV_DESK_STAR ? 1u : 0u));
+    assert(d.leaves == (gift == PV_DESK_LEAF ? 1u : 0u));
+    assert(d.letters == (gift == PV_DESK_LETTER ? 1u : 0u));
+    edit.arg = PV_DESK_DEFAULT;
+    assert(!pv_desktop(s, e, PV_DESK_SET, &edit, NULL, 0, &d));
+    assert(d.options == PV_DESK_DEFAULT && !d.calm && !d.play && !d.correction);
+    assert(d.stars + d.leaves + d.letters == 1);
     pv_close(s);
 }
 

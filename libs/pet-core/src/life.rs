@@ -260,6 +260,9 @@ pub(super) unsafe extern "C" fn pv_life_sync(ctx: Handle, ms: i64, offset: i32, 
             }
             s.settle_trip();
             s.speech_sync(silent, rollback);
+            if s.flush_desktop().is_err() {
+                return STORAGE;
+            }
         } else if status == INVALID {
             s.invalidate_speech_clock();
         }

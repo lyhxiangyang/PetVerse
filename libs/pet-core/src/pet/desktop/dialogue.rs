@@ -76,6 +76,32 @@ impl Pet {
                 ("像朵云", "那我再轻一点，连云也听不见。", AnswerCozy),
                 ("还是听见啦", "嘘，我把脚步藏好了。", AnswerRest),
             ),
+            BOND => (
+                "今天是个纪念日。一起庆祝一下吗？",
+                3,
+                ("一起庆祝", "把今天折成一颗星，放在这里。", AnswerSpark),
+                ("安静坐坐", "好，这样就很好。", AnswerRest),
+            ),
+            NEAR if self.desktop.record.options & SHARE != 0
+                && self.desktop.record.preference() == CALM =>
+            {
+                (
+                    "记得你喜欢静静坐一会儿。今天也这样吗？",
+                    6,
+                    ("一起坐坐", "嗯，我把脚步放轻。", AnswerRest),
+                    ("换个花样", "那我给你转个小圈。", AnswerRoll),
+                )
+            }
+            NEAR if self.desktop.record.options & SHARE != 0
+                && self.desktop.record.preference() == PLAY =>
+            {
+                (
+                    "记得你喜欢一起玩。要看我跳一下吗？",
+                    5,
+                    ("跳一下", "看，轻轻落地！", AnswerHop),
+                    ("先歇会儿", "听你的，安静一会儿。", AnswerRest),
+                )
+            }
             NEAR if self.routine.traits.curiosity >= 55 => (
                 "刚才听见一滴雨。想听它落在哪儿吗？",
                 4,

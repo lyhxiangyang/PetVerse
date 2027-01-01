@@ -106,6 +106,7 @@ impl Session {
     }
 
     fn reward(&mut self, hit: bool) {
+        self.remember_interaction(hit);
         let Some(pet) = self.pet.as_mut() else { return };
         let Some((mood, habit, mut life)) = pet.reward_candidate(hit) else {
             return;

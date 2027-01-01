@@ -35,6 +35,13 @@ pub(crate) const DIRTY: u32 = 32;
 pub(crate) const AVOID: u32 = 4;
 pub(crate) const ITEM_NAME: u32 = 4;
 
+pub(crate) const MEMORY: u32 = 16;
+pub(crate) const SHARE: u32 = 32;
+pub(crate) const CALM: u32 = 1;
+pub(crate) const PLAY: u32 = 2;
+pub(crate) const REUNION: u32 = 13;
+pub(crate) const ANNIVERSARY: u32 = 14;
+pub(crate) const BOND: u32 = 17;
 pub(crate) const TRIPS: u32 = 8;
 pub(crate) const PENDING: u32 = 128;
 pub(crate) const AWAY: u32 = 9;
@@ -159,6 +166,7 @@ impl Pet {
             };
         }
         state.quiet_ms = self.routine.quiet_until.saturating_sub(self.now) as u32;
+        self.memory_state(&mut state);
         self.trip_state(&mut state);
         state.event = self.display().event;
         state
@@ -198,39 +206,11 @@ impl Session {
                     }
                     p.observe_desktop(i, rows, self.proactive.muted());
                     if !self.host.save_pending && !self.proactive.muted() {
+                        p.mark_anniversary(&mut self.store);
                         let _ = p.explore(&mut self.store, true);
                     }
                 }
-                SET => {
-                    if i.arg > 63 || i.arg & 48 == 32 {
-                        return Err(INVALID);
-                    }
-                    let mut row = p.desktop.record;
-                    row.options = i.arg;
-                    if row.options & 16 == 0 {
-                        row.calm = 0;
-                        row.play = 0;
-                        row.correction = 0;
-                        row.anniversary = 0;
-                    }
-                    p.reset_desktop();
-                    if row != p.desktop.record || p.desktop.dirty {
-                        match self.store.save_desktop(row) {
-                            Ok(saved) => {
-                                p.desktop.record = saved;
-                                p.desktop.dirty = false;
-                            }
-                            Err(_) => {
-                                row.options &= p.desktop.record.options;
-                                if row != p.desktop.record {
-                                    p.desktop.record = row;
-                                    p.desktop.dirty = true;
-                                }
-                                return Err(STORAGE);
-                            }
-                        }
-                    }
-                }
+                SET | CORRECT | FORGET => p.edit_memory(&mut self.store, op, i.arg)?,
                 TALK | FIRST | SECOND | DISMISS => {
                     p.converse(op, i.token)?;
                     if op != DISMISS {
@@ -242,9 +222,6 @@ impl Session {
                         return Err(REJECTED);
                     }
                     p.explore(&mut self.store, false)?;
-                }
-                CORRECT | FORGET => {
-                    return Err(REJECTED);
                 }
                 _ => return Err(INVALID),
             }

@@ -140,7 +140,10 @@ impl Pet {
             return false;
         }
         if self.area.valid() && self.can_reunite() {
-            if let Some(event) = self.routine.reunion(self.profile.habit) {
+            if let Some(event) = self
+                .preferred_reunion()
+                .or_else(|| self.routine.reunion(self.profile.habit))
+            {
                 self.show(event, Origin::Reunion);
             }
         }
