@@ -15,6 +15,7 @@ final class SelfTest {
     var fixtureCells: [UInt32] = []
     var fixtureFirstFrames: [Int] = []
     var facts: [String: Any] = [:]
+    var deskProof = DeskProof()
     var liveTiles: [Int: CGImage] = [:]
     var performanceTiles: [Int: CGImage] = [:]
     var companionSamples = [CompanionSample]()
@@ -130,7 +131,16 @@ final class SelfTest {
         try fm.createDirectory(at: output, withIntermediateDirectories: true)
         let suite = SelfTest(art: try Artwork.bundled(), output: output)
         try suite.testWindowFilter()
-        try suite.testDesk(in: temp)
+        let stage = ProcessInfo.processInfo.environment["PV_DESK_CHECK"] ?? "all"
+        if stage == "store" {
+            try autoreleasepool { try suite.testAdoption(in: temp) }
+            try autoreleasepool { try suite.testCompanions(in: temp) }
+            try autoreleasepool { try suite.testLife(in: temp) }
+            try suite.testStorage(in: temp)
+            try suite.expect(suite.facts["native_store"] as? Bool == true, "新档写入或重开失败")
+        } else {
+            try suite.testDesk(in: temp, stage: stage)
+        }
         try suite.finish("desk-dev.json")
     }
 

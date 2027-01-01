@@ -62,6 +62,10 @@ extension SelfTest {
 
         func inspect() throws {
             let s = state
+            if engine.mode == PV_OPEN_SINGLE {
+                suite.deskProof.frames += 1
+                if s.has(PV_DESK_EXACT) { suite.deskProof.exact += 1 }
+            }
             if phases.last != s.phase { phases.append(s.phase) }
             if scenes.last != s.scene { scenes.append(s.scene) }
             try check(s.has(PV_DESK_ENABLED) && !app.dormant && !app.panel.isVisible &&
@@ -120,7 +124,7 @@ extension SelfTest {
             let scale = Int(app.display?.fixtureScale ?? 1)
             try check(!app.pet.withdrawn && app.pet.tile == frame.tile && app.pet.sprite?.side == Int(frame.size) * scale,
                       "显示动作、像素大小或可见性错误")
-            try suite.export(app.pet, label, scale: scale)
+            try suite.export(app.pet, "desktop-extra/" + label, scale: scale)
         }
     }
 }

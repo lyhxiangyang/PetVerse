@@ -46,7 +46,7 @@ final class TestWriter {
 }
 
 extension SelfTest {
-    /// Set up a disposable v4 database through the actual adoption API.
+    /// Set up a disposable v5 database through the actual adoption API.
     /// Fix the test clock and seed only after the core's handle has closed.
     func seededFile(in temp: URL, seed: Int64, habit: Int = 0, mood: Int = 65) throws -> URL {
         let file = temp.appendingPathComponent("合成档案-\(UUID()).sqlite3")

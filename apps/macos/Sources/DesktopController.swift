@@ -321,7 +321,7 @@ final class DesktopController: NSObject, PetInput {
         // The open/pick calls own menu-time geometry.
         if !trackingMenu {
             if windowInterval != nil {
-                if lastSnapshot == nil { refreshWindows() }
+                if lastSnapshot == nil { refreshWindows(using: desk.pending) }
             } else {
                 lastSnapshot = nil
                 trackingUntil = 0
@@ -356,6 +356,7 @@ final class DesktopController: NSObject, PetInput {
         }
         if sprite !== pet.sprite || (state.facing_left != 0) != pet.facingLeft { smoke?.changes += 1 }
         pet.display(sprite: sprite, frame: state)
+        pet.activity = desk.state?.activity
         // The ears move away from a stationary pointer while looking up.
         // Only real pointer or panel movement can change that initial hit.
         if moved { endHover() }
@@ -453,8 +454,8 @@ final class DesktopController: NSObject, PetInput {
                 scheduleWake()
             }
         } else {
-            let start = now
-            let result = readWindows(desktop.flip(display.usable))
+            let start = sample?.start ?? now
+            let result = sample?.result ?? readWindows(desktop.flip(display.usable))
             desk.offer((start, result))
             lastSnapshot = now
             guard result.complete, now >= start, now <= start + 0.100 else {

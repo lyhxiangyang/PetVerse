@@ -8,8 +8,9 @@ final class DeskSession {
     private var engine: Engine { app.engine }
     private var epoch: UInt64?
     private var fixture: (() -> PvDesktopInput)?
-    private var pending: RoamScene.Sample?
+    private(set) var pending: RoamScene.Sample?
     private(set) var deadline: TimeInterval?
+    private(set) var saveFailed = false
     private(set) var observation: DeskObservation?
     var enabled: Bool { epoch == engine.epoch }
     var state: PvDesktopState? { enabled ? engine.deskState : nil }
@@ -84,6 +85,23 @@ final class DeskSession {
             app.chain.reset()
             app.companion.interrupt()
         }
+    }
+
+    @discardableResult
+    func change(_ op: UInt32, arg: UInt32 = 0, origin: UInt64) -> Bool {
+        guard enabled, engine.mode == PV_OPEN_SINGLE, app.accepts(origin) else { return false }
+        let result = engine.desk(op, arg: arg)
+        saveFailed = result != PV_PACK_OK || state?.has(PV_DESK_DIRTY) != false
+        app.render()
+        return !saveFailed
+    }
+
+    func toggle(_ flag: UInt32, origin: UInt64) {
+        guard let state, app.accepts(origin), !app.dormant else { return }
+        app.beginInput()
+        defer { app.endInput() }
+        app.settleProactive(sync: false)
+        change(PV_DESK_SET, arg: state.options ^ flag, origin: origin)
     }
 
     func schedule(from anchor: TimeInterval) {

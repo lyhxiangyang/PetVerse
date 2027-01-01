@@ -3,6 +3,21 @@ import Foundation
 extension PvDesktopState {
     func has(_ mask: UInt32) -> Bool { flags & mask != 0 }
 
+    /// Readable on demand, without stealing focus or posting live
+    /// announcements for every frame of a silent performance.
+    var activity: String? {
+        guard phase != PV_DESK_IDLE, !has(PV_DESK_HIDE) else { return nil }
+        switch scene {
+        case PV_DESK_NEAR, PV_DESK_WRITING: return "在旁边安静陪伴"
+        case PV_DESK_TIDY: return "在整理自己"
+        case PV_DESK_STUDY: return "在练习新本领"
+        case PV_DESK_GAME: return "在自己玩"
+        case PV_DESK_NAP: return "在打盹"
+        case PV_DESK_MISHAP: return "遇到了一点小意外"
+        default: return nil
+        }
+    }
+
     var valid: Bool {
         reserved0 == 0 && reserved1 == 0 && phase <= PV_DESK_ANNIVERSARY && scene <= PV_DESK_CLOSE &&
         gift <= PV_DESK_LETTER && preference <= PV_DESK_PLAY && correction <= PV_DESK_PLAY &&

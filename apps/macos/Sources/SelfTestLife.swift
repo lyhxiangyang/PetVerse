@@ -56,7 +56,7 @@ extension SelfTest {
         try testReunionMenu(in: temp)
         try testInterruptions(in: temp, report: &report)
         try testLifeStorage(in: temp, report: &report)
-        // Reached only after v4 ownership, native locks, rollback and corrupt-file rejection.
+        // Reached only after v5 ownership, native locks, rollback and corrupt-file rejection.
         facts["native_store"] = (report["user_version"] as? Int32) == 5 && report["wake_write_retried"] as? Bool == true
         try testStatus(in: temp, report: &report)
         facts["life"] = report

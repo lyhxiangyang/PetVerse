@@ -71,10 +71,15 @@ final class PetView: NSView {
             if cue != oldValue { paintedCue = nil; needsDisplay = true }
         }
     }
+    var activity: String? {
+        didSet {
+            if oldValue != activity && !awaitingHighFive { setAccessibilityValue(activity) }
+        }
+    }
     private(set) var awaitingHighFive = false {
         didSet {
             guard oldValue != awaitingHighFive else { return }
-            setAccessibilityValue(awaitingHighFive ? offerHint : nil)
+            setAccessibilityValue(awaitingHighFive ? offerHint : activity)
         }
     }
     var pressed = false {

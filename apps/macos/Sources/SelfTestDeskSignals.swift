@@ -8,7 +8,7 @@ extension SelfTest {
         let app = r.app, engine = r.engine
         try r.check(PvDesktopState.compatible && r.state.options == PV_DESK_DEFAULT &&
                     r.state.token == 0 && engine.proactive.options == 0 && r.source.reads.count == 1,
-                    "API、首次采样或默认授权不符")
+                    "API、首次采样或默认授权不符 \(r.source.reads.count) \(r.state.options) \(engine.proactive.options)")
         r.input.writing()
         r.source.rows = [r.window]
         app.checkCoverage()
@@ -37,15 +37,20 @@ extension SelfTest {
         try r.check(!app.gesture.isDown && r.state.quiet_ms > 290_000 && r.state.quiet_ms <= 300_000,
                     "拖走后未进入五分钟保护")
         app.desk.reset()
-        let left = r.state.quiet_ms
         app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
-        r.source.advance(360_000)
+        let left = r.state.quiet_ms
+        try r.check(left > 290_000, "休眠入口清除了拖放保护")
+        r.source.advance(10_000)
         try r.check(engine.hostFlags == PV_HOST_ASLEEP && r.source.next == nil && app.desk.observation == nil,
                     "睡眠仍采样、误消耗清醒时间或未撤销")
         let reads = r.source.reads.count
         app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
-        try r.check(r.source.reads.count > reads && !app.dormant && r.state.quiet_ms == left &&
-                    !r.state.has(PV_DESK_EXACT), "恢复未重采或保护计时漂移")
+        try r.check(r.source.reads.count > reads && !app.dormant && r.state.quiet_ms == left - 10_000 &&
+                    !r.state.has(PV_DESK_EXACT), "恢复未重采或保护计时漂移 \(reads)→\(r.source.reads.count), \(left)→\(r.state.quiet_ms)")
+        app.environmentChanged(Notification(name: NSWorkspace.willSleepNotification))
+        r.source.advance(360_000)
+        app.environmentChanged(Notification(name: NSWorkspace.didWakeNotification))
+        try r.check(r.state.quiet_ms == 0 && !r.app.dormant, "足五分钟后仍在保护")
         app.trigger(.pause)
         try r.check(r.frame.paused == 1 && !r.state.has(PV_DESK_CONTEXT) && r.state.token == 0,
                     "暂停未中断")
@@ -64,8 +69,10 @@ extension SelfTest {
 
     /// Direct ABI boundary checks between controller replays. No resampling
     /// or timer is allowed to refresh a sample while measuring its lifetime.
-    private func checkSampleAge() throws {
-        let r = try DeskRun(self)
+    func checkSampleAge(in temp: URL) throws {
+        let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"))
+        var trace: [[Any]] = []
+        func record(_ age: UInt32, _ elapsed: Int) { trace.append([age, elapsed, r.state.has(PV_DESK_SAFE)]) }
         defer { r.app.stop() }
         try r.run(1500)
         var input = PvDesktopInput()
@@ -75,15 +82,35 @@ extension SelfTest {
         try r.check(r.engine.desk(PV_DESK_SAMPLE, sample: input) == PV_PACK_OK && r.state.has(PV_DESK_SAFE),
                     "100 ms 未接纳")
         try r.check(r.engine.step(399) && r.engine.step(0) && r.state.has(PV_DESK_SAFE), "499 ms 提前失效")
+        record(input.age_ms, 399)
         try r.check(r.engine.step(1) && !r.state.has(PV_DESK_SAFE | PV_DESK_EXACT | PV_DESK_CONTEXT) &&
                     r.state.token == 0, "500 ms 仍有效")
+        record(input.age_ms, 400)
         input.age_ms = 101
         r.engine.desk(PV_DESK_SAMPLE, sample: input)
         try r.check(!r.state.has(PV_DESK_SAFE), "101 ms 错误接纳")
+        record(input.age_ms, 0)
+        input.age_ms = 0
+        r.engine.desk(PV_DESK_SAMPLE, sample: input)
+        try r.check(r.state.has(PV_DESK_SAFE), "未重新接纳新样本")
+        record(input.age_ms, 0)
+        deskProof.report["safety"] = trace
+        input.flags |= PV_DESK_RISK
+        r.engine.desk(PV_DESK_SAMPLE, sample: input)
+        try r.check(!r.state.has(PV_DESK_SAFE | PV_DESK_EXACT | PV_DESK_CONTEXT), "明确风险仍接近")
+        r.app.render()
+        try r.check(r.app.pet.withdrawn && !r.app.pet.accessibilityPerformPress() &&
+                    r.app.nextWake != nil && !r.app.panel.isVisible, "风险未同步撤绘或禁止命中")
+        r.app.desk.reset()
+        try r.check(r.app.pet.withdrawn && !r.app.dormant, "RESET 导致误恢复或错误休眠")
+        r.app.checkCoverage()
+        try r.check(!r.app.pet.withdrawn && r.state.has(PV_DESK_SAFE) && r.engine.hostFlags == 0, "新鲜样本未恢复")
+        deskProof.report["hidden"] = true
+        deskProof.report["risk"] = true
+        deskProof.report["protected"] = true
     }
 
     func checkWriting(role: Builtin) throws {
-        try checkSampleAge()
         for size in [96, 104] {
             let r = try DeskRun(self, size: size, scale: size == 96 ? 1 : 2)
             defer { r.app.stop() }
@@ -131,6 +158,8 @@ extension SelfTest {
             try r.run(1100) { !r.app.pet.withdrawn }
             try r.check(!r.app.pet.withdrawn && r.engine.hostFlags == 0 && !r.state.has(PV_DESK_EXACT),
                         "K09 失效后未从安全样本恢复")
+            deskProof.extra["fixture-\(role.directory)-\(size)"] =
+                ["mode": "PREVIEW FIXTURE", "phases": r.phases, "scenes": r.scenes, "ime_withdrawn": true] as [String: Any]
         }
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import SQLite3
 
 extension SelfTest {
-    /// Keep an independent connection to the synthetic v4 file. A failed open,
+    /// Keep an independent connection to the synthetic v5 file. A failed open,
     /// a failed reward and an interrupted wake exercise different transactions.
     func testLifeStorage(in temp: URL, report: inout [String: Any]) throws {
         let file = try seededFile(in: temp, seed: 1, habit: 2)
@@ -11,7 +11,7 @@ extension SelfTest {
         clock.advance(8 * 3_600_000)
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
-        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 v4 合成档")
+        try expect(sqlite3_open(file.path, &database) == SQLITE_OK, "无法打开 v5 合成档")
         func execute(_ sql: String) throws {
             try expect(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK, "操作合成档失败")
         }
@@ -33,12 +33,12 @@ extension SelfTest {
         try rejectOpen()
         try expect(writer.unlock(), "无法释放开档写锁")
         let tables = try scalar("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-        try expect(tables == 6, "开档失败改变了原表")
+        try expect(tables == 7, "开档失败改变了原表")
         do {
             let app = try lifeHost(clock, storage: storage)
             defer { app.stop() }
             let engine = app.engine
-            let start = try require(engine.life, "v4 没有快照")
+            let start = try require(engine.life, "v5 没有快照")
             try expect(start.days == 1 && start.energy == 75 && start.flags == 0 && start.calm_habit == 2 &&
                        start.play_habit == 0 && start.mood == 65, "首次打开伪造离线或更改习惯")
             app.trigger(.pause)

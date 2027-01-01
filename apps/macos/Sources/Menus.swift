@@ -6,7 +6,7 @@ extension DesktopController: NSMenuDelegate {
     final class MenuID {}
     fileprivate enum Management {
         case adoptAgain, identity, select(String), rename, help, quit, example, permission(UInt32)
-        case pause, resume, small, large, reduce, normal, recover
+        case pause, resume, small, large, reduce, normal, recover, desk(UInt32)
     }
     fileprivate enum Operation {
         case chat, touch(PvFrameEx), invite, bubble, echo, jump(UInt32), manual(UInt32)
@@ -333,6 +333,19 @@ extension DesktopController: NSMenuDelegate {
                 entry.submenu = options
                 settings.addItem(entry)
             }
+            if engine.mode == PV_OPEN_SINGLE, let status = desk.state {
+                let entry = NSMenuItem(title: "桌面陪伴", action: nil, keyEquivalent: "")
+                let options = NSMenu(title: entry.title)
+                options.autoenablesItems = false
+                if desk.saveFailed || status.has(PV_DESK_DIRTY) {
+                    item("本次更改未保存，请稍后重试", .identity, enabled: false, parent: options)
+                }
+                for (title, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY)] {
+                    item(title, .desk(flag), checked: status.options & flag != 0, enabled: !dormant, parent: options)
+                }
+                entry.submenu = options
+                settings.addItem(entry)
+            }
             branch.submenu = settings
             menu.addItem(branch)
             item(state.paused == 0 ? "暂停自主活动" : "恢复自主活动",
@@ -355,6 +368,7 @@ extension DesktopController: NSMenuDelegate {
         case .rename: showProfile(.rename)
         case .quit: quit()
         case .example: proactive.preview()
+        case .desk(let flag): desk.toggle(flag, origin: origin)
         case .permission(let flag):
             if engine.persistent { proactive.toggle(flag, origin: origin) }
         case .pause: trigger(.pause, origin: origin)

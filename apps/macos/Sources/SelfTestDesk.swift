@@ -1,17 +1,58 @@
 import AppKit
 
 extension SelfTest {
-    func testDesk(in temp: URL) throws {
+    final class DeskProof {
+        var report: [String: Any] = [:]
+        var exact = 0
+        var frames = 0
+        var sizes = Set<Int>()
+        var daily = [UInt32]()
+        var layout = [String: [String: Any]]()
+        var extra = [String: Any]()
+    }
+
+    func testDesk(in temp: URL, stage: String = "all") throws {
+        let fm = FileManager.default
+        for name in ["desktop", "desktop-extra"] {
+            try fm.createDirectory(at: output.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        var packs = [String]()
+        let events = CharacterPack.bundledEvents
         for role in Builtin.allCases {
             let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
+            suite.deskProof = deskProof
+            try expect(suite.art.pack.text(PV_TEXT_ID) == role.rawValue && events.count == 102 &&
+                       events.allSatisfy { suite.art.pack.capability($0) == PV_CAP_DIRECT }, "内置事件缺失")
             try autoreleasepool {
                 try suite.checkWithdrawal(in: temp, role: role)
                 try suite.checkDeskSignals(in: temp)
+                try suite.checkSampleAge(in: temp)
+                if stage == "guard" { return }
                 try suite.checkWriting(role: role)
+                if stage == "s1" { return }
+                try suite.checkDaily(in: temp, role: role)
             }
+            packs.append(role.directory)
             includeAssertions(from: suite)
         }
-        facts["desk"] = ["offscreen": true, "sizes": [96,104], "scales": [1,2], "liveInput": false] as [String: Any]
+        try expect(deskProof.frames > 0 && deskProof.exact == 0 && packs.count == 2, "无可靠普通回放或误报精确定位")
+        if stage == "all" {
+            let suite = SelfTest(art: art, output: output)
+            try suite.checkDeskPack(in: temp)
+            includeAssertions(from: suite)
+            let measured: [String: Any] = [
+                "api": pv_desktop_api_version(), "runtime": "macos", "events": events.count,
+                "packs": packs, "sizes": deskProof.sizes.sorted(), "input": "synthetic",
+                "precision": "unavailable", "exact_frames": deskProof.exact, "daily": deskProof.daily
+            ]
+            try deskProof.report.merge(measured) { _, _ in throw PetError.test("重复 desktop 证据") }
+            facts["desktop"] = deskProof.report
+        } else {
+            facts["partial"] = stage
+        }
+        deskProof.extra["single_frames"] = deskProof.frames
+        let data = try JSONSerialization.data(withJSONObject: deskProof.extra, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: output.appendingPathComponent("desktop-extra/synthetic.json"), options: .atomic)
     }
 
     private func checkWithdrawal(in temp: URL, role: Builtin) throws {
@@ -53,7 +94,7 @@ extension SelfTest {
             for size in [96, 104] {
                 test.trigger(size == 96 ? .size96 : .size104)
                 let scale = Int(display.fixtureScale!)
-                let prefix = "desk-\(role.directory)-\(size)-\(scale)x"
+                let prefix = "desktop-extra/desk-\(role.directory)-\(size)-\(scale)x"
                 let view = test.pet, panel = test.panel
                 try expect(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
                            panel.styleMask.contains(.nonactivatingPanel) && view.bounds.width == CGFloat(size) &&

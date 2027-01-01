@@ -367,7 +367,7 @@ extension SelfTest {
     func testCompanions(in temp: URL) throws {
         try FileManager.default.createDirectory(at: output.appendingPathComponent("companions/effects"),
                                                 withIntermediateDirectories: true)
-        let file = temp.appendingPathComponent("profiles-v4.sqlite3")
+        let file = temp.appendingPathComponent("profiles-v5.sqlite3")
         let clock = Clock()
         let app = try lifeHost(clock, storage: .file(file))
         defer { app.stop() }
