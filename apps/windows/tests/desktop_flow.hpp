@@ -3,7 +3,11 @@
 // are not inputs to this replay.
 struct DesktopTest {
     using Action = PromptAction;
-    static void doubleClick(App& app, PlayTest& input, std::ostream& trace, bool interrupt = false) {
+    struct PairCounts {
+        unsigned passedThrough = 0, questions = 0, invalidated = 0, ordinary = 0, stale = 0;
+    };
+    static void doubleClick(App& app, PlayTest& input, std::ostream& trace, PairCounts& count,
+                            bool interrupt = false) {
         // A grip suitable for starting a drag can be the outermost opaque
         // pixel of a raised paw. Press interrupts the pose. A real second
         // DOWN on that pixel would go to the desktop if the paw has moved.
@@ -40,6 +44,23 @@ struct DesktopTest {
             input.pointer(WM_LBUTTONUP, target.x - app.origin_.x, target.y - app.origin_.y);
             if (!n) require(app.gesture_.waiting() && !app.panel_.window() && !app.deskPrompt_.window(),
                             "first click dispatched a response");
+            if (!n && displayed.physical != app.frame_.physical && !app.hit(rim)) {
+                const int u = rim.x - app.origin_.x, v = rim.y - app.origin_.y;
+                const int side = app.sprite_.width();
+                require(!app.desk_.hidden() && u >= 0 && v >= 0 && u < side && v < side &&
+                        !app.sprite_.pixels()[v * side + u].a && probe(rim) == HTTRANSPARENT,
+                        "old body pixel did not become transparent");
+                // A delayed synthetic message on the old edge cannot reserve
+                // the second press. Only the real body point may finish it.
+                const auto ticket = app.gesture_.ticket();
+                input.pointer(WM_LBUTTONDOWN, u, v);
+                input.pointer(WM_LBUTTONUP, u, v);
+                require(app.gesture_.waiting() && app.gesture_.ticket() == ticket && !app.gesture_.held() &&
+                        !app.panel_.window() && !app.deskPrompt_.window() && !app.desk_.state().token &&
+                        app.testPlaySamples_ == before + 1, "transparent edge dispatched another action");
+                ++count.passedThrough;
+                trace << "edge before=HTCLIENT after=HTTRANSPARENT alpha=0 dispatch=0" << std::endl;
+            }
             app.testTime_ += 20;
         }
         app.testSignals_.sessionKnown = true;
@@ -51,7 +72,7 @@ struct DesktopTest {
         require(app.panel_.generation_ == generation + unsigned(!context || interrupt),
                 "unexpected old chat dispatch count");
     }
-    static void ask(App& app, PlayTest& input, std::ostream& trace, bool interrupt = false) {
+    static void ask(App& app, PlayTest& input, std::ostream& trace, PairCounts& count, bool interrupt = false) {
         for (int i = 0; i < 3000; ++i) {
             app.testCalendar_.unixMs += 200;
             input.tick(200);
@@ -60,24 +81,26 @@ struct DesktopTest {
                     !app.testSignals_.reads && !app.core_.proactive().options, "uninvited desktop dialogue");
             if (!(s.flags & PV_DESK_CONTEXT) || app.play_.active() || !app.desktopReady() ||
                 app.frame_.has(PV_FLAG_AIRBORNE | PV_FLAG_TRANSITION) || app.desk_.hidden()) continue;
-            doubleClick(app, input, trace, interrupt);
+            doubleClick(app, input, trace, count, interrupt);
             if (interrupt) {
                 require(app.panel_.view() == View::Chat && !app.deskPrompt_.window() &&
                         !(app.desk_.state().flags & (PV_DESK_SAFE | PV_DESK_CONTEXT)) &&
                         !app.desk_.state().token, "lost sample reused old dialogue");
+                ++count.invalidated;
                 app.dismiss();
                 return;
             }
             require(!app.gesture_.waiting() && !app.gesture_.held() && !app.panel_.window() &&
                     !app.prompt_.window() && app.deskPrompt_.visible() &&
                     app.desk_.state().phase == PV_DESK_QUESTION, "unhandled context double click");
+            ++count.questions;
             return;
         }
         throw std::runtime_error("missing double click opportunity");
     }
 
     static void native(App& app, const fs::path& folder, bool rain, bool save,
-                       std::ostream& layout, test::DeskEvidence& proof) {
+                       std::ostream& layout, test::DeskEvidence& proof, PairCounts& pairs) {
         PlayTest input(app, folder, rain);
         std::ofstream trace(folder.parent_path() / "desktop-extra" / "pair.log", std::ios::app);
         trace << (rain ? "qingya" : "starmoon") << std::endl;
@@ -119,7 +142,7 @@ struct DesktopTest {
                 unsigned(controls.child(Action::Later) != nullptr) : 0u;
             proof.dialog.push_back({s.token ? s.phase : 0u, alias, count});
         };
-        ask(app, input, trace);
+        ask(app, input, trace, pairs);
         record();
         const auto name = std::string(rain ? "qingya" : "star");
         if (save) {
@@ -150,6 +173,7 @@ struct DesktopTest {
                 "missing new dialogue token");
         proof.stale = app.desk_.issue(app.core_, app.lastTick_, PV_DESK_FIRST, &old);
         require(proof.stale == PV_PACK_REJECTED && app.desk_.state().token == reply, "old answer reused");
+        ++pairs.stale;
         record();
         app.resetDesktop();
         record();
@@ -157,25 +181,31 @@ struct DesktopTest {
                 !app.prompt_.window() && !app.panel_.window(), "automatic focus transfer");
         proof.focus = true;
 
-        ask(app, input, trace);
+        ask(app, input, trace, pairs);
         const auto stale = app.deskPrompt_.ticket();
         SendMessageW(controls.child(Action::Accept), WM_IME_STARTCOMPOSITION, 0, 0);
         app.check();
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "IME left live options");
         app.deskAnswer(app.epoch_, stale, Action::Accept);
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "late option reopened");
-        ask(app, input, trace);
+        ask(app, input, trace, pairs);
         for (int i = 0; i < 300 && app.deskPrompt_.window(); ++i) input.tick(200);
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "visible expired question");
 
-        ask(app, input, trace, true);
+        ask(app, input, trace, pairs, true);
         app.command(app.epoch_, Command::Find);
         app.testSignals_.deskAvailable = false;
         app.resetDesktop();
-        doubleClick(app, input, trace);
+        doubleClick(app, input, trace, pairs);
         require(app.panel_.view() == View::Chat && !app.deskPrompt_.window() &&
                 !app.gesture_.waiting() && !app.gesture_.held() && !app.desk_.state().token,
                 "double click without context lost original chat");
+        ++pairs.ordinary;
+        trace << "counts edge=" << pairs.passedThrough << " talk=" << pairs.questions <<
+            " rejected_stale=" << pairs.stale << " invalidated_fallback=" << pairs.invalidated
+            << " ordinary_fallback=" << pairs.ordinary << std::endl;
+        require(trace.good() && pairs.questions == 3 && pairs.stale == 1 &&
+                pairs.invalidated == 1 && pairs.ordinary == 1, "partial native dispatch counts");
         app.dismiss();
         app.testSignals_.deskAvailable = true;
         PromptTest examples{app, folder, unused};
@@ -197,6 +227,7 @@ struct DesktopTest {
         std::ofstream layout(folder / "layout.json");
         layout << R"({"scale":2,"lines":{)";
         std::size_t index = 0;
+        std::array<PairCounts, 4> counts{};
         for (const auto& pack : bundledPacks) {
             const bool rain = &pack == &bundledPacks[1];
             Companion pet(executableDir() / pack.folder, pack.id);
@@ -254,13 +285,17 @@ struct DesktopTest {
                     app.start();
                     app.command(app.epoch_, Command::Find);
                     require(app.frame_.size == size, "native desk size");
-                    native(app, folder, rain, size == 104, layout, proof);
+                    native(app, folder, rain, size == 104, layout, proof, counts.at(index - 1));
                     app.quit();
                     require(app.exitSaved_, "native desk shutdown");
                 }
                 library.close();
             }
         }
+        // Each size must exercise an actual disappearing pixel in the fixed
+        // seed-4 native fixtures. Static art or a missed phase fails this test.
+        for (std::size_t i = 0; i < 2; ++i)
+            require(counts[i].passedThrough + counts[i + 2].passedThrough > 0, "zero edge pass-through coverage");
         layout << "}}";
         layout.close();
         require(layout.good(), "partial desktop layout");
