@@ -1,5 +1,27 @@
 import AppKit
 
+/// Key equivalents and raw keyDown dispatch share the same gate. This
+/// panel never routes a delayed shortcut into the next settings page.
+final class DeskBookPanel: ActionPanel {
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown && performKeyEquivalent(with: event) { return }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let book = contentView as? DeskBook, book.window === self, event.type == .keyDown,
+              event.windowNumber == windowNumber, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
+            return false
+        }
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if flags == .command && ["w", "q"].contains(event.charactersIgnoringModifiers) {
+            return super.performKeyEquivalent(with: event)
+        }
+        guard flags.isEmpty || (flags == .shift && event.keyCode == 48) else { return false }
+        return book.handle(event, in: self)
+    }
+}
+
 /// User-opened, local-only settings. The book owns no history or balances.
 /// Repaint from the engine's current epoch after every operation.
 final class DeskBook: NSView {
@@ -184,10 +206,7 @@ final class DeskBook: NSView {
         setAccessibilityHidden(true)
     }
 
-    func handle(_ event: NSEvent, in panel: NSWindow) -> Bool {
-        guard event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            return false
-        }
+    fileprivate func handle(_ event: NSEvent, in panel: NSWindow) -> Bool {
         if event.keyCode == 53 {
             if !event.isARepeat { panel.cancelOperation(self) }
             return true

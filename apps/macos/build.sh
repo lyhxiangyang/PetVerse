@@ -25,7 +25,7 @@ if [[ -n "${PV_EXCHANGE:-}" ]]; then
 fi
 for input in "$header" "$library" "$assets"/{starmoon,qingya}/{manifest.json,atlas.png,portrait.png}; do
   if [[ ! -s "$input" ]]; then
-    echo "缺少 $input，请先构建 core 并核对内置角色资源。" >&2
+    echo "缺少 ${input}，请先构建 core 并核对内置角色资源。" >&2
     exit 1
   fi
 done

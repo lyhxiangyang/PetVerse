@@ -27,10 +27,12 @@ extension SelfTest {
                 try suite.checkWithdrawal(in: temp, role: role)
                 try suite.checkDeskSignals(in: temp)
                 try suite.checkSampleAge(in: temp)
+                try suite.checkRestoredHit(in: temp, role: role)
                 if stage == "guard" { return }
                 try suite.checkWriting(role: role)
                 if stage == "s1" { return }
                 try suite.checkDaily(in: temp, role: role)
+                try suite.checkIndividuals(in: temp, role: role)
                 if stage == "s2" { return }
                 try suite.checkDeskEnvironment(in: temp, role: role)
                 if stage == "s3" { return }
@@ -39,6 +41,9 @@ extension SelfTest {
                 try suite.checkDeskTrip(in: temp, role: role)
                 if stage == "s5" { return }
                 try suite.checkDeskMemory(in: temp, role: role)
+                try suite.checkDeskBond(in: temp, role: role)
+                try suite.checkDeskSaveFailure(in: temp)
+                try suite.checkDeskKeys(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)

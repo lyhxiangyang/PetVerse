@@ -110,6 +110,34 @@ extension SelfTest {
         deskProof.report["protected"] = true
     }
 
+    func checkRestoredHit(in temp: URL, role: Builtin) throws {
+        for size in [96, 104] {
+            let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"), size: size)
+            defer { r.app.stop() }
+            try r.run(1400)
+            let prior = r.app.pet.displayed
+            let before = try require(r.engine.probe(prior, u: 0.5, v: 0.5), "初始实显帧无法命中")
+            r.engine.cancel(before)
+            var signal = PvDesktopInput()
+            signal.flags = PV_DESK_FRESH | PV_DESK_READY | PV_DESK_RISK
+            signal.gate = PV_PRO_CLEAR
+            try r.check(r.engine.desk(PV_DESK_SAMPLE, sample: signal) == PV_PACK_OK, "拒绝明确风险")
+            r.app.render()
+            try r.check(r.state.has(PV_DESK_HIDE) && r.app.pet.withdrawn && r.app.pet.displayed.flags == 0 &&
+                        r.engine.probe(prior, u: 0.5, v: 0.5) == nil && r.app.pet.hitTest(.zero) == nil,
+                        "HIDE 后保留命中")
+            r.app.desk.reset()
+            r.app.checkCoverage()
+            let current = r.app.pet.displayed
+            try r.check(current.tile == prior.tile && current.rect == prior.rect && current.physical == prior.physical &&
+                        current.input_stamp != prior.input_stamp && !r.app.pet.withdrawn &&
+                        r.engine.probe(prior, u: 0.5, v: 0.5) == nil, "恢复同像素后旧实显帧仍然命中")
+            let valid = try require(r.engine.probe(current, u: 0.5, v: 0.5), "恢复后新帧无法命中")
+            r.engine.cancel(valid)
+            deskProof.extra["hit-\(role.directory)-\(size)"] = [prior.input_stamp, current.input_stamp]
+        }
+    }
+
     func checkWriting(role: Builtin) throws {
         for size in [96, 104] {
             let r = try DeskRun(self, size: size, scale: size == 96 ? 1 : 2)

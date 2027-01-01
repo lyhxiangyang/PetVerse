@@ -549,7 +549,10 @@ final class DesktopController: NSObject, PetInput {
         guard let timers, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
                           userInfo: engine.epoch, repeats: false)
-        timer.tolerance = interval >= 0.2 && !playing && !chain.visible ? 0.015 : 0.001
+        // Never ask AppKit to coalesce an observation beyond the core's
+        // refresh deadline. Actual lateness still invalidates the old sample.
+        let refresh = desk.deadline.map { $0 <= now + interval + 0.0005 } ?? false
+        timer.tolerance = refresh ? 0 : (interval >= 0.2 && !playing && !chain.visible ? 0.015 : 0.001)
         tick = timer
         timers.schedule(timer, interval)
         if trackingMenu && !offscreen {
@@ -1366,7 +1369,7 @@ final class DesktopController: NSObject, PetInput {
         guard !names.contains("") else { return }
         let view = DeskBook(page: page, width: min(398, floor(area.width - 8)), names: names, portrait: art.portrait)
         view.refresh(state, error: error)
-        let window = ActionPanel(view: view, title: page.title, movable: true)
+        let window = DeskBookPanel(view: view, title: page.title, movable: true)
         book = Surface(panel: window, view: view)
         let origin = engine.epoch
         view.action = { [weak self, weak view] command in

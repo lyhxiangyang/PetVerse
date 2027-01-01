@@ -37,7 +37,6 @@ class ActionPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if let card = contentView as? ProfileCard, card.handleGuideKey(event, in: self) { return }
-        if let book = contentView as? DeskBook, book.handle(event, in: self) { return }
         super.sendEvent(event)
     }
 
@@ -46,7 +45,6 @@ class ActionPanel: NSPanel {
         guard event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
             return super.performKeyEquivalent(with: event)
         }
-        if let book = contentView as? DeskBook, book.handle(event, in: self) { return true }
         if let adoption = contentView as? AdoptionView, adoption.handle(event, in: self) { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            let scroll = (contentView as? ProfileCard)?.guide ?? (contentView as? InteractionView)?.speech,

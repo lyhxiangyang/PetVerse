@@ -12,7 +12,10 @@ final class DeskSession {
     private(set) var pending: RoamScene.Sample?
     private var submitted: TimeInterval?
     private(set) var deadline: TimeInterval?
-    private(set) var saveFailed = false
+    private var rejectedWrite = false
+    // Restrictive edits can be retried by life_sync. Read DIRTY back so
+    // the warning clears only once the pending write really commits.
+    var saveFailed: Bool { rejectedWrite || state?.has(PV_DESK_DIRTY) == true }
     private(set) var observation: DeskObservation?
     var enabled: Bool { epoch == engine.epoch }
     var state: PvDesktopState? { enabled ? engine.deskState : nil }
@@ -108,9 +111,9 @@ final class DeskSession {
     func change(_ op: UInt32, arg: UInt32 = 0, origin: UInt64) -> Bool {
         guard enabled, engine.mode == PV_OPEN_SINGLE, app.accepts(origin) else { return false }
         let result = engine.desk(op, arg: arg)
-        saveFailed = result != PV_PACK_OK || state?.has(PV_DESK_DIRTY) != false
+        rejectedWrite = result == PV_LIFE_STORAGE && state?.has(PV_DESK_DIRTY) != true
         app.render()
-        return !saveFailed
+        return result == PV_PACK_OK && state != nil && !saveFailed
     }
 
     func toggle(_ flag: UInt32, origin: UInt64) {

@@ -321,7 +321,7 @@ extension DesktopController: NSMenuDelegate {
                     hint("默认只在互动后接一句")
                     options.addItem(.separator())
                     toggle("参考本机空闲时长", PV_PRO_IDLE)
-                    hint("开启后，输入短暂停顿时也可能开口")
+                    hint("开启后，本机短暂空闲时也可能开口")
                     hint("只取距上次输入的时长，不记录、不上传")
                     toggle("允许晚安（21–23 点）", PV_PRO_NIGHT)
                     toggle("保持静音", PV_PRO_MUTED)
