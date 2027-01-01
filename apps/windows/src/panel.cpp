@@ -174,7 +174,7 @@ void Panel::addButton(Command command, const wchar_t* text) {
 
 void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
                  std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous,
-                 const PvDesktopState* journal) {
+                 const PvDesktopState* journal, bool privacyPending) {
     close();
     owner_ = owner;
     ++generation_;
@@ -231,6 +231,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     } else if (view == View::Journal) {
         require(journal != nullptr, "missing journal state");
         journal_ = *journal;
+        privacyPending_ = privacyPending;
         createJournal();
     } else if (view == View::Identity) {
         createNumbers(identity);
@@ -280,6 +281,7 @@ void Panel::close() {
     error_ = nullptr;
     composing_ = false;
     journal_ = {};
+    privacyPending_ = false;
     journalNotice_.clear();
     confirmForget_ = false;
     view_ = View::Hidden;

@@ -14,8 +14,10 @@ struct DeskSingle {
         if (!identity().epoch) check(!pv_adopt(ctx(), ""), "new desk profile");
         pv_bounds(ctx(), 0, 0, 1200, 800);
     }
+    int lastSync = PV_PACK_OK;
     bool sync(Calendar c, unsigned mask) {
-        return !pv_life_sync(ctx(), c.unixMs, c.offsetMin, mask);
+        lastSync = pv_life_sync(ctx(), c.unixMs, c.offsetMin, mask);
+        return lastSync == PV_PACK_OK;
     }
     PvIdentity identity() const {
         PvIdentity who{};

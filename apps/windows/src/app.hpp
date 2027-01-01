@@ -186,6 +186,9 @@ class App {
     void resetDesktop();
     void updateDesktop();
     void readDesktop();
+    bool syncLive(Calendar clock, unsigned mask) {
+        return desk_.privacyPending() ? desk_.syncAndRead(core_, clock, mask, lastTick_) : core_.sync(clock, mask);
+    }
     void hideDesktop();
     void openJournal(HWND previous);
     void journalAction(Command code);

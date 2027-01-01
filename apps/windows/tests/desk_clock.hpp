@@ -76,6 +76,37 @@ inline void deskClock() {
     endpoint.receipt.next_ms = 0;
     check(bridge.submit(endpoint, start, batch, desk, start) && !bridge.hidden() &&
           !bridge.remaining(start) && !bridge.due(start + 500));
+
+    // Isolate failure receipts that a real SQLite lock cannot manufacture.
+    struct Receipt {
+        PvDesktopState state{};
+        Epoch bound = 12;
+        bool ok = false;
+        bool sync(Calendar, unsigned) const { return ok; }
+        int desktop(Epoch epoch, unsigned op, const PvDesktopInput*, const WindowSnapshot*, PvDesktopState& out) {
+            out = {};
+            if (epoch != bound) return PV_STALE_EPOCH;
+            if (op == PV_DESK_FORGET) return PV_LIFE_STORAGE;
+            out = state;
+            return PV_PACK_OK;
+        }
+    } storage;
+    storage.state.flags = PV_DESK_ENABLED;
+    storage.state.options = PV_DESK_DEFAULT | PV_DESK_MEMORY;
+    storage.state.calm = 1;
+    check(!bridge.issue(storage, start, PV_DESK_STATE));
+    storage.state.flags |= PV_DESK_DIRTY;
+    storage.state.calm = 0;
+    check(bridge.issue(storage, start, PV_DESK_FORGET) == PV_LIFE_STORAGE && bridge.privacyPending());
+    storage.state.flags = PV_DESK_ENABLED;
+    check(!bridge.syncAndRead(storage, {}, 0, start) && bridge.privacyPending());
+    storage.ok = true;
+    storage.state.calm = 1;
+    check(bridge.syncAndRead(storage, {}, 0, start) && bridge.privacyPending()); // readback disagrees
+    ++storage.bound;
+    check(!bridge.syncAndRead(storage, {}, 0, start) && !bridge.enabled() && bridge.privacyPending());
+    bridge.bind(storage, storage.bound, start);
+    check(bridge.enabled() && !bridge.privacyPending());
 }
 
 } // namespace pv::test

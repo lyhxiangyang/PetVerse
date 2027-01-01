@@ -81,7 +81,7 @@ bool App::decision(PvProactiveState& state, unsigned op) {
             screen_.scale.pixels(frame_.y) != speechAnchor_.y) return false;
     }
     const auto clock = calendar();
-    const bool synced = clock.reliable && core_.sync(clock, visibility_.mask());
+    const bool synced = clock.reliable && syncLive(clock, visibility_.mask());
     if (!synced) speechBlocked_ = true;
     state = core_.proactive();
     if (state.token != token || !canSpeak(state)) return false;

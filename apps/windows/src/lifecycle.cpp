@@ -196,7 +196,7 @@ void App::sync(bool find, Visibility target) {
             KillTimer(pet_, timerId(displayTimer));
         }
     }
-    core_.sync(calendar(), target.mask());
+    syncLive(calendar(), target.mask());
     if (target.hidden()) {
         step();
         return;
@@ -248,9 +248,8 @@ int App::confirmQuit() {
 void App::requestQuit() {
     if (quitting_ || exitStarted_) return;
     const auto retry = [&] {
-        core_.sync(calendar(), visibility_.mask());
-        readDesktop();
-        panel_.refreshJournal(desk_.state());
+        desk_.syncAndRead(core_, calendar(), visibility_.mask(), lastTick_);
+        panel_.refreshJournal(desk_.state(), desk_.privacyPending());
         return desk_.enabled() && !desk_.privacyPending();
     };
     if (exitGuard_.allow(!testing_ && formal(), desk_.privacyPending(), retry,

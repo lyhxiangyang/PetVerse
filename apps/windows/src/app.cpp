@@ -291,7 +291,7 @@ void App::stepAt(Awake sample, bool advance) {
     const auto before = frame_;
     advanceFrame(sample, advance);
     if (!frame_.adopted || visibility_.hidden()) return;
-    if (panel_.view() == View::Journal) panel_.refreshJournal(desk_.state());
+    if (panel_.view() == View::Journal) panel_.refreshJournal(desk_.state(), desk_.privacyPending());
     syncEcho();
     syncBlow();
     const auto current = static_cast<Time>(sample);
@@ -783,7 +783,7 @@ void App::command(Epoch epoch, Command code) {
     switch (code) {
     case Command::Open:
         if (desk_.hidden()) return;
-        core_.sync(calendar(), visibility_.mask());
+        syncLive(calendar(), visibility_.mask());
         if (talkDesktop() || desk_.hidden() || visibility_.hidden() || !current(epoch)) return;
         show(epoch, View::Chat);
         return;
@@ -804,7 +804,7 @@ void App::command(Epoch epoch, Command code) {
     case Command::Joke:
         if (panel_.view() == View::Chat) {
             const auto index = id(code) - id(Command::Greet);
-            core_.sync(calendar(), visibility_.mask());
+            syncLive(calendar(), visibility_.mask());
             auto reply = core_.reply(epoch, index);
             if (!reply) return;
             step();

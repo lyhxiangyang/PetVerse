@@ -45,7 +45,7 @@ void Panel::createJournal() {
         require(child && (!action || SetWindowSubclass(child, childProcedure, 1,
                 reinterpret_cast<DWORD_PTR>(this))), "journal control");
     }
-    refreshJournal(journal_);
+    refreshJournal(journal_, privacyPending_);
 }
 
 void Panel::positionJournal() {
@@ -86,10 +86,10 @@ void Panel::journalArt() {
 
 void Panel::journalNotice(const wchar_t* message) {
     journalNotice_ = message;
-    refreshJournal(journal_);
+    refreshJournal(journal_, privacyPending_);
 }
 
-void Panel::refreshJournal(const PvDesktopState& state) {
+void Panel::refreshJournal(const PvDesktopState& state, bool privacyPending) {
     if (!window_ || view_ != View::Journal) return;
     // Real Win32 controls, including checked states and accessible names,
     // are always projections of the accepted state, never optimistic edits.
@@ -139,8 +139,10 @@ void Panel::refreshJournal(const PvDesktopState& state) {
     for (auto code : {Command::Automatic, Command::Calm, Command::Playful, Command::Forget})
         enable(id(code), enabled && memory &&
             (!confirmForget_ || code == Command::Forget || code == Command::Automatic));
-    text(notification, !enabled ? L"当前伙伴已更换，请关闭后再打开。" : dirty ? unsaved :
+    privacyPending_ = privacyPending;
+    text(notification, !enabled ? L"当前伙伴已更换，请关闭后再打开。" : privacyPending ? unsaved :
          confirmForget_ ? L"清除记录和更正，保留记忆开关与收藏。请确认或取消。" :
+         dirty && pending ? L"礼物还没保存，稍后会自动重试。" : dirty ? L"档案正在等待保存。" :
          journalNotice_.empty() ? L"设置仅对这位伙伴生效。按 Esc 收起。" : journalNotice_);
     journal_ = state;
 }
@@ -151,8 +153,7 @@ void App::openJournal(HWND previous) {
         panel_.window() || prompt_.window() != previous || (previous && !prompt_.preview())) return;
     resetDesktop();
     setRoam(false);
-    core_.sync(calendar(), visibility_.mask());
-    readDesktop();
+    desk_.syncAndRead(core_, calendar(), visibility_.mask(), lastTick_);
     if (!desk_.enabled()) return;
     for (unsigned index = PV_DESK_STAR; index <= PV_DESK_LETTER; ++index) {
         auto& name = panel_.itemNames_[index - 1];
@@ -160,7 +161,7 @@ void App::openJournal(HWND previous) {
         if (name.empty()) return;
     }
     panel_.open(pet_, View::Journal, core_.name(), screen_, origin_, sprite_.width(),
-                {}, core_.identity(), false, previous, &desk_.state());
+                {}, core_.identity(), false, previous, &desk_.state(), desk_.privacyPending());
     if (previous) prompt_.close();
     step();
 }
@@ -173,8 +174,7 @@ void App::journalAction(Command code) {
     const auto shown = panel_.journal_.options;
     deskBusy_ = true;
     step(true);
-    const auto loaded = core_.sync(calendar(), visibility_.mask());
-    readDesktop();
+    const auto loaded = desk_.syncAndRead(core_, calendar(), visibility_.mask(), lastTick_);
     if (!current(owner) || panel_.generation_ != generation || panel_.view() != View::Journal) {
         deskBusy_ = false;
         return;
@@ -185,7 +185,7 @@ void App::journalAction(Command code) {
                           (code == Command::Share && (shown & PV_DESK_SHARE)) || code == Command::Forget ||
                           (code == Command::Automatic && panel_.confirmForget_);
     if (!desk_.enabled() || shown != desk_.state().options || (!loaded && !restrict)) {
-        panel_.refreshJournal(desk_.state());
+        panel_.refreshJournal(desk_.state(), desk_.privacyPending());
         panel_.journalNotice(!loaded ? unsaved : L"设置已变化，请重新核对。");
         deskBusy_ = false;
         return;

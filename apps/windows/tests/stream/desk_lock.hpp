@@ -60,7 +60,7 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
               trial.host.privacyPending(),
               "forget under lock should hide memory and preserve grants");
         sql("ROLLBACK");
-        check(trial.core.sync({trial.noon+31000,0}, 0), "forget retry");
+        check(trial.host.syncAndRead(trial.core, {trial.noon+31000,0}, 0, trial.now), "forget retry");
         trial.step(0);
         check(!(trial.state().flags & PV_DESK_DIRTY) && !trial.host.privacyPending(), "dirty after retry");
         sql("INSERT INTO verified SELECT options=63 AND calm=0 AND play=0 AND correction=0 FROM pet_desktop");
@@ -98,7 +98,7 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
                   "noninteractive exit should not ask");
             const auto retry = [&] {
                 ++syncs;
-                const bool saved = trial.core.sync({trial.noon + 2000,0}, 0);
+                const bool saved = trial.host.syncAndRead(trial.core, {trial.noon + 2000,0}, 0, trial.now);
                 trial.step(0);
                 check(saved != trial.host.privacyPending(), "live save disagreed with readback");
                 return !trial.host.privacyPending();
@@ -135,6 +135,62 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
                       << " correction=" << trial.state().correction << '\n';
         },30000);
         check(std::filesystem::remove(file), "exit fixture cleanup");
+    }
+    for (const bool corrected : {false,true}) {
+        verify([&](auto& trial, auto sql) {
+            check(!trial.edit(PV_DESK_SET, remember) && !trial.edit(PV_DESK_SET, both), "gift grants");
+            if (corrected) check(!trial.edit(PV_DESK_CORRECT, PV_DESK_PLAY), "gift correction");
+            trial.depart();
+            trial.advance(11999);
+            sql("BEGIN IMMEDIATE");
+            trial.tick(1);
+            trial.reset();
+            const auto due = PV_DESK_PENDING | PV_DESK_DIRTY;
+            check((trial.state().flags & due) == due && !trial.host.privacyPending(), "gift is not a revocation");
+            ExitGuard gate;
+            int prompts = 0;
+            const auto retry = [&] {
+                trial.host.syncAndRead(trial.core, {trial.noon + 12000,0}, 0, trial.now);
+                return trial.host.enabled() && !trial.host.privacyPending();
+            };
+            const auto request = [&] {
+                return gate.allow(true, trial.host.privacyPending(), retry, [&] { ++prompts; return 0; });
+            };
+            check(request() && !prompts, "unrelated dirty exit warning");
+            const auto forget = [&] { return trial.host.issue(trial.core, trial.now, PV_DESK_FORGET); };
+            const auto before = trial.state();
+            const int first = forget();
+            check(first == (corrected ? PV_LIFE_STORAGE : PV_PACK_OK) &&
+                  !trial.state().correction && trial.host.privacyPending() == corrected,
+                  "empty forget or correction removal misclassified");
+            if (!corrected) {
+                check(!std::memcmp(&before, &trial.state(), sizeof(before)), "empty forget changed state");
+                check(request() && !prompts && trial.edit(PV_DESK_SET, remember) == PV_LIFE_STORAGE,
+                      "empty record caused an exit warning");
+            }
+            const int repeated = forget();
+            check(repeated == PV_LIFE_STORAGE && trial.host.privacyPending() &&
+                  !request() && prompts == 1, "no-op cancelled an earlier privacy operation");
+            const auto busy = pv_life_sync(trial.core.ctx(), trial.noon + 12000, 0, 0);
+            check(busy == PV_LIFE_STORAGE, "busy sync appeared durable");
+            sql("ROLLBACK");
+            check(request() && prompts == 1 && !trial.host.privacyPending() &&
+                  (trial.state().flags & due) == due, "pending gift misreported as unsaved privacy");
+            sql(corrected ? "INSERT INTO verified SELECT options=63 AND correction=0 FROM pet_desktop" :
+                            "INSERT INTO verified SELECT options=31 AND correction=0 FROM pet_desktop");
+            std::cout << "gift busy corrected=" << corrected << " first=" << first << " repeated=" << repeated
+                      << " raw life_sync busy=" << busy << " raw success=" << trial.core.lastSync
+                      << " host_success=" << (trial.core.lastSync == PV_PACK_OK)
+                      << " prompts=" << prompts << " synced options=" << trial.state().options
+                      << " flags=" << trial.state().flags << " privacy=" << trial.host.privacyPending() << '\n';
+        },0);
+        verify([&](auto& trial, auto) {
+            check(trial.observations() == Record{corrected ? both : remember,0,0,0} &&
+                  !trial.host.privacyPending(), "gift conflict lost saved privacy on reopen");
+            std::cout << "gift reopen options=" << trial.state().options
+                      << " correction=" << trial.state().correction << '\n';
+        },30000);
+        check(std::filesystem::remove(file), "gift lock cleanup");
     }
     ExitGuard guard;
     const auto retry = [] { return false; };

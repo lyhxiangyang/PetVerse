@@ -37,12 +37,13 @@ class Panel {
     friend struct JournalTest;
     std::array<std::wstring, 3> itemNames_{};
     PvDesktopState journal_{};
+    bool privacyPending_ = false;
     std::wstring journalNotice_;
     bool confirmForget_ = false;
     void createJournal();
     void positionJournal();
     void journalArt();
-    void refreshJournal(const PvDesktopState& state);
+    void refreshJournal(const PvDesktopState& state, bool privacyPending);
     void journalNotice(const wchar_t* message);
     Ticket generation_ = 0;
     int sending_ = 0;
@@ -139,7 +140,7 @@ public:
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
               std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous = nullptr,
-              const PvDesktopState* journal = nullptr);
+              const PvDesktopState* journal = nullptr, bool privacyPending = false);
     void position(Monitor screen, Point pet, int size);
     void follow(Monitor screen, Point pet, int size);
     void close();

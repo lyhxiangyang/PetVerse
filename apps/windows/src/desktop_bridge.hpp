@@ -40,7 +40,11 @@ class DesktopBridge {
     PvDesktopState state_{};
     Awake deadline_ = 0;
     std::optional<Awake> acquired_;
-    bool privacyPending_ = false;
+    struct PrivacyWrite {
+        Ticket revision = 0;
+        unsigned revoked = 0;
+        bool cleared = false;
+    } privacy_;
 
     void record(const PvDesktopState& s, Awake tick) {
         if (s.phase > PV_DESK_ANNIVERSARY || s.scene > PV_DESK_CLOSE ||
@@ -58,7 +62,7 @@ class DesktopBridge {
 public:
     const PvDesktopState& state() const { return state_; }
     bool enabled() const { return epoch_ != 0; }
-    bool privacyPending() const { return privacyPending_; }
+    bool privacyPending() const { return privacy_.cleared || privacy_.revoked; }
     bool hidden() const { return (state_.flags & PV_DESK_HIDE) != 0; }
     bool sampled() const { return acquired_.has_value(); }
     bool expired(Awake now) const {
@@ -79,26 +83,49 @@ public:
         if (result != PV_PACK_OK) {
             // Output is cleared on error. Never retry a choice or a write.
             if (op == PV_DESK_STATE || core.desktop(epoch_, PV_DESK_STATE, nullptr, nullptr, next)) {
-                const bool pending = privacyPending_;
+                const auto pending = privacy_;
                 *this = {};
-                privacyPending_ = pending; // a failed read is not a successful save
+                privacy_ = pending; // a failed read is not a successful save
                 return result;
             }
         }
         // DIRTY can also belong to other desktop work. Only remember a
         // locally applied privacy change, never a refused grant or edit.
-        const bool revoked = op == PV_DESK_SET &&
-            ((state_.options & ~next.options) & (PV_DESK_MEMORY | PV_DESK_SHARE));
-        const bool erased = op == PV_DESK_FORGET && result == PV_LIFE_STORAGE;
+        const auto revoked = op == PV_DESK_SET ?
+            (state_.options & ~next.options) & (PV_DESK_MEMORY | PV_DESK_SHARE) : 0u;
+        const bool erased = op == PV_DESK_FORGET &&
+            (state_.calm != next.calm || state_.play != next.play || state_.correction != next.correction);
         record(next, tick);
-        privacyPending_ = (next.flags & PV_DESK_DIRTY) && (privacyPending_ || revoked || erased);
+        if (result == PV_LIFE_STORAGE && (next.flags & PV_DESK_DIRTY) && (revoked || erased)) {
+            ++privacy_.revision;
+            privacy_.revoked |= revoked;
+            if (erased || (revoked & PV_DESK_MEMORY)) privacy_.cleared = true;
+        }
         if (op == PV_DESK_RESET) acquired_.reset();
         return result;
+    }
+
+    // An overdue gift can keep PENDING | DIRTY set even after life_sync
+    // committed the privacy transaction. Do not attribute that debt to
+    // the user. A failed read cannot establish successful recovery.
+    template<class Session>
+    bool syncAndRead(Session& core, Calendar clock, unsigned mask, Awake tick) {
+        const auto binding = epoch_, change = privacy_.revision;
+        const bool saved = core.sync(clock, mask);
+        if (!binding || binding != epoch_ || issue(core, tick, PV_DESK_STATE)) return false;
+        if (saved && binding == epoch_ && privacy_.revision == change && (state_.flags & PV_DESK_ENABLED) &&
+            !(state_.options & privacy_.revoked) &&
+            (!privacy_.cleared || !(state_.calm || state_.play || state_.correction))) {
+            privacy_.cleared = false;
+            privacy_.revoked = 0;
+        }
+        return saved;
     }
 
     template<class Session>
     void bind(Session& core, Epoch epoch, Awake tick) {
         if (!epoch || epoch_) throw std::runtime_error("desktop binding");
+        privacy_ = {};
         epoch_ = epoch;
         if (issue(core, tick, PV_DESK_ENABLE) || !(state_.flags & PV_DESK_ENABLED))
             throw std::runtime_error("desktop enable");
