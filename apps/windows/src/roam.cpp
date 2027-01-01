@@ -5,7 +5,7 @@ namespace pv {
 
 bool App::canRoam() const {
     return epoch_ && frame_.adopted && !frame_.paused && !frame_.reduced &&
-           formal() && !menuHandoff_ &&
+           formal() && !menuHandoff_ && !desk_.hidden() && !desk_.state().token &&
            !visibility_.hidden() && !changing_ && !syncing_ && !inMenu_ && !contextPress_ &&
            !exitStarted_ && !quitting_ && !body_.inside() && !hover_.inside() &&
            !gesture_.held() && !gesture_.waiting() && !echoBusy_ && !drum_.window() && !blowing() &&
@@ -36,7 +36,20 @@ void App::retireRoam() {
     windows_.invalidate();
 }
 
-WindowSnapshot App::sampleWindows(bool corner, bool* permitted) {
+DeskSpace App::deskSpace() const {
+    const auto monitor = testing_ && !screen_.id ? std::uintptr_t{1} : reinterpret_cast<std::uintptr_t>(screen_.id);
+    return {epoch_, monitor, screen_.work, screen_.scale};
+}
+
+WindowSnapshot App::sampleWindows(bool corner, bool* permitted, DeskSurvey* survey) {
+    // A normal window refresh in the same step may satisfy both callers.
+    // Never carry an observation across a tick or a screen change.
+    const bool reuse = !survey && !corner && deskCollect_ && (!testing_ || testSignals_.deskAvailable);
+    if (reuse) {
+        if (!deskBatch_) deskBatch_ = std::make_unique<DeskBatch>();
+        survey = &deskBatch_->survey;
+    }
+    if (survey) *survey = {deskSpace(), awake()};
     WindowSnapshot result;
     if (permitted) *permitted = false;
     if (visibility_.hidden() || !epoch_) {
@@ -54,9 +67,10 @@ WindowSnapshot App::sampleWindows(bool corner, bool* permitted) {
     bool quiet = true;
     if (testing_) {
         if (!corner) {
-            ++testReads_;
+            if (!survey || reuse) ++testReads_;
             if (testWindows_) result = *testWindows_;
         }
+        if (survey && testCaptureMs_ <= survey->began) survey->began -= testCaptureMs_;
         cover = testForeground_;
         quiet = testSignals_.sessionKnown && testSignals_.unlocked && testSignals_.display &&
                 testSignals_.result == S_OK && testSignals_.notifications == QUNS_ACCEPTS_NOTIFICATIONS;
@@ -75,17 +89,23 @@ WindowSnapshot App::sampleWindows(bool corner, bool* permitted) {
         // This gate is independent of speech consent. Never inspect idle
         // time, input or contents. The corner needs no window enumeration.
         QUERY_USER_NOTIFICATION_STATE state{};
-        quiet = sessionNotification_ && displayNotification_ && IsWindowVisible(pet_) &&
+        quiet = sessionNotification_ && displayNotification_ &&
+                (IsWindowVisible(pet_) || (survey && desk_.hidden())) &&
                 MonitorFromWindow(pet_, MONITOR_DEFAULTTONULL) == screen_.id &&
                 GetDpiForWindow(pet_) == screen_.scale.dpi &&
                 SHQueryUserNotificationState(&state) == S_OK && state == QUNS_ACCEPTS_NOTIFICATIONS;
         if (corner) cover = foregroundWindow(screen_, true);
-        else result = desktopWindows(screen_, cover);
+        else result = desktopWindows(screen_, cover, survey);
     }
     if (!cover.reliable || cover.fullscreen(screen_.bounds) ||
         (testing_ ? testCaptureMs_ : awake() - start) > 100) result.fail();
     // A blocked notification state forbids starting anything. For passive
     // physics the reliable geometry itself is still useful.
+    if (survey) {
+        survey->cover = cover;
+        survey->clear = !corner && quiet && result.reliable();
+        if (reuse) deskBatch_->windows = result;
+    }
     if (permitted) *permitted = quiet && result.reliable();
     else if (!quiet) result.fail();
     return result;

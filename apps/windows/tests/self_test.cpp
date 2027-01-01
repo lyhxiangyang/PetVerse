@@ -1726,7 +1726,7 @@ void SelfTest::rewards() {
 
 void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Evidence& proof,
                        const fs::path& file) {
-    // This fixed v4 profile is also exercised when winsqlite3.dll is absent.
+    // This fixed v5 profile is also exercised when winsqlite3.dll is absent.
     // No calls between sync and first bounds that can cancel a cold reunion.
     test::fixedProfile(core, file);
     constexpr Time secondOpen = 2000;

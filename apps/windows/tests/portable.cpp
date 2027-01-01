@@ -5,6 +5,8 @@
 #include "../src/sprite.hpp"
 #include "../src/status.hpp"
 #include "sample_clock.hpp"
+#include "desk_space.hpp"
+#include "desk_clock.hpp"
 #include "ledge_clock.hpp"
 #include "chain_clock.hpp"
 #include "companion_clock.hpp"
@@ -18,6 +20,8 @@
 namespace pv {
 
 void checkPortable() {
+    test::deskSpace();
+    test::deskClock();
     test::sampleClock();
     test::ledgeClock();
     test::chainClock();

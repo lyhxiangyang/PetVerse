@@ -8,6 +8,7 @@
 #include "chain.hpp"
 #include "companion.hpp"
 #include "status.hpp"
+#include "desktop_bridge.hpp"
 #include <wtsapi32.h>
 #include <exception>
 #include <tuple>
@@ -72,7 +73,7 @@ class App {
         HRESULT result = S_OK;
         QUERY_USER_NOTIFICATION_STATE notifications = QUNS_ACCEPTS_NOTIFICATIONS;
         bool unlocked = true, sessionKnown = true, display = true;
-        bool reading = false, sampleValid = true;
+        bool reading = false, sampleValid = true, deskAvailable = false;
         Time idleMs = 30000;
         unsigned gates = 0, reads = 0, readers = 0;
     } testSignals_;
@@ -168,6 +169,15 @@ class App {
     Time testCaptureMs_ = 0;
     std::optional<Point> testPointer_;
     bool testCovered_ = false;
+    DesktopBridge desk_;
+    bool deskRefresh_ = false, deskCollect_ = false;
+    std::unique_ptr<DeskBatch> deskBatch_;
+    bool desktopReady() const;
+    void bindDesktop();
+    void resetDesktop();
+    void updateDesktop();
+    void readDesktop();
+    void hideDesktop();
     Foreground testForeground_{{}, false, false, false, true};
     Calendar testCalendar_{1704067200000LL, 480};
     double grabX_ = 0;
@@ -240,7 +250,8 @@ class App {
     void offerJump();
     bool chooseJump(unsigned choice);
     Frame advanceWindows(Time delta);
-    WindowSnapshot sampleWindows(bool corner = false, bool* permitted = nullptr);
+    DeskSpace deskSpace() const;
+    WindowSnapshot sampleWindows(bool corner = false, bool* permitted = nullptr, DeskSurvey* survey = nullptr);
     bool refreshLedge(Sample reason);
     bool refreshWindows(Sample reason = Sample::Passive);
     void render();

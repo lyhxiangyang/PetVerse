@@ -37,7 +37,7 @@ using std::min;
 #include <utility>
 #include <vector>
 
-#include "desktop.hpp"
+#include "surroundings.hpp"
 #include "chain_geometry.hpp"
 #include "blow_geometry.hpp"
 
@@ -85,7 +85,7 @@ struct Monitor {
     Area bounds{};
 };
 
-WindowSnapshot desktopWindows(const Monitor& screen, Foreground& cover);
+WindowSnapshot desktopWindows(const Monitor& screen, Foreground& cover, DeskSurvey* survey = nullptr);
 Foreground foregroundWindow(const Monitor& screen, bool forScene = false);
 
 // Lock notifications describe transitions. A process may start on an
@@ -211,6 +211,8 @@ class Core {
     decltype(&pv_ledge_pair) pair_ = bind<decltype(&pv_ledge_pair)>("pv_ledge_pair");
     decltype(&pv_chain) chain_ = bind<decltype(&pv_chain)>("pv_chain");
     decltype(&pv_companion) companion_ = bind<decltype(&pv_companion)>("pv_companion");
+    decltype(&pv_desktop) desktop_ = bind<decltype(&pv_desktop)>("pv_desktop");
+    decltype(&pv_desktop_text) deskText_ = bind<decltype(&pv_desktop_text)>("pv_desktop_text");
     std::vector<unsigned> baseCells_;
     PvPack* pack_ = nullptr;
     PvPackInfo info_{};
@@ -235,13 +237,19 @@ public:
                     PV_PROACTIVE_API_VERSION && echoVersion() == PV_ECHO_API_VERSION &&
                     ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION &&
                     bubbleVersion() == PV_BUBBLE_API_VERSION &&
-                    companionVersion() == PV_COMPANION_API_VERSION, "pet_core.dll ABI mismatch");
+                    companionVersion() == PV_COMPANION_API_VERSION &&
+                    bind<decltype(&pv_desktop_api_version)>("pv_desktop_api_version")() == PV_DESKTOP_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
     unsigned bubbleVersion() { return bind<decltype(&pv_bubble_api_version)>("pv_bubble_api_version")(); }
     int bubble(Epoch epoch, Ticket token, unsigned round, unsigned op, PvBubbleState& state) const {
         return bubble_(session_, epoch, token, round, op, &state);
+    }
+    int desktop(Epoch epoch, unsigned op, const PvDesktopInput* input,
+                const WindowSnapshot* windows, PvDesktopState& out) const {
+        return desktop_(session_, epoch, op, input, windows ? windows->data() : nullptr,
+                        windows ? windows->count() : 0, &out);
     }
     unsigned companionVersion() {
         return bind<decltype(&pv_companion_api_version)>("pv_companion_api_version")();

@@ -24,6 +24,9 @@ bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& n
 
 void App::resetCompanion() {
     changing_ = true;
+    desk_ = {};
+    deskBatch_.reset();
+    deskCollect_ = deskRefresh_ = false;
     hideCue();
     play_ = {};
     discardedPlay_ = false;
@@ -97,6 +100,7 @@ void App::resetCompanion() {
     bindChain();
     bindLedge();
     bindGroundPlay();
+    bindDesktop();
     step();
     if (!testing_) foregroundNotifications(true);
     updateSpeech(true);

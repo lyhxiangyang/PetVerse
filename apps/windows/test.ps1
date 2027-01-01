@@ -7,8 +7,8 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $exe = Join-Path $root 'dist/win/PetVerse.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Run the windows:build target first.' }
 $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.FileVersion -ne '0.17.0' -or $version.ProductVersion -ne '0.17.0' -or
-    $version.FilePrivatePart -ne 19 -or $version.ProductPrivatePart -ne 19) {
+if ($version.FileVersion -ne '0.18.0' -or $version.ProductVersion -ne '0.18.0' -or
+    $version.FilePrivatePart -ne 20 -or $version.ProductPrivatePart -ne 20) {
     throw 'Unexpected PetVerse version resource.'
 }
 if (-not $OutputDirectory) {
@@ -95,7 +95,7 @@ foreach ($field in $checks) {
 # Legacy LOCAL regression only. The product menu is checked above by single_only.
 $partners = $report.companions
 if ($partners.schema -isnot [long] -or $partners.schema -ne 7 -or
-    $partners.store_version -isnot [long] -or $partners.store_version -ne 4) {
+    $partners.store_version -isnot [long] -or $partners.store_version -ne 5) {
     throw 'Unexpected companion schema or storage version.'
 }
 foreach ($field in 'distinct_instances', 'same_pack', 'reopened_active', 'state_isolated',
@@ -522,6 +522,6 @@ if ((Get-PetBuildHashes) -ne $before) { throw 'EXE or DLL changed during negativ
 Write-Host "Verified unchanged SHA-256 for PetVerse.exe and pet_core.dll  $before"
 # Run every independent check even if a compatibility layer has no system SQLite.
 if ($report.native_store -isnot [bool] -or -not $report.native_store) {
-    throw 'native_store requires the full Windows SQLite v4 read, write, lock and recovery checks.'
+    throw 'native_store requires the full Windows SQLite v5 read, write, lock and recovery checks.'
 }
 Write-Host 'PASS  Windows hidden windows, persistence, gestures and dynamic pack replay.'

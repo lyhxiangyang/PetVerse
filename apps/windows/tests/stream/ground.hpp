@@ -236,7 +236,7 @@ inline void groundStreams(const Pack& star, const Pack& rain, const std::filesys
             d.down();
             d.restartWhileHeld();
         }
-        std::cout << "PASS " << name << " PV17 reopen during HELD and LISTEN, stale tickets refused\n";
+        std::cout << "PASS " << name << " PV18 reopen during HELD and LISTEN, stale tickets refused\n";
         for (bool point : {false, true}) {
             for (unsigned late : {0u, 150u, 151u}) {
                 GroundStream d(*pack, atlas, file(false), {}, 104, 1000, 500, 96);

@@ -12,7 +12,7 @@ struct CompanionEvidence {
     bool stale = false, preview = false, switched = false, speech = false;
 
     void report(std::ostream& out) const {
-        require(schema == PV_PACK_SCHEMA && version == 4 && distinct && same && reopened &&
+        require(schema == PV_PACK_SCHEMA && version == 5 && distinct && same && reopened &&
                 isolated && stale && preview && switched && speech, "incomplete companion checks");
         out << R"(,"companions":{"schema":)" << schema << R"(,"store_version":)" << version
             << R"(,"distinct_instances":)" << distinct << R"(,"same_pack":)" << same

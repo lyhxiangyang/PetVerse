@@ -1,0 +1,81 @@
+#pragma once
+
+#include "../src/desktop_bridge.hpp"
+#include <cstring>
+
+namespace pv::test {
+
+// The scripted endpoint supplies receipts, never behavior. This unit test
+// checks the transport and clocks independently of Rust scene selection.
+struct DeskEndpoint {
+    PvDesktopState receipt{};
+    PvDesktopInput delivered{};
+    unsigned submissions = 0, resets = 0;
+    bool fail = false;
+    int desktop(Epoch epoch, unsigned op, const PvDesktopInput* input,
+                const WindowSnapshot* rows, PvDesktopState& output) {
+        if (epoch != 12) return PV_STALE_EPOCH;
+        if (op == PV_DESK_SAMPLE) {
+            if (!input || !rows || rows->count() != 1) throw std::runtime_error("missing desk row");
+            delivered = *input;
+            ++submissions;
+            if (fail) return PV_PACK_REJECTED;
+        } else if (input || rows) throw std::runtime_error("unexpected desktop parameters");
+        if (op == PV_DESK_RESET) ++resets;
+        output = receipt;
+        return PV_PACK_OK;
+    }
+};
+
+inline void deskClock() {
+    const auto check = [](bool value) {
+        if (!value) throw std::runtime_error("desktop clock or binding");
+    };
+    DeskEndpoint endpoint;
+    endpoint.receipt.flags = PV_DESK_ENABLED;
+    DesktopBridge bridge;
+    constexpr Awake start = 0xfffffff0ULL;
+    bridge.bind(endpoint, 12, start);
+    check(bridge.enabled() && !bridge.remaining(start) && !bridge.hidden());
+    const DeskSpace desk{12, 2, {-3000,-1650,-1200,-450}, {144}};
+    DeskBatch batch{};
+    batch.survey = {desk, start, {{},false,false,false,true}, true};
+    batch.windows.add(44, {-2250,-1500,100,-600}, desk.work, desk.scale);
+    check(batch.windows.data()->left == -1500 && batch.windows.data()->top == -1000);
+    endpoint.receipt.flags |= PV_DESK_HIDE;
+    endpoint.receipt.next_ms = 150;
+    check(bridge.submit(endpoint, start + 100, batch, desk, start + 100));
+    PvDesktopInput expected{};
+    expected.flags = PV_DESK_FRESH | PV_DESK_READY;
+    expected.gate = PV_PRO_UNAVAILABLE;
+    expected.age_ms = 100;
+    expected.front = 44;
+    check(!std::memcmp(&expected, &endpoint.delivered, sizeof(expected)));
+    check(bridge.hidden() && bridge.remaining(start + 249) == 1 && !bridge.due(start + 249) &&
+          bridge.due(start + 250) && !bridge.expired(start + 499) && bridge.expired(start + 500));
+    check(!bridge.issue(endpoint, start + 100, PV_DESK_STATE) && bridge.expired(start + 500));
+    check(!bridge.submit(endpoint, start + 101, batch, desk, start + 101) && !bridge.sampled());
+    auto moved = desk;
+    moved.scale.dpi = 120;
+    check(!bridge.submit(endpoint, start, batch, moved, start));
+    moved = desk;
+    ++moved.monitor;
+    check(!bridge.submit(endpoint, start, batch, moved, start));
+    batch.survey.obstruction = true;
+    check(!bridge.submit(endpoint, start, batch, desk, start));
+    batch.survey.obstruction = false;
+    batch.survey.clear = false;
+    check(!bridge.submit(endpoint, start, batch, desk, start));
+    check(endpoint.submissions == 1 && endpoint.resets == 5 && bridge.hidden());
+    batch.survey.clear = true;
+    endpoint.fail = true;
+    check(!bridge.submit(endpoint, start, batch, desk, start) && endpoint.submissions == 2 &&
+          endpoint.resets == 6 && bridge.hidden());
+    endpoint.fail = false;
+    endpoint.receipt.flags = PV_DESK_ENABLED;
+    endpoint.receipt.next_ms = 0;
+    check(bridge.submit(endpoint, start, batch, desk, start) && !bridge.hidden() &&
+          !bridge.remaining(start) && !bridge.due(start + 500));
+}
+
+} // namespace pv::test

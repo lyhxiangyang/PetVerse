@@ -11,7 +11,7 @@ const bound = [...host.matchAll(/bind<decltype\(&(pv_\w+)\)>\("(\w+)"\)/g)].map(
   assert.equal(type, name, 'GetProcAddress type and name differ');
   return name;
 }).sort();
-assert.equal(required.length, 55);
+assert.equal(required.length, 58);
 assert.equal(new Set(required).size, required.length);
 assert.deepEqual(bound, required, 'Windows bindings must match the complete public ABI');
 

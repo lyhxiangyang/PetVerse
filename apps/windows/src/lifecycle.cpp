@@ -41,6 +41,10 @@ void App::displayHint(bool foreground) {
         if (receiver.target != pet_ || !receiver.posted) return;
         receiver.posted = false;
     }
+    if (desk_.enabled()) {
+        resetDesktop();
+        if (!visibility_.hidden() && !fullscreen() && !inMenu_ && !syncing_) step(true);
+    }
     // An event may precede the final DWM frame. Coalesce one trailing
     // check without requiring animation to be running.
     refreshVisibility();
@@ -138,6 +142,7 @@ void App::sync(bool find, Visibility target) {
         syncing_ = true;
         interruptMenu();
     }
+    resetDesktop();
     resetChain();
     retireRoam();
     resetPlay();
@@ -214,6 +219,7 @@ void App::saveExit() {
     if (exitSaved_) return;
     try {
         if (!exitStarted_) {
+            resetDesktop();
             resetChain();
             retireRoam();
             resetPlay();

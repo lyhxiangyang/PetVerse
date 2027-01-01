@@ -406,7 +406,7 @@ struct AdoptionTest {
             require(app.exitSaved_, "product exit not checkpointed");
         }
         const auto before = bytes(file);
-        require(before.size() >= 72 && before.substr(68, 4) == "PV17" && test::fileVersion(file) == 4,
+        require(before.size() >= 72 && before.substr(68, 4) == "PV18" && test::fileVersion(file) == 5,
                 "unexpected SINGLE format");
         if (!index) {
             Core check(executableDir() / L"pet_core.dll");
@@ -444,7 +444,11 @@ struct AdoptionTest {
             reject("PV16", 4);
             reject("PV16", 5);
             reject("PV17", 3);
+            reject("PV17", 4);
             reject("PV17", 5);
+            reject("PV18", 3);
+            reject("PV18", 4);
+            reject("PV18", 6);
         }
         {
             const auto& other = bundledPacks[1 - index];

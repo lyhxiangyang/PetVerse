@@ -54,6 +54,7 @@ void App::start() {
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
     bindGroundPlay();
+    bindDesktop();
     visibility_.fullscreen = !visibility_.noScreen && fullscreen();
     awaitingDesktop_ = testing_ ? !testSignals_.unlocked : !inputDesktopActive();
     visibility_.locked = awaitingDesktop_;
@@ -154,6 +155,10 @@ Time App::settleIdle() {
 
 void App::render() {
     if (visibility_.hidden()) return;
+    if (desk_.hidden()) {
+        hideDesktop();
+        return;
+    }
     const auto scale = screen_.scale;
     const int side = scale.pixels(frame_.size);
     const bool pressed = gesture_.held() && !gesture_.dragging() && !play_.press.ticket && !discardedPlay_;
@@ -209,6 +214,7 @@ Time App::nextWake(Time current) const {
         delay = earlier(delay, age < 50 ? 50 - age : 1);
     }
     if (play_.press.ticket) delay = earlier(delay, play_.press.delay(awake()));
+    if (desktopReady()) delay = earlier(delay, desk_.remaining(awake()));
     return windows_.delay(current, delay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
@@ -247,6 +253,7 @@ void App::advanceFrame(Awake sample, bool advance) {
     const bool running = play_.active() || discardedPlay_;
     const auto delta = consumeAwake(lastTick_, sample, (advance || running) && !inMenu_ &&
                                     (!pressed || running) && !pendingHighFive() && !visibility_.hidden());
+    deskCollect_ = desktopReady();
     const bool safe = playAllowed();
     if (!safe) cancelGroundPlay();
     if (!canRoam() || !safe) setRoam(false); // input and visibility beat a due departure
@@ -256,6 +263,7 @@ void App::advanceFrame(Awake sample, bool advance) {
     } else {
         frame_ = advanceWindows(delta);
     }
+    deskCollect_ = false;
     if (!frame_.adopted || visibility_.hidden()) return;
     if (ledge && ledge != core_.support()) {
         // 窗沿被挡住或消失。收回待判定的单击，避免落地后补一次触摸。
@@ -268,6 +276,7 @@ void App::advanceFrame(Awake sample, bool advance) {
     // necessary even when the same tile now has a different deadline.
     if (play_.press.ticket) settlePlayPress(sample);
     if (setRoam(safe && canRoam())) frame_ = core_.step();
+    updateDesktop();
 }
 
 void App::stepAt(Awake sample, bool advance) {
@@ -278,8 +287,16 @@ void App::stepAt(Awake sample, bool advance) {
     syncBlow();
     const auto current = static_cast<Time>(sample);
     render();
-    syncGroundPlay();
-    syncChain();
+    if (deskRefresh_ && desktopReady()) {
+        // First show and resume have no visible HWND for the pre-paint
+        // sampler. Authorize new activity only after an ordinary frame.
+        updateDesktop();
+        render();
+    }
+    if (!desk_.hidden()) {
+        syncGroundPlay();
+        syncChain();
+    }
     animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
         serviceSpeech(advance && speech_.due(current), advance && safety_.due(current));
@@ -363,7 +380,7 @@ bool App::trackLeave() {
 }
 
 bool App::cursorHit() const {
-    if (!frame_.adopted || inMenu_ || visibility_.hidden() || gesture_.dragging()) return false;
+    if (!frame_.adopted || desk_.hidden() || inMenu_ || visibility_.hidden() || gesture_.dragging()) return false;
     if (testing_) return !testCovered_ && testPointer_ && hit(*testPointer_);
     return hit(lastHit_);
 }
@@ -380,7 +397,7 @@ void App::setHand(bool active) {
 }
 
 bool App::hit(Point point) const {
-    return hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y);
+    return !desk_.hidden() && hasInk(sprite_.pixels(), sprite_.width(), point.x - origin_.x, point.y - origin_.y);
 }
 
 void App::leaveHover(bool resume) {
@@ -430,7 +447,7 @@ void App::hover(Point point, WPARAM buttons) {
 void App::press(Point point) {
     const auto sample = awake();
     if (discardedPlay_) cancel();
-    if (inMenu_ || visibility_.hidden() || !frame_.adopted || gesture_.held() || !hit(point)) return;
+    if (inMenu_ || visibility_.hidden() || desk_.hidden() || !frame_.adopted || gesture_.held() || !hit(point)) return;
     // Capture intent on the displayed frame before a leave, tick, or a prior
     // independent tap can change its zone or invitation phase.
     const auto grip = origin_;
@@ -522,6 +539,7 @@ void App::move(Point point, bool finalSample) {
     }
     const bool wasDragging = gesture_.dragging();
     if (gesture_.move(point) && !wasDragging) {
+        resetDesktop();
         if (play_.press.ticket) cancelGroundPlay(true);
         discardedPlay_ = false;
         core_.cancel(gesture_.take());
@@ -776,7 +794,7 @@ void App::command(Epoch epoch, Command code) {
         stopFeedback();
         dismiss();
         sync(true, visibility_);
-        if (!testing_ && !visibility_.hidden()) {
+        if (!testing_ && !visibility_.hidden() && !desk_.hidden()) {
             SetWindowPos(pet_, HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
@@ -884,6 +902,7 @@ void App::beginMenu() {
     if (inMenu_ || keys_.window || menuHandoff_ || !frame_.adopted || !epoch_ || changing_ ||
         speechBusy_ || quitting_ || exitStarted_ || visibility_.sleeping()) return;
     menuHandoff_ = true;
+    resetDesktop();
     cancelGroundPlay();
     setRoam(false);
     cancelJump();
@@ -1035,7 +1054,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_NCHITTEST: {
-        if (!frame_.adopted || visibility_.hidden()) return HTTRANSPARENT;
+        if (!frame_.adopted || visibility_.hidden() || desk_.hidden()) return HTTRANSPARENT;
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         lastHit_ = {static_cast<int>(p.x), static_cast<int>(p.y)};
         ScreenToClient(window, &p);
@@ -1107,7 +1126,8 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         return result;
     }
     case WM_RBUTTONDOWN:
-        if (!frame_.adopted || visibility_.hidden()) return 0;
+        if (!frame_.adopted || visibility_.hidden() || desk_.hidden()) return 0;
+        resetDesktop();
         if (inMenu_ || keys_.window) { interruptMenu(); return 0; }
         cancelGroundPlay();
         menuHandoff_ = true;
@@ -1151,6 +1171,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             resolveClick();
         } else if (wp == timerId(effectTimer)) {
             feedback();
+            if (!feedback_ && deskRefresh_ && desktopReady()) step(true);
         } else if (wp == timerId(tickTimer) && (!gesture_.held() || gesture_.dragging() || core_.support() ||
                                                    play_.press.ticket || discardedPlay_)) {
             timer_ = {};
@@ -1163,6 +1184,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
         if (pet_ && !syncing_) {
             syncing_ = true;
+            resetDesktop();
             interruptMenu();
             if (message == WM_DISPLAYCHANGE) cancel();
             resetChain();

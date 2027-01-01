@@ -10,13 +10,13 @@ import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const store = process.env.PV_STORE_SRC || join(root, 'libs/pet-core/src/store');
 const assets = process.env.PV_EXCHANGE || join(root, 'assets');
-const sources = ['schema', 'life', 'proactive'].map(file =>
+const sources = ['schema', 'life', 'desktop', 'proactive'].map(file =>
   readFileSync(join(store, file + '.rs'), 'utf8').replaceAll('\r\n', '\n')).join('\n');
-assert.match(sources, /const VERSION: i64 = 4;/);
-assert.ok(sources.includes('i32::from_be_bytes(*b"PV17")'), 'missing SINGLE mode marker');
-const tables = ['identity', 'pack', 'pet', 'pet_life', 'app_state', 'pet_proactive'].map(table => {
+assert.match(sources, /const VERSION: i64 = 5;/);
+assert.ok(sources.includes('i32::from_be_bytes(*b"PV18")'), 'missing SINGLE mode marker');
+const tables = ['identity', 'pack', 'pet', 'pet_life', 'pet_desktop', 'app_state', 'pet_proactive'].map(table => {
   const statement = sources.match(new RegExp('"(CREATE TABLE ' + table + ' [(][^"]+?[)] STRICT)"'));
-  assert.ok(statement, 'Missing v4 schema for ' + table);
+  assert.ok(statement, 'Missing v5 schema for ' + table);
   return statement[1];
 });
 
@@ -24,8 +24,8 @@ function fixture(name, packId, version, digest, seed, energy, single, play = fal
   const target = join(process.argv[2], name + '.sqlite3');
   const db = new DatabaseSync(':memory:');
   const instance = '10000000-0000-4000-8000-000000000001';
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=4;');
-  if (single) db.exec('PRAGMA application_id=0x50563137;');
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA page_size=1024; PRAGMA user_version=5;');
+  if (single) db.exec('PRAGMA application_id=0x50563138;');
   for (const statement of tables) db.exec(statement);
   db.prepare('INSERT INTO identity VALUES (?,1),(?,2)').run(packId, instance);
   db.prepare('INSERT INTO pack (pack_id,major,minor,patch,manifest_sha256) VALUES (?,?,?,?,?)')
@@ -37,6 +37,16 @@ function fixture(name, packId, version, digest, seed, energy, single, play = fal
      rng_state,mood_ms,rest_ms,quiet_left_ms,reward_left_ms)
     VALUES (?,1,NULL,1,0,0,?,0,0,?,0,0,0,0)`).run(instance, energy, seed);
   db.prepare('INSERT INTO pet_proactive VALUES (?,1,0,0,0,0,zeroblob(512),zeroblob(56),NULL)').run(instance);
+  db.prepare('INSERT INTO pet_desktop(instance_id) VALUES (?)').run(instance);
+  const desktop = db.prepare('SELECT * FROM pet_desktop').get();
+  assert.deepEqual({ ...desktop }, {
+    instance_id: instance, revision: 0, options: 15, gift: 0, due_ms: 0, stars: 0,
+    leaves: 0, letters: 0, calm: 0, play: 0, correction: 0, anniversary: 0,
+  });
+  for (const invalid of ['options=32', 'calm=1', 'play=1', 'correction=1', 'anniversary=1',
+    'gift=1', 'due_ms=1000', 'leaves=4294967296']) {
+    assert.throws(() => db.exec('UPDATE pet_desktop SET ' + invalid), /CHECK constraint failed/);
+  }
   db.prepare('INSERT INTO app_state VALUES (1,?,1)').run(instance);
   if (play) {
     // Initial traits for the shared public replay. Never set position, a
@@ -54,8 +64,8 @@ function fixture(name, packId, version, digest, seed, energy, single, play = fal
   db.prepare('VACUUM INTO ?').run(target);
   db.close();
   const bytes = readFileSync(target);
-  assert.equal(bytes.readUInt32BE(60), 4);
-  assert.equal(bytes.readUInt32BE(68), single ? 0x50563137 : 0);
+  assert.equal(bytes.readUInt32BE(60), 5);
+  assert.equal(bytes.readUInt32BE(68), single ? 0x50563138 : 0);
 }
 
 for (const [folder, id, expected, sha] of [
