@@ -124,9 +124,9 @@ final class DeskBook: NSView {
 
     private func memoryPage() {
         let width = bounds.width
-        text("互动偏好只保存在本机。停用记忆会", frame: CGRect(x: 6, y: 67, width: width-12, height: 19),
+        text("本机记录互动次数、偏好更正和纪念进度。", frame: CGRect(x: 6, y: 67, width: width-12, height: 19),
              size: 13, color: Ink.secondary)
-        text("清除记录和更正，保留收藏。", frame: CGRect(x: 6, y: 86, width: width-12, height: 19),
+        text("停用会清除记忆，保留收藏。", frame: CGRect(x: 6, y: 86, width: width-12, height: 19),
              size: 13, color: Ink.secondary)
         memory = setting("记住我和这位伙伴的互动", type: .switch,
                          rect: CGRect(x: 26, y: 120, width: width-52, height: 23))

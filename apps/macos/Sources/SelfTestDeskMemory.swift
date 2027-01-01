@@ -5,6 +5,16 @@ extension SelfTest {
         let view = page.view, panel = page.panel
         let memory = try require(view.memory, "记忆开关不见了")
         let close = try require(view.controls.last, "缺少关闭")
+        let labels = view.subviews.compactMap { $0 as? NSTextField }
+        let children = view.accessibilityChildren() ?? []
+        for line in ["本机记录互动次数、偏好更正和纪念进度。", "停用会清除记忆，保留收藏。", "不开启也能照常陪伴和探索。"] {
+            let label = try require(labels.first { $0.stringValue == line }, "缺少记忆说明 \(line)")
+            let cell = try require(label.cell, "缺少记忆说明读屏项")
+            try r.check(!label.isHidden && !label.isAccessibilityHidden() && cell.accessibilityRole() == .staticText &&
+                        children.contains { ($0 as AnyObject) === cell } && label.accessibilityValue() == line &&
+                        label.intrinsicContentSize.width <= label.frame.width &&
+                        label.intrinsicContentSize.height <= label.frame.height, "记忆说明读屏不符或截断 \(line)")
+        }
         let attached = view.controls.filter { $0.superview === view }
         let detached = view.controls.filter { $0.superview == nil }
         try r.check(view.bounds.height == 204 && panel.frame.size == view.bounds.size &&
@@ -107,7 +117,8 @@ extension SelfTest {
                 trace.append(values(r.state))
                 let update = try openDeskBook(r, page: .memory)
                 let share = try require(update.view.share, "缺少展示按钮")
-                try r.check(share.accessibilityLabel() == share.title && share.state == .off, "展示授权按钮无辅助名称")
+                try r.check(share.title == "允许在气泡中提起这些记忆" && share.accessibilityLabel() == share.title &&
+                            share.state == .off, "展示授权按钮文案、辅助名称或默认状态不符")
                 share.performClick(nil)
                 try r.check(r.state.options == allowed | PV_DESK_SHARE && r.state.correction == PV_DESK_AUTO,
                             "独立开启展示失败")
