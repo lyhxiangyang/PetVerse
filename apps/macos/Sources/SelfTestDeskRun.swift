@@ -36,7 +36,10 @@ extension SelfTest {
             let clock = source.clock
             let offset = (unix ?? clock.unixMS) - clock.unixMS
             let engine = try Engine(art: suite.art, storage: file.map(Engine.Storage.single) ?? .preview,
-                                    uptime: { clock.uptime }, calendarClock: { (clock.unixMS + offset, clock.offset) })
+                                    uptime: { clock.uptime }, calendarClock: {
+                                        let local = clock.calendar()
+                                        return (local.0 + offset, local.1)
+                                    })
             try suite.expect(engine.sync(0), "无法同步虚构时钟")
             if !engine.frame.hasPet { try suite.expect(engine.save(name: "团子", renaming: false), "合成领养失败") }
             if size == 104 { engine.send(.size104) }

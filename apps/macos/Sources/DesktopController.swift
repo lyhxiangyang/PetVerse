@@ -130,6 +130,8 @@ final class DesktopController: NSObject, PetInput {
     private var occluded = false
     private var fullScreen = false
     private var stopped = false
+    private var askingToQuit: DeskQuitPrompt?
+    var replayQuit: ((NSAlert) -> NSApplication.ModalResponse)?
     private var unavailable: Bool { sleeping || screensSleeping || inactiveSession || appHidden }
     private var hostFlags: UInt32 {
         var flags: UInt32 = 0
@@ -242,6 +244,7 @@ final class DesktopController: NSObject, PetInput {
         proactive.dismiss()
         cancelMenus()
         stopped = true
+        askingToQuit?.cancel()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         statusButton = nil
@@ -1700,6 +1703,20 @@ final class DesktopController: NSObject, PetInput {
     }
 
     func quit() {
+        guard !stopped, askingToQuit == nil else { return }
+        if desk.privacyNeedsSave {
+            // Flush without EXIT. A cancellation must leave this same
+            // session usable, including its effective revocation.
+            _ = engine.sync(hostFlags)
+            if let book, let current = desk.state { book.view.sync(current) }
+            if desk.privacyNeedsSave && (!offscreen || replayQuit != nil) {
+                let prompt = DeskQuitPrompt()
+                askingToQuit = prompt
+                let confirmed = prompt.confirm(replay: offscreen ? replayQuit : nil)
+                askingToQuit = nil
+                guard confirmed, !stopped else { return }
+            }
+        }
         stop()
         if !offscreen { NSApplication.shared.terminate(nil) }
     }

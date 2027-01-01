@@ -69,7 +69,9 @@ class ActionPanel: NSPanel {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
             switch event.charactersIgnoringModifiers {
             case "w": performClose(self); return true
-            case "q": onQuit?(); return true
+            case "q":
+                if !event.isARepeat { onQuit?() }
+                return true
             case "a", "c", "v", "x", "z":
                 if let editor = firstResponder as? NSTextView {
                     switch event.charactersIgnoringModifiers {

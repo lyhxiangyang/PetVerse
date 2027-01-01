@@ -14,6 +14,12 @@ final class DeskSession {
     private var submitted: TimeInterval?
     private(set) var deadline: TimeInterval?
     private var rejectedWrite = false
+    private var pendingPrivacy = false
+    var privacyNeedsSave: Bool {
+        guard pendingPrivacy else { return false }
+        if let state, !state.has(PV_DESK_DIRTY) { pendingPrivacy = false }
+        return pendingPrivacy
+    }
     // Restrictive edits can be retried by life_sync. Read DIRTY back so
     // the warning clears only once the pending write really commits.
     var saveFailed: Bool { rejectedWrite || state?.has(PV_DESK_DIRTY) == true }
@@ -116,8 +122,20 @@ final class DeskSession {
     @discardableResult
     func change(_ op: UInt32, arg: UInt32 = 0, origin: UInt64) -> Bool {
         guard enabled, engine.mode == PV_OPEN_SINGLE, app.accepts(origin) else { return false }
+        let previous = state
         let result = engine.desk(op, arg: arg)
-        rejectedWrite = result == PV_LIFE_STORAGE && state?.has(PV_DESK_DIRTY) != true
+        let current = state
+        if let previous, let current {
+            // DIRTY alone can have unrelated causes. Record only actual
+            // restrictions that took effect despite a failed write.
+            let removed = previous.options & ~current.options & (PV_DESK_MEMORY | PV_DESK_SHARE)
+            if !current.has(PV_DESK_DIRTY) { pendingPrivacy = false }
+            else if (op == PV_DESK_SET && removed != 0) ||
+                    (op == PV_DESK_FORGET && current.calm == 0 && current.play == 0 && current.correction == 0) {
+                pendingPrivacy = true
+            }
+        }
+        rejectedWrite = result == PV_LIFE_STORAGE && current?.has(PV_DESK_DIRTY) != true
         app.render()
         return result == PV_PACK_OK && state != nil && !saveFailed
     }
