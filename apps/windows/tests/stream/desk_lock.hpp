@@ -2,6 +2,7 @@
 
 #include "desk_single.hpp"
 #include "../../src/exit_guard.hpp"
+#include "../../src/journal_page.hpp"
 #include <sqlite3.h>
 
 namespace pv::test {
@@ -192,6 +193,49 @@ inline void deskLock(const Pack& pack, const std::filesystem::path& root) {
         },30000);
         check(std::filesystem::remove(file), "gift lock cleanup");
     }
+    verify([&](auto& trial, auto sql) {
+        check(!trial.edit(PV_DESK_SET, remember) && !trial.edit(PV_DESK_SET, both) &&
+              !trial.edit(PV_DESK_CORRECT, PV_DESK_PLAY), "anniversary permission");
+        const Calendar daySeven{trial.noon + 6 * 86400000LL,0};
+        check(trial.core.sync({trial.noon,0}, PV_HOST_ASLEEP) &&
+              trial.core.sync(daySeven,0), "advance to anniversary");
+        for (int i = 0; i < 1200 && trial.state().phase != PV_DESK_ANNIVERSARY; ++i) trial.tick(100);
+        check(trial.state().phase == PV_DESK_ANNIVERSARY, "no anniversary");
+        trial.reset();
+        check(!trial.edit(PV_DESK_CORRECT, PV_DESK_AUTO) && trial.observations() == Record{both,0,0,0} &&
+              !(trial.state().flags & PV_DESK_DIRTY), "anniversary was not the only record");
+        const auto page = journalPage(true, trial.state());
+        check(page == JournalPage::Memory && journalAllows(page, Command::Forget, trial.state(), false) &&
+              journalAllows(page, Command::Automatic, trial.state(), true), "cannot clear anniversary from memory");
+        sql("BEGIN IMMEDIATE; INSERT INTO verified SELECT anniversary=7 AND calm=0 AND play=0 AND correction=0 FROM pet_desktop");
+        const auto rc = trial.host.issue(trial.core,trial.now,PV_DESK_FORGET);
+        check(rc == PV_LIFE_STORAGE && trial.host.privacyPending() &&
+              (trial.state().flags & PV_DESK_DIRTY) && trial.observations() == Record{both,0,0,0},
+              "unreported anniversary deletion");
+        ExitGuard gate;
+        int prompts = 0;
+        const auto request = [&] {
+            return gate.allow(true, trial.host.privacyPending(), [&] {
+                trial.host.syncAndRead(trial.core,daySeven,0,trial.now);
+                return trial.host.enabled() && !trial.host.privacyPending();
+            }, [&] { ++prompts; return 0; });
+        };
+        check(!request() && trial.core.lastSync == PV_LIFE_STORAGE && trial.host.privacyPending() &&
+              prompts == 1, "anniversary did not protect exit");
+        std::cout << "anniversary=7 counters=0/0 correction=0 FORGET=" << rc << " retry=" << trial.core.lastSync
+                  << " pending=" << trial.host.privacyPending() << " prompts=" << prompts << '\n';
+        sql("ROLLBACK");
+        check(request() && !trial.core.lastSync && !trial.host.privacyPending() && prompts == 1 &&
+              trial.observations() == Record{both,0,0,0}, "anniversary did not recover");
+        sql("INSERT INTO verified SELECT anniversary=0 AND options=63 FROM pet_desktop");
+        std::cout << "anniversary=0 sync=" << trial.core.lastSync << " pending=" << trial.host.privacyPending()
+                  << " options=" << trial.state().options << '\n';
+    },0);
+    verify([&](auto& trial, auto sql) {
+        check(trial.observations() == Record{both,0,0,0} && !trial.host.privacyPending(), "anniversary reopen");
+        sql("INSERT INTO verified SELECT anniversary=0 AND options=63 FROM pet_desktop");
+    },6 * 86400000u + 30000u);
+    check(std::filesystem::remove(file), "anniversary cleanup");
     ExitGuard guard;
     const auto retry = [] { return false; };
     check(!guard.allow(true,true,retry,[&] {

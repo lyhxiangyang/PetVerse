@@ -132,7 +132,8 @@ inline void deskClock() {
     unread(63, PV_DESK_SET, 31, 0, true);
     unread(63, PV_DESK_SET, 15, 0, true);
     unread(31, PV_DESK_FORGET, 0, 1, true);
-    unread(31, PV_DESK_FORGET, 0, 0, false);
+    unread(31, PV_DESK_FORGET, 0, 0, true); // -9 can mean an unseen anniversary
+    unread(15, PV_DESK_FORGET, 0, 0, false);
     unread(31, PV_DESK_SET, 63, 0, false);
     unread(31, PV_DESK_SET, 31, 0, false);
     unread(15, PV_DESK_SET, 7, 0, false);

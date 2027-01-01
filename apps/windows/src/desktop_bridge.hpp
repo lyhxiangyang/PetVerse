@@ -85,6 +85,11 @@ public:
     int issue(Session& core, Awake tick, unsigned op, const PvDesktopInput* input = nullptr,
               const WindowSnapshot* windows = nullptr) {
         if (!epoch_) return PV_PACK_REJECTED;
+        // FORGET also clears an anniversary, which is not part of the
+        // three visible counters. An empty no-op returns OK even if an
+        // unrelated gift is dirty. Only a storage failure needs protection.
+        const bool forget = op == PV_DESK_FORGET && !input && !windows &&
+            (state_.flags & PV_DESK_ENABLED) && (state_.options & PV_DESK_MEMORY);
         PvDesktopState next{};
         const int result = core.desktop(epoch_, op, input, windows, next);
         if (result != PV_PACK_OK) {
@@ -93,14 +98,13 @@ public:
                 // The ABI applies restrictive edits locally even on -9.
                 // If the very first readback fails, keep only a known
                 // reduction of this binding's last displayed permissions
-                // or an explicit removal of an existing observation.
+                // or an explicit failed memory deletion.
                 if (result == PV_LIFE_STORAGE && (state_.flags & PV_DESK_ENABLED)) {
                     const auto before = state_.options;
                     const auto after = op == PV_DESK_SET && input ? input->arg : before;
                     const bool revoke = !(after & ~before) && !((after ^ before) & PV_DESK_DEFAULT) &&
                         (!(after & PV_DESK_SHARE) || (after & PV_DESK_MEMORY));
-                    pendingPrivacy(revoke ? before & ~after : 0u, op == PV_DESK_FORGET &&
-                        (before & PV_DESK_MEMORY) && (state_.calm || state_.play || state_.correction));
+                    pendingPrivacy(revoke ? before & ~after : 0u, forget);
                 }
                 const auto pending = privacy_;
                 *this = {};
@@ -112,10 +116,8 @@ public:
         // locally applied privacy change, never a refused grant or edit.
         const auto revoked = op == PV_DESK_SET ?
             (state_.options & ~next.options) & (PV_DESK_MEMORY | PV_DESK_SHARE) : 0u;
-        const bool erased = op == PV_DESK_FORGET &&
-            (state_.calm != next.calm || state_.play != next.play || state_.correction != next.correction);
         record(next, tick);
-        if (result == PV_LIFE_STORAGE && (next.flags & PV_DESK_DIRTY)) pendingPrivacy(revoked, erased);
+        if (result == PV_LIFE_STORAGE && (next.flags & PV_DESK_DIRTY)) pendingPrivacy(revoked, forget);
         if (op == PV_DESK_RESET) acquired_.reset();
         return result;
     }
