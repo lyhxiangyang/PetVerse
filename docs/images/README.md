@@ -4,7 +4,7 @@
 
 | 图片 | 自测输出 | 核对内容 |
 | --- | --- | --- |
-| [`desktop/` 的两张问答和四张试玩图](#0180-的桌面陪伴) | Mac AppKit 的 `desktop/` 与 `desktop-extra/` | 问句与回复、独处动作、探索收藏与授权更正 |
+| [`desktop/` 的两张问答、两张动作和两张历史对照图](#0180-的桌面陪伴) | Mac AppKit 的 `desktop/` 与 `desktop-extra/` | 问句与回复、独处动作、探索收藏与授权更正 |
 | `companion/` 的八张首页图和两张试玩图 | Mac AppKit 和 Wine 下 Win32 的同名 `companion/` 输出 | 两位伙伴的泡泡、三点、亮圈和已收两拍，换向后仍从左往右填亮 |
 | `adoption/welcome.png` | macOS 的 `adoption/welcome.png` | 两张原画完整，均未预选，确认按钮禁用 |
 | `adoption/qingya.png` | Windows 的 `adoption/qingya.png` | 勾选晴芽、昵称留空提示、暂不能更换提示与领养按钮一致 |
@@ -53,7 +53,9 @@
 | --- | --- | --- |
 | [首页问答](../../README.md#等它坐好双击接话) | `desktop/star-ask.png`、`desktop/star-reply.png` | 640 × 380 和 640 × 280。选「像朵云」后才显示对应回复，选项消失 |
 | [两位伙伴](../desktop-playtest.md#从空地到窗边) | `desktop-extra/desk-starmoon-104-2x.png`、`desktop-extra/daily-qingya-104.png` | 208 × 208，按 104 点展示，分开领养 |
-| [收藏和记忆](../desktop-playtest.md#陪伴记忆) | `desktop-extra/collection-qingya-104-light.png`、`desktop-extra/memory-starmoon-104-light.png` | 600 × 772。晴芽已获一颗星，星月已分步授权并手动更正偏好，次数不变 |
+| 早期[收藏](desktop/collection-qingya-104-light.png)和[记忆](desktop/memory-starmoon-104-light.png)页面，仅供对照 | `desktop-extra/collection-qingya-104-light.png`、`desktop-extra/memory-starmoon-104-light.png` | 600 × 772。晴芽已获一颗星。星月的记忆和展示默认都关，分别授权后手动更正为玩耍，仍为安静 1 次、玩耍 0 次 |
+
+收藏和记忆页改版后，先从新领养的虚构档案验证无需设置即可相处。只选能反映当版流程的实绘，避免拿旧开关表或未授权时的整排禁用控件说明现有操作。
 
 换图时先按[双端验收说明](../ci.md#桌面陪伴验收)检查同版报告、实际按钮和布局，再逐张对照原图与 SHA-256。只收录文档用到的选图。
 
