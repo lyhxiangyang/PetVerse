@@ -339,6 +339,9 @@ void App::startFeedback(int effect) {
 bool App::touch(Ticket ticket) {
     const auto result = core_.commit(ticket);
     if (result < 0) return false;
+    // The confirmed ticket, not mouse proximity or the number of DOWN
+    // messages, is the core's touch observation. Never count a paired click.
+    if (desk_.enabled()) deskRefresh_ = true;
     chain_.committed();
     stopFeedback();
     step();
@@ -565,6 +568,7 @@ void App::move(Point point, bool finalSample) {
             cancel();
             return;
         }
+        resetDesktop();
         resetPlay();
         screen_ = *next;
         if (fullscreen()) {
@@ -606,6 +610,7 @@ void App::release(Point point) {
     const auto action = gesture_.up();
     releaseCapture();
     if (action == Release::Drop) {
+        if (desk_.enabled()) deskRefresh_ = true;
         refreshWindows();
         windows_.sampled(static_cast<Time>(lastTick_));
         core_.release(speed_.release());
@@ -1165,6 +1170,10 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         if (wp == timerId(displayTimer)) {
             if (!testing_) KillTimer(window, timerId(displayTimer));
             refreshVisibility();
+            if (desktopReady()) {
+                deskRefresh_ = true;
+                step(true);
+            }
             return 0;
         }
         if (visibility_.hidden() || inMenu_) return 0;

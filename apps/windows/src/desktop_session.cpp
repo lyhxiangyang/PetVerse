@@ -62,6 +62,12 @@ void App::updateDesktop() {
 
 void App::hideDesktop() {
     setHand(false);
+    if (!gesture_.dragging() && (gesture_.waiting() || gesture_.held())) {
+        core_.cancel(gesture_.cancel());
+        if (!testing_) KillTimer(pet_, timerId(clickTimer));
+        speed_ = {};
+        releaseCapture();
+    }
     hideChain();
     hideCue();
     stopFeedback();

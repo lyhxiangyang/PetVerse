@@ -16,7 +16,7 @@ bool App::hasInvite() const {
 }
 
 bool App::keyboardEligible() const {
-    if (!current(keys_.epoch) || !epoch_ || !pet_ || !frame_.adopted || quitting_ || exitStarted_ ||
+    if (!current(keys_.epoch) || !epoch_ || !pet_ || !frame_.adopted || desk_.hidden() || quitting_ || exitStarted_ ||
         keys_.cancelled || syncing_ || visibility_.hidden() || panel_.view() != View::Hidden ||
         panel_.window() || trackingPopup_ || management_ || gesture_.held() || gesture_.waiting() ||
         gesture_.ticket() || contextPress_ || prompt_.window() || speechBusy_ || echoBusy_ ||

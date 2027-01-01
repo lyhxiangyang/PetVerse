@@ -10,6 +10,7 @@ struct DeskEvidence {
     struct Safety { Time age, elapsed; bool safe; };
     std::vector<Safety> safety;
     unsigned exact = 0, daily = 0;
+    bool windows = false, switched = false;
     bool reset = false, risk = false, hidden = false, protectedMove = false, touch = false, drag = false;
 };
 
@@ -105,6 +106,32 @@ struct DeskCase {
         check(!core.event(epoch, Command::Resume), "resume after desk pause");
         reset();
         proof.risk = true;
+    }
+    void environment() {
+        const auto front = [&](std::uint64_t id, Area area) {
+            WindowSnapshot rows;
+            rows.add(id, area, {0,0,1200,800}, {96});
+            step(200);
+            auto input = clear();
+            input.front = id;
+            sample(input, &rows);
+            check((state().flags & PV_DESK_SAFE) && !state().token &&
+                  !(state().flags & PV_DESK_HIDE), "valid desktop change");
+        };
+        front(1, {50,90,820,630});
+        front(1, {130,90,900,630});
+        front(1, {130,90,900,630});
+        front(1, {150,100,550,440});
+        tick();
+        check((state().flags & PV_DESK_SAFE) && !state().token, "missing foreground not rechecked");
+        proof.windows = true;
+        for (unsigned i = 0; i < 6; ++i) front(10 + i % 2, {120,60,880,600});
+        step(500);
+        check(!(state().flags & PV_DESK_SAFE) && !state().token, "stale front");
+        reset();
+        front(9, {140,60,870,600});
+        reset();
+        proof.switched = true;
     }
     void waitDaily() {
         for (int i = 0; i < 3000; ++i) {

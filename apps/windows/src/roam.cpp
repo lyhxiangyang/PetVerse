@@ -45,11 +45,10 @@ WindowSnapshot App::sampleWindows(bool corner, bool* permitted, DeskSurvey* surv
     // A normal window refresh in the same step may satisfy both callers.
     // Never carry an observation across a tick or a screen change.
     const bool reuse = !survey && !corner && deskCollect_ && (!testing_ || testSignals_.deskAvailable);
-    if (reuse) {
-        if (!deskBatch_) deskBatch_ = std::make_unique<DeskBatch>();
-        survey = &deskBatch_->survey;
-    }
+    DeskSurvey local{};
+    if (reuse) survey = &local;
     if (survey) *survey = {deskSpace(), awake()};
+    const auto binding = epoch_;
     WindowSnapshot result;
     if (permitted) *permitted = false;
     if (visibility_.hidden() || !epoch_) {
@@ -101,10 +100,20 @@ WindowSnapshot App::sampleWindows(bool corner, bool* permitted, DeskSurvey* surv
         (testing_ ? testCaptureMs_ : awake() - start) > 100) result.fail();
     // A blocked notification state forbids starting anything. For passive
     // physics the reliable geometry itself is still useful.
+    // The native enumeration can dispatch messages. Do not publish into a
+    // batch discarded by a screen, lifetime, or epoch boundary.
+    if (reuse && (!deskCollect_ || !current(binding))) {
+        result.fail();
+        return result;
+    }
     if (survey) {
         survey->cover = cover;
         survey->clear = !corner && quiet && result.reliable();
-        if (reuse) deskBatch_->windows = result;
+        if (reuse) {
+            if (!deskBatch_) deskBatch_ = std::make_unique<DeskBatch>();
+            deskBatch_->survey = local;
+            deskBatch_->windows = result;
+        }
     }
     if (permitted) *permitted = quiet && result.reliable();
     else if (!quiet) result.fail();

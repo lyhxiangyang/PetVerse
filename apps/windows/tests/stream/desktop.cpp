@@ -125,6 +125,22 @@ void avoidance(const Pack& pack) {
     std::cout << "PASS K07/K08/K09 newline, synthetic IME, risk, secure, blocked, 100/101, 499/500, resume, drag\n";
 }
 
+void windowFixture(const Pack& pack) {
+    DeskReplay run(pack);
+    auto activity = DeskReplay::general();
+    activity.gate = PV_PRO_CLEAR;
+    for (unsigned flag : {PV_DESK_MINIMIZED, PV_DESK_CLOSED}) {
+        for (int i = 0; i < 6; ++i) run.observe(activity, 200, &run.front);
+        auto gone = activity;
+        gone.flags |= flag;
+        run.observe(gone, 200);
+        check(!run.state.token && !(run.state.flags & PV_DESK_EXACT), "window state inferred typing");
+        run.step(500);
+        run.withdrawn();
+    }
+    std::cout << "PASS simulated PREVIEW minimize and close, no inferred typing\n";
+}
+
 void approach(const Pack& pack) {
     DeskReplay run(pack);
     auto in = DeskReplay::writing();
@@ -183,6 +199,7 @@ int main(int argc, char** argv) {
         if (!stage) return 0; // safety-only against the early S1-guard ABI
         for (const auto* pack : {&star, &rain}) avoidance(*pack);
         for (const auto* pack : {&star, &rain}) approach(*pack);
+        if (stage >= 3) for (const auto* pack : {&star, &rain}) windowFixture(*pack);
         std::cout << "PASS desktop host off-screen replay in " << argv[1] << '\n';
         return 0;
     } catch (const std::exception& error) {

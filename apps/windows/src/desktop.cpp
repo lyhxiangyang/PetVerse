@@ -50,7 +50,8 @@ struct Enumeration {
     WindowSnapshot& snapshot;
     Foreground& cover;
     HWND foreground;
-    DeskSurvey* survey;
+    bool strict;
+    bool obstruction = false;
     Exclusions excluded{};
     Clock::time_point start = Clock::now();
 };
@@ -60,7 +61,7 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
     if (Clock::now() - list.start > std::chrono::milliseconds(100)) return FALSE;
     DWORD pid = 0;
     LONG_PTR style = 0;
-    const auto kind = classify(window, list.excluded, pid, style, list.survey != nullptr);
+    const auto kind = classify(window, list.excluded, pid, style, list.strict);
     if (kind == Kind::Excluded) {
         if (window == list.foreground) list.cover.reliable = true;
         return TRUE;
@@ -76,7 +77,7 @@ BOOL CALLBACK collect(HWND window, LPARAM param) {
         const auto work = list.screen.work;
         if (!visible || rect.right <= rect.left || rect.bottom <= rect.top ||
             (rect.left < work.right && rect.right > work.left &&
-             rect.top < work.bottom && rect.bottom > work.top)) list.survey->obstruction = true;
+             rect.top < work.bottom && rect.bottom > work.top)) list.obstruction = true;
         if (window == list.foreground) list.cover.reliable = true;
         return TRUE;
     }
@@ -123,10 +124,11 @@ WindowSnapshot desktopWindows(const Monitor& screen, Foreground& cover, DeskSurv
     cover = {{}, false, false, false, monitor && monitor != screen.id};
     // On this monitor the foreground frame must come from this very
     // enumeration. A changed foreground cannot authorize a new action.
-    Enumeration list{screen, snapshot, cover, monitor == screen.id ? foreground : nullptr, survey};
+    Enumeration list{screen, snapshot, cover, monitor == screen.id ? foreground : nullptr, survey != nullptr};
     // An abort, truncation or an unknown occluder is not an empty desktop.
     if (!monitor || !EnumWindows(collect, reinterpret_cast<LPARAM>(&list)) ||
         foreground != GetForegroundWindow()) snapshot.fail();
+    if (survey) survey->obstruction = list.obstruction;
     return snapshot;
 }
 

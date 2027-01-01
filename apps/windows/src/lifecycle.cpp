@@ -42,8 +42,11 @@ void App::displayHint(bool foreground) {
         receiver.posted = false;
     }
     if (desk_.enabled()) {
-        resetDesktop();
-        if (!visibility_.hidden() && !fullscreen() && !inMenu_ && !syncing_) step(true);
+        // Never bridge foreground epochs. A shell position change, in
+        // contrast, can still describe movement of the very same window.
+        if (foreground || !desktopReady() || fullscreen()) resetDesktop();
+        deskRefresh_ = true;
+        if (desktopReady() && !fullscreen()) step(true);
     }
     // An event may precede the final DWM frame. Coalesce one trailing
     // check without requiring animation to be running.

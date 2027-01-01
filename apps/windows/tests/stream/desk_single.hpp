@@ -52,6 +52,7 @@ inline void ordinaryDesk(const Pack& pack, const std::filesystem::path& root, un
             DeskSingle library(pack, path);
             DeskCase<DeskSingle> run(library, size, proof);
             run.safety();
+            if (stage >= 3) run.environment();
             if (stage >= 2) run.daily();
             else run.protect();
         }
