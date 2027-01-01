@@ -3,12 +3,12 @@
 //   node tools/event-coverage.mjs atlas
 //   node tools/event-coverage.mjs collect <new-directory>
 //   node tools/event-coverage.mjs index <existing-rust-jsonl-directory>
-//   node tools/event-coverage.mjs verify <directory> [baseline-directory]  (0.16, 0.15, 0.14 or 0.13)
+//   node tools/event-coverage.mjs verify <directory> [baseline-directory]  (0.17 through 0.13)
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, tile } from '../assets/tools/png.mjs';
 import { bindings } from './native-pack.mjs';
@@ -186,7 +186,7 @@ function atlas(pack) {
     }
     return rendered.get(key);
   }
-  const book = { core: '0.17.0', pack, m, count, manifest: sha(raw), alpha, change, raster };
+  const book = { core: '0.18.0', pack, m, count, manifest: sha(raw), alpha, change, raster };
   const { variants } = bindings(m);
   for (const [event, codes] of pack === 'starmoon' ? [[1202, [10]], [1208, [25]]]
     : [[1202, [30, 27]], [1208, [8, 32]]]) {
@@ -1883,6 +1883,28 @@ function compare14(name, records, old, index, rejected) {
   console.log(name, '0.14 matched', old.length, 'lines,', arrivals, 'observations,', frames, 'frames');
 }
 
+// Desktop is opt-in. With it off, all three 0.17 matrices must still match,
+// including idle rotation, rejected controls and natural Companion sessions.
+// Unlike older packs, no scene fields or observations can be projected out.
+function compare17(directory, baseline, results) {
+  const index = JSON.parse(readFileSync(join(baseline, 'index.json')));
+  assert.deepEqual(Object.keys(index).sort(), Object.keys(results).sort());
+  for (const [name, result] of Object.entries(results)) {
+    const before = readFileSync(join(baseline, name));
+    const after = readFileSync(join(directory, name));
+    assert.deepEqual(index[name], { ...result, sha256: sha(before) }, name + ' 0.17 index');
+    assert.equal(sha(after), result.sha256, name + ' changed since validation');
+    const old = before.toString().trimEnd().split('\n');
+    const current = after.toString().trimEnd().split('\n');
+    assert.equal(old.length, current.length, name + ' 0.17 row count');
+    for (const [i, line] of current.entries()) {
+      const record = JSON.parse(line);
+      assert.deepEqual(JSON.parse(old[i]), { ...record, core: '0.17.0' }, name + ':' + (i + 1) + ' changed since 0.17');
+    }
+  }
+  console.log(directory, 'matched all 0.17 traces and controls');
+}
+
 // Compare raw legacy traces from an independently verified checkout.
 // Against 0.13 only the two welcomes and Qingya's three restaged replies
 // can change pictures. B07 and B11 share one of those replies.
@@ -1971,6 +1993,8 @@ function main([cmd, path, baseline, ...more]) {
     (cmd === 'atlas' ? !path : path) && (!baseline || cmd === 'verify'),
   'Usage: atlas | collect NEW_DIR | index DIR | verify DIR [BASELINE_DIR]');
   const out = path && resolve(path);
+  const prior17 = baseline && JSON.parse(readFileSync(join(baseline, 'starmoon-96-next.jsonl'), 'utf8')
+    .split('\n', 1)[0]).core === '0.17.0';
   if (cmd === 'collect') {
     mkdirSync(out);
     const run = spawnSync('cargo', ['test', '--offline', '--locked', '-p', 'pet_core',
@@ -2009,7 +2033,7 @@ function main([cmd, path, baseline, ...more]) {
       const data = readFileSync(join(out, 'companion', name));
       natural[name] = { sha256: sha(data), ...checkCompanion(book, wire, size, clock, data) };
       checkTranscript(name, records, data);
-      if (baseline) compareLegacy(baseline, book, name, records, report[name], data, natural[name]);
+      if (baseline && !prior17) compareLegacy(baseline, book, name, records, report[name], data, natural[name]);
       console.log(name, result.events, 'events,', result.required, 'required cases,', result.rows.length,
         'observations, min changed pixels', Math.min(...result.rows.map(row => row.changed)),
         'controls rejected', rejected.length);
@@ -2039,6 +2063,7 @@ function main([cmd, path, baseline, ...more]) {
     const index = join(dir, 'index.json');
     if (cmd !== 'verify') writeFileSync(index, JSON.stringify(content) + '\n', { flag: 'wx' });
     else assert.deepEqual(JSON.parse(readFileSync(index)), content);
+    if (prior17) compare17(dir, join(baseline, relative(out, dir)), content);
   }
   const sessions = Object.values(idle).flatMap(r => r.trials);
   assert.equal(sessions.length, 32);

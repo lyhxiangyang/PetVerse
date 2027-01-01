@@ -78,7 +78,7 @@ class DesktopAssets(unittest.TestCase):
     def test_only_six_matching_files_beside_each_host(self):
         package = json.loads((ROOT / "package.json").read_bytes())
         lock = json.loads((ROOT / "package-lock.json").read_bytes())
-        self.assertEqual([package["version"], lock["version"], lock["packages"][""]["version"]], ["0.17.0"] * 3)
+        self.assertEqual([package["version"], lock["version"], lock["packages"][""]["version"]], ["0.18.0"] * 3)
         (self.built / "not-a-pack").mkdir()
         for relative in ("mac/PetVerse.app/Contents/Resources", "win"):
             with self.subTest(layout=relative):

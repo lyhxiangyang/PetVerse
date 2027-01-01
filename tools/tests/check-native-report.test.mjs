@@ -45,7 +45,7 @@ const proactive = {
   durations_ms: [6000, 15000], unanswered: [1, 1, 2, 0], intervals_ms: [3600000, 10800000, 3600000],
 };
 const companions = {
-  schema: 7, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
+  schema: 7, store_version: 5, distinct_instances: true, same_pack: true, reopened_active: true,
   state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
   framework_speech: true,
 };
@@ -267,12 +267,15 @@ function fixture(t, mac) {
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
 
-test('宿主和锁文件为 0.17.0，星月与晴芽分别为 0.14.0 和 1.6.0', () => {
+test('宿主和锁文件为 0.18.0，星月与晴芽分别为 0.14.0 和 1.6.0', () => {
   assert.equal(star.version, '0.14.0');
   assert.equal(qingya.version, '1.6.0');
   const lock = read('package-lock.json');
   for (const item of [read('package.json'), lock, lock.packages['']]) {
-    assert.equal(item.version, '0.17.0');
+    assert.equal(item.version, '0.18.0');
+  }
+  for (const file of ['libs/pet-core/Cargo.toml', 'Cargo.lock']) {
+    assert.match(readFileSync(file, 'utf8'), /^name = "pet_core"\r?\nversion = "0\.18\.0"\r?$/m, file);
   }
   for (const [pack, digest] of [
     ['starmoon', 'a4b8c6afb8da54dee33b2401c50eb6f7847e5bcae03216de0c285bf3e0978677'],
@@ -288,7 +291,7 @@ test('宿主和锁文件为 0.17.0，星月与晴芽分别为 0.14.0 和 1.6.0',
   }
 });
 
-test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble、Companion API 1，102 个非零事件与 55 个入口', () => {
+test('C 头保留 ABI 2、102 个非零事件和全部 55 个入口，Desktop v1 只新增 3 个入口', () => {
   const header = readFileSync('libs/contracts/pet_core.h', 'utf8');
   const macros = Object.fromEntries([...header.matchAll(/^#define\s+(PV_\w+)\s+(0x[0-9a-fA-F]+|\d+)u\b/gm)]
     .map(([, name, code]) => [name, Number(code)]));
@@ -342,6 +345,21 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble、Companion
   assert.deepEqual(phases.map(s => macros['PV_COMPANION_PHASE_' + s]), range(0, 10));
   assert.match(header, /^uint32_t pv_companion_api_version\(void\);/m);
   assert.match(header, /^int32_t pv_companion\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t op,\s+uint32_t arg, const PvFrameEx \*displayed, double u, double v,\s+PvCompanionState \*out\);/m);
+  assert.equal(macros.PV_DESKTOP_API_VERSION, 1);
+  for (const [names, codes] of [
+    ['STATE ENABLE FIXTURE SAMPLE RESET SET TALK FIRST SECOND DISMISS EXPLORE CORRECT FORGET', range(1, 14)],
+    ['QUIET DAILY ENV TRIPS MEMORY SHARE DEFAULT', [1, 2, 4, 8, 16, 32, 15]],
+    ['FRESH READY RISK PRECISE TYPING PAUSE BEAT IME SECURE MINIMIZED CLOSED', range(0, 11).map(i => 2 ** i)],
+    ['ENABLED SAFE EXACT HIDE CHOICES DIRTY CONTEXT PENDING', range(0, 8).map(i => 2 ** i)],
+    ['IDLE LOOK WALK REST AVOID ACTIVITY REACT QUESTION REPLY AWAY RETURN GIFT KEEP REUNION ANNIVERSARY', range(0, 15)],
+    ['NONE NEAR WRITING TIDY STUDY GAME NAP MISHAP MOVE STOP SHRINK GONE SWITCH CORNER STROKE REPEAT TRIP BOND SPACE CLOSE', range(0, 20)],
+    ['AUTO CALM PLAY STAR LEAF LETTER LINE LABEL_A LABEL_B ITEM_NAME TEXT_CAPACITY', [0, 1, 2, 1, 2, 3, 1, 2, 3, 4, 512]],
+  ]) {
+    assert.deepEqual(names.split(' ').map(name => macros['PV_DESK_' + name]), codes, names);
+  }
+  assert.match(header, /^uint32_t pv_desktop_api_version\(void\);/m);
+  assert.match(header, /^int32_t pv_desktop\(void \*ctx, uint64_t epoch, uint32_t op, const PvDesktopInput \*input,\s+const PvWindow \*windows, uint32_t count, PvDesktopState \*out\);/m);
+  assert.match(header, /^uint32_t pv_desktop_text\(void \*ctx, uint64_t epoch, uint64_t token, uint32_t field,\s+uint32_t index, char \*buf, uint32_t capacity\);/m);
   const events = Object.keys(macros).filter(name => name.startsWith('PV_EVT_') && name !== 'PV_EVT_NONE');
   assert.equal(events.length, chain.events);
   assert.equal(new Set(events.map(key => macros[key])).size, chain.events);
@@ -356,7 +374,7 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble、Companion
   assert.deepEqual([macros.PV_FLAG_SCENE_DUE, macros.PV_FLAG_ROAM_AIR], [0x80000, 0x100000]);
   assert.match(header, /^int32_t pv_roam_scene\(void \*ctx, uint64_t epoch, uint32_t op, const PvWindow \*windows, uint32_t count\);/m);
   const api = new Set([...header.matchAll(/^\w+\s+(pv_\w+)\(/gm)].map(match => match[1]));
-  assert.equal(api.size, 55);
+  assert.equal(api.size, 58);
   const names = `
     version close name bounds windows roam_scene support drag cancel_drag release_2d command
     pack_api_version pack_create pack_is_bundled pack_uses_tile pack_close pack_text pack_capability
@@ -365,7 +383,9 @@ test('C 头保留 ABI 2，Pack API 6，Echo、Ledge、Chain、Bubble、Companion
     play_reset life_api_version life_sync life_snapshot proactive_api_version proactive_state proactive_set
     proactive_event proactive_text proactive_preview ledge_api_version ledge ledge_pair chain_api_version chain
     bubble_api_version bubble companion_api_version companion`.trim().split(/\s+/);
-  assert.deepEqual(api, new Set(names.map(name => 'pv_' + name)));
+  assert.equal(names.length, 55);
+  const expected = [...names, 'desktop_api_version', 'desktop', 'desktop_text'];
+  assert.deepEqual(api, new Set(expected.map(name => 'pv_' + name)));
 });
 
 test('双包 102 码逐项检查直绑和动作号，区分部位和菜单入口', () => {

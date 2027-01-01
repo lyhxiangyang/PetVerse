@@ -320,7 +320,7 @@ function checkPreviews(directory, names, compare = false) {
 function checkCompanions(actual) {
   assert.ok(actual && typeof actual === 'object' && !Array.isArray(actual), 'expected a companions object');
   const required = {
-    schema: 7, store_version: 4, distinct_instances: true, same_pack: true, reopened_active: true,
+    schema: 7, store_version: 5, distinct_instances: true, same_pack: true, reopened_active: true,
     state_isolated: true, stale_input_rejected: true, preview_isolated: true, menu_switch: true,
     framework_speech: true,
   };
