@@ -2,6 +2,7 @@
 //! with a borrowed synthetic preview or an isolated production-format file.
 use super::*;
 use crate::pet::desktop::*;
+mod cadence;
 
 struct Host(Handle);
 impl Drop for Host {

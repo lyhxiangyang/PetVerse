@@ -55,7 +55,7 @@ impl Pet {
             .find(|&id| id != d.daily.last && available(id))
             .or_else(|| (TIDY..=MISHAP).find(|&id| available(id)));
         let daily = &mut self.desktop.daily;
-        daily.after = self.now + 45_000 + u64::from(100 - traits.activity) * 200;
+        daily.after = self.now + 90_000 + u64::from(100 - traits.activity) * 500;
         let Some(scene) = scene else {
             return;
         };

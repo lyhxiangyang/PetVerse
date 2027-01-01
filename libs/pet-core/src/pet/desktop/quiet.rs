@@ -7,13 +7,11 @@ pub(super) struct Visit {
     started: bool,
     pub(super) paused: bool,
     beat: bool,
+    pub(super) approached: bool,
     after: u64,
 }
 impl Visit {
-    pub fn interrupt(&mut self, now: u64) {
-        if self.started {
-            self.after = now + 30_000;
-        }
+    pub fn interrupt(&mut self) {
         self.started = false;
         self.paused = false;
         self.beat = false;
@@ -78,13 +76,24 @@ impl Pet {
             _ => 1800,
         };
         if self.desktop.busy()
+            || (precise && self.desktop.quiet.approached)
             || self.now < self.desktop.quiet.after
             || self.now - self.desktop.since < delay
             || !self.has_motion(Event::IdleLook)
         {
             return;
         }
+        // Charge the opportunity at onset, even if the user interrupts
+        // immediately. No new destination in one continuous writing run.
+        let rest = match self.desktop.record.preference() {
+            PLAY => 0,
+            CALM => 60_000,
+            _ => 30_000,
+        };
+        self.desktop.quiet.after =
+            self.now + 120_000 + rest + 1000 * u64::from(100 - self.routine.traits.curiosity);
         self.desktop.quiet.started = true;
+        self.desktop.quiet.approached = precise;
         let scene = if precise { WRITING } else { NEAR };
         self.present_beat(scene, LOOK, 1, Event::IdleLook, 800);
         if precise && self.has_motion(Event::Walk) && self.routine.life.energy >= 35 {

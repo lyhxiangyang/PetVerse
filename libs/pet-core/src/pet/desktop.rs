@@ -108,7 +108,7 @@ impl Pet {
         self.desktop.dialogue = None;
         if let Some(b) = self.desktop.current.take() {
             if matches!(b.scene, NEAR | WRITING) {
-                self.desktop.quiet.interrupt(self.now);
+                self.desktop.quiet.interrupt();
             }
             self.desktop.after = self.now
                 + if matches!(b.phase, KEEP | QUESTION | REPLY) {
@@ -137,7 +137,8 @@ impl Pet {
             self.desktop.hidden = true;
         }
         self.finish_desktop();
-        self.desktop.quiet.interrupt(self.now);
+        self.desktop.quiet.interrupt();
+        self.desktop.quiet.approached = false;
         self.desktop.context = None;
         self.desktop.until = 0;
         self.desktop.lane = None;

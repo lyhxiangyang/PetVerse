@@ -84,6 +84,17 @@ impl Input {
         {
             return None;
         }
+        if self.flags & PRECISE != 0
+            && !(Rect {
+                left: area.left,
+                top: area.top,
+                right: area.right,
+                bottom: area.bottom,
+            })
+            .contains(self.caret)
+        {
+            return None;
+        }
         let mut lane = Lane {
             left: area.left,
             right: area.end(size),
