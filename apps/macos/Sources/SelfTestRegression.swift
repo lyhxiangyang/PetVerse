@@ -100,14 +100,14 @@ extension SelfTest {
         try expect(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, "合成档无法独立打开")
         let sql = """
             SELECT count(*) FROM pet WHERE adopted_at=1700000000 AND seed=-123 AND habit=0 AND trait_version=1
-                AND (SELECT user_version FROM pragma_user_version)=4
+                AND (SELECT user_version FROM pragma_user_version)=5
             """
         var statement: OpaquePointer?
         try expect(sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK &&
                    sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 1,
                    "改写了原始身份、时间或种子")
         sqlite3_finalize(statement)
-        for version in [1, 2, 3, 5] {
+        for version in [1, 2, 3, 4, 6] {
             try expect(sqlite3_exec(db, "PRAGMA user_version=\(version)", nil, nil, nil) == SQLITE_OK, "版本夹具失败")
             let before = try Data(contentsOf: file)
             do {

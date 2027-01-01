@@ -6,6 +6,8 @@ extension SelfTest {
             let suite = role == .starmoon ? self : SelfTest(art: try Artwork.bundled(role), output: output)
             try autoreleasepool {
                 try suite.checkWithdrawal(in: temp, role: role)
+                try suite.checkDeskSignals(in: temp)
+                try suite.checkWriting(role: role)
             }
             includeAssertions(from: suite)
         }

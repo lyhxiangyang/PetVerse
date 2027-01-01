@@ -1,0 +1,94 @@
+import AppKit
+
+/// The live endpoint has no source for editing information. Only ordered-out
+/// PREVIEW replays may supply synthetic protected rectangles.
+@MainActor
+final class DeskSession {
+    private unowned let app: DesktopController
+    private var engine: Engine { app.engine }
+    private var epoch: UInt64?
+    private var fixture: (() -> PvDesktopInput)?
+    private var pending: RoamScene.Sample?
+    private(set) var deadline: TimeInterval?
+    private(set) var observation: DeskObservation?
+    var enabled: Bool { epoch == engine.epoch }
+    var state: PvDesktopState? { enabled ? engine.deskState : nil }
+
+    init(_ app: DesktopController) { self.app = app }
+
+    func bind(replay: (() -> PvDesktopInput)?) {
+        guard !enabled, !app.offscreen || replay != nil else { return }
+        let op: UInt32
+        if engine.mode == PV_OPEN_SINGLE {
+            op = PV_DESK_ENABLE
+        } else if app.offscreen, engine.preview, let replay {
+            op = PV_DESK_FIXTURE
+            fixture = replay
+        } else { return }
+        guard engine.desk(op) == PV_PACK_OK, engine.deskState?.has(PV_DESK_ENABLED) == true else { return }
+        epoch = engine.epoch
+    }
+
+    func reset() {
+        guard enabled else { return }
+        pending = nil
+        observation = nil
+        deadline = nil
+        engine.desk(PV_DESK_RESET)
+        applyVisibility()
+    }
+
+    /// Keep an observation only until the current pose is settled. A second
+    /// ordinary window path in the same wake need not query the OS again.
+    func offer(_ sample: RoamScene.Sample) {
+        guard enabled else { return }
+        pending = sample
+    }
+
+    func due(_ instant: TimeInterval) -> Bool {
+        instant + 0.0005 >= (deadline ?? .infinity)
+    }
+
+    func sample(on display: Desktop.Display, ready: Bool, session: () -> UInt32,
+                read: RoamScene.Query, force: Bool) {
+        guard enabled, pending != nil || force else { return }
+        deadline = nil
+        let start = engine.uptime()
+        let value = pending ?? (start, read(app.desktop.flip(display.frame)))
+        pending = nil
+        let gate = session()
+        let signal = fixture?() ?? PvDesktopInput()
+        let now = engine.uptime()
+        guard let capture = DeskObservation(value, at: now, desktop: app.desktop, display: display, session: gate)
+        else { reset(); return }
+
+        var input = signal
+        input.front = capture.windows.first?.id ?? 0
+        input.gate = gate
+        input.flags |= PV_DESK_FRESH
+        if ready { input.flags |= PV_DESK_READY }
+        input.age_ms = UInt32(((now - capture.sampled) * 1000).rounded())
+        observation = capture
+        guard engine.desk(PV_DESK_SAMPLE, sample: input, windows: capture.windows) == PV_PACK_OK
+        else { reset(); return }
+        applyVisibility()
+    }
+
+    func applyVisibility() {
+        guard enabled else { return }
+        let hidden = state?.has(PV_DESK_HIDE) ?? true
+        let changed = app.pet.withdrawn != hidden
+        app.withdrawPet(hidden)
+        if changed && hidden {
+            app.proactive.dismiss()
+            app.chain.reset()
+            app.companion.interrupt()
+        }
+    }
+
+    func schedule(from anchor: TimeInterval) {
+        guard let state, !app.dormant, state.next_ms > 0 else { deadline = nil; return }
+        let target = anchor + Double(state.next_ms) / 1000
+        deadline = min(target, deadline ?? .infinity)
+    }
+}

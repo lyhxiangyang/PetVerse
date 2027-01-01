@@ -31,6 +31,7 @@ extension WindowSnapshot.Result {
 final class RoamScene {
     typealias Query = (CGRect) -> WindowSnapshot.Result
     typealias Sample = (start: TimeInterval, result: WindowSnapshot.Result)
+    var onCapture: ((Sample) -> Void)?
     private let query: Query
     // Optional operation code only, for synthetic scene accounting.
     var onObservation: ((UInt32) -> Void)?
@@ -78,6 +79,7 @@ final class RoamScene {
                  using sample: Sample? = nil) -> [PvWindow]? {
         let start = sample?.start ?? engine.uptime()
         let result = sample?.result ?? query(desktop.flip(display.frame))
+        onCapture?((start, result))
         let gate = desktop.gate(on: display, snapshot: result)
         covered = gate == PV_PRO_BLOCKED
         let work = desktop.flip(display.usable)

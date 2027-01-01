@@ -51,7 +51,7 @@ final class CharacterPack {
     let baseCells: Set<UInt32>
 
     static func checkABI() throws {
-        guard pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
+        guard PvDesktopState.compatible, pv_version() == PV_ABI_VERSION, PV_ABI_VERSION == 2,
               pv_pack_api_version() == PV_PACK_API_VERSION, PV_PACK_API_VERSION == 6, PV_PACK_SCHEMA == 7,
               pv_companion_api_version() == PV_COMPANION_API_VERSION, PV_COMPANION_API_VERSION == 1,
               MemoryLayout<PvCompanionState>.size == 32, MemoryLayout<PvCompanionState>.stride == 32,

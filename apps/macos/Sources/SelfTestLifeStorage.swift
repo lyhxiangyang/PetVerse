@@ -90,7 +90,7 @@ extension SelfTest {
             report["restored_habits"] = [state.calm_habit, state.play_habit]
         }
         let version = try scalar("PRAGMA user_version")
-        try expect(version == 4, "重开时意外修改版本")
+        try expect(version == 5, "重开时意外修改版本")
         report["user_version"] = version
         try execute("PRAGMA ignore_check_constraints=ON; UPDATE pet_life SET energy=101;")
         try rejectOpen()

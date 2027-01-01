@@ -35,6 +35,8 @@ final class DesktopController: NSObject, PetInput {
     private let readWindows: RoamScene.Query
     private let roam: RoamScene?
     private var ledgeEnabled = false
+    lazy var desk = DeskSession(self)
+    private let deskReplay: (() -> PvDesktopInput)?
     lazy var companion = CompanionSession(app: self)
     var doubleClick: TimeInterval { offscreen ? testLimits.doubleClick : NSEvent.doubleClickInterval }
     var menuVisit: MenuVisit?
@@ -61,6 +63,7 @@ final class DesktopController: NSObject, PetInput {
     private func isCovered(_ display: Desktop.Display, on desktop: Desktop) -> Bool {
         let start = now
         let snapshot = coverage(desktop.flip(display.frame))
+        desk.offer((start, snapshot))
         let gate = desktop.gate(on: display, snapshot: snapshot)
         if let roam {
             roam.clearDisplay = snapshot.complete && gate == PV_PRO_UNAVAILABLE && now >= start && now <= start + 0.100
@@ -150,7 +153,8 @@ final class DesktopController: NSObject, PetInput {
          testWindows: ((CGRect) -> [PvWindow])? = nil,
          testScene: RoamScene.Query? = nil, testObservation: ((UInt32) -> Void)? = nil,
          testLimits: PetGesture.Limits = .synthetic, testTimers: DesktopTimers? = nil,
-         previewFixture: Bool = false) {
+         previewFixture: Bool = false, testDesk: (() -> PvDesktopInput)? = nil) {
+        deskReplay = testDesktop == nil ? nil : testDesk
         self.engine = engine
         self.testLimits = testLimits
         gesture = PetGesture(discard: engine.cancel)
@@ -223,6 +227,10 @@ final class DesktopController: NSObject, PetInput {
             appHidden = NSApp.isHidden
             observeEnvironment()
         }
+        if smoke == nil {
+            desk.bind(replay: deskReplay)
+            if desk.enabled { roam?.onCapture = { [weak desk] sample in desk?.offer(sample) } }
+        }
         updateDisplays(desktop, recover: recover)
         proactive.start()
     }
@@ -252,6 +260,7 @@ final class DesktopController: NSObject, PetInput {
         proactive.dismiss()
         // A new Space can reuse precisely the old bounds and window ID.
         if display != nil && !dormant { invalidateScene(); resetPlay() }
+        else if display != nil { desk.reset() }
         let previous = display?.id
         let wanted = recover ? nil : previous
         var next = replacement.displays.first { $0.id == wanted } ?? replacement.displays.first
@@ -293,6 +302,16 @@ final class DesktopController: NSObject, PetInput {
         proactive.environmentChanged()
     }
 
+    private func sampleDesk(force: Bool = false) {
+        guard desk.enabled, !dormant, let display else { return }
+        // The pet can be temporarily ordered out by the core. Its own
+        // withdrawal must not become a permanent loss of host visibility.
+        let ready = !busy && proactive.panel == nil && !handVisible && companion.press == nil &&
+            !chain.visible && companion.state?.active != true &&
+            (offscreen || pet.withdrawn || signals.visible(panel))
+        desk.sample(on: display, ready: ready, session: signals.session, read: readWindows, force: force)
+    }
+
     /// Render only changed pose/scale/position. Retain the animation timer during drags.
     func render(keepClock: Bool = false, advancedAt: TimeInterval? = nil) {
         guard !dormant, engine.frame.hasPet else { stopClock(); return }
@@ -310,6 +329,8 @@ final class DesktopController: NSObject, PetInput {
             guard !dormant else { return }
         }
         bubble.reconcile()
+        sampleDesk()
+        desk.applyVisibility()
         let state = engine.frame
         var target = desktop.flip(state.rect)
         if smoke?.active == true {
@@ -359,10 +380,10 @@ final class DesktopController: NSObject, PetInput {
         if smoke?.active == true { panel.displayIfNeeded() }
         if interaction != nil { positionInteraction() }
         let wasVisible = chain.visible
-        chain.reconcile(available: !busy && proactive.panel == nil && smoke == nil)
+        chain.reconcile(available: !pet.withdrawn && !busy && proactive.panel == nil && smoke == nil)
         if chain.visible != wasVisible { animationDeadline = nil }
         if companion.enabled {
-            if companion.state?.active == true && !safeForCompanion {
+            if companion.state?.active == true && (!safeForCompanion || pet.withdrawn) {
                 companion.interrupt()
             } else {
                 companion.reconcile(at: advancedAt ?? lastStep)
@@ -390,7 +411,7 @@ final class DesktopController: NSObject, PetInput {
         tick = nil
     }
 
-    private var canAnimate: Bool { offscreen || smoke?.active == true || panel.occlusionState.contains(.visible) }
+    private var canAnimate: Bool { pet.withdrawn || offscreen || smoke?.active == true || panel.occlusionState.contains(.visible) }
 
     // Resolve a tap against the pose that was clicked, even at either end
     // of the invitation. Ledge samples can still interrupt a pending tap.
@@ -434,6 +455,7 @@ final class DesktopController: NSObject, PetInput {
         } else {
             let start = now
             let result = readWindows(desktop.flip(display.usable))
+            desk.offer((start, result))
             lastSnapshot = now
             guard result.complete, now >= start, now <= start + 0.100 else {
                 // A failed read cannot detach a passenger. A speculative
@@ -464,6 +486,7 @@ final class DesktopController: NSObject, PetInput {
             return deadline.isFinite ? max(0.001, deadline - now) : nil
         }
         var deadline = poseFrozen ? .infinity : (animationDeadline ?? .infinity)
+        if let deskDue = desk.deadline { deadline = min(deadline, deskDue) }
         if let cue = companion.deadline { deadline = min(deadline, cue) }
         if let hint = chain.deadline { deadline = min(deadline, hint) }
         if let interval = windowInterval, let lastSnapshot {
@@ -492,6 +515,7 @@ final class DesktopController: NSObject, PetInput {
     // without starting a new animation interval.
     func scheduleWake() {
         stopClock()
+        desk.schedule(from: engine.stationarySince ?? lastStep)
         proactive.schedule(from: engine.stationarySince ?? lastStep)
         guard let timers, canAnimate, let interval = nextWake else { return }
         let timer = Timer(timeInterval: interval, target: self, selector: #selector(advance),
@@ -549,6 +573,7 @@ final class DesktopController: NSObject, PetInput {
     private func invalidateScene() {
         cancelMenus()
         invalidateJump()
+        desk.reset()
         roam?.invalidate(engine)
         lastSnapshot = nil
         trackingUntil = 0
@@ -663,6 +688,7 @@ final class DesktopController: NSObject, PetInput {
         guard nextWake != nil else { return }
         let time = now
         if time < lastStep {
+            desk.reset()
             companion.interrupt()
             bubble.cancel()
             chain.reset()
@@ -673,6 +699,7 @@ final class DesktopController: NSObject, PetInput {
             render(advancedAt: time)
             return
         }
+        let deskDue = desk.due(time)
         let talkDue = time + 0.0005 >= (proactive.deadline ?? .infinity)
         let prior = engine.frame
         let dt = Engine.elapsed(from: lastStep, to: time)
@@ -684,8 +711,9 @@ final class DesktopController: NSObject, PetInput {
         if engine.frame.next_ms > 0 && !poseFrozen {
             guard advanceEngine(dt, at: time) else { stopClock(); return }
         }
-        if talkDue && prior.next_ms == 0 { engine.settleIdle() }
+        if (deskDue || talkDue) && prior.next_ms == 0 { engine.settleIdle() }
         if due && !before && (lastSnapshot ?? 0) < time { refreshWindows() }
+        if deskDue && !dormant { sampleDesk(force: true) }
         if time + 0.0005 >= (animationDeadline ?? .infinity) || engine.frame.poseChanged(since: prior) {
             animationDeadline = nil
         }
@@ -800,6 +828,7 @@ final class DesktopController: NSObject, PetInput {
         beginInput()
         defer { endInput() }
         if open {
+            desk.reset()
             if !dormant && !poseFrozen && !engine.frame.sampledFlight {
                 if engine.stationarySince != nil { engine.settleIdle() }
                 else if now > lastStep {
@@ -1583,6 +1612,7 @@ final class DesktopController: NSObject, PetInput {
 
     @objc private func readerChanged() { proactive.updateReading() }
     @objc func interruptInput() {
+        desk.reset()
         cancelMenus()
         bubble.close()
         echo.close()
@@ -1597,7 +1627,7 @@ final class DesktopController: NSObject, PetInput {
         beginInput(freeze: true)
         defer { endInput() }
         proactive.dismiss()
-        if !dormant { invalidateScene(); resetPlay() }
+        if !dormant { invalidateScene(); resetPlay(); sampleDesk(force: true) }
         render(keepClock: true)
         if proactive.active { scheduleWake() }
     }
@@ -1607,7 +1637,10 @@ final class DesktopController: NSObject, PetInput {
         // occluded panel stays ordered so AppKit can tell us when it reappears.
         guard panel.isVisible, !unavailable, display != nil, !fullScreen else { return }
         updateVisibility(canAnimate)
-        if canAnimate { proactive.environmentChanged() }
+        if canAnimate {
+            if desk.enabled && !dormant && !pet.withdrawn { checkCoverage() }
+            proactive.environmentChanged()
+        }
     }
 
     func updateVisibility(_ visible: Bool) {
@@ -1640,7 +1673,10 @@ final class DesktopController: NSObject, PetInput {
         }
         let covered = isCovered(display, on: desktop)
         if roam?.desktopSafe == false && !dormant && companion.state?.active == true { cancelGesture() }
-        if !covered { roamChanged() }
+        if !covered {
+            roamChanged()
+            if !dormant && desk.enabled { render(keepClock: false, advancedAt: lastStep) }
+        }
         guard covered != fullScreen else { proactive.environmentChanged(); return }
         if covered {
             fullScreen = true
