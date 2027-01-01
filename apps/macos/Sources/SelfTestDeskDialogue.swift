@@ -17,7 +17,58 @@ extension SelfTest {
         deskProof.layout[name] = layout
     }
 
+    func checkBoundsReentry(in temp: URL, role: Builtin) throws {
+        let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"))
+        defer { r.app.stop() }
+        var rows = [[UInt32]]()
+        func record() {
+            let s = r.state
+            rows.append([s.flags, s.scene, s.phase, s.token == 0 ? 0 : 1])
+        }
+        try r.run(6000) { r.state.scene == PV_DESK_NEAR && r.state.has(PV_DESK_CONTEXT) }
+        try r.check(r.state.scene == PV_DESK_NEAR && r.state.has(PV_DESK_CONTEXT), "缺少原始情境")
+        try r.mouse(.mouseMoved, at: r.body())
+        try r.tap(twice: true)
+        let old = try require(r.app.dialogue.view, "悬停后双击没有进入原始情境")
+        let token = r.state.token
+        try r.check(token != 0 && r.state.phase == PV_DESK_QUESTION && r.state.has(PV_DESK_CHOICES),
+                    "缺少待作废的旧票")
+        record()
+        r.app.desk.reset()
+        try r.check(r.state.flags == PV_DESK_ENABLED && r.state.phase == PV_DESK_IDLE && r.state.scene == PV_DESK_NONE &&
+                    r.state.token == 0 && r.app.dialogue.panel == nil &&
+                    r.app.desk.observation == nil && old.window == nil && old.buttons.allSatisfy { !$0.isEnabled },
+                    "RESET 当下未清空资格、选项、上下文或票据")
+        record()
+        let area = CGRect(x: -1200, y: 0, width: 1200, height: 800)
+        r.engine.bounds(area)
+        try r.check(r.state.flags == PV_DESK_ENABLED && r.state.phase == PV_DESK_IDLE &&
+                    r.state.scene == PV_DESK_NONE && r.state.token == 0, "仅改变边界就恢复资格")
+        record()
+        let screen = Desktop.Display(id: 1, frame: area, usable: area, fixtureScale: 2)
+        r.app.updateDisplays(Desktop(top: 800, displays: [screen]))
+        let s = r.state
+        try r.check(r.app.desk.observation?.work == area && s.flags == PV_DESK_ENABLED | PV_DESK_SAFE | PV_DESK_CONTEXT &&
+                    s.scene == PV_DESK_SPACE && s.phase == PV_DESK_REACT && s.token == 0 &&
+                    r.app.dialogue.view == nil && !r.app.pet.withdrawn, "换屏重采未形成独立且安全的 SPACE 反应")
+        record()
+        try r.check(!old.choices[0].accessibilityPerformPress() &&
+                    r.engine.desk(PV_DESK_FIRST, token: token) == PV_PACK_REJECTED && r.state.token == 0 &&
+                    r.state.flags == s.flags && r.state.scene == s.scene && r.state.phase == s.phase,
+                    "换屏后旧按钮或旧票可以恢复")
+        try r.tap(twice: true)
+        let fresh = r.state.token
+        try r.check(fresh != 0 && fresh != token && r.state.phase == PV_DESK_QUESTION &&
+                    r.state.flags == PV_DESK_ENABLED | PV_DESK_SAFE | PV_DESK_CHOICES && r.state.scene == PV_DESK_SPACE &&
+                    r.app.dialogue.view != nil && r.app.dialogue.view !== old &&
+                    r.engine.desk(PV_DESK_DISMISS, token: token) == PV_PACK_REJECTED && r.state.token == fresh,
+                    "旧票干扰新空间的独立问句")
+        record()
+        deskProof.extra["reset-bounds-\(role.directory)"] = rows
+    }
+
     func checkDeskDialogue(in temp: URL, role: Builtin) throws {
+        try checkBoundsReentry(in: temp, role: role)
         for size in [96, 104] {
             let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"),
                                 size: size, width: size == 96 ? 1200 : 308, scale: size == 96 ? 2 : 1)

@@ -37,6 +37,7 @@ class ActionPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if let card = contentView as? ProfileCard, card.handleGuideKey(event, in: self) { return }
+        if let book = contentView as? DeskBook, book.handle(event, in: self) { return }
         super.sendEvent(event)
     }
 

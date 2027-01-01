@@ -188,6 +188,10 @@ final class DeskBook: NSView {
         guard event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             return false
         }
+        if event.keyCode == 53 {
+            if !event.isARepeat { panel.cancelOperation(self) }
+            return true
+        }
         let keys = controls.filter { $0.isEnabled && !$0.isHidden }
         guard !keys.isEmpty else { return false }
         if event.keyCode == 48 {

@@ -81,7 +81,13 @@ final class SelfTest {
             }
         }
         try autoreleasepool { try test.testAdoption(in: temp) }
-        try autoreleasepool { try test.testDesk(in: temp) }
+        try autoreleasepool {
+            // Keep the legacy event clock and first-action coverage independent.
+            let desk = SelfTest(art: test.art, output: output)
+            try desk.testDesk(in: temp)
+            test.includeAssertions(from: desk)
+            try test.facts.merge(desk.facts) { _, _ in throw PetError.test("重复的桌面陪伴结果") }
+        }
         try autoreleasepool { try test.testManagement(in: temp) }
         // LOCAL multi-instance compatibility is a separate fixture, never a product menu.
         try autoreleasepool { try test.testCompanions(in: temp) }
@@ -132,7 +138,12 @@ final class SelfTest {
         let suite = SelfTest(art: try Artwork.bundled(), output: output)
         try suite.testWindowFilter()
         let stage = ProcessInfo.processInfo.environment["PV_DESK_CHECK"] ?? "all"
-        if stage == "store" {
+        guard ["guard", "s1", "s2", "s3", "s4", "s5", "all", "store", "management"].contains(stage) else {
+            throw PetError.test("未知离屏阶段 \(stage)")
+        }
+        if stage == "management" {
+            try autoreleasepool { try suite.testManagement(in: temp) }
+        } else if stage == "store" {
             try autoreleasepool { try suite.testAdoption(in: temp) }
             try autoreleasepool { try suite.testCompanions(in: temp) }
             try autoreleasepool { try suite.testLife(in: temp) }

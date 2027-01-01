@@ -20,7 +20,8 @@ assets=assets
 if [[ -n "${PV_EXCHANGE:-}" ]]; then
   header="$PV_EXCHANGE/pet_core.h"
   library="$PV_EXCHANGE/libpet_core.a"
-  assets="${PV_MAC_ASSETS:-$PV_EXCHANGE}"
+  assets="$PV_EXCHANGE"
+  if [[ "${1:-}" == --offscreen ]]; then assets="${PV_MAC_ASSETS:-$assets}"; fi
 fi
 for input in "$header" "$library" "$assets"/{starmoon,qingya}/{manifest.json,atlas.png,portrait.png}; do
   if [[ ! -s "$input" ]]; then

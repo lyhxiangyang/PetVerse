@@ -1,7 +1,47 @@
 import AppKit
 
 extension SelfTest {
+    // Isolate reactions. A burst in the same session belongs to the
+    // switch cooldown and cannot serve as evidence for independent events.
+    func checkDeskEdges(in temp: URL, role: Builtin) throws {
+        var rows = [[UInt32]]()
+        for expected in [PV_DESK_MOVE, PV_DESK_SHRINK, PV_DESK_GONE, PV_DESK_SWITCH] {
+            let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"))
+            defer { r.app.stop() }
+            var row = PvWindow(id: 1, left: 200, top: 20, right: 800, bottom: 630)
+            r.source.rows = [row]
+            r.app.checkCoverage()
+            try r.run(100)
+            switch expected {
+            case PV_DESK_MOVE: row.left += 60; row.right += 60
+            case PV_DESK_SHRINK: row.right -= 120
+            case PV_DESK_SWITCH: row.id = 2
+            default: break
+            }
+            r.source.rows = expected == PV_DESK_GONE ? [] : [row]
+            r.app.checkCoverage()
+            func reaction(_ scene: UInt32) throws {
+                let s = r.state
+                try r.check(s.scene == scene && s.phase == PV_DESK_REACT &&
+                            s.flags == PV_DESK_ENABLED | PV_DESK_SAFE | PV_DESK_CONTEXT && s.token == 0,
+                            "独立窗口变化未产生预期反应 \(scene)")
+                rows.append([s.scene, s.phase, s.flags])
+            }
+            try reaction(expected)
+            if expected == PV_DESK_MOVE {
+                try r.run(199)
+                r.app.checkCoverage()
+                try r.check(r.state.scene == PV_DESK_MOVE, "未静止满 200ms 就停下")
+                try r.run(1)
+                r.app.checkCoverage()
+                try reaction(PV_DESK_STOP)
+            }
+        }
+        deskProof.extra["window-edges-\(role.directory)"] = rows
+    }
+
     func checkDeskEnvironment(in temp: URL, role: Builtin) throws {
+        try checkDeskEdges(in: temp, role: role)
         for size in [96, 104] {
             let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"), size: size)
             defer { r.app.stop() }

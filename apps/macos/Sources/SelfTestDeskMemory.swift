@@ -35,7 +35,11 @@ extension SelfTest {
                             "开启记忆同时开启了展示或回填旧互动")
                 try helpKey(48, page.panel, equivalent: true)
                 try r.check(page.panel.firstResponder === display, "Tab 没有到达展示设置")
-                try helpKey(53, page.panel, equivalent: true)
+                try helpKey(48, page.panel, shift: true)
+                try r.check(page.panel.firstResponder === consent, "直接 Shift-Tab 没有回到记忆开关")
+                try helpKey(49, page.panel, repeatKey: true)
+                try r.check(r.state.options == allowed && consent.state == .on, "按住空格反复切换授权")
+                try helpKey(53, page.panel)
                 stale?(.consent(PV_DESK_SHARE, true))
                 try r.check(r.state.options == allowed && r.app.book == nil, "旧面板能授权展示")
                 try r.run(5200)
@@ -64,6 +68,15 @@ extension SelfTest {
                 let escape = try openDeskBook(r, page: .memory)
                 try helpKey(53, escape.panel, equivalent: true)
                 try r.check(r.app.book == nil && values(r.state) == trace[2], "Esc 改变了授权、记忆或更正")
+                for (name, flag) in [("安静陪伴", PV_DESK_QUIET), ("日常小事", PV_DESK_DAILY),
+                                     ("回应桌面变化", PV_DESK_ENV), ("本地探索", PV_DESK_TRIPS)] {
+                    try deskToggle(name, on: r.app)
+                    var changed = trace[2]
+                    changed[0] ^= flag
+                    try r.check(values(r.state) == changed, "\(name) 改变了其他设置、授权或记忆")
+                    try deskToggle(name, on: r.app)
+                    try r.check(values(r.state) == trace[2], "\(name) 没有恢复")
+                }
                 let visible = try openDeskBook(r, page: .memory)
                 r.app.environmentChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
                 try r.check(r.app.book == nil && visible.panel.contentView == nil &&
