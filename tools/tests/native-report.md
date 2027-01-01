@@ -1,11 +1,46 @@
-# PetVerse 0.17.0 构建 19 双端原生自测证据
+# PetVerse 0.18.0 构建 20 双端原生自测证据
 
 在项目根目录使用项目指定版本的 Node。所有回放只使用隐藏的测试面板、自有窗口的离屏实绘、合成输入与临时档案。禁止截取桌面。报告和图像不得包含个人档案、领养实例编号、路径或原始输入。
 
 - `npm run test:tools` 运行 Node 工具测试，`python3 -B -m unittest discover -s tools/tests -v` 验证双包六件、许可与里程碑防护。均使用独立临时目录或模拟调用，不启动应用。
-- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.16.0（18）与备份 0.15.0（17）的升级、交换失败恢复和重试，保留构建 1–17 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。两版角色包完全相同时也不得混淆应用版本。验证旧库、新库的合成文件和修改时间均未变化，未建的新库保持缺失。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
+- macOS 的 `python3 -B -m unittest -v apps/macos/preview_test.py` 仅模拟候选、签名、进程和受管记录。覆盖受管 0.17.0（19）与备份 0.16.0（18）的升级、交换失败恢复和重试，保留构建 1–18 的回归（含单包）。升级后只保留一个受管应用和上一版的非应用备份，不启动旧程序。两版角色包完全相同时也不得混淆应用版本。验证旧库、新库的合成文件和修改时间均未变化，未建的新库保持缺失。预览自检另调用仓库的 `tools/check-preview-images.mjs`，需要项目指定的 Node。仅候选程序的隔离全量 `--self-test` 上限为 180 秒，验图仍为 30 秒。验图失败、工具缺失或超时均须中止，原受管程序、备份和记录保持不变。
 - `node tools/test-star-extension.mjs <PetVerse 可执行文件>` 使用本次构建的测试程序，每次只调用 `--self-test-pack DIR OUT`。原生测试脚本已接入此项。
 - `node tools/check-native-report.mjs` 只读本次平台回放。先核对 `dist/pack-test/a` 与 `dist/pack-test/b`，再核对 macOS 的 `dist/mac-selftest/results.json` 或 Windows 唯一的 `dist/windows-test/*/report.json`。Windows 同目录的 `results.json` 必须与 `report.json` 逐字节相同，根目录仍为 33 张 PNG。上述合成测试不能代替原生回放。
+
+## 桌面陪伴六阶段
+
+`tools/check-native-report.mjs` 导出 `checkDesktop(report.desktop, mac)` 与 `checkDesktopImages(directory)`。前者的 `mac` 在 macOS 为 `true`，Windows 为 `false`。后者接收主报告同级的 `desktop/`。整份报告用 `checkDefault(file, mac)`，原有动作、管理、图像与存储门槛全部保留。
+
+### 主报告
+
+顶层 `desktop` 只接受下表字段。用两个内置包、两种尺寸、受控时钟、独立 SINGLE 虚构档和合成窗口执行各场景。每项布尔值必须为实测通过后的 `true`，有序数组给出一组实际读回的代表记录。下表中大写名字采用头文件 `PV_DESK_` 前缀。
+
+| 字段 | 取值与实测要求 |
+| --- | --- |
+| `api`、`events`、`packs`、`sizes` | 数字 1、102，依次为 `["starmoon","qingya"]`、`[96,104]` |
+| `runtime`、`input`、`precision`、`exact_frames` | 原生系统为 `macos` 或 `windows`。合成输入固定为 `synthetic`，无精确信号为 `unavailable`，精确帧数为 0。普通安全空地不能证明打字、插入点或选字 |
+| `safety` | `[[100,399,true],[100,400,false],[101,0,false],[0,0,true]]`。每行是提交时样本年龄、提交后推进时长和 SAFE 位，时间单位毫秒。首两行不补样，STATE 与零步不续期。年龄 101 时即使返回成功也要撤销 SAFE |
+| `reset`、`risk`、`hidden`、`protected` | 未知、遮挡、暂停、全屏或取样失败均不能发起。可靠空表与取样失败分开。RISK 时 HIDE 同步撤图、命中及气泡，RESET 或失败不解除隐藏，重采安全才恢复。普通失效不误藏手动摆放，保留提起和五分钟保护 |
+| `daily`、`touch`、`drag` | 按包顺序各记录一个自然结束的三段日常，整数 3 至 7，可相同。另验抚摸和提起能打断且保留原操作 |
+| `windows`、`switch` | 验前窗移动、停稳、缩小、消失和切换，失效或换屏后重采。窗口消失不能推断其关闭或最小化原因 |
+| `dialog`、`stale` | `[[7,1,2],[8,2,0],[8,2,0],[0,0,0]]`，每行是气泡阶段、按首次出现顺序编的票据别名、可见选项数。TALK 问句、FIRST 或 SECOND 换票、旧票重试后重读、RESET。旧票返回 −7，不保存实际票据 |
+| `timeout`、`interrupt`、`focus` | 问句 12000 毫秒、回复 4000 毫秒到期，失效打断，旧票作废，进程内焦点保持，关闭主动交流仍允许主动双击 |
+| `trip`、`gift`、`collection` | 四行均为 `[PENDING,stars,leaves,letters]`。新档 `[false,0,0,0]`，出发 `[true,0,0,0]`，归来和重开推进均为无待结算，只有 `gift` 指向的第 1 至 3 类加一。另验名称、收藏可读、重复发起拒绝和中断后仅结算一次 |
+| `memory`、`forget`、`isolated` | 每行 `[options,calm,play,correction]`。未授权交互 `[15,0,0,0]`，单开记忆后 `[31,c,p,0]`，再开展示并更正 `[63,c,p,k]`，同版重开保持，撤销回 `[15,0,0,0]`。两计数各 0 至 20，至少一项非零，更正为 1 或 2。拒绝从 15 直接开到 63，31 下显式遗忘保留授权但清零，另一虚构个体不受影响 |
+
+### 问答实绘与验收边界
+
+`desktop/` 仅收 `{star,qingya}-{ask,reply}.png` 四张透明 RGBA8 气泡和 `layout.json`。不得有链接。每图最多 8 MiB，宽 96 至 2048、高 64 至 1536，宽高比 1 至 5，四角透明。按 96×64 等距取样，需有可见轮廓、至少四分之一覆盖和内部明暗差。同包问答至少 1% 的取样点可见变化，允许跨包共用风格。控件文字、命中、焦点和流程另由宿主断言。
+
+布局最多 64 KiB，只含实际倍率 `scale`（1 至 4）和 `lines`。后者恰以四个无扩展名文件名为键，每项含逻辑 `width`、`height` 和 `close`，问句再含从左到右的 `accept`、`later`。左上原点，矩形为 `[x,y,width,height]`，不得越界或重叠，中心区域应有可见笔画。
+
+Wine 如实记录 `runtime = "wine"`，可用 `tools/desktop-report.mjs` 的 `checkDesktopReplay(report.desktop, false)` 单查字段，再单验图。即使 `native_store` 为真，Wine 也不能通过原生门槛。开发版专项和工具合成图不能替代完整主测。仅 PREVIEW 内存档配合 FIXTURE 的精确位置、打字、候选和窗口原因须单列合成证据。真实输入、跨应用焦点与多屏另验。
+
+### 版本和历史回放
+
+根包、两处 npm 锁和 pet_core 的 Cargo 清单与锁均为 0.18.0。ABI 2 新增 `pv_desktop_api_version`、`pv_desktop`、`pv_desktop_text`。SINGLE 标志 `0x50563138`，LOCAL 为 0，均锁定 `user_version = 5`。旧档和错配版本须保留原字节，禁止迁移或播种。自测只用全新隔离库。
+
+在本地已有离线依赖时用 `node tools/event-coverage.mjs collect NEW_DIR` 生成独立矩阵，再用 `node tools/event-coverage.mjs verify NEW_DIR BASELINE_017` 对照由 0.17 原版独立生成的基线。未开启 Desktop 的主矩阵、Companion 与晴芽连续待机共 24 份回放逐行对照，除核心版本外全部匹配，保留旧版对照和拒绝用例。
 
 ## 管理菜单与键盘操作
 
@@ -33,7 +68,7 @@
 
 | 字段 | 要求 |
 | --- | --- |
-| `api`、`events` | Echo API 1，保留 `play.events = 98`。宿主另须核对 ABI 2、Pack API 6、Life 1、Proactive 2、Ledge 1、Chain 1、Bubble 1、Companion 1 与全部 55 个入口 |
+| `api`、`events` | Echo API 1，保留 `play.events = 98`。宿主另须核对 ABI 2、Pack API 6、Life 1、Proactive 2、Ledge 1、Chain 1、Bubble 1、Companion 1、Desktop 1 与全部 58 个入口，原有 55 个不变 |
 | `sizes`、`packs` | 有序数组 `[96, 104]` 和 `["starmoon", "qingya"]` |
 | `ride`、`brake` | 同窗平移、转向、按真实运动镜像、停稳收势与失撑抢占 |
 | `catch`、`place`、`swing`、`release` | 空中接住、轻放与下降接窗、同次提起最多摇摆一次、释放速度与轨迹对照 |
@@ -142,7 +177,7 @@
 
 ## 正式领养
 
-两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.17.0。两个角色包沿用各自独立的版本号。
+两端 `--self-test` 的主报告必须包含顶层对象 `adoption`，其中只允许以下 14 个字段。宿主 `package.json` 的 `version`、`package-lock.json` 的 `version` 和 `packages[""].version` 均为 0.18.0。两个角色包沿用各自独立的版本号。
 
 | 字段 | 取值与实测要求 |
 | --- | --- |
@@ -164,14 +199,14 @@
 
 | 字段 | 实测要求 |
 | --- | --- |
-| `schema`、`store_version` | 数字 7、4。SINGLE 使用 PV17 的 `profiles-0.17.sqlite3`，与 PV16 及更早版本、LOCAL 隔离。换版从空档开始。同版重开恢复原身份和习惯，清除阶段、票与拍子。错版返回 −17，不改旧档 |
+| `schema`、`store_version` | 数字 7、5。SINGLE 使用 PV18 的 `profiles-0.18.sqlite3`，与 PV17 及更早版本、LOCAL 隔离。换版从空档开始。同版重开恢复原身份和习惯，清除阶段、票与拍子。错版返回 −17，不改旧档 |
 | `distinct_instances`、`same_pack`、`reopened_active` | 两个独立且稳定的领养身份，重开恢复当前伙伴，均为布尔真 |
 | `state_isolated`、`stale_input_rejected`、`preview_isolated` | 个人状态隔离、拒绝旧输入、临时预览隔离，均为布尔真 |
 | `menu_switch`、`framework_speech` | 通过真实菜单切换，实显取自框架，均为布尔真 |
 
 `companions/identity.png`、`companions/new.png`、`companions/effects/heart.png`、`companions/effects/spark.png` 必须齐全、有可见内容且能相互区分。身份图只用明确标注的模拟身份。
 
-Windows 的 `abi` 为数字 2。两端都使用全新的 v4 测试库，拒绝旧的 `upgraded` 字段。最后一步要求根字段 `native_store` 严格等于布尔值 `true`。宿主需通过原生系统 SQLite 打开核心创建的合成库，检查双实例关联、持锁时撤权与切换保护、解锁恢复以及旧库和损坏库拒绝。Wine 缺少系统 SQLite 时保留原始 `false`，校验器会在其它证据检查完后报错。兼容层回放不能据此声称原生 Windows 通过。
+Windows 的 `abi` 为数字 2。两端都使用全新的 v5 测试库，拒绝旧的 `upgraded` 字段。最后一步要求根字段 `native_store` 严格等于布尔值 `true`。宿主需通过原生系统 SQLite 打开核心创建的合成库，检查双实例关联、持锁时撤权与切换保护、解锁恢复以及旧库和损坏库拒绝。Wine 缺少系统 SQLite 时保留原始 `false`，校验器会在其它证据检查完后报错。兼容层回放不能据此声称原生 Windows 通过。
 
 ## 角色包回放
 

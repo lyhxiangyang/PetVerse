@@ -3,6 +3,8 @@
 from contextlib import nullcontext
 import json
 from pathlib import Path
+import plistlib
+import re
 import runpy
 import shutil
 import subprocess
@@ -10,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree
 
 from tools import milestone
 
@@ -23,6 +26,20 @@ copy_builtin_packs = desktop["copy_builtin_packs"]
 
 
 class DesktopSelfTest(unittest.TestCase):
+    def test_both_hosts_match_the_release_and_build(self):
+        version, build = "0.18.0", "20"
+        info = plistlib.loads((ROOT / "apps/macos/Info.plist").read_bytes())
+        self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), (version, build))
+        windows = ROOT / "apps/windows"
+        manifest = ElementTree.parse(windows / "PetVerse.manifest")
+        identity = manifest.find("{urn:schemas-microsoft-com:asm.v1}assemblyIdentity")
+        self.assertEqual(identity.get("version"), f"{version}.{build}")
+        resource = (windows / "PetVerse.rc").read_text(encoding="utf-8")
+        for name in ("FileVersion", "ProductVersion"):
+            numeric = re.findall(rf"(?m)^\s*{name.upper()}\s+([\d, ]+)$", resource)
+            self.assertEqual([s.replace(" ", "") for s in numeric], [f"{version}.{build}".replace(".", ",")])
+            self.assertEqual(re.findall(rf'VALUE\s+"{name}",\s*"([^"]+)"', resource), [version + r"\0"])
+
     def test_extracted_host_must_pass(self):
         for platform, target, host in (
             ("darwin", "aarch64-apple-darwin", "PetVerse.app/Contents/MacOS/PetVerse"),
