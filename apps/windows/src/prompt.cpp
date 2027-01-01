@@ -108,7 +108,10 @@ void Prompt::configure() {
         add(Action::Later, layout_.physical(layout_.later, shift), contextual_ ?
             owner_->core_.deskText(epoch_, ticket_, PV_DESK_LABEL_B) : owner_->core_.line(entry_.line_id, PV_PRO_DEFER));
     }
-    if (layout_.preview) add(Action::Another, layout_.physical(layout_.another), L"示例 · 换一句");
+    if (layout_.preview && owner_->formal()) {
+        add(Action::Another, layout_.physical({43,32,139,62}), L"示例 · 换一句");
+        add(Action::Journal, layout_.physical({144,32,250,62}), L"收藏与陪伴");
+    } else if (layout_.preview) add(Action::Another, layout_.physical(layout_.another), L"示例 · 换一句");
     add(Action::Close, layout_.physical(layout_.close), L"关闭");
     Surface proof(width, height);
     require(paintAll(proof.dc()), "speech controls did not fit");
@@ -166,7 +169,7 @@ bool Prompt::paint(HWND window, HDC dc) {
         art::vectors(button, scale, true, [&](g::Graphics& canvas) {
             if (action == Action::Close) {
                 art::closeKey(canvas, theme, w, h, false, state);
-            } else if (action == Action::Another) {
+            } else if (action == Action::Another || action == Action::Journal) {
                 art::Path pill(0, 0);
                 pill.rounded(2, 2, w - 4, h - 4, 13);
                 const auto palette = art::palette(theme);
@@ -177,9 +180,9 @@ bool Prompt::paint(HWND window, HDC dc) {
             }
         });
         if (action != Action::Close) {
-            const bool change = action == Action::Another;
+            const bool change = action == Action::Another || action == Action::Journal;
             if (!drawLabel(button.dc(), scale, item.label, change ? 4 : 32, (state.pressed ? 2 : 0) - 1,
-                           change ? 106 : contextual_ ? 77 : 70, static_cast<int>(std::lround(h)), change ? 13 : 15,
+                           change ? static_cast<int>(std::lround(w)) - 8 : contextual_ ? 77 : 70, static_cast<int>(std::lround(h)), change ? 13 : 15,
                            art::rgb(color), FW_BOLD, DT_CENTER, contextual_ ? 12 : 13)) return false;
         }
         if (!copyPixels(dc, 0, 0, button, {0, 0, button.width(), button.height()})) return false;

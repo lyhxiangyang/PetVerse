@@ -35,6 +35,7 @@ class App {
     friend struct PackReplay;
     friend struct PromptTest;
     friend struct DesktopTest;
+    friend struct JournalTest;
     friend class Prompt;
     friend class Drum;
     friend class BlowPanel;
@@ -185,6 +186,8 @@ class App {
     void updateDesktop();
     void readDesktop();
     void hideDesktop();
+    void openJournal(HWND previous);
+    void journalAction(Command code);
     Foreground testForeground_{{}, false, false, false, true};
     Calendar testCalendar_{1704067200000LL, 480};
     double grabX_ = 0;

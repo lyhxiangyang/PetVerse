@@ -13,6 +13,7 @@ constexpr int editId = 100;
 } // namespace
 
 void Panel::background() {
+    if (view_ == View::Journal) return journalArt();
     HDC dc = background_.dc();
     const int top = cardTop();
     if (view_ == View::Chat) {
@@ -153,8 +154,11 @@ void Panel::position(Monitor screen, Point pet, int size) {
         }
         if (view_ == View::Identity) positionNumbers();
         if (view_ == View::Help) place(id(Command::Keyboard), 52, 353, 168, 40);
-        const auto& buttonArea = form.action;
-        place(id(submit()), buttonArea.left, buttonArea.top, buttonArea.width(), buttonArea.height());
+        if (view_ == View::Journal) positionJournal();
+        else {
+            const auto& buttonArea = form.action;
+            place(id(submit()), buttonArea.left, buttonArea.top, buttonArea.width(), buttonArea.height());
+        }
     }
     layout_ = false;
     refresh();
@@ -169,7 +173,8 @@ void Panel::addButton(Command command, const wchar_t* text) {
 }
 
 void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-                 std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous) {
+                 std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous,
+                 const PvDesktopState* journal) {
     close();
     owner_ = owner;
     ++generation_;
@@ -190,7 +195,8 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     info.lpfnWndProc = procedure;
     info.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "panel class");
-    std::wstring title = view == View::Identity ? L"伙伴身份卡 · " + name :
+    std::wstring title = view == View::Journal ? L"收藏与陪伴 · " + name :
+                       view == View::Identity ? L"伙伴身份卡 · " + name :
                        view == View::Another ? L"再领养一位，原伙伴会保留，可在「我的伙伴」切回" :
                        view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? renameTitle() :
                        view == View::Help ? L"手势帮助" : L"本地互动";
@@ -222,6 +228,10 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
         if (view == View::Another) addButton(Command::ConfirmAnother, L"确认再领养");
         else if (view == View::Adoption) addButton(Command::Adopt, title.c_str());
         else addButton(Command::Save, L"保存昵称");
+    } else if (view == View::Journal) {
+        require(journal != nullptr, "missing journal state");
+        journal_ = *journal;
+        createJournal();
     } else if (view == View::Identity) {
         createNumbers(identity);
         addButton(Command::Close, L"收好身份卡");
@@ -235,7 +245,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     addButton(Command::Dismiss, L"关闭");
     layout_ = false;
     position(screen, pet, size);
-    activate(previous);
+    if (!activate(previous) && view == View::Journal) close();
 }
 
 bool Panel::activate(HWND previous) {
@@ -269,6 +279,8 @@ void Panel::close() {
     status_.clear();
     error_ = nullptr;
     composing_ = false;
+    journal_ = {};
+    journalNotice_.clear();
     view_ = View::Hidden;
     layout_ = false;
 }
@@ -316,7 +328,7 @@ bool Panel::translate(const MSG& message, bool reverse) {
         focus(next);
         return true;
     }
-    const bool space = message.wParam == VK_SPACE && view_ == View::Help &&
+    const bool space = message.wParam == VK_SPACE && (view_ == View::Help || view_ == View::Journal) &&
                        message.hwnd != reading_ && IsChild(window_, message.hwnd);
     if (!space && message.wParam != VK_RETURN) return false;
     if (message.lParam & (LPARAM{1} << 30)) return true;
@@ -336,9 +348,11 @@ LRESULT CALLBACK Panel::childProcedure(HWND child, UINT message, WPARAM wp, LPAR
     // Native BM_CLICK can synthesize a pointer press and activate the
     // source window just as it closes. Forward a synchronous invocation
     // without artificial pointer capture, including for screen readers.
-    if (message == BM_CLICK && panel.view_ == View::Help && GetDlgCtrlID(child) == id(Command::Keyboard)) {
+    const auto source = GetDlgCtrlID(child);
+    if (message == BM_CLICK && ((panel.view_ == View::Help && source == id(Command::Keyboard)) ||
+                                panel.view_ == View::Journal)) {
         if (!panel.layout_ && IsWindowEnabled(child))
-            SendMessageW(panel.window_, WM_COMMAND, MAKEWPARAM(id(Command::Keyboard), BN_CLICKED),
+            SendMessageW(panel.window_, WM_COMMAND, MAKEWPARAM(source, BN_CLICKED),
                          reinterpret_cast<LPARAM>(child));
         return 0;
     }
@@ -406,6 +420,7 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
                    reinterpret_cast<HWND>(lp) != packId_) {
             const auto code = static_cast<Command>(LOWORD(wp));
             if (code == Command::Dismiss || code == submit() ||
+                (view_ == View::Journal && journalCommand(code) && IsWindowEnabled(reinterpret_cast<HWND>(lp))) ||
                 (view_ == View::Help && code == Command::Keyboard) ||
                 (view_ == View::Chat && id(code) >= id(Command::Greet) && id(code) <= id(Command::Joke)))
                 send(code);
@@ -436,6 +451,9 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
             }
         }
         return 0;
+    case WM_CTLCOLORBTN:
+        if (view_ != View::Journal) return DefWindowProcW(window, message, wp, lp);
+        [[fallthrough]];
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT: {
         auto dc = reinterpret_cast<HDC>(wp);
@@ -468,7 +486,8 @@ LRESULT Panel::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
                 GetWindowRect(child, &rect);
                 MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&rect), 2);
                 Surface image(rect.right - rect.left, rect.bottom - rect.top);
-                if (child == edit_ || child == reading_ || child == instanceId_ || child == packId_) {
+                if (child == edit_ || child == reading_ || child == instanceId_ || child == packId_ ||
+                    (view_ == View::Journal && GetDlgCtrlID(child) != id(Command::Dismiss))) {
                     SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(image.dc()), PRF_CLIENT);
                 } else {
                     button(child, image.dc(), 0);

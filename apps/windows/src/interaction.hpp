@@ -13,10 +13,14 @@ enum class Command : int {
     Hover = 14, Leave, Run,
     // Native panel and tray commands must never overlap public core events.
     Rename = 40, Help, Exit, Adopt, Save, Dismiss, Greet, Affection, Joke,
-    Speak, IdleTime, Goodnight, Mute, Examples, Identity, Another, ConfirmAnother, Accept, Echo, JumpLeft, JumpRight, Blow, Keyboard
+    Speak, IdleTime, Goodnight, Mute, Examples, Identity, Another, ConfirmAnother, Accept, Echo, JumpLeft, JumpRight, Blow, Keyboard,
+    Nearby = 80, Daily, Environment, Trips, Explore
 };
 
 constexpr int id(Command command) { return static_cast<int>(command); }
+constexpr bool journalCommand(Command code) {
+    return id(code) >= id(Command::Nearby) && id(code) <= id(Command::Explore);
+}
 constexpr unsigned performanceBase = 1000;
 constexpr unsigned companionBase = 2000;
 using Epoch = std::uint64_t;

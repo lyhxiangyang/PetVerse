@@ -15,9 +15,29 @@ inline Pixel sparkle(double x, double y, double r) {
     return d < std::sqrt(r) ? paper : d < std::sqrt(r + 2.2) ? ink : Pixel{};
 }
 
+// Keep item IDs in their own rendering range, independent of scene IDs.
+constexpr unsigned souvenir = PV_DESK_CLOSE + 1;
 inline Pixel prop(unsigned scene, unsigned stage, double x, double y) {
     const auto d = std::hypot(x, y);
     switch (scene) {
+    case souvenir + PV_DESK_STAR: {
+        const auto r = 6.3 + 1.65 * std::cos(5 * std::atan2(x, -y));
+        if (d > r) return {};
+        if (d > r - 1.35) return ink;
+        return std::hypot(x + 1.6, y + 1.8) < 1.5 ? paper : honey;
+    }
+    case souvenir + PV_DESK_LEAF: {
+        const auto u = (x - y) * .707, v = (x + y) * .707;
+        const auto rim = 5.2 * (1 - u * u / 80);
+        if (std::abs(v) > rim) return {};
+        if (std::abs(v) > rim - 1.25 || (u < 5 && std::abs(v) < .6)) return ink;
+        return Pixel{149,217,133,255};
+    }
+    case souvenir + PV_DESK_LETTER:
+        if (std::abs(x) > 8 || std::abs(y) > 6) return {};
+        if (std::abs(x) > 6.7 || std::abs(y) > 4.7) return ink;
+        if (d < 2.2) return blush;
+        return std::abs(y - 1.5 + std::abs(x) * .84) < .8 ? ink : paper;
     case PV_DESK_TIDY:
         return x < 1 ? sparkle(x + 3, y - 1, 4) : sparkle(x - 5, y + 3, 2);
     case PV_DESK_STUDY: { // a folded page
@@ -51,6 +71,8 @@ inline Pixel prop(unsigned scene, unsigned stage, double x, double y) {
 inline unsigned scene(const PvDesktopState& s, const Frame& f) {
     if ((s.flags & (PV_DESK_SAFE | PV_DESK_HIDE)) != PV_DESK_SAFE || f.reduced || f.paused ||
         !s.event || s.event != f.event || s.token || f.has(PV_FLAG_HELD | PV_FLAG_AIRBORNE)) return 0;
+    if (s.phase >= PV_DESK_RETURN && s.phase <= PV_DESK_KEEP &&
+        s.gift >= PV_DESK_STAR && s.gift <= PV_DESK_LETTER) return souvenir + s.gift;
     return s.phase == PV_DESK_ACTIVITY && s.scene >= PV_DESK_TIDY && s.scene <= PV_DESK_MISHAP ? s.scene : 0;
 }
 

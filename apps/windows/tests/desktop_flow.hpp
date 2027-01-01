@@ -126,6 +126,9 @@ struct DesktopTest {
                 !app.gesture_.waiting() && !app.gesture_.held() && !app.desk_.state().token,
                 "double click without context lost original chat");
         app.dismiss();
+        PromptTest examples{app, folder, unused};
+        JournalTest journal{app, input, examples, folder.parent_path() / "desktop-extra", name};
+        journal.trip(save);
     }
 
     unsigned api = 0, events = 0;
@@ -135,6 +138,7 @@ struct DesktopTest {
 
     void run(const fs::path& profiles, const fs::path& output) {
         const auto folder = output / "desktop";
+        require(fs::create_directory(output / "desktop-extra"), "desktop evidence reused");
         require(fs::create_directory(folder), "desktop output reused");
         std::ofstream layout(folder / "layout.json");
         layout << R"({"scale":2,"lines":{)";
@@ -164,6 +168,20 @@ struct DesktopTest {
                     sizes.insert(static_cast<int>(trial.frame.size));
                     library.close();
                 }
+                const auto replay = [&](const char* key, Time elapsed, auto body) {
+                    const auto file = profiles / (prefix + "-" + key + ".sqlite3");
+                    if (!elapsed) test::fixedProfile(library, file, fixture);
+                    else {
+                        require(fs::is_regular_file(file), "missing restart file");
+                        library.open(file, PV_OPEN_SINGLE);
+                    }
+                    require(library.sync({clock.unixMs + elapsed,0}, 0), "journal clock");
+                    library.bounds(monitor);
+                    test::DeskCase<Core> trial(library, size, proof);
+                    body(trial);
+                    library.close();
+                };
+                test::journeys(replay, proof);
                 test::fixedProfile(library, profiles / (prefix + "-ui.sqlite3"), fixture);
                 require(library.sync(clock, 0) &&
                         !library.event(library.identity().epoch, size == 96 ? Command::Small : Command::Large),

@@ -12,6 +12,14 @@ struct DeskEvidence {
     struct Safety { Time age, elapsed; bool safe; };
     std::vector<Safety> safety;
     unsigned exact = 0, daily = 0;
+    struct Trip {
+        bool pending;
+        std::array<unsigned,3> items;
+        bool operator==(const Trip& other) const { return pending == other.pending && items == other.items; }
+    };
+    std::vector<Trip> trip;
+    bool collection = false;
+    unsigned gift = 0;
     bool windows = false, switched = false;
     bool timeout = false, interrupted = false, focus = false;
     int stale = 0;
@@ -255,6 +263,26 @@ struct DeskCase {
         proof.drag = true;
         protect();
     }
+    void advance(Time elapsed) {
+        while (elapsed) {
+            const auto amount = std::min(200u, elapsed);
+            tick(amount);
+            elapsed -= amount;
+        }
+    }
+    DeskEvidence::Trip trip() const {
+        return {!!(state().flags & PV_DESK_PENDING), {state().stars, state().leaves, state().letters}};
+    }
+    void depart() {
+        check(host.issue(core, now, PV_DESK_EXPLORE) == PV_PACK_REJECTED && !trip().pending,
+              "trip without safe sample");
+        sample();
+        check(!host.issue(core, now, PV_DESK_EXPLORE) && trip().pending &&
+              state().phase == PV_DESK_AWAY, "trip start");
+        step(0);
+        check(host.issue(core, now, PV_DESK_EXPLORE) == PV_PACK_REJECTED && trip().pending,
+              "overlapping departures");
+    }
     void protect() {
         core.drag(100, 800 - frame.size);
         core.release({0,0});
@@ -269,5 +297,65 @@ struct DeskCase {
         proof.protectedMove = true;
     }
 };
+
+// Reopen the same fictional SINGLE via the appropriate library adapter.
+// Never regenerate an existing file on the restart path.
+template<class Run>
+void journeys(Run run, DeskEvidence& proof) {
+    using Trip = DeskEvidence::Trip;
+    run("trip", 0, [&](auto& trial) {
+        auto& sample = proof.trip;
+        sample.push_back(trial.trip());
+        check(sample.back() == Trip{}, "unexpected initial collection");
+        trial.depart();
+        sample.push_back(trial.trip());
+        check(sample.back().items == sample.front().items, "gift paid early");
+        trial.advance(11999);
+        check(trial.trip() == sample.back(), "early return");
+        trial.tick(1);
+        proof.gift = trial.state().gift;
+        check(proof.gift >= PV_DESK_STAR && proof.gift <= PV_DESK_LETTER &&
+              trial.state().phase == PV_DESK_RETURN, "missing gift on return");
+        Trip expected{};
+        ++expected.items[proof.gift - 1];
+        check(trial.trip() == expected, "gift applied to wrong shelf");
+        for (unsigned i = PV_DESK_STAR; i <= PV_DESK_LETTER; ++i)
+            check(!trial.core.deskText(trial.epoch, 0, PV_DESK_ITEM_NAME, i).empty(), "missing collection item");
+        trial.advance(1200);
+        check(trial.state().phase == PV_DESK_GIFT && !trial.state().token, "gift requires response");
+        trial.advance(3500);
+        check(trial.state().phase == PV_DESK_KEEP, "missing put-away");
+        trial.advance(1300);
+        check(trial.state().phase == PV_DESK_IDLE && trial.trip() == expected, "lost or duplicated gift");
+        sample.push_back(trial.trip());
+    });
+    run("trip", 30000, [&](auto& trial) {
+        trial.sample();
+        trial.advance(6000);
+        proof.trip.push_back(trial.trip());
+        check(proof.trip[2] == proof.trip.back() && !trial.state().gift, "gift paid on restart");
+    });
+    Trip interrupted{};
+    run("interrupted", 0, [&](auto& trial) {
+        trial.depart();
+        trial.tick();
+        trial.reset();
+        interrupted = trial.trip();
+        check(interrupted.pending, "reset erased trip");
+    });
+    run("interrupted", 11999, [&](auto& trial) {
+        check(trial.trip() == interrupted, "reopened before maturity");
+    });
+    run("interrupted", 12000, [&](auto& trial) {
+        interrupted = trial.trip();
+        const auto& n = interrupted.items;
+        check(!interrupted.pending && n[0] + n[1] + n[2] == 1, "lost pending reward");
+    });
+    run("interrupted", 60000, [&](auto& trial) {
+        trial.step(30000);
+        check(trial.trip() == interrupted && !trial.state().gift, "duplicate offline gift");
+    });
+    proof.collection = true;
+}
 
 } // namespace pv::test

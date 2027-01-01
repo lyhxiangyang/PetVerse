@@ -8,9 +8,9 @@ struct DeskSingle {
     const Pack& pack;
     std::unique_ptr<void, decltype(&pv_close)> session{nullptr, pv_close};
     void* ctx() const { return session.get(); }
-    DeskSingle(const Pack& model, const std::filesystem::path& path) : pack(model) {
+    DeskSingle(const Pack& model, const std::filesystem::path& path, Time elapsed = 0) : pack(model) {
         session.reset(openSession(path.string(), pack.handle.get(), PV_OPEN_SINGLE));
-        check(sync({1704099600000LL,0}, 0), "desk calendar");
+        check(sync({1704099600000LL + elapsed,0}, 0), "desk calendar");
         if (!identity().epoch) check(!pv_adopt(ctx(), ""), "new desk profile");
         pv_bounds(ctx(), 0, 0, 1200, 800);
     }
@@ -65,6 +65,22 @@ inline void ordinaryDesk(const Pack& pack, const std::filesystem::path& root, un
                 if (stage < 2) run.protect();
             }
             check(std::filesystem::remove(path), "desk cleanup");
+        }
+        const auto run = [&](const char* key, Time elapsed, auto body) {
+            const auto file = root / (std::string(key) + ".sqlite3");
+            check(std::filesystem::exists(file) == (elapsed != 0), "stale or missing fictional profile");
+            DeskSingle library(pack, file, elapsed);
+            DeskCase<DeskSingle> trial(library, size, proof);
+            body(trial);
+        };
+        if (stage >= 5) {
+            journeys(run, proof);
+            for (const auto* name : {"trip", "interrupted"})
+                check(std::filesystem::remove(root / (std::string(name) + ".sqlite3")), "journey cleanup");
+            std::cout << "PASS trip gift=" << proof.gift << " pending,stars,leaves,letters";
+            for (const auto& row : proof.trip) std::cout << " [" << row.pending << ',' << row.items[0] << ','
+                                                       << row.items[1] << ',' << row.items[2] << ']';
+            std::cout << " reset and reopened 11999/12000/60000ms\n";
         }
         std::cout << "PASS ENABLE " << pack.text(PV_TEXT_DISPLAY_NAME, 0) << ' ' << size
                   << " SAFE";

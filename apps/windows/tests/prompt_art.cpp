@@ -41,10 +41,11 @@ void PromptTest::checkControls() const {
     require(region && GetWindowRgn(window, region) != ERROR, "speech region");
     const bool asking = entry.kind == PV_PRO_ASK;
     require(child(Action::Body) && child(Action::Close) && (!!child(Action::Accept) == asking) &&
-            (!!child(Action::Later) == asking) && (!!child(Action::Another) == prompt.preview()),
+            (!!child(Action::Later) == asking) && (!!child(Action::Another) == prompt.preview()) &&
+            (!!child(Action::Journal) == (prompt.preview() && app.formal())),
             "missing or surplus speech controls");
     std::vector<Area> used;
-    for (const auto action : {Action::Body, Action::Accept, Action::Later, Action::Close, Action::Another}) {
+    for (const auto action : {Action::Body, Action::Accept, Action::Later, Action::Close, Action::Another, Action::Journal}) {
         const auto control = child(action);
         if (!control) continue;
         wchar_t caption[PV_PRO_TEXT_CAPACITY]{}, role[32]{};

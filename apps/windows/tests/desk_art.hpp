@@ -32,6 +32,17 @@ inline void deskArt() {
                 verify(ink > 12);
             }
         }
+        for (unsigned gift = PV_DESK_STAR; gift <= PV_DESK_LETTER; ++gift) {
+            PvDesktopState s{};
+            s.flags = PV_DESK_SAFE;
+            s.phase = PV_DESK_GIFT;
+            s.gift = gift;
+            Frame frame;
+            frame.event = s.event = PV_EVT_POSE_BASE;
+            verify(desk_art::paint(layer.data(), base.data(), side, desk_art::scene(s, frame), 0, false));
+            s.phase = PV_DESK_IDLE;
+            verify(!desk_art::scene(s, frame));
+        }
         std::fill(base.begin(), base.end(), desk_art::paper);
         verify(!desk_art::paint(layer.data(), base.data(), side, PV_DESK_TIDY, 0, false));
     }

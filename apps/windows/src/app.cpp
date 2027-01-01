@@ -216,7 +216,8 @@ Time App::nextWake(Time current) const {
         delay = earlier(delay, age < 50 ? 50 - age : 1);
     }
     if (play_.press.ticket) delay = earlier(delay, play_.press.delay(awake()));
-    if (desktopReady()) delay = earlier(delay, desk_.remaining(awake()));
+    if (desktopReady() || (desk_.state().flags & PV_DESK_PENDING))
+        delay = earlier(delay, desk_.remaining(awake()));
     return windows_.delay(current, delay, core_.support() != 0, frame_.has(PV_FLAG_AIRBORNE));
 }
 
@@ -290,6 +291,7 @@ void App::stepAt(Awake sample, bool advance) {
     const auto before = frame_;
     advanceFrame(sample, advance);
     if (!frame_.adopted || visibility_.hidden()) return;
+    if (panel_.view() == View::Journal) panel_.refreshJournal(desk_.state());
     syncEcho();
     syncBlow();
     const auto current = static_cast<Time>(sample);
@@ -719,6 +721,7 @@ void App::quit() {
 
 void App::command(Epoch epoch, Command code) {
     if (!current(epoch) || inMenu_ || quitting_ || exitStarted_) return;
+    if (journalCommand(code)) return; // Panel generation and child checks only.
     switch (code) {
     case Command::Pat: case Command::Accept: case Command::Walk: case Command::Run:
     case Command::Sit: case Command::Stand: case Command::Echo: case Command::Blow:
@@ -1166,6 +1169,7 @@ LRESULT App::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case panelMessage:
         if (!inMenu_ && !menuHandoff_ && current(panel_.epoch_) && panel_.consume(wp, lp)) {
             if (wp == id(Command::Keyboard)) openKeyboard();
+            else if (journalCommand(static_cast<Command>(wp))) journalAction(static_cast<Command>(wp));
             else command(panel_.epoch_, static_cast<Command>(wp));
         }
         return 0;

@@ -5,6 +5,7 @@ namespace art {
 
 Form form(View view) {
     switch (view) {
+    case View::Journal: return {514, 362, {455, 18}, {}, PV_BUBBLE_NOTE};
     case View::Identity: return {430, 460, {371, 18}, {113, 391, 317, 443}, PV_BUBBLE_NIGHT};
     case View::Another:
     case View::Adoption: return {416, 523, {353, 65}, {62, 437, 354, 493}, PV_BUBBLE_NIGHT};
@@ -16,6 +17,11 @@ Form form(View view) {
 
 namespace {
 void cover(Path& p, View view) {
+    if (view == View::Journal) {
+        const auto spec = form(view);
+        p.rounded(2, 2, static_cast<float>(spec.width - 4), static_cast<float>(spec.height - 4), 26);
+        return;
+    }
     if (view == View::Identity) {
         p.rounded(2, 2, 426, 456, 30);
         return;

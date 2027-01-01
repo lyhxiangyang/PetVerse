@@ -6,7 +6,7 @@
 namespace pv {
 
 class App;
-enum class PromptAction { Close = 1, Accept, Later, Another, Body, Reading };
+enum class PromptAction { Close = 1, Accept, Later, Another, Body, Journal, Reading };
 
 // A single compact native popup. Opening the examples explicitly is the
 // only way this surface can ask for keyboard focus.
@@ -29,7 +29,7 @@ class Prompt {
     Epoch epoch_ = 0;
     Ticket ticket_ = 0;
     Surface background_;
-    std::array<Child, 5> controls_{};
+    std::array<Child, 6> controls_{};
     unsigned painted_ = 0;
     bool contextual_ = false;
     bool changing_ = false;

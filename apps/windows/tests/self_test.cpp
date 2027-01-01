@@ -1826,6 +1826,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "blow_flow.hpp"
 #include "ground_flow.hpp"
 #include "management_flow.hpp"
+#include "journal_flow.hpp"
 #include "desktop_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {

@@ -15,7 +15,8 @@ unsigned option(Command command) {
 
 void App::speechMenu(HMENU settings) const {
     const auto state = core_.proactive();
-    if (!(state.flags & (PV_PRO_AVAILABLE | PV_PRO_HAS_EXAMPLES))) return;
+    const bool journal = formal() && desk_.enabled();
+    if (!journal && !(state.flags & (PV_PRO_AVAILABLE | PV_PRO_HAS_EXAMPLES))) return;
     bool example = false;
     for (const auto theme : exampleOrder) {
         if (core_.example(theme).line_id) {
@@ -24,7 +25,7 @@ void App::speechMenu(HMENU settings) const {
         }
     }
     const bool available = (state.flags & PV_PRO_AVAILABLE) && !preview_ && !core_.transient();
-    if (!available && !example) return;
+    if (!available && !example && !journal) return;
     const auto list = CreatePopupMenu();
     if (!list || !AppendMenuW(settings, MF_POPUP, reinterpret_cast<UINT_PTR>(list), L"主动交流(&D)")) {
         if (list) DestroyMenu(list);
@@ -38,9 +39,10 @@ void App::speechMenu(HMENU settings) const {
                            (state.options & option(cmd) ? MF_CHECKED : MF_UNCHECKED);
         require(AppendMenuW(list, flags, id(cmd), text) != FALSE, "speech setting");
     };
-    const bool canShow = example && !visibility_.hidden() && panel_.view() == View::Hidden;
+    const auto entry = journal ? example ? L"示例与收藏…(&E)" : L"收藏与陪伴…(&E)" : L"看看示例(&E)";
+    const bool canShow = (example || journal) && !visibility_.hidden() && panel_.view() == View::Hidden;
     if (!available) {
-        item(Command::Examples, L"看看示例(&E)", canShow);
+        item(Command::Examples, entry, canShow);
         return;
     }
     const bool enabled = (state.options & PV_PRO_ON) != 0;
@@ -55,13 +57,14 @@ void App::speechMenu(HMENU settings) const {
     item(Command::Goodnight, L"允许晚安（21–23 点）(&N)", enabled);
     item(Command::Mute, L"保持静音（直到手动取消）(&M)", enabled);
     AppendMenuW(list, MF_SEPARATOR, 0, nullptr);
-    item(Command::Examples, L"看看示例(&E)", canShow);
+    item(Command::Examples, entry, canShow);
 }
 
 void App::changeSpeech(Epoch epoch, Command command) {
     if (!current(epoch)) return;
     if (command == Command::Examples) {
         showExample(false);
+        if (formal() && !prompt_.window()) openJournal(nullptr);
         return;
     }
     const auto state = core_.proactive();

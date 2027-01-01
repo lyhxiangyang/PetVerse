@@ -159,6 +159,10 @@ void App::serviceSpeech(bool due, bool recheck) {
 void App::promptAction(Epoch epoch, Ticket token, Action action, std::optional<Point> released) {
     if (!current(epoch) || epoch != prompt_.epoch_ || !prompt_.window() || prompt_.ticket() != token || speechBusy_) return;
     if (prompt_.preview()) {
+        if (action == Action::Journal) {
+            openJournal(prompt_.window());
+            return;
+        }
         if (action == Action::Another) {
             showExample(true);
             return;

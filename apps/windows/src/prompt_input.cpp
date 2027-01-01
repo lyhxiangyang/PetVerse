@@ -205,7 +205,8 @@ LRESULT Prompt::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_COMMAND: {
         const auto code = LOWORD(wp);
         if (HIWORD(wp) == BN_CLICKED && code >= static_cast<unsigned>(Action::Close) &&
-            code <= static_cast<unsigned>(Action::Another) && lp &&
+            (code <= static_cast<unsigned>(Action::Another) || code == static_cast<unsigned>(Action::Journal)) &&
+            lp &&
             control(static_cast<Action>(code)).window == reinterpret_cast<HWND>(lp))
             activate(static_cast<Action>(code));
         return 0;

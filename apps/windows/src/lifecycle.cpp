@@ -175,6 +175,7 @@ void App::sync(bool find, Visibility target) {
         visibility_ = target; // cancellation must neither render nor sample a ledge
         cancel();
         stopFeedback();
+        if (panel_.view() == View::Journal) panel_.close();
         if (!testing_) {
             if (panel_.window()) ShowWindow(panel_.window(), SW_HIDE);
             ShowWindow(pet_, SW_HIDE);

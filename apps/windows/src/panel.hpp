@@ -11,7 +11,7 @@ bool drawParagraph(HDC dc, Scale scale, unsigned theme, std::wstring& typeface,
                    const std::wstring& text, int x, int y, int w, int h, int pt, bool compact, int lift = 0);
 
 constexpr UINT panelMessage = WM_APP + 8;
-enum class View { Hidden, Adoption, Rename, Chat, Help, Identity, Another };
+enum class View { Hidden, Adoption, Rename, Chat, Help, Identity, Another, Journal };
 
 // One accessible, keyboard-navigable native popup. It only takes focus after
 // explicit interaction (or first launch). The pet itself is always nonactivating.
@@ -33,6 +33,16 @@ inline bool transferActivation(HWND previous, HWND destination) {
 class Panel {
     friend class App;
     friend struct ManagementTest;
+    friend struct DesktopTest;
+    friend struct JournalTest;
+    std::array<std::wstring, 3> itemNames_{};
+    PvDesktopState journal_{};
+    std::wstring journalNotice_;
+    void createJournal();
+    void positionJournal();
+    void journalArt();
+    void refreshJournal(const PvDesktopState& state);
+    void journalNotice(const wchar_t* message);
     Ticket generation_ = 0;
     int sending_ = 0;
     HWND focus_ = nullptr;
@@ -127,7 +137,8 @@ public:
         : preview_(preview), assets_(assets), testing_(testing) {}
     ~Panel() { close(); }
     void open(HWND owner, View view, const std::wstring& name, Monitor screen, Point pet, int size,
-              std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous = nullptr);
+              std::wstring status, const PvIdentity& identity, bool canInvite, HWND previous = nullptr,
+              const PvDesktopState* journal = nullptr);
     void position(Monitor screen, Point pet, int size);
     void follow(Monitor screen, Point pet, int size);
     void close();
