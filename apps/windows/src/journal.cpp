@@ -190,7 +190,7 @@ void Panel::refreshJournal(const PvDesktopState& state, bool privacyPending, boo
         if (!!IsWindowEnabled(child) != allowed) EnableWindow(child, allowed);
     }
     privacyPending_ = privacyPending;
-    text(notification, !enabled ? L"当前伙伴已更换，请关闭后再打开。" : privacyPending ? unsaved :
+    text(notification, privacyPending ? unsaved : !enabled ? L"当前伙伴已更换，请关闭后再打开。" :
          confirmForget_ ? L"清除记录和更正，保留记忆开关与收藏。请确认或取消。" :
          dirty && pending ? L"礼物还没保存，稍后会自动重试。" : dirty ? L"档案正在等待保存。" :
          journalNotice_.empty() ? L"按 Esc 收起。" : journalNotice_);

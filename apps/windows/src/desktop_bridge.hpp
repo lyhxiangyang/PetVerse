@@ -46,6 +46,13 @@ class DesktopBridge {
         bool cleared = false;
     } privacy_;
 
+    void pendingPrivacy(unsigned revoked, bool erased) {
+        if (!revoked && !erased) return;
+        ++privacy_.revision;
+        privacy_.revoked |= revoked;
+        if (erased || (revoked & PV_DESK_MEMORY)) privacy_.cleared = true;
+    }
+
     void record(const PvDesktopState& s, Awake tick) {
         if (s.phase > PV_DESK_ANNIVERSARY || s.scene > PV_DESK_CLOSE ||
             s.reserved0 || s.reserved1 || s.preference > PV_DESK_PLAY ||
@@ -83,6 +90,18 @@ public:
         if (result != PV_PACK_OK) {
             // Output is cleared on error. Never retry a choice or a write.
             if (op == PV_DESK_STATE || core.desktop(epoch_, PV_DESK_STATE, nullptr, nullptr, next)) {
+                // The ABI applies restrictive edits locally even on -9.
+                // If the very first readback fails, keep only a known
+                // reduction of this binding's last displayed permissions
+                // or an explicit removal of an existing observation.
+                if (result == PV_LIFE_STORAGE && (state_.flags & PV_DESK_ENABLED)) {
+                    const auto before = state_.options;
+                    const auto after = op == PV_DESK_SET && input ? input->arg : before;
+                    const bool revoke = !(after & ~before) && !((after ^ before) & PV_DESK_DEFAULT) &&
+                        (!(after & PV_DESK_SHARE) || (after & PV_DESK_MEMORY));
+                    pendingPrivacy(revoke ? before & ~after : 0u, op == PV_DESK_FORGET &&
+                        (before & PV_DESK_MEMORY) && (state_.calm || state_.play || state_.correction));
+                }
                 const auto pending = privacy_;
                 *this = {};
                 privacy_ = pending; // a failed read is not a successful save
@@ -96,11 +115,7 @@ public:
         const bool erased = op == PV_DESK_FORGET &&
             (state_.calm != next.calm || state_.play != next.play || state_.correction != next.correction);
         record(next, tick);
-        if (result == PV_LIFE_STORAGE && (next.flags & PV_DESK_DIRTY) && (revoked || erased)) {
-            ++privacy_.revision;
-            privacy_.revoked |= revoked;
-            if (erased || (revoked & PV_DESK_MEMORY)) privacy_.cleared = true;
-        }
+        if (result == PV_LIFE_STORAGE && (next.flags & PV_DESK_DIRTY)) pendingPrivacy(revoked, erased);
         if (op == PV_DESK_RESET) acquired_.reset();
         return result;
     }

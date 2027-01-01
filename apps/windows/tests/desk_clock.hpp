@@ -107,6 +107,36 @@ inline void deskClock() {
     check(!bridge.syncAndRead(storage, {}, 0, start) && !bridge.enabled() && bridge.privacyPending());
     bridge.bind(storage, storage.bound, start);
     check(bridge.enabled() && !bridge.privacyPending());
+
+    struct Unreadable {
+        PvDesktopState last{};
+        int desktop(Epoch, unsigned op, const PvDesktopInput*, const WindowSnapshot*, PvDesktopState& out) {
+            out = {};
+            if (op == PV_DESK_ENABLE) { out = last; return PV_PACK_OK; }
+            return op == PV_DESK_STATE ? PV_STALE_EPOCH : PV_LIFE_STORAGE;
+        }
+    } broken;
+    const auto unread = [&](unsigned before, unsigned op, unsigned after, unsigned count, bool pending) {
+        DesktopBridge view;
+        broken.last.flags = PV_DESK_ENABLED;
+        broken.last.options = before;
+        broken.last.calm = count;
+        view.bind(broken, 15, start);
+        PvDesktopInput edit{};
+        edit.arg = after;
+        check(view.issue(broken, start, op, op == PV_DESK_SET ? &edit : nullptr) == PV_LIFE_STORAGE &&
+              !view.enabled() && !view.state().flags && view.privacyPending() == pending);
+        view.bind(broken, 16, start);
+        check(view.enabled() && !view.privacyPending());
+    };
+    unread(63, PV_DESK_SET, 31, 0, true);
+    unread(63, PV_DESK_SET, 15, 0, true);
+    unread(31, PV_DESK_FORGET, 0, 1, true);
+    unread(31, PV_DESK_FORGET, 0, 0, false);
+    unread(31, PV_DESK_SET, 63, 0, false);
+    unread(31, PV_DESK_SET, 31, 0, false);
+    unread(15, PV_DESK_SET, 7, 0, false);
+    unread(15, PV_DESK_EXPLORE, 0, 0, false);
 }
 
 } // namespace pv::test
