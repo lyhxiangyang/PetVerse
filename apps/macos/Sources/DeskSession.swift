@@ -37,6 +37,7 @@ final class DeskSession {
         submitted = nil
         observation = nil
         deadline = nil
+        app.dialogue.dismiss(reset: true)
         engine.desk(PV_DESK_RESET)
         applyVisibility()
     }
@@ -81,6 +82,7 @@ final class DeskSession {
         let changed = app.pet.withdrawn != hidden
         app.withdrawPet(hidden)
         if changed && hidden {
+            app.dialogue.dismiss()
             app.proactive.dismiss()
             app.chain.reset()
             app.companion.interrupt()

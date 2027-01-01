@@ -33,11 +33,19 @@ extension SelfTest {
                 try suite.checkDaily(in: temp, role: role)
                 if stage == "s2" { return }
                 try suite.checkDeskEnvironment(in: temp, role: role)
+                if stage == "s3" { return }
+                try suite.checkDeskDialogue(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)
         }
         try expect(deskProof.frames > 0 && deskProof.exact == 0 && packs.count == 2, "无可靠普通回放或误报精确定位")
+        if !deskProof.layout.isEmpty {
+            try expect(deskProof.layout.count == 4, "未导出双包问答")
+            let json = try JSONSerialization.data(withJSONObject: ["scale": 2, "lines": deskProof.layout],
+                                                  options: [.prettyPrinted, .sortedKeys])
+            try json.write(to: output.appendingPathComponent("desktop/layout.json"), options: .atomic)
+        }
         if stage == "all" {
             let suite = SelfTest(art: art, output: output)
             try suite.checkDeskPack(in: temp)

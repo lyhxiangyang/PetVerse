@@ -36,6 +36,7 @@ final class DesktopController: NSObject, PetInput {
     private let roam: RoamScene?
     private var ledgeEnabled = false
     lazy var desk = DeskSession(self)
+    lazy var dialogue = DeskDialogue(self)
     private let deskReplay: (() -> PvDesktopInput)?
     lazy var companion = CompanionSession(app: self)
     var doubleClick: TimeInterval { offscreen ? testLimits.doubleClick : NSEvent.doubleClickInterval }
@@ -80,7 +81,8 @@ final class DesktopController: NSObject, PetInput {
     private var playing: Bool { echo.panel != nil || bubble.panel != nil }
     lazy var chain = ChainSession(app: self)
 
-    var busy: Bool {
+    var busy: Bool { competing || dialogue.panel != nil || pet.withdrawn }
+    private var competing: Bool {
         dormant || playing || interaction != nil || profile != nil || identityCard != nil || trackingMenu ||
         gesture.isDown || gesture.deadline != nil || !engine.frame.hasPet
     }
@@ -316,7 +318,8 @@ final class DesktopController: NSObject, PetInput {
         }
         // The pet can be temporarily ordered out by the core. Its own
         // withdrawal must not become a permanent loss of host visibility.
-        let ready = !busy && proactive.panel == nil && !handVisible && companion.press == nil &&
+        let ready = !competing && proactive.panel == nil && (!handVisible || dialogue.panel != nil) &&
+            companion.press == nil &&
             !chain.visible && companion.state?.active != true &&
             (offscreen || pet.withdrawn || signals.visible(panel))
         desk.sample(on: display, ready: ready, session: signals.session)
@@ -400,6 +403,13 @@ final class DesktopController: NSObject, PetInput {
             } else {
                 companion.reconcile(at: advancedAt ?? lastStep)
             }
+            if engine.frame.poseChanged(since: state) {
+                render(advancedAt: advancedAt)
+                return
+            }
+        }
+        if desk.enabled {
+            dialogue.reconcile(contrast: signals.contrast)
             if engine.frame.poseChanged(since: state) {
                 render(advancedAt: advancedAt)
                 return
@@ -997,6 +1007,7 @@ final class DesktopController: NSObject, PetInput {
             bubble.close()
             echo.close()
             if join == nil { engine.resetPlay() }
+            dialogue.dismiss()
             proactive.dismiss()
             endHover()
             singleClick?.invalidate()
@@ -1063,7 +1074,7 @@ final class DesktopController: NSObject, PetInput {
             // An independent new down can also settle a previous single tap.
             if engine.support != 0 { refreshWindows() }
             commit(ticket)
-        case .chat: showInteraction()
+        case .chat: showInteraction(keyboard: false)
         case .drag(let origin):
             companion.interrupt()
             if chain.pressing != nil { chain.reset() }
@@ -1302,7 +1313,7 @@ final class DesktopController: NSObject, PetInput {
             return engine.frame.event == PV_EVT_INVITE_HIT
         }
         showInteraction()
-        return interaction != nil
+        return interaction != nil || dialogue.panel != nil
     }
 
     private func sparkle(heart: Bool) {
@@ -1504,8 +1515,8 @@ final class DesktopController: NSObject, PetInput {
         if !engine.frame.hasPet { quit() }
     }
 
-    func showInteraction() {
-        guard !dormant, engine.frame.hasPet else { return }
+    func showInteraction(keyboard: Bool = true) {
+        guard !dormant, !pet.withdrawn, engine.frame.hasPet else { return }
         beginInput()
         defer { endInput() }
         bubble.close()
@@ -1519,7 +1530,11 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         proactive.dismiss()
-        engine.settleIdle()
+        if desk.enabled {
+            guard settleProactive(sync: false) else { return }
+            if desk.due(now) { sampleDesk(force: true) }
+            guard !dormant, !pet.withdrawn else { render(); return }
+        } else { engine.settleIdle() }
         engine.sync(hostFlags)
         if let interaction {
             interaction.view.updateStatus(engine.life)
@@ -1527,6 +1542,11 @@ final class DesktopController: NSObject, PetInput {
             return
         }
         cancelGesture()
+        if dialogue.talk(keyboard: keyboard) {
+            render()
+            return
+        }
+        guard !pet.withdrawn, desk.state?.has(PV_DESK_HIDE) != true else { render(); return }
         engine.send(.openChat)
         let origin = engine.epoch
         let view = InteractionView(name: engine.name, portrait: art.portrait, copy: engine.speech)
@@ -1627,6 +1647,7 @@ final class DesktopController: NSObject, PetInput {
     @objc private func readerChanged() { proactive.updateReading() }
     @objc func interruptInput() {
         desk.reset()
+        if desk.enabled && !dormant { render(advancedAt: lastStep) }
         cancelMenus()
         bubble.close()
         echo.close()
