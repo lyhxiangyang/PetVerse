@@ -60,6 +60,9 @@ extension Engine {
         var out = PvDesktopState()
         guard epoch != 0, pv_desktop(handle, epoch, PV_DESK_STATE, nil, nil, 0, &out) == PV_PACK_OK,
               out.valid else { return nil }
+        #if PETVERSE_DEV
+        if rejectDeskRead?(out) == true { return nil }
+        #endif
         return out
     }
 
@@ -82,7 +85,11 @@ extension Engine {
         default:
             result = pv_desktop(handle, epoch, op, nil, nil, 0, &out)
         }
-        guard step(0), deskState != nil else { return PV_PACK_REJECTED }
+        guard step(0), deskState != nil else {
+            // A restriction may already apply in this session. A failed
+            // refresh cannot turn that write failure into a simple rejection.
+            return result == PV_LIFE_STORAGE ? result : PV_PACK_REJECTED
+        }
         return result
     }
 }

@@ -194,17 +194,35 @@ final class DeskBook: NSView {
         }
     }
 
-    func sync(_ state: PvDesktopState) {
-        if snapshot(state) != shown { refresh(state) }
+    func sync(_ state: PvDesktopState?, privacyPending: Bool) {
+        guard let state else {
+            // Do not leave a previous preference or consent value onscreen
+            // while the post-edit state is unavailable.
+            guard page == .memory, !shown.isEmpty else { return }
+            shown = []
+            confirming = false
+            showDetails(false)
+            window?.makeFirstResponder(closeButton)
+            counts.forEach { $0.stringValue = "" }
+            for control in controls where control !== closeButton {
+                control.state = .off
+                control.isEnabled = false
+            }
+            status.stringValue = privacyPending ? "尚未确认保存。重开可能恢复。" : "暂时无法读取，请稍后再试。"
+            status.textColor = Ink.error
+            NSAccessibility.post(element: status, notification: .valueChanged)
+            return
+        }
+        if snapshot(state, privacyPending) != shown { refresh(state, privacyPending: privacyPending) }
     }
 
-    private func snapshot(_ state: PvDesktopState) -> [UInt32] {
-        [state.options, state.flags & (PV_DESK_PENDING | PV_DESK_DIRTY), state.stars, state.leaves, state.letters,
+    private func snapshot(_ state: PvDesktopState, _ privacyPending: Bool) -> [UInt32] {
+        [privacyPending ? 1 : 0, state.options, state.flags & (PV_DESK_PENDING | PV_DESK_DIRTY), state.stars, state.leaves, state.letters,
          state.calm, state.play, state.preference, state.correction]
     }
 
-    func refresh(_ state: PvDesktopState, error: String? = nil) {
-        shown = snapshot(state)
+    func refresh(_ state: PvDesktopState, privacyPending: Bool, error: String? = nil) {
+        shown = snapshot(state, privacyPending)
         let pending = state.has(PV_DESK_PENDING)
         let trips = state.options & PV_DESK_TRIPS != 0
         let message: String
@@ -219,6 +237,7 @@ final class DeskBook: NSView {
         case .memory:
             let allowed = state.options & PV_DESK_MEMORY != 0
             showDetails(allowed)
+            memory?.isEnabled = true
             memory?.state = allowed ? .on : .off
             share?.isEnabled = allowed
             share?.state = allowed && state.options & PV_DESK_SHARE != 0 ? .on : .off
@@ -236,7 +255,10 @@ final class DeskBook: NSView {
         }
         // Revocation is immediate in this process, but a pending write
         // cannot be described as a permanent deletion.
-        let failure = state.has(PV_DESK_DIRTY) ? "仅本次生效，未保存。重开可能恢复。" : error
+        let failure: String?
+        if page == .memory && privacyPending { failure = "仅本次生效，未保存。重开可能恢复。" }
+        else if page == .collection && pending && !privacyPending && state.has(PV_DESK_DIRTY) { failure = "礼物还没收好，稍后会再试。" }
+        else { failure = error }
         status.stringValue = failure ?? message
         status.textColor = failure == nil ? Ink.secondary : Ink.error
     }

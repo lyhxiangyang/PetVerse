@@ -1,5 +1,21 @@
 import AppKit
 
+/// A pending gift shares DIRTY with a privacy transaction. Only a later
+/// successful live sync for this instance and a matching readback can
+/// discharge a restriction. A failed read is never an all-zero success.
+struct DeskPrivacyEdit {
+    let owner: CompanionIdentity
+    let version: UInt64
+    let removed: UInt32
+    let erased: Bool
+
+    func confirmed(owner current: CompanionIdentity?, version next: UInt64, state: PvDesktopState?) -> Bool {
+        guard current == owner, next > version, let state, state.valid, state.has(PV_DESK_ENABLED),
+              state.options & removed == 0 else { return false }
+        return !erased || (state.calm == 0 && state.play == 0 && state.correction == 0 && state.preference == PV_DESK_AUTO)
+    }
+}
+
 /// The live endpoint has no source for editing information. Only ordered-out
 /// PREVIEW replays may supply synthetic protected rectangles.
 @MainActor
@@ -14,15 +30,19 @@ final class DeskSession {
     private var submitted: TimeInterval?
     private(set) var deadline: TimeInterval?
     private var rejectedWrite = false
-    private var pendingPrivacy = false
+    private(set) var writeStatus = PV_PACK_OK
+    private var pendingPrivacy: DeskPrivacyEdit?
     var privacyNeedsSave: Bool {
-        guard pendingPrivacy else { return false }
-        if let state, !state.has(PV_DESK_DIRTY) { pendingPrivacy = false }
-        return pendingPrivacy
+        guard enabled, let edit = pendingPrivacy, edit.owner.epoch == engine.epoch else { return false }
+        let current = engine.identity
+        if let current, current != edit.owner { return false }
+        if edit.confirmed(owner: current, version: engine.liveSyncVersion, state: state) {
+            pendingPrivacy = nil
+            return false
+        }
+        return true
     }
-    // Restrictive edits can be retried by life_sync. Read DIRTY back so
-    // the warning clears only once the pending write really commits.
-    var saveFailed: Bool { rejectedWrite || state?.has(PV_DESK_DIRTY) == true }
+    var saveFailed: Bool { rejectedWrite || privacyNeedsSave }
     private(set) var observation: DeskObservation?
     var enabled: Bool { epoch == engine.epoch }
     var state: PvDesktopState? { enabled ? engine.deskState : nil }
@@ -31,7 +51,7 @@ final class DeskSession {
     // when the state read fails, never reveal older habit counters instead.
     var displayPreference: UInt32? {
         guard engine.mode == PV_OPEN_SINGLE else { return nil }
-        guard let state, !engine.savePending, !state.has(PV_DESK_DIRTY),
+        guard let state, !engine.savePending, !state.has(PV_DESK_DIRTY), !privacyNeedsSave,
               state.options & PV_DESK_SHARE != 0 else { return PV_DESK_AUTO }
         return state.preference
     }
@@ -121,23 +141,30 @@ final class DeskSession {
 
     @discardableResult
     func change(_ op: UInt32, arg: UInt32 = 0, origin: UInt64) -> Bool {
-        guard enabled, engine.mode == PV_OPEN_SINGLE, app.accepts(origin) else { return false }
-        let previous = state
+        guard enabled, engine.mode == PV_OPEN_SINGLE, app.accepts(origin),
+              let owner = engine.identity, owner.epoch == origin, let previous = state else { return false }
+        let prior = privacyNeedsSave ? pendingPrivacy : nil
         let result = engine.desk(op, arg: arg)
+        writeStatus = result
         let current = state
-        if let previous, let current {
-            // DIRTY alone can have unrelated causes. Record only actual
-            // restrictions that took effect despite a failed write.
-            let removed = previous.options & ~current.options & (PV_DESK_MEMORY | PV_DESK_SHARE)
-            if !current.has(PV_DESK_DIRTY) { pendingPrivacy = false }
-            else if (op == PV_DESK_SET && removed != 0) ||
-                    (op == PV_DESK_FORGET && current.calm == 0 && current.play == 0 && current.correction == 0) {
-                pendingPrivacy = true
+        if result == PV_LIFE_STORAGE {
+            // Prefer the actual transition. Preserve a pending restriction if
+            // its readback fails. Do not use the zeroed failed FFI output.
+            let removed = op == PV_DESK_SET ?
+                previous.options & ~(current?.options ?? arg) & (PV_DESK_MEMORY | PV_DESK_SHARE) : 0
+            // FORGET can also clear anniversary progress, absent from STATE.
+            // A no-op returns 0 unless an earlier change is still pending.
+            let clearing = op == PV_DESK_FORGET && previous.options & PV_DESK_MEMORY != 0 &&
+                (prior == nil || previous.calm != 0 || previous.play != 0 || previous.correction != 0)
+            if removed != 0 || clearing {
+                pendingPrivacy = DeskPrivacyEdit(owner: owner, version: engine.liveSyncVersion,
+                    removed: (prior?.removed ?? 0) | removed,
+                    erased: prior?.erased == true || clearing || removed & PV_DESK_MEMORY != 0)
             }
         }
-        rejectedWrite = result == PV_LIFE_STORAGE && current?.has(PV_DESK_DIRTY) != true
+        rejectedWrite = result == PV_LIFE_STORAGE && pendingPrivacy == nil
         app.render()
-        return result == PV_PACK_OK && state != nil && !saveFailed
+        return result == PV_PACK_OK && current != nil && !saveFailed
     }
 
     func schedule(from anchor: TimeInterval) {

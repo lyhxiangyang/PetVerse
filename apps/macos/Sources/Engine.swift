@@ -85,6 +85,11 @@ final class Engine {
     }
     private(set) var hostFlags: UInt32?
     private(set) var savePending = false
+    private(set) var lifeStatus = PV_PACK_OK
+    private(set) var liveSyncVersion: UInt64 = 0
+    #if PETVERSE_DEV
+    var rejectDeskRead: ((PvDesktopState) -> Bool)?
+    #endif
     private(set) var nameStatus = PV_PACK_OK
     private(set) var preferenceStatus = PV_PACK_OK
     private(set) var frame = PvFrameEx()
@@ -165,11 +170,14 @@ final class Engine {
     func sync(_ flags: UInt32) -> Bool {
         let clock = calendarClock()
         let status = pv_life_sync(handle, clock.unixMS, clock.offsetMinutes, flags)
+        lifeStatus = status
         guard status == PV_PACK_OK || status == PV_LIFE_STORAGE else { return false }
         if flags != hostFlags { stationarySince = nil }
         hostFlags = flags
         savePending = status == PV_LIFE_STORAGE
-        return (flags == PV_HOST_EXIT || step(0)) && !savePending
+        let saved = (flags == PV_HOST_EXIT || step(0)) && !savePending
+        if saved && flags != PV_HOST_EXIT { liveSyncVersion &+= 1 }
+        return saved
     }
 
     var life: PvLifeSnapshot? {

@@ -418,7 +418,7 @@ final class DesktopController: NSObject, PetInput {
             }
         }
         if desk.enabled {
-            if let book, let snapshot = desk.state { book.view.sync(snapshot) }
+            book?.view.sync(desk.state, privacyPending: desk.privacyNeedsSave)
             dialogue.reconcile(contrast: signals.contrast)
             if engine.frame.poseChanged(since: state) {
                 render(advancedAt: advancedAt)
@@ -1371,7 +1371,7 @@ final class DesktopController: NSObject, PetInput {
         let names = [PV_DESK_STAR, PV_DESK_LEAF, PV_DESK_LETTER].map { engine.deskText(PV_DESK_ITEM_NAME, item: $0) }
         guard !names.contains("") else { return }
         let view = DeskBook(page: page, usable: area, names: names, portrait: art.portrait)
-        view.refresh(state, error: error)
+        view.refresh(state, privacyPending: desk.privacyNeedsSave, error: error)
         let window = DeskBookPanel(view: view, title: page.title, movable: true)
         book = Surface(panel: window, view: view)
         let origin = engine.epoch
@@ -1380,7 +1380,8 @@ final class DesktopController: NSObject, PetInput {
             @MainActor func edit(_ op: UInt32, _ argument: UInt32 = 0) {
                 let saved = self.desk.change(op, arg: argument, origin: origin)
                 guard let state = self.desk.state, self.book?.view === view else { return }
-                view.refresh(state, error: saved ? nil : "保存失败，请稍后重试。")
+                view.refresh(state, privacyPending: self.desk.privacyNeedsSave,
+                             error: saved ? nil : "保存失败，请稍后重试。")
                 NSAccessibility.post(element: view.status, notification: .valueChanged)
             }
             switch command {
@@ -1708,7 +1709,7 @@ final class DesktopController: NSObject, PetInput {
             // Flush without EXIT. A cancellation must leave this same
             // session usable, including its effective revocation.
             _ = engine.sync(hostFlags)
-            if let book, let current = desk.state { book.view.sync(current) }
+            book?.view.sync(desk.state, privacyPending: desk.privacyNeedsSave)
             if desk.privacyNeedsSave && (!offscreen || replayQuit != nil) {
                 let prompt = DeskQuitPrompt()
                 askingToQuit = prompt
