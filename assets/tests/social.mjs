@@ -23,26 +23,56 @@ const invites = [
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const seedScript = fileURLToPath(new URL('./seed-ledge.py', import.meta.url))
 
-test('合成档只接受 PV17 v4，旧版与未知版本拒绝播种、读取身份和打开，原字节保留', t => {
+function rejectSeed(cwd, reason) {
+  const result = spawnSync(python, ['-IB', seedScript], { cwd, timeout: 15000, encoding: 'utf8' })
+  assert.ifError(result.error)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, reason)
+  assert(!existsSync(join(cwd, 'seed-1.sqlite3')))
+}
+
+test('合成档只接受 PV18 v5，旧版与未知版本拒绝播种、读取身份和打开，原字节保留', t => {
   const bytes = readFileSync(new URL('../qingya/manifest.json', import.meta.url))
   const cwd = scratch(t), replay = runner(t, 'social', cwd)
   assert.deepEqual(replay(bytes, 96, 0, 0, 0, 0, -366), [])
   const file = join(cwd, 'initial.sqlite3'), initial = readFileSync(file)
   // SQLite stores the user version and application ID in the closed file header.
-  assert.equal(initial.toString('ascii', 68, 72), 'PV17')
-  assert.equal(initial.readUInt32BE(60), 4)
-  for (const [marker, schema] of [['PV14', 4], ['PV15', 4], ['PV16', 4], ['PV17', 3], ['PV17', 5]]) {
+  assert.equal(initial.toString('ascii', 68, 72), 'PV18')
+  assert.equal(initial.readUInt32BE(60), 5)
+  for (const [marker, schema] of [
+    ['PV14', 4], ['PV15', 4], ['PV16', 4], ['PV17', 3], ['PV17', 4], ['PV17', 5],
+    ['PV18', 4], ['PV18', 6], ['PV19', 5], ['\0\0\0\0', 5],
+  ]) {
     const old = Buffer.from(initial)
     old.write(marker, 68, 'ascii')
     old.writeUInt32BE(schema, 60)
     writeFileSync(file, old)
-    const result = spawnSync(python, ['-IB', seedScript], { cwd, timeout: 15000, encoding: 'utf8' })
-    assert.ifError(result.error)
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /Expected PV17 SINGLE v4/)
-    assert(!existsSync(join(cwd, 'seed-1.sqlite3')))
+    rejectSeed(cwd, /Expected PV18 SINGLE v5/)
     assert.deepEqual(replay(bytes, 96, 0, 0, 0, 'old', 0), [])
     assert(readFileSync(file).equals(old))
+  }
+})
+
+test('播种仅接受初次领养，拒绝缺行、旧修订、记忆和待结算行，不重置原档', t => {
+  const bytes = readFileSync(new URL('../starmoon/manifest.json', import.meta.url))
+  const cwd = scratch(t), replay = runner(t, 'social', cwd)
+  assert.deepEqual(replay(bytes, 96, 0, 0, 0, 0, -366), [])
+  const file = join(cwd, 'initial.sqlite3'), initial = readFileSync(file)
+  for (const statement of [
+    'DELETE FROM pet_desktop',
+    'UPDATE pet_desktop SET revision=1',
+    'UPDATE pet_desktop SET stars=1',
+    'UPDATE pet_desktop SET revision=1, options=31, calm=1, correction=2',
+    'UPDATE pet_desktop SET revision=1, gift=3, due_ms=1704099601000',
+    'UPDATE app_state SET epoch=2',
+  ]) {
+    writeFileSync(file, initial)
+    execFileSync(python, ['-IB', '-c', 'import sqlite3,sys\n' +
+      'with sqlite3.connect("initial.sqlite3") as db: db.execute(sys.argv[1])', statement], { cwd, timeout: 15000 })
+    const changed = readFileSync(file)
+    assert(!initial.equals(changed))
+    rejectSeed(cwd, /Expected one fresh pet_desktop row/)
+    assert(readFileSync(file).equals(changed))
   }
 })
 
