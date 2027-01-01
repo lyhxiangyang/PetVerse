@@ -40,8 +40,46 @@ extension SelfTest {
         deskProof.extra["window-edges-\(role.directory)"] = rows
     }
 
+    func checkDeskTouches(in temp: URL, role: Builtin) throws {
+        for twice in [false, true] {
+            let r = try DeskRun(self, file: deskIndividual(in: temp, seed: 4))
+            defer { r.app.stop() }
+            try r.check(r.app.desk.change(PV_DESK_SET, arg: PV_DESK_ENV, origin: r.engine.epoch), "无法启用轻抚")
+            r.app.checkCoverage()
+            try r.run(1200)
+            try r.tap()
+            try r.mouse(.mouseMoved, at: CGPoint(x: 2, y: 2))
+            if twice {
+                try r.run(600)
+                try r.tap()
+                try r.mouse(.mouseMoved, at: CGPoint(x: 2, y: 2))
+            }
+            let expected = twice ? PV_DESK_REPEAT : PV_DESK_STROKE
+            try r.run(8000) { r.state.scene == expected }
+            try r.check(r.state.scene == expected && r.state.phase == PV_DESK_REACT &&
+                        !r.app.gesture.isDown && r.app.gesture.pendingTouch == nil &&
+                        r.app.interaction == nil && r.state.token == 0,
+                        "轻抚分流错误 \(expected)，实际 \(r.scenes)")
+            deskProof.extra["touch-\(role.directory)-\(twice ? 2 : 1)"] = r.scenes
+        }
+        let r = try DeskRun(self, file: deskIndividual(in: temp, seed: 4), width: 150)
+        defer { r.app.stop() }
+        try r.check(r.app.desk.change(PV_DESK_SET, arg: PV_DESK_ENV, origin: r.engine.epoch), "无法启用桌角")
+        r.app.checkCoverage()
+        try r.run(50_000) { r.state.scene == PV_DESK_CORNER }
+        try r.check(r.state.scene == PV_DESK_CORNER && r.state.phase == PV_DESK_REACT && r.state.token == 0 &&
+                    r.app.desk.observation?.clear(r.frame.rect) == true,
+                    "窄屏桌角未安全探索 \(r.scenes)")
+        r.source.reliable = false
+        r.app.checkCoverage()
+        try r.check(!r.state.has(PV_DESK_CONTEXT | PV_DESK_SAFE) && r.state.scene != PV_DESK_CORNER,
+                    "失效后仍在桌角探索")
+        deskProof.extra["corner-\(role.directory)"] = r.scenes
+    }
+
     func checkDeskEnvironment(in temp: URL, role: Builtin) throws {
         try checkDeskEdges(in: temp, role: role)
+        try checkDeskTouches(in: temp, role: role)
         for size in [96, 104] {
             let r = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"), size: size)
             defer { r.app.stop() }

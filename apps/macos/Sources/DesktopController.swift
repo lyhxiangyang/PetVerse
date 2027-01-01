@@ -311,8 +311,14 @@ final class DesktopController: NSObject, PetInput {
     }
 
     private func sampleDesk(force: Bool = false) {
-        guard desk.enabled, !dormant, let display else { return }
-        if force && desk.pending == nil {
+        guard desk.enabled, !dormant, let display, force || desk.pending != nil || desk.awaitingReady else { return }
+        // The pet can be temporarily ordered out by the core. Its own
+        // withdrawal must not become a permanent loss of host visibility.
+        let ready = !competing && proactive.panel == nil && (!handVisible || dialogue.panel != nil) &&
+            companion.press == nil &&
+            !chain.visible && companion.state?.active != true &&
+            (offscreen || pet.withdrawn || signals.visible(panel))
+        if desk.pending == nil && (force || (ready && engine.frame.idle && engine.frame.paused == 0)) {
             let start = now
             desk.offer((start, readWindows(desktop.flip(display.frame))))
         }
@@ -322,12 +328,6 @@ final class DesktopController: NSObject, PetInput {
             reconcileVisibility()
             return
         }
-        // The pet can be temporarily ordered out by the core. Its own
-        // withdrawal must not become a permanent loss of host visibility.
-        let ready = !competing && proactive.panel == nil && (!handVisible || dialogue.panel != nil) &&
-            companion.press == nil &&
-            !chain.visible && companion.state?.active != true &&
-            (offscreen || pet.withdrawn || signals.visible(panel))
         desk.sample(on: display, ready: ready, session: signals.session)
     }
 

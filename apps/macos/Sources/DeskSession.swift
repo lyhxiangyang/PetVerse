@@ -10,6 +10,7 @@ final class DeskSession {
     private var epoch: UInt64?
     private var fixture: (() -> PvDesktopInput)?
     private(set) var pending: RoamScene.Sample?
+    private(set) var awaitingReady = false
     private var submitted: TimeInterval?
     private(set) var deadline: TimeInterval?
     private var rejectedWrite = false
@@ -53,6 +54,7 @@ final class DeskSession {
     func reset() {
         guard enabled else { return }
         pending = nil
+        awaitingReady = false
         submitted = nil
         observation = nil
         deadline = nil
@@ -92,6 +94,9 @@ final class DeskSession {
         observation = capture
         guard engine.desk(PV_DESK_SAMPLE, sample: input, windows: capture.windows) == PV_PACK_OK
         else { reset(); return }
+        // A pending single click or another control can return next_ms=0.
+        // Reacquire once when the UI is released, without a polling timer.
+        awaitingReady = (!ready || !engine.frame.idle) && state?.next_ms == 0
         applyVisibility()
     }
 

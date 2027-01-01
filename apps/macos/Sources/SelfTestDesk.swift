@@ -30,6 +30,8 @@ extension SelfTest {
                 try suite.checkRestoredHit(in: temp, role: role)
                 if stage == "guard" { return }
                 try suite.checkWriting(role: role)
+                try suite.checkWritingLoss(role: role)
+                try suite.checkDeskCadence(in: temp, role: role)
                 if stage == "s1" { return }
                 try suite.checkDaily(in: temp, role: role)
                 try suite.checkIndividuals(in: temp, role: role)
