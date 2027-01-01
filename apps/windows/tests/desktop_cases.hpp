@@ -102,6 +102,8 @@ struct DeskCase {
             sample(invalid);
             check(!(state().flags & PV_DESK_SAFE) && !state().token, "invalid gate");
         }
+        sample();
+        const auto prior = frame;
         auto risk = clear();
         risk.flags |= PV_DESK_RISK;
         sample(risk);
@@ -110,6 +112,12 @@ struct DeskCase {
         check(host.hidden(), "RESET released HIDE");
         sample();
         check(!host.hidden() && (state().flags & PV_DESK_SAFE), "HIDE recovery");
+        check(prior.physical == frame.physical && prior.facing_left == frame.facing_left &&
+              prior.x == frame.x && prior.y == frame.y && prior.stamp != frame.stamp &&
+              !core.probe(prior, {48,48}, 96), "restored pixels accepted pre-HIDE hit");
+        const auto current = core.probe(frame, {48,48}, 96);
+        check(current != 0, "restored pixels lost current hit");
+        core.cancel(current);
         proof.hidden = true;
         reset();
         check(core.sync({noon,0}, PV_HOST_FULLSCREEN), "fullscreen sync");

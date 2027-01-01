@@ -49,6 +49,7 @@ struct DeskSingle {
         const auto shown = f.displayed();
         return pv_probe_touch_v2(ctx(), &shown, (p.x + .5) / side, (p.y + .5) / side);
     }
+    void cancel(Ticket ticket) { pv_cancel_touch(ctx(), ticket); }
     int commit(Ticket ticket) { return pv_commit_touch(ctx(), ticket); }
     void drag(double x, double y) { pv_drag(ctx(), x, y); }
     void release(Vector v) { pv_release_2d(ctx(), v.x, v.y); }

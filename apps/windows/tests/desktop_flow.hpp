@@ -3,15 +3,55 @@
 // are not inputs to this replay.
 struct DesktopTest {
     using Action = PromptAction;
-    static void doubleClick(App& app, PlayTest& input) {
-        const auto hit = input.grip();
+    static void doubleClick(App& app, PlayTest& input, std::ostream& trace, bool interrupt = false) {
+        // A grip suitable for starting a drag can be the outermost opaque
+        // pixel of a raised paw. Press interrupts the pose. A real second
+        // DOWN on that pixel would go to the desktop if the paw has moved.
+        const auto edge = input.grip();
+        const auto probe = [&](Point screen) {
+            return SendMessageW(app.pet_, WM_NCHITTEST, 0, MAKELPARAM(screen.x, screen.y));
+        };
+        const Point rim{app.origin_.x + edge.x, app.origin_.y + edge.y};
+        const int half = app.sprite_.width() / 2;
+        const Point target{app.origin_.x + half, app.origin_.y + half};
+        const auto generation = app.panel_.generation_;
+        const auto before = app.testPlaySamples_;
+        const auto context = !!(app.desk_.state().flags & PV_DESK_CONTEXT);
+        require(probe(rim) == HTCLIENT && app.hit(target), "missing displayed body");
+        trace << "start size=" << app.frame_.size << " phase=" << app.desk_.state().phase
+              << " context=" << context << " interrupt=" << interrupt << std::endl;
         for (int n = 0; n < 2; ++n) {
-            input.pointer(WM_LBUTTONDOWN, hit.x, hit.y);
-            input.pointer(WM_LBUTTONUP, hit.x, hit.y);
+            const auto displayed = app.frame_;
+            const auto x = target.x - app.origin_.x, y = target.y - app.origin_.y;
+            require(probe(target) == HTCLIENT && app.hit(target), "double click target no longer visible");
+            input.pointer(WM_LBUTTONDOWN, x, y);
+            require(app.gesture_.held() && !app.gesture_.dragging() && app.gesture_.second() == (n == 1),
+                    "double click press not paired");
+            if (!app.hit(rim)) require(probe(rim) == HTTRANSPARENT, "obsolete silhouette consumed click");
+            trace << "down " << n + 1 << " old_edge=" << app.hit(rim)
+                  << " pose_changed=" << (displayed.physical != app.frame_.physical)
+                  << " stamp_changed=" << (displayed.stamp != app.frame_.stamp)
+                  << " paired=" << app.gesture_.second() << " token=" << !!app.gesture_.ticket()
+                  << " flags=" << app.desk_.state().flags << std::endl;
+            if (interrupt && n == 1) {
+                app.testSignals_.sessionKnown = false;
+                app.deskRefresh_ = true;
+            }
+            input.pointer(WM_LBUTTONUP, target.x - app.origin_.x, target.y - app.origin_.y);
+            if (!n) require(app.gesture_.waiting() && !app.panel_.window() && !app.deskPrompt_.window(),
+                            "first click dispatched a response");
             app.testTime_ += 20;
         }
+        app.testSignals_.sessionKnown = true;
+        trace << "up samples=" << app.testPlaySamples_ - before << " flags=" << app.desk_.state().flags
+              << " phase=" << app.desk_.state().phase << " old_chat=" << (app.panel_.view() == View::Chat)
+              << " prompt=" << app.deskPrompt_.visible() << std::endl;
+        require(app.testPlaySamples_ == before + 2 && !app.gesture_.waiting() && !app.gesture_.held() &&
+                !app.gesture_.ticket() && !app.resolveClick() && !app.feedback_, "pair also dispatched touch");
+        require(app.panel_.generation_ == generation + unsigned(!context || interrupt),
+                "unexpected old chat dispatch count");
     }
-    static void ask(App& app, PlayTest& input) {
+    static void ask(App& app, PlayTest& input, std::ostream& trace, bool interrupt = false) {
         for (int i = 0; i < 3000; ++i) {
             app.testCalendar_.unixMs += 200;
             input.tick(200);
@@ -20,7 +60,14 @@ struct DesktopTest {
                     !app.testSignals_.reads && !app.core_.proactive().options, "uninvited desktop dialogue");
             if (!(s.flags & PV_DESK_CONTEXT) || app.play_.active() || !app.desktopReady() ||
                 app.frame_.has(PV_FLAG_AIRBORNE | PV_FLAG_TRANSITION) || app.desk_.hidden()) continue;
-            doubleClick(app, input);
+            doubleClick(app, input, trace, interrupt);
+            if (interrupt) {
+                require(app.panel_.view() == View::Chat && !app.deskPrompt_.window() &&
+                        !(app.desk_.state().flags & (PV_DESK_SAFE | PV_DESK_CONTEXT)) &&
+                        !app.desk_.state().token, "lost sample reused old dialogue");
+                app.dismiss();
+                return;
+            }
             require(!app.gesture_.waiting() && !app.gesture_.held() && !app.panel_.window() &&
                     !app.prompt_.window() && app.deskPrompt_.visible() &&
                     app.desk_.state().phase == PV_DESK_QUESTION, "unhandled context double click");
@@ -32,6 +79,8 @@ struct DesktopTest {
     static void native(App& app, const fs::path& folder, bool rain, bool save,
                        std::ostream& layout, test::DeskEvidence& proof) {
         PlayTest input(app, folder, rain);
+        std::ofstream trace(folder.parent_path() / "desktop-extra" / "pair.log", std::ios::app);
+        trace << (rain ? "qingya" : "starmoon") << std::endl;
         SpeechEvidence unused;
         PromptTest controls{app, folder, unused, true};
         const auto before = GetFocus(); // this UI thread only
@@ -70,7 +119,7 @@ struct DesktopTest {
                 unsigned(controls.child(Action::Later) != nullptr) : 0u;
             proof.dialog.push_back({s.token ? s.phase : 0u, alias, count});
         };
-        ask(app, input);
+        ask(app, input, trace);
         record();
         const auto name = std::string(rain ? "qingya" : "star");
         if (save) {
@@ -108,21 +157,22 @@ struct DesktopTest {
                 !app.prompt_.window() && !app.panel_.window(), "automatic focus transfer");
         proof.focus = true;
 
-        ask(app, input);
+        ask(app, input, trace);
         const auto stale = app.deskPrompt_.ticket();
         SendMessageW(controls.child(Action::Accept), WM_IME_STARTCOMPOSITION, 0, 0);
         app.check();
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "IME left live options");
         app.deskAnswer(app.epoch_, stale, Action::Accept);
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "late option reopened");
-        ask(app, input);
+        ask(app, input, trace);
         for (int i = 0; i < 300 && app.deskPrompt_.window(); ++i) input.tick(200);
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "visible expired question");
 
+        ask(app, input, trace, true);
         app.command(app.epoch_, Command::Find);
         app.testSignals_.deskAvailable = false;
         app.resetDesktop();
-        doubleClick(app, input);
+        doubleClick(app, input, trace);
         require(app.panel_.view() == View::Chat && !app.deskPrompt_.window() &&
                 !app.gesture_.waiting() && !app.gesture_.held() && !app.desk_.state().token,
                 "double click without context lost original chat");
