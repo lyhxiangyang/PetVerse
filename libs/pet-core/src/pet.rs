@@ -520,6 +520,9 @@ impl Pet {
         }
         let first = !self.area.valid();
         self.reset_desktop();
+        if !first {
+            self.desktop_space();
+        }
         self.area = area;
         if first {
             let pending = self.reunion_at.take();

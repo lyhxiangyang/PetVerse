@@ -2,6 +2,7 @@
 //! ticket, or changes support. Expiry wins a tie with a presentation beat.
 mod api;
 mod daily;
+mod environment;
 mod geometry;
 mod quiet;
 use super::{Cue, Event, Mode, Pet, PvWindow};
@@ -37,6 +38,7 @@ pub(super) struct Desktop {
     current: Option<Beat>,
     quiet: quiet::Visit,
     daily: daily::Daily,
+    env: environment::Environment,
     pub(super) hidden: bool,
 }
 
@@ -120,6 +122,7 @@ impl Pet {
         self.desktop.quiet.interrupt(self.now);
         self.desktop.until = 0;
         self.desktop.lane = None;
+        self.desktop.env.invalidate();
         self.desktop.exact = false;
     }
 
@@ -199,7 +202,9 @@ impl Pet {
             self.reset_desktop();
             return;
         }
-        let switch = self.desktop.until != 0 && self.desktop.front != i.front;
+        let reaction = self.observe_environment(rows, i);
+        let front = rows.first().map_or(0, |w| w.id);
+        let switch = self.desktop.until != 0 && self.desktop.front != front;
         let change = self.desktop.exact != precise;
         if switch
             || change
@@ -211,16 +216,25 @@ impl Pet {
             self.finish_desktop();
             self.reset_desktop();
         }
+        if switch {
+            self.desktop.env.invalidate();
+            self.observe_environment(rows, i);
+        }
         if self.desktop.until == 0 {
             self.desktop.since = self.now;
         }
-        self.desktop.front = i.front;
+        self.desktop.front = front;
         self.desktop.lane = Some(lane);
         self.desktop.until = self.now + 500 - u64::from(i.age_ms);
         self.desktop.exact = precise;
+        if self.now < self.desktop.env.quiet_until && !precise {
+            self.finish_desktop();
+            return;
+        }
         if !self.available_for_desktop() {
             return;
         }
+        self.react_environment(reaction);
         self.observe_quiet(i, lane);
         self.start_daily();
     }

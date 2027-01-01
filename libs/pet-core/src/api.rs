@@ -563,6 +563,9 @@ pub(super) unsafe extern "C" fn pv_commit_touch(ctx: Handle, token: u64) -> i32 
         };
         // Accessibility can accept a real offer. A menu pat has no authority
         // to grant a direct contact reward or synthesize a hit effect.
+        if t.direct && !matches!(touch, Touch::Accept(_)) {
+            pet.desktop_touch();
+        }
         if t.direct || matches!(touch, Touch::Accept(_)) {
             if let Some(kind) = commit.reward {
                 s.reward(matches!(kind, action::RewardKind::Play));

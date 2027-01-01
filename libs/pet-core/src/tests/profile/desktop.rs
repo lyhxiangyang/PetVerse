@@ -177,7 +177,7 @@ fn k07_k09_a_protected_drag_and_failed_table_are_never_authority() {
         )
         .unwrap()
         .flags,
-        ENABLED
+        ENABLED | HIDE
     );
     assert_eq!(h.call(SAMPLE, Some(plain()), &[w, w]), Err(-1));
     unsafe { pv_drag(h.0, -800., 654.) };
@@ -425,4 +425,95 @@ fn complete_three_beat_daily_stories_and_interrupt_them_without_borrowing_gestur
     let h = Host::fixture(GRID_A);
     h.arg(SET, DAILY);
     assert_eq!(h.run(plain(), 12000).phase, 0);
+}
+
+fn window(id: u64, x: f64, right: f64) -> PvWindow {
+    PvWindow {
+        id,
+        left: x,
+        top: 20.,
+        right,
+        bottom: 630.,
+    }
+}
+impl Host {
+    fn view(&self, w: PvWindow) -> State {
+        self.call(
+            SAMPLE,
+            Some(Input {
+                front: w.id,
+                ..plain()
+            }),
+            &[w],
+        )
+        .unwrap()
+    }
+}
+
+#[test]
+fn movement_stop_and_switches_are_scoped_to_consecutive_safe_samples() {
+    let h = Host::fixture(pack::BUNDLED);
+    let a = window(1, 200., 800.);
+    let b = window(1, 260., 860.);
+    assert_eq!(h.view(a).phase, 0);
+    h.step(100);
+    assert_eq!(h.view(b).scene, MOVE);
+    h.step(199);
+    assert_eq!(h.view(b).scene, MOVE);
+    h.step(1);
+    assert_eq!(h.view(b).scene, STOP);
+    h.step(500);
+    assert_eq!(h.view(a).scene, 0);
+    for (change, id) in [(0, GONE), (CLOSED, CLOSE), (MINIMIZED, SHRINK)] {
+        let h = Host::fixture(pack::QINGYA);
+        h.view(a);
+        let s = h.sample(Input {
+            flags: plain().flags | change,
+            ..plain()
+        });
+        assert_eq!((s.phase, s.scene), (REACT, id));
+    }
+    let h = Host::fixture(pack::BUNDLED);
+    h.view(a);
+    assert_eq!(h.view(window(1, 200., 700.)).scene, SHRINK);
+    let h = Host::fixture(pack::BUNDLED);
+    h.view(a);
+    assert_eq!(h.view(window(2, 220., 850.)).scene, SWITCH);
+    assert_eq!(h.view(a).phase, 0);
+    for _ in 0..25 {
+        h.step(200);
+        assert_eq!(h.view(a).phase, 0);
+    }
+    unsafe { pv_bounds(h.0, -1400., -100., -200., 680.) }
+    assert_eq!(h.op(STATE).flags & SAFE, 0);
+    assert_eq!(h.sample(plain()).phase, 0);
+    let h = Host::fixture(pack::BUNDLED);
+    unsafe { pv_bounds(h.0, 0., 0., 120., 800.) }
+    assert_eq!(h.sample(plain()).scene, SPACE);
+    h.op(RESET);
+    h.step(3500);
+    assert_eq!(command(h.0, 13), 0);
+    assert_eq!(h.sample(plain()).scene, CORNER);
+}
+
+#[test]
+fn stroke_and_repeat_follow_committed_pats_only() {
+    for (times, scene) in [(1, STROKE), (2, REPEAT)] {
+        let h = Host::fixture(pack::BUNDLED);
+        h.arg(SET, ENV);
+        for _ in 0..times {
+            assert!(tap(h.0, 0.5, 0.1) >= 0);
+            assert_ne!(h.step(40).flags & flags::PAT, 0);
+        }
+        assert_eq!(h.run(plain(), 1000).scene, scene);
+        assert_eq!(h.run(plain(), 1000).phase, 0);
+    }
+    let h = Host::fixture(pack::BUNDLED);
+    let displayed = h.step(0);
+    unsafe {
+        let t = api::pv_probe_touch_v2(h.0, &displayed, 0.5, 0.5);
+        assert_ne!(t, 0);
+        api::pv_cancel_touch(h.0, t);
+    }
+    assert_eq!(h.run(plain(), 1000).phase, 0);
 }
