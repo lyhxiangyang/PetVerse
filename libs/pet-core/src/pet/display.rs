@@ -105,7 +105,12 @@ impl Pet {
             .or_else(|| self.play_cue())
             .or_else(|| scene.map(|(cue, _)| cue));
         let (event, key) = match cue {
-            Some(cue) => (cue.event, self.pack.key(cue.event)),
+            Some(cue) => (
+                cue.event,
+                self.desktop
+                    .clip()
+                    .unwrap_or_else(|| self.pack.key(cue.event)),
+            ),
             None => (Self::event(self.mode, age), self.key(self.mode, age)),
         };
         let clip = &self.pack.clips[key];

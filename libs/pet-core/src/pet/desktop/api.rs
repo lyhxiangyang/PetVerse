@@ -35,6 +35,13 @@ pub(crate) const DIRTY: u32 = 32;
 pub(crate) const AVOID: u32 = 4;
 pub(crate) const ITEM_NAME: u32 = 4;
 
+pub(crate) const DAILY: u32 = 2;
+pub(crate) const ACTIVITY: u32 = 5;
+pub(crate) const TIDY: u32 = 3;
+pub(crate) const STUDY: u32 = 4;
+pub(crate) const GAME: u32 = 5;
+pub(crate) const NAP: u32 = 6;
+pub(crate) const MISHAP: u32 = 7;
 pub(crate) const QUIET: u32 = 1;
 pub(crate) const LOOK: u32 = 1;
 pub(crate) const WALK: u32 = 2;

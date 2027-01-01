@@ -1,6 +1,7 @@
 //! The desktop borrows Still. It never sets a host clock, owns a gesture
 //! ticket, or changes support. Expiry wins a tie with a presentation beat.
 mod api;
+mod daily;
 mod geometry;
 mod quiet;
 use super::{Cue, Event, Mode, Pet, PvWindow};
@@ -18,6 +19,7 @@ struct Beat {
     phase: u32,
     stage: u32,
     cue: Cue,
+    clip: usize,
     start_x: f64,
     end_x: f64,
 }
@@ -34,6 +36,7 @@ pub(super) struct Desktop {
     since: u64,
     current: Option<Beat>,
     quiet: quiet::Visit,
+    daily: daily::Daily,
     pub(super) hidden: bool,
 }
 
@@ -49,6 +52,9 @@ impl Desktop {
     }
     pub(super) fn cue(&self) -> Option<Cue> {
         self.current.map(|b| b.cue)
+    }
+    pub(super) fn clip(&self) -> Option<usize> {
+        self.current.map(|b| b.clip)
     }
     pub(super) fn walking(&self) -> bool {
         self.current.is_some_and(|b| b.phase == WALK)
@@ -74,6 +80,7 @@ impl Pet {
             scene,
             phase,
             stage,
+            clip: self.pack.key(event),
             cue: Cue {
                 event,
                 start: self.now,
@@ -131,6 +138,7 @@ impl Pet {
         if self.now >= b.cue.end {
             match b.scene {
                 NEAR | WRITING => self.advance_quiet(b),
+                TIDY..=MISHAP => self.daily_beat(b.scene, b.stage + 1),
                 _ => self.finish_desktop(),
             }
         }
@@ -214,5 +222,6 @@ impl Pet {
             return;
         }
         self.observe_quiet(i, lane);
+        self.start_daily();
     }
 }

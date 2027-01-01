@@ -379,3 +379,50 @@ fn unknown_is_stationary_and_missing_actions_are_not_safe_pose_permissions() {
     let missing = Host::fixture(&serde_json::to_vec(&v).unwrap());
     assert_eq!(missing.run(typing(), 2500).phase, 0);
 }
+
+#[test]
+fn complete_three_beat_daily_stories_and_interrupt_them_without_borrowing_gestures() {
+    for pack in [pack::BUNDLED, pack::QINGYA] {
+        let h = Host::fixture(pack);
+        let first = h.run(plain(), 7000);
+        assert_eq!(first.phase, ACTIVITY);
+        assert_eq!(first.stage, 1);
+        assert!((TIDY..=MISHAP).contains(&first.scene));
+        let mut current = first;
+        for stage in [2, 3] {
+            current = h.run(plain(), current.left_ms);
+            assert_eq!(
+                (current.phase, current.scene, current.stage),
+                (ACTIVITY, first.scene, stage)
+            );
+            assert_eq!(current.event, h.step(0).event);
+        }
+        assert_eq!(h.run(plain(), current.left_ms).phase, 0);
+        let mut seen = std::collections::BTreeSet::from([first.scene]);
+        for _ in 0..3000 {
+            let s = h.run(plain(), 200);
+            if s.phase == ACTIVITY {
+                seen.insert(s.scene);
+            }
+            if seen.len() == 5 {
+                break;
+            }
+        }
+        assert_eq!(seen.len(), 5);
+        for drag in [false, true] {
+            let h = Host::fixture(pack);
+            assert_eq!(h.run(plain(), 7000).phase, ACTIVITY);
+            if drag {
+                unsafe { pv_drag(h.0, 400., 300.) }
+                assert_ne!(h.step(0).flags & flags::HELD, 0);
+            } else {
+                assert!(tap(h.0, 0.5, 0.5) >= 0);
+                assert_eq!(h.step(0).event, Event::Pat.code());
+            }
+            assert_eq!(h.op(STATE).phase, 0);
+        }
+    }
+    let h = Host::fixture(GRID_A);
+    h.arg(SET, DAILY);
+    assert_eq!(h.run(plain(), 12000).phase, 0);
+}
