@@ -55,11 +55,18 @@ function Get-PetBuildHashes {
 $before = Get-PetBuildHashes
 Invoke-HiddenPetTest -Arguments @('--self-test', $output) -Evidence $output
 $report = Get-Content -LiteralPath "$output/report.json" -Raw | ConvertFrom-Json
+if ($report.desktop.runtime -cne 'windows' -or $report.desktop.input -cne 'synthetic' -or
+    $report.desktop.precision -cne 'unavailable' -or $report.desktop.exact_frames -ne 0) {
+    throw 'Windows integration requires a native runtime and simulated desktop inputs.'
+}
 $previews = @('adoption', 'pet', 'pat', 'chat', 'glide', 'wall-catch', 'rename', 'help', 'pet-150',
               'look', 'starplay', 'rest', 'peek-left', 'peek-right', 'climb', 'hang',
               'front', 'loaf', 'hover', 'run', 'pounce', 'swat',
               'highfive', 'wash', 'yawn', 'roll', 'flutter', 'sneeze',
               'window-landing', 'window-moved', 'window-occluded', 'transitions', 'life')
+if (@(Get-ChildItem -LiteralPath $output -File -Filter '*.png').Count -ne $previews.Count) {
+    throw 'Unexpected root PNG count.'
+}
 if (-not $report.passed -or -not $report.hidden -or $report.abi -ne 2 -or
     $report.actions -ne 86 -or $report.tiles -ne 258 -or $report.physical_tiles -ne 256 -or
     $report.transition_tiles -ne 8 -or ($report.transition_seen -join ',') -ne ((207..214) -join ',') -or

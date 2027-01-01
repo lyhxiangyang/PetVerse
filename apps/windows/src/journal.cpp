@@ -3,7 +3,8 @@
 
 namespace pv {
 namespace {
-constexpr int collection = 170, outing = 171, notification = 172, detail = 173;
+constexpr int collection = 170, outing = 171, notification = 172, detail = 173,
+              scope = 174, revoke = 175, observations = 176;
 struct JournalRow {
     int code, x, y, w, h;
     const wchar_t* label;
@@ -18,7 +19,16 @@ constexpr JournalRow rows[]{
     {id(Command::Daily),      258, 211, 214, 32, L"独处时做点小事", PV_DESK_DAILY},
     {id(Command::Environment), 35, 249, 210, 32, L"回应窗口变化", PV_DESK_ENV},
     {id(Command::Trips),      258, 249, 214, 32, L"允许本地探索", PV_DESK_TRIPS},
-    {notification, 35, 308, 445, 30, L""}
+    {id(Command::Remember), 35, 309, 214, 31, L"允许在本机记忆互动", PV_DESK_MEMORY},
+    {id(Command::Share),   258, 309, 219, 31, L"允许展示记忆", PV_DESK_SHARE},
+    {scope,        35, 342, 445, 24, L"只记抚摸和玩耍次数，用于调整偏好。展示需另行同意。"},
+    {revoke,       35, 366, 445, 24, L"停用记忆会清除记录和更正，保留收藏。"},
+    {observations, 35, 393, 445, 25, L""},
+    {id(Command::Automatic), 35, 425, 100, 35, L"按记录判断"},
+    {id(Command::Calm),     142, 425, 100, 35, L"偏爱安静"},
+    {id(Command::Playful),  249, 425, 100, 35, L"偏爱玩耍"},
+    {id(Command::Forget),   356, 425, 120, 35, L"清除记忆…"},
+    {notification, 35, 490, 445, 30, L""}
 };
 
 constexpr auto unsaved = L"这次更改尚未保存。请稍后检查，重启后可能恢复旧设置。";
@@ -68,6 +78,7 @@ void Panel::journalArt() {
         };
         page(73,119);
         page(200,92);
+        page(302,170);
         page(height - 62,46);
     });
     label(background_.dc(), L"收藏与陪伴", 83,17,347,40,21,RGB(56,38,90),FW_BOLD,DT_LEFT);
@@ -112,7 +123,23 @@ void Panel::refreshJournal(const PvDesktopState& state) {
             SendMessageW(child, BM_SETCHECK, check, 0);
         enable(row.code, enabled);
     }
+    const bool memory = (state.options & PV_DESK_MEMORY) != 0;
+    if (!memory) confirmForget_ = false;
+    enable(id(Command::Share), enabled && memory);
+    const wchar_t* const choices[]{L"未定", L"安静", L"玩耍"};
+    text(observations, !memory ? L"记忆未启用。可以照常互动和收藏。" :
+        L"抚摸 " + std::to_wstring(state.calm) + L" 次   玩耍 " + std::to_wstring(state.play) +
+        L" 次     偏好 " + choices[state.preference] +
+        L"     更正 " + (state.correction ? choices[state.correction] : L"无"));
+    // Confirm and cancel occupy different buttons. A double-click on
+    // Forget can only cancel, never implicitly erase a record.
+    text(id(Command::Automatic), confirmForget_ ? L"确认清除" : L"按记录判断");
+    text(id(Command::Forget), confirmForget_ ? L"取消" : L"清除记忆…");
+    for (auto code : {Command::Automatic, Command::Calm, Command::Playful, Command::Forget})
+        enable(id(code), enabled && memory &&
+            (!confirmForget_ || code == Command::Forget || code == Command::Automatic));
     text(notification, !enabled ? L"当前伙伴已更换，请关闭后再打开。" : dirty ? unsaved :
+         confirmForget_ ? L"清除记录和更正，保留记忆开关与收藏。请确认或取消。" :
          journalNotice_.empty() ? L"设置仅对这位伙伴生效。按 Esc 收起。" : journalNotice_);
     journal_ = state;
 }
@@ -176,14 +203,40 @@ void App::journalAction(Command code) {
         }
         return;
     }
-    for (const auto& row : rows) if (row.flag && row.code == id(code)) {
-        PvDesktopInput change{};
-        change.arg = desk_.state().options ^ row.flag;
-        const auto result = desk_.issue(core_, lastTick_, PV_DESK_SET, &change);
-        step();
-        panel_.journalNotice(result ? unsaved : L"");
-        break;
+    const auto options = desk_.state().options;
+    const bool memory = (options & PV_DESK_MEMORY) != 0;
+    if ((code == Command::Share || id(code) >= id(Command::Automatic)) && !memory) {
+        deskBusy_ = false;
+        return;
     }
+    if (code == Command::Forget) {
+        panel_.confirmForget_ = !panel_.confirmForget_;
+        panel_.journalNotice(L"");
+        if (panel_.confirmForget_) panel_.focus(GetDlgItem(panel_.window(), id(Command::Automatic)));
+        deskBusy_ = false;
+        return;
+    }
+    PvDesktopInput change{};
+    const bool confirm = std::exchange(panel_.confirmForget_, false);
+    int result = PV_PACK_REJECTED;
+    if (confirm && code == Command::Automatic) {
+        result = desk_.issue(core_, lastTick_, PV_DESK_FORGET);
+    } else if (!confirm && id(code) >= id(Command::Automatic) && id(code) <= id(Command::Playful)) {
+        change.arg = code == Command::Automatic ? PV_DESK_AUTO :
+                     code == Command::Calm ? PV_DESK_CALM : PV_DESK_PLAY;
+        result = desk_.issue(core_, lastTick_, PV_DESK_CORRECT, &change);
+    } else {
+        for (const auto& row : rows) if (row.flag && row.code == id(code)) {
+            // One explicit action changes only its own grant. Revocation
+            // also removes the dependent display permission.
+            change.arg = options ^ row.flag;
+            if (!(change.arg & PV_DESK_MEMORY)) change.arg &= ~PV_DESK_SHARE;
+            result = desk_.issue(core_, lastTick_, PV_DESK_SET, &change);
+            break;
+        }
+    }
+    step();
+    panel_.journalNotice(result ? unsaved : L"");
     deskBusy_ = false;
 }
 

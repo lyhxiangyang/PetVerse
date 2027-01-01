@@ -120,17 +120,21 @@ struct DesktopTest {
         require(!app.deskPrompt_.window() && !app.desk_.state().token, "visible expired question");
 
         app.command(app.epoch_, Command::Find);
+        app.testSignals_.deskAvailable = false;
         app.resetDesktop();
         doubleClick(app, input);
         require(app.panel_.view() == View::Chat && !app.deskPrompt_.window() &&
                 !app.gesture_.waiting() && !app.gesture_.held() && !app.desk_.state().token,
                 "double click without context lost original chat");
         app.dismiss();
+        app.testSignals_.deskAvailable = true;
         PromptTest examples{app, folder, unused};
         JournalTest journal{app, input, examples, folder.parent_path() / "desktop-extra", name};
         journal.trip(save);
+        journal.memory(save);
     }
 
+    void report(std::ostream& out) const;
     unsigned api = 0, events = 0;
     std::array<test::DeskEvidence, 4> proofs{};
     std::vector<std::string> packs;
@@ -158,7 +162,7 @@ struct DesktopTest {
                 constexpr Calendar clock{1704099600000LL,0};
                 using Part = test::DeskPart;
                 for (auto part : {Part::Safety, Part::Daily, Part::Move, Part::Gone, Part::Shrink,
-                                  Part::Switch, Part::Stroke, Part::Repeat, Part::Dialogue}) {
+                                  Part::Switch, Part::Stroke, Part::Repeat, Part::Dialogue, Part::Space}) {
                     const auto key = prefix + "-" + std::to_string(static_cast<unsigned>(part));
                     test::fixedProfile(library, profiles / (key + ".sqlite3"), fixture);
                     require(library.sync(clock, 0), "ordinary desk sync");
@@ -170,7 +174,12 @@ struct DesktopTest {
                 }
                 const auto replay = [&](const char* key, Time elapsed, auto body) {
                     const auto file = profiles / (prefix + "-" + key + ".sqlite3");
-                    if (!elapsed) test::fixedProfile(library, file, fixture);
+                    if (!elapsed && std::string(key) == "other") {
+                        require(!fs::exists(file), "reused sibling profile");
+                        library.open(file, PV_OPEN_SINGLE);
+                        require(library.sync(clock, 0) && !library.namePet(0, false, L"小星团"),
+                                "second isolated individual");
+                    } else if (!elapsed) test::fixedProfile(library, file, fixture);
                     else {
                         require(fs::is_regular_file(file), "missing restart file");
                         library.open(file, PV_OPEN_SINGLE);
@@ -182,6 +191,7 @@ struct DesktopTest {
                     library.close();
                 };
                 test::journeys(replay, proof);
+                test::memories(replay, proof);
                 test::fixedProfile(library, profiles / (prefix + "-ui.sqlite3"), fixture);
                 require(library.sync(clock, 0) &&
                         !library.event(library.identity().epoch, size == 96 ? Command::Small : Command::Large),

@@ -1828,6 +1828,7 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "management_flow.hpp"
 #include "journal_flow.hpp"
 #include "desktop_flow.hpp"
+#include "desktop_report.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
@@ -1980,6 +1981,7 @@ void selfTest(Core& core, Assets& assets, const fs::path& output) {
     bubbles.report(report);
     companion.report(report);
     management.report(report, ledges, bubbles, play);
+    desktop.report(report);
     report << R"(,"autonomy_replay_samples":)" << routine.samples.size();
     report << R"(,"atlasCacheBytes":)" << assets.atlas.bytes()
            << R"(,"actions":)" << evidence.actions.count() << R"(,"native_store":)" << nativeStore

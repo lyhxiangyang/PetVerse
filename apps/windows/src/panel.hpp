@@ -38,6 +38,7 @@ class Panel {
     std::array<std::wstring, 3> itemNames_{};
     PvDesktopState journal_{};
     std::wstring journalNotice_;
+    bool confirmForget_ = false;
     void createJournal();
     void positionJournal();
     void journalArt();

@@ -5,7 +5,7 @@ namespace art {
 
 Form form(View view) {
     switch (view) {
-    case View::Journal: return {514, 362, {455, 18}, {}, PV_BUBBLE_NOTE};
+    case View::Journal: return {514, 544, {455, 18}, {}, PV_BUBBLE_NOTE};
     case View::Identity: return {430, 460, {371, 18}, {113, 391, 317, 443}, PV_BUBBLE_NIGHT};
     case View::Another:
     case View::Adoption: return {416, 523, {353, 65}, {62, 437, 354, 493}, PV_BUBBLE_NIGHT};

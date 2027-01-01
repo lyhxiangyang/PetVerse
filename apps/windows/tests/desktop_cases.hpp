@@ -6,7 +6,7 @@
 
 namespace pv::test {
 
-enum class DeskPart { Safety, Daily, Move, Gone, Shrink, Switch, Stroke, Repeat, Dialogue };
+enum class DeskPart { Safety, Daily, Move, Gone, Shrink, Switch, Stroke, Repeat, Dialogue, Space };
 
 struct DeskEvidence {
     struct Safety { Time age, elapsed; bool safe; };
@@ -18,6 +18,9 @@ struct DeskEvidence {
         bool operator==(const Trip& other) const { return pending == other.pending && items == other.items; }
     };
     std::vector<Trip> trip;
+    using Memory = std::array<unsigned,4>;
+    std::vector<Memory> memory;
+    bool forget = false, isolated = false;
     bool collection = false;
     unsigned gift = 0;
     bool windows = false, switched = false;
@@ -176,6 +179,7 @@ struct DeskCase {
         case DeskPart::Daily: sample(); daily(); break;
         case DeskPart::Stroke: case DeskPart::Repeat: stroke(part == DeskPart::Repeat); break;
         case DeskPart::Dialogue: sample(); dialogue(); break;
+        case DeskPart::Space: moved(); break;
         default: environment(part); break;
         }
     }
@@ -262,6 +266,45 @@ struct DeskCase {
         check(frame.has(PV_FLAG_HELD) && state().phase != PV_DESK_ACTIVITY, "daily drag");
         proof.drag = true;
         protect();
+    }
+    void moved() {
+        sample();
+        PvDesktopInput old{};
+        old.token = talk();
+        reset();
+        check(state().flags == PV_DESK_ENABLED && state().phase == PV_DESK_IDLE &&
+              state().scene == PV_DESK_NONE, "RESET preserved old context");
+        // New monitor is left of the origin, at 150%. This changes the
+        // bounds. No old observation, prompt or interaction can cross over.
+        core.bounds({nullptr,{-1800,0,0,1200},{144},{-1800,0,0,1240}});
+        step(0);
+        check(!state().token && state().flags == PV_DESK_ENABLED, "bounds resurrected evidence");
+        sample();
+        check(state().flags == (PV_DESK_ENABLED | PV_DESK_SAFE | PV_DESK_CONTEXT) &&
+              !state().token && state().scene == PV_DESK_SPACE && state().phase == PV_DESK_REACT &&
+              state().stage == 1 && core.supports(state().event) && frame.x < 0,
+              "expected independent SPACE on safe resample");
+        check(host.issue(core, now, PV_DESK_FIRST, &old) == PV_PACK_REJECTED && !state().token &&
+              state().scene == PV_DESK_SPACE, "old screen option changed new context");
+        reset();
+        sample();
+        check(state().flags == (PV_DESK_ENABLED | PV_DESK_SAFE) && !state().token &&
+              state().phase == PV_DESK_IDLE && state().scene == PV_DESK_NONE, "reused SPACE without bounds");
+    }
+    DeskEvidence::Memory observations() const {
+        return {state().options, state().calm, state().play, state().correction};
+    }
+    int edit(unsigned op, unsigned arg) {
+        PvDesktopInput change{};
+        change.arg = arg;
+        const int result = host.issue(core, now, op, &change);
+        step(0);
+        return result;
+    }
+    void pat() {
+        const auto t = core.probe(frame, {48,48}, 96);
+        check(t && core.commit(t) >= 0, "memory pat");
+        step(0);
     }
     void advance(Time elapsed) {
         while (elapsed) {
@@ -356,6 +399,73 @@ void journeys(Run run, DeskEvidence& proof) {
         check(trial.trip() == interrupted && !trial.state().gift, "duplicate offline gift");
     });
     proof.collection = true;
+}
+
+template<class Run>
+void memories(Run run, DeskEvidence& proof) {
+    using Record = DeskEvidence::Memory;
+    const auto initial = PV_DESK_DEFAULT;
+    const auto remember = initial | PV_DESK_MEMORY;
+    const auto both = remember | PV_DESK_SHARE;
+    const Record off{initial,0,0,0}, empty{remember,0,0,0};
+    std::string original;
+    const auto collection = proof.trip.back();
+    run("trip", 40000, [&](auto& trial) {
+        original = trial.core.identity().instance_id;
+        check(!original.empty() && trial.trip() == collection, "memory lost collection");
+        trial.pat();
+        proof.memory.push_back(trial.observations());
+        check(proof.memory.back() == off && !trial.state().preference, "unauthorized memory");
+        check(trial.edit(PV_DESK_SET, both) < 0 && trial.edit(PV_DESK_SET, initial | PV_DESK_SHARE) < 0 &&
+              trial.edit(PV_DESK_CORRECT, PV_DESK_CALM) < 0 && trial.observations() == off,
+              "single-step share or correction bypassed consent");
+        check(!trial.edit(PV_DESK_SET, remember) && trial.observations() == empty, "explicit permission");
+        trial.step(5000);
+        trial.pat();
+        proof.memory.push_back(trial.observations());
+        check(proof.memory.back() == Record{remember,1,0,0} && !trial.state().preference,
+              "single contact generalized");
+        trial.step(4999);
+        trial.pat();
+        check(trial.observations() == proof.memory.back(), "duplicate observation within five seconds");
+        check(!trial.edit(PV_DESK_SET, both) && !trial.edit(PV_DESK_CORRECT, PV_DESK_PLAY) &&
+              trial.state().preference == PV_DESK_PLAY, "share or correction");
+        proof.memory.push_back(trial.observations());
+        check(proof.memory.back() == Record{both,1,0,PV_DESK_PLAY}, "privacy edit counted as behavior");
+    });
+    run("other", 0, [&](auto& trial) {
+        const auto identity = trial.core.identity();
+        check(identity.instance_id[0] && original != identity.instance_id && trial.observations() == off &&
+              trial.trip() == DeskEvidence::Trip{}, "individual isolation");
+        proof.isolated = true;
+    });
+    run("trip", 60000, [&](auto& trial) {
+        proof.memory.push_back(trial.observations());
+        check(proof.memory[2] == proof.memory[3] && trial.state().preference == PV_DESK_PLAY &&
+              trial.trip() == collection, "restart discarded correction");
+        check(!trial.edit(PV_DESK_SET, initial), "revoke");
+        proof.memory.push_back(trial.observations());
+        check(proof.memory.back() == off && !trial.state().preference && trial.trip() == collection,
+              "revocation left memory or removed collection");
+    });
+    run("trip", 80000, [&](auto& trial) {
+        check(trial.observations() == off && !trial.edit(PV_DESK_SET, remember), "revocation not durable");
+        for (unsigned i = 0; i < 3; ++i) {
+            if (i) trial.step(5000);
+            trial.pat();
+            check(trial.state().calm == i + 1 && trial.state().preference ==
+                  (i < 2 ? PV_DESK_AUTO : PV_DESK_CALM), "preference evidence threshold");
+        }
+        check(!trial.edit(PV_DESK_CORRECT, PV_DESK_PLAY) && trial.state().preference == PV_DESK_PLAY &&
+              !trial.edit(PV_DESK_CORRECT, PV_DESK_AUTO) && trial.state().preference == PV_DESK_CALM &&
+              !trial.edit(PV_DESK_CORRECT, PV_DESK_CALM), "preference override recovery");
+        check(!trial.host.issue(trial.core, trial.now, PV_DESK_FORGET) && trial.observations() == empty &&
+              !trial.state().preference && trial.trip() == collection, "forget consent or collection");
+    });
+    run("trip", 110000, [&](auto& trial) {
+        check(trial.observations() == empty && trial.trip() == collection, "forgotten record returned");
+        proof.forget = true;
+    });
 }
 
 } // namespace pv::test

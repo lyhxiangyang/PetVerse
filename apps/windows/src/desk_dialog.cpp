@@ -3,7 +3,7 @@
 namespace pv {
 
 bool App::talkDesktop() {
-    if (!desktopReady() || deskBusy_ || gesture_.waiting() || deskPrompt_.window()) return false;
+    if (keys_.finishing || !desktopReady() || deskBusy_ || gesture_.waiting() || deskPrompt_.window()) return false;
     // Resolve the ordinary double-click first. Settle the awake clock and
     // obtain a fresh screen before consuming this specific context.
     deskRefresh_ = true;

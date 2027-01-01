@@ -281,6 +281,7 @@ void Panel::close() {
     composing_ = false;
     journal_ = {};
     journalNotice_.clear();
+    confirmForget_ = false;
     view_ = View::Hidden;
     layout_ = false;
 }

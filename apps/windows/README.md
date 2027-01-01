@@ -90,13 +90,19 @@ Windows 只使用已有的工作区、普通窗口外框和可见性信号。伙
 
 ### 查看收藏与安排外出
 
-在「设置 → 主动交流 → 示例与收藏」里选择「收藏与陪伴」。不必打开主动交流。这里可以分别调整安静靠近、日常活动、窗口回应和本地探索。只读预览中保留原示例，不能写入正式档案。
+在「设置 → 主动交流 → 示例、收藏与记忆」里选择「收藏与记忆」。不必打开主动交流。这里可以分别调整安静靠近、日常活动、窗口回应和本地探索。只读预览中保留原示例，不能写入正式档案。
 
 选「出门逛逛」会收起面板。只有重新确认可安全活动，伙伴才会出发。探索只在本地模拟，不会打开真实文件、联网或拜访其他用户。小星星、叶子或信会自动收好，离开一会儿或中途退出也不会丢失。再打开本页即可查看物品数量。用 Tab 或 Shift+Tab 切换控件，空格或回车操作，Esc 收起。
 
+### 记忆与展示授权
+
+本地记忆和展示两个开关初始均关闭。选「允许在本机记忆互动」之后，按有效抚摸和完成游戏的次数调整偏好。只记录本机互动，短时间内的重复操作会合并。要让伙伴展示相关记忆，需要另行勾选「允许展示记忆」。两个开关都不会打开主动交流。
+
+在「收藏与记忆」里查看计数，选「偏爱安静」或「偏爱玩耍」可更正偏好，「按记录判断」取消覆盖。选「清除记忆…」后另点「确认清除」，删除计数和更正，保留记忆开关。停用记忆会清除记录和更正，也会停用展示。两种操作都保留收藏。仅关窗或按 Esc 不改授权和记录。保存失败时会提示，请在本页复核。
+
 ### 先看看示例
 
-右键伙伴或托盘头像，打开「设置 → 主动交流 → 示例与收藏」。不用等计时，也不用打开任何开关。点「示例 · 换一句」可试看六种样式的独白。可用 Tab、Shift+Tab、回车、空格和 Esc 操作。示例不会播放正式回应动作，也不改变设置、奖励、展示次数、冷却或双击互动的 12 句顺序。晴芽和星月都能说独白、试读示例和发出邀请。答应邀请后，伙伴会原地做出相应动作。
+右键伙伴或托盘头像，打开「设置 → 主动交流 → 示例、收藏与记忆」。不用等计时，也不用打开任何开关。点「示例 · 换一句」可试看六种样式的独白。可用 Tab、Shift+Tab、回车、空格和 Esc 操作。示例不会播放正式回应动作，也不改变设置、奖励、展示次数、冷却或双击互动的 12 句顺序。晴芽和星月都能说独白、试读示例和发出邀请。答应邀请后，伙伴会原地做出相应动作。
 
 ### 什么时候会主动说话
 
@@ -259,7 +265,7 @@ npx nx run windows:test
 npx nx run windows:start
 ```
 
-Nx 先构建核心并校验资源。`build.ps1` 使用 `libs/contracts/pet_core.h`、`target/release/pet_core.dll`、`assets/starmoon/` 和 `assets/qingya/`，输出到 `dist/win/`。脚本由头像生成六档应用图标，用 `tests/exports.mjs` 和 `dumpbin.exe` 对照 58 个头文件声明、类型绑定和 DLL 导出。使用 MSVC C++17、`/O2 /W4 /WX`、静态 C++ 运行库、UTF-8 源文件和 Per-Monitor V2 清单。开发期间可以将 `PV_EXCHANGE` 指向含正式头文件、`starmoon/`、`qingya/` 和可选 DLL 的独立目录。`PV_STORE_SRC` 可指向对应版本含 `schema.rs`、`life.rs` 和 `proactive.rs` 的 `store/`。应用始终按自身所在目录定位 DLL。
+Nx 先构建核心并校验资源。`build.ps1` 使用 `libs/contracts/pet_core.h`、`target/release/pet_core.dll`、`assets/starmoon/` 和 `assets/qingya/`，输出到 `dist/win/`。脚本由头像生成六档应用图标，用 `tests/exports.mjs` 和 `dumpbin.exe` 对照 58 个头文件声明、类型绑定和 DLL 导出。使用 MSVC C++17、`/O2 /W4 /WX`、静态 C++ 运行库、UTF-8 源文件和 Per-Monitor V2 清单。开发期间可以将 `PV_EXCHANGE` 指向含正式头文件、`starmoon/`、`qingya/` 和可选 DLL 的独立目录。`PV_STORE_SRC` 可指向对应版本含 `schema.rs`、`life.rs`、`desktop.rs` 和 `proactive.rs` 的 `store/`。应用始终按自身所在目录定位 DLL。
 
 ## 隐藏窗口自测
 
@@ -293,6 +299,7 @@ pwsh -NoProfile -File apps/windows/test.ps1 -OutputDirectory 'dist/Windows 体�
 | 主报告的 `ledge` 和 `ledge/` | 两包各 10 个新事件，两档尺寸、双向实绘。检查前两拍、落稳保护、大小窗遮挡、键盘方向与过期、独立复核、失约后接住、静默和预览隔离。每包保存 10 张完整透明图，分别取自 hide、reveal、balance、fish、nap、nest、point、ready、air、land。使用真实键盘列表控件检查文字和禁用状态，再验证选中、取消和重验 |
 | `play/` | `star-input.png`、`star-replay.png`、`qingya-input.png`、`qingya-replay.png` 分别来自收到两拍、正在回第二拍时的原生控件。由 `tests/play-report.mjs` 检查双报告、字段值与类型、PNG 校验、尺寸、可见像素及四图差异 |
 | `report.json` 的 `adoption` 和 `adoption/` 四张图 | 未选、改选、取消、键盘、双角色分别保存和重启、单伙伴限制、设置、错包、预览与静默，含紧凑布局 |
+| `report.json` 的 `desktop` 与 `desktop/` | 双包双尺寸的时效、打断、日常、窗口反应、问答、探索和记忆，另存星月和晴芽的问句、回复透明图及 `layout.json`。收藏与记忆控件的原生离屏图和深底合成在 `desktop-extra/`。只绘制本应用隐藏窗口。Wine 单列，不能充当原生结果 |
 | `report.json` 的 `companions` 对象 | 底层隔离测试库内同款同名两次领养，真实 Win32 菜单、系统勾选、重开及切回、两次改名、性格恢复、授权与冷却隔离、过期票据及回调、框架台词和独立预览 |
 | `companions/` | `identity.png` 与 `new.png` 标注模拟。先核对合成档案，再用固定替身编号绘制身份卡。另有 `dark/` 和 `light/` 两种合成背景，以及 `effects/heart.png`、`effects/spark.png` 两种真实点击效果。检查只读文字、原生标签、Tab、回车、选取、取消、长名、窄屏、三档 DPI 与组字，不写剪贴板 |
 | `report.json` 的 `proactive` 对象 | 6 款、36 句、16 个邀请。核对正向采样、未授权零采样、6/15 秒、未回应次数 1/1/2/0 和间隔 1/3/1 小时，含重开与真实回应 |
@@ -356,3 +363,17 @@ node apps/windows/tests/stream/chain-art.mjs dist/win-cross/art assets dist/win-
 node apps/windows/tests/stream/blow-art.mjs dist/win-cross/art dist/win-cross/portable
 node apps/windows/tests/stream/companion-art.mjs dist/win-cross/art dist/win-cross/portable
 ```
+
+### 桌面陪伴的额外离屏回放
+
+在仓库根目录用同一提交的头和静态库。沿用上节的离线编译结果，输出选空目录。
+
+```sh
+mkdir -p dist/win-cross/desktop-replay
+clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined \
+  -Ilibs/contracts apps/windows/tests/stream/desktop.cpp target/release/libpet_core.a \
+  -liconv -o dist/win-cross/desktop-test
+dist/win-cross/desktop-test dist/win-cross/desktop-replay
+```
+
+`ENABLE` 只回放虚构的 SINGLE 档。它覆盖新旧样本、切换工作区、窗口变化、拖走保护、任务完成、问答换票、出门后中断与重开、同角色不同个体、授权和更正。精确路径、输入法及最小化和关闭信号只在单列的 `PREVIEW + FIXTURE` 内存回放。真实 Windows 不提供光标或编辑状态，未取得有效空地就停止新活动。单独运行此回放不会产生原生报告。Win32 控件、辅助功能、真实系统焦点、物理输入法和 Windows SQLite 需另行实测。

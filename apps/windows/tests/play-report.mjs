@@ -141,3 +141,40 @@ checkChainImages(join(root, 'chain'), process.argv[3] ?? process.env.PV_EXCHANGE
 checkBlow(root, report);
 checkCompanion(root, report.companion, process.argv[3] ?? process.env.PV_EXCHANGE ??
   fileURLToPath(new URL('../../../assets', import.meta.url)));
+
+// Use the cross-host evidence contract for every desktop path, retaining
+// all existing checks and excluding compatibility layers from native gates.
+const { checkDesktop, checkDesktopImages } = await import('../../../tools/check-native-report.mjs');
+if (report.desktop?.runtime === 'wine') {
+  const { checkDesktopReplay } = await import('../../../tools/desktop-report.mjs');
+  checkDesktopReplay(report.desktop, false);
+  assert.throws(() => checkDesktop(report.desktop, false), /native host/);
+} else {
+  checkDesktop(report.desktop, false);
+}
+checkDesktopImages(join(root, 'desktop'));
+assert.equal(readdirSync(root).filter(path => /\.png$/i.test(path)).length, 33);
+const journals = join(root, 'desktop-extra');
+assert.ok(lstatSync(journals).isDirectory());
+for (const pack of ['star','qingya']) {
+  const views = [];
+  for (const page of ['collection','memory']) for (const variant of ['', '-dark']) {
+    const path = join(journals, pack + '-' + page + variant + '.png');
+    const file = lstatSync(path);
+    assert.ok(file.isFile() && file.size < 8 * 1024 * 1024, path);
+    const { data, width, height } = decode(readFileSync(path), false);
+    const offset = variant ? 32 : 0;
+    assert.deepEqual([width, height], [1028 + offset * 2, 1088 + offset * 2]);
+    let dark = 0, light = 0;
+    for (let y = 36; y < 108; ++y) for (let x = 910; x < 982; ++x) {
+      const start = 4 * ((offset + y) * width + offset + x);
+      const rgb = data.subarray(start, start + 3);
+      if (data[start + 3] === 255 && Math.max(...rgb) < 112) ++dark;
+      if (data[start + 3] === 255 && Math.min(...rgb) > 212) ++light;
+    }
+    assert.ok(dark > 20 && light > 200, 'missing close control in ' + path);
+    if (!variant) views.push(data);
+  }
+  assert.ok(!views[0].equals(views[1]), 'unchanged journal view');
+}
+console.log('PASS  Windows desktop dialogue, collections and local consent controls on', report.desktop.runtime);

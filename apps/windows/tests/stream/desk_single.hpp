@@ -22,6 +22,11 @@ struct DeskSingle {
         check(!pv_identity(ctx(), &who), "desk identity");
         return who;
     }
+    struct Display { void* id; Area work; Scale scale; Area bounds; };
+    void bounds(const Display& m) {
+        const auto a = m.work;
+        pv_bounds(ctx(), m.scale.points(a.left), m.scale.points(a.top), m.scale.points(a.right), m.scale.points(a.bottom));
+    }
     bool supports(unsigned event) const { return pack.supports(event); }
     int desktop(Epoch binding, unsigned op, const PvDesktopInput* input,
                 const WindowSnapshot* list, PvDesktopState& out) {
@@ -55,9 +60,9 @@ inline void ordinaryDesk(const Pack& pack, const std::filesystem::path& root, un
         check(!std::filesystem::exists(path), "stale desk fixture");
         DeskEvidence proof;
         for (auto part : {DeskPart::Safety, DeskPart::Daily, DeskPart::Move, DeskPart::Gone, DeskPart::Shrink,
-                          DeskPart::Switch, DeskPart::Stroke, DeskPart::Repeat, DeskPart::Dialogue}) {
+                          DeskPart::Switch, DeskPart::Stroke, DeskPart::Repeat, DeskPart::Dialogue, DeskPart::Space}) {
             if ((part == DeskPart::Daily && stage < 2) || (part >= DeskPart::Move && stage < 3) ||
-                (part == DeskPart::Dialogue && stage < 4)) continue;
+                (part >= DeskPart::Dialogue && stage < 4)) continue;
             {
                 DeskSingle library(pack, path);
                 DeskCase<DeskSingle> run(library, size, proof);
@@ -75,6 +80,15 @@ inline void ordinaryDesk(const Pack& pack, const std::filesystem::path& root, un
         };
         if (stage >= 5) {
             journeys(run, proof);
+            if (stage >= 6) {
+                memories(run, proof);
+                check(std::filesystem::remove(root / "other.sqlite3"), "other cleanup");
+                std::cout << "PASS memory options,calm,play,correction";
+                for (const auto& row : proof.memory)
+                    std::cout << " [" << row[0] << ',' << row[1] << ',' << row[2] << ',' << row[3] << ']';
+                std::cout << " forget=" << proof.forget << " isolated=" << proof.isolated
+                          << " 4999/5000ms, threshold, correction, revoke, collection preserved\n";
+            }
             for (const auto* name : {"trip", "interrupted"})
                 check(std::filesystem::remove(root / (std::string(name) + ".sqlite3")), "journey cleanup");
             std::cout << "PASS trip gift=" << proof.gift << " pending,stars,leaves,letters";

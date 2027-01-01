@@ -39,7 +39,7 @@ void App::speechMenu(HMENU settings) const {
                            (state.options & option(cmd) ? MF_CHECKED : MF_UNCHECKED);
         require(AppendMenuW(list, flags, id(cmd), text) != FALSE, "speech setting");
     };
-    const auto entry = journal ? example ? L"示例与收藏…(&E)" : L"收藏与陪伴…(&E)" : L"看看示例(&E)";
+    const auto entry = journal ? example ? L"示例、收藏与记忆…(&E)" : L"收藏与记忆…(&E)" : L"看看示例(&E)";
     const bool canShow = (example || journal) && !visibility_.hidden() && panel_.view() == View::Hidden;
     if (!available) {
         item(Command::Examples, entry, canShow);
