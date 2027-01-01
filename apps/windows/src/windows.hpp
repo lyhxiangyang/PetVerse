@@ -238,7 +238,7 @@ public:
                     ledgeVersion() == PV_LEDGE_API_VERSION && chainVersion() == PV_CHAIN_API_VERSION &&
                     bubbleVersion() == PV_BUBBLE_API_VERSION &&
                     companionVersion() == PV_COMPANION_API_VERSION &&
-                    bind<decltype(&pv_desktop_api_version)>("pv_desktop_api_version")() == PV_DESKTOP_API_VERSION, "pet_core.dll ABI mismatch");
+                    desktopVersion() == PV_DESKTOP_API_VERSION, "pet_core.dll ABI mismatch");
     }
     unsigned version() { return bind<decltype(&pv_version)>("pv_version")(); }
     unsigned lifeVersion() { return bind<decltype(&pv_life_api_version)>("pv_life_api_version")(); }
@@ -246,10 +246,19 @@ public:
     int bubble(Epoch epoch, Ticket token, unsigned round, unsigned op, PvBubbleState& state) const {
         return bubble_(session_, epoch, token, round, op, &state);
     }
+    unsigned desktopVersion() {
+        return bind<decltype(&pv_desktop_api_version)>("pv_desktop_api_version")();
+    }
     int desktop(Epoch epoch, unsigned op, const PvDesktopInput* input,
                 const WindowSnapshot* windows, PvDesktopState& out) const {
         return desktop_(session_, epoch, op, input, windows ? windows->data() : nullptr,
                         windows ? windows->count() : 0, &out);
+    }
+    std::wstring deskText(Epoch epoch, Ticket token, unsigned field, unsigned index = 0) const {
+        char buffer[PV_DESK_TEXT_CAPACITY]{};
+        const auto n = deskText_(session_, epoch, token, field, index, buffer, sizeof(buffer));
+        if (!n || n >= sizeof(buffer) || buffer[n] || std::memchr(buffer, 0, n)) return {};
+        return wide(buffer, static_cast<int>(n));
     }
     unsigned companionVersion() {
         return bind<decltype(&pv_companion_api_version)>("pv_companion_api_version")();

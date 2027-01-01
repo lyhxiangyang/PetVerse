@@ -25,7 +25,8 @@ struct DeskReplay {
         check(op(PV_DESK_ENABLE) == PV_PACK_REJECTED, "preview enabled live sampling");
         check(!op(PV_DESK_FIXTURE), "desk synthetic capability");
         check(state.options == PV_DESK_DEFAULT && !state.token, "desktop default consent");
-        for (int i = 0; i < 40; ++i) step(100);
+        check(!pv_command(ctx.get(), epoch, PV_CMD_RECOVER), "fixture recovery");
+        step(0);
     }
     int op(unsigned code, const PvDesktopInput* input = nullptr, const PvWindow* row = nullptr) {
         return pv_desktop(ctx.get(), epoch, code, input, row, row ? 1u : 0u, &state);
@@ -98,7 +99,8 @@ void avoidance(const Pack& pack) {
     run.observe(delayed, 250, &run.front);
     run.withdrawn();
     delayed.age_ms = 100;
-    run.observe(delayed, 250, &run.front);
+    check(!pv_command(run.ctx.get(), run.epoch, PV_CMD_RECOVER), "age recovery");
+    run.observe(delayed, 0, &run.front);
     run.step(399);
     check(run.state.flags & PV_DESK_EXACT, "valid sample expired at 499");
     run.step(1);
@@ -155,7 +157,7 @@ void approach(const Pack& pack) {
         check(!run.state.token && !(run.state.flags & PV_DESK_CHOICES), "uninvited typing conversation");
         if (run.state.scene == PV_DESK_WRITING) phases.insert(run.state.phase);
     }
-    check(phases.count(PV_DESK_REST), "missing long quiet rest");
+    check(phases.count(PV_DESK_LOOK) && phases.count(PV_DESK_WALK) && phases.count(PV_DESK_REST), "missing natural writing sequence");
     auto pause = in;
     pause.flags = (pause.flags & ~PV_DESK_TYPING) | PV_DESK_PAUSE;
     run.observe(pause, 250, &run.front);

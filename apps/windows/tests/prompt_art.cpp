@@ -28,11 +28,11 @@ void writeRect(std::ostream& out, Area rect) {
 }
 
 HWND PromptTest::child(Action key) const {
-    return GetDlgItem(app.prompt_.window(), static_cast<int>(key));
+    return GetDlgItem(surface().window(), static_cast<int>(key));
 }
 
 void PromptTest::checkControls() const {
-    auto& prompt = app.prompt_;
+    auto& prompt = surface();
     const auto window = prompt.window();
     const auto entry = prompt.entry();
     const auto& layout = prompt.layout_;
@@ -55,7 +55,10 @@ void PromptTest::checkControls() const {
                 (body || (GetWindowLongPtrW(control, GWL_STYLE) & WS_TABSTOP)), "speech role or keyboard path");
         const auto field = body ? (entry.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT) :
                            action == Action::Accept ? PV_PRO_ACCEPT : action == Action::Later ? PV_PRO_DEFER : 0;
-        if (field) require(app.core_.line(entry.line_id, field) == caption, "speech text changed");
+        if (field && contextual) {
+            const auto key = body ? PV_DESK_LINE : action == Action::Accept ? PV_DESK_LABEL_A : PV_DESK_LABEL_B;
+            require(app.core_.deskText(app.epoch_, prompt.ticket(), key) == caption, "stale desktop label");
+        } else if (field) require(app.core_.line(entry.line_id, field) == caption, "speech text changed");
         const auto r = bounds(window, control);
         for (const auto rect : used)
             require(r.right <= rect.left || r.left >= rect.right || r.bottom <= rect.top || r.top >= rect.bottom,
@@ -76,7 +79,7 @@ void PromptTest::checkControls() const {
 
 void PromptTest::save(const fs::path& path, const fs::path& dark) const {
     checkControls();
-    const auto window = app.prompt_.window();
+    const auto window = surface().window();
     RECT size{};
     require(GetClientRect(window, &size) != FALSE, "speech rectangle");
     Surface image(size.right, size.bottom);
@@ -88,7 +91,7 @@ void PromptTest::save(const fs::path& path, const fs::path& dark) const {
     const auto pixels = test::coverage(mask, image.width(), image.height());
     int clear = 0, ink = 0;
     const auto body = bounds(window, child(Action::Body));
-    const bool lightText = app.prompt_.entry().bubble == PV_BUBBLE_NIGHT;
+    const bool lightText = surface().entry().bubble == PV_BUBBLE_NIGHT;
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x) {
             auto& p = image.pixels()[y * image.width() + x];
@@ -123,10 +126,26 @@ void PromptTest::save(const fs::path& path, const fs::path& dark) const {
     encode(board, dark);
 }
 
+void PromptTest::saveDesk(const std::string& name, std::ostream& positions) const {
+    auto& prompt = surface();
+    require(contextual && prompt.ticket() && prompt.layout_.scale.dpi == 192, "desk evidence scale");
+    save(folder / (name + ".png"));
+    positions << '"' << name << R"(":{"width":)" << prompt.background_.width() / 2
+              << R"(,"height":)" << prompt.background_.height() / 2 << R"(,"close":)";
+    writeRect(positions, bounds(prompt.window(), child(Action::Close)));
+    if (prompt.entry().kind == PV_PRO_ASK) {
+        positions << R"(,"accept":)";
+        writeRect(positions, bounds(prompt.window(), child(Action::Accept)));
+        positions << R"(,"later":)";
+        writeRect(positions, bounds(prompt.window(), child(Action::Later)));
+    }
+    positions << '}';
+}
+
 void PromptTest::catalogue() {
     for (const auto dir : {L"lines", L"dark", L"compact", L"scales"})
         fs::create_directories(folder / dir);
-    auto& prompt = app.prompt_;
+    auto& prompt = surface();
     const auto render = [&](PvProactiveExample entry, unsigned dpi, int size, bool narrow) {
         const Scale scale{dpi};
         const Area area{-scale.pixels(narrow ? 322 : 800), -scale.pixels(550), 0, 0};

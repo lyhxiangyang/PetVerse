@@ -21,6 +21,8 @@ void App::readDesktop() {
 }
 
 void App::resetDesktop() {
+    if (deskPrompt_.window()) deskPrompt_.close();
+    deskLayout_.reset();
     if (deskMark_) hideCue();
     deskBatch_.reset();
     deskCollect_ = false;
@@ -45,7 +47,9 @@ void App::updateDesktop() {
         return;
     }
     if (desk_.expired(awake())) resetDesktop();
-    if (!captured && !deskRefresh_ && !due && !desk_.due(awake())) return;
+    const auto question = desk_.state().token;
+    if (!captured && !deskRefresh_ && !due && !desk_.due(awake()) &&
+        (!question || question == deskPrompt_.ticket())) return;
     if (!testing_ && !IsWindowVisible(pet_) && !desk_.hidden()) return;
     deskRefresh_ = false;
     if (!captured) {
@@ -58,6 +62,12 @@ void App::updateDesktop() {
     // A zero read is the only frame that may be displayed after SAMPLE.
     frame_ = core_.step();
     readDesktop();
+    deskLayout_.reset();
+    if (desk_.state().token) {
+        const auto k = screen_.scale;
+        deskLayout_ = deskPlacement(*captured, deskSpace(), awake(), {k.pixels(frame_.x), k.pixels(frame_.y)},
+                                    k.pixels(frame_.size), (desk_.state().flags & PV_DESK_CHOICES) != 0);
+    }
 }
 
 void App::hideDesktop() {

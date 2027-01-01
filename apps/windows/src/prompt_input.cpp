@@ -25,11 +25,13 @@ bool Prompt::translate(const MSG& message) {
 }
 
 void Prompt::activate(Action key, std::optional<Point> released) {
-    if (!changing_ && window_) owner_->promptAction(epoch_, ticket_, key, released);
+    if (changing_ || !window_) return;
+    if (contextual_) owner_->deskAnswer(epoch_, ticket_, key);
+    else owner_->promptAction(epoch_, ticket_, key, released);
 }
 
 void Prompt::reading(unsigned before) {
-    if (before != hold() && ticket_ && presented_) activate(Action::Reading);
+    if (!contextual_ && before != hold() && ticket_ && presented_) activate(Action::Reading);
 }
 
 void Prompt::fail() {
@@ -122,6 +124,9 @@ LRESULT Prompt::child(HWND window, UINT message, WPARAM wp, LPARAM lp) {
         break;
     case WM_NCHITTEST:
         return HTCLIENT;
+    case WM_IME_STARTCOMPOSITION:
+        if (contextual_) { activate(Action::Close); return 0; }
+        break;
     case WM_MOUSEMOVE:
         if (pressed_ && !(wp & MK_LBUTTON)) {
             release();
@@ -192,6 +197,8 @@ LRESULT Prompt::handle(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     case WM_SHOWWINDOW:
         if (!wp && presented_) activate(Action::Close);
         break;
+    case WM_DISPLAYCHANGE:
+    case WM_IME_STARTCOMPOSITION:
     case WM_DPICHANGED:
         if (presented_) activate(Action::Close);
         return 0;

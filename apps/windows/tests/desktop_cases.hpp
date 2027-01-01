@@ -6,11 +6,16 @@
 
 namespace pv::test {
 
+enum class DeskPart { Safety, Daily, Move, Gone, Shrink, Switch, Stroke, Repeat, Dialogue };
+
 struct DeskEvidence {
     struct Safety { Time age, elapsed; bool safe; };
     std::vector<Safety> safety;
     unsigned exact = 0, daily = 0;
     bool windows = false, switched = false;
+    bool timeout = false, interrupted = false, focus = false;
+    int stale = 0;
+    std::vector<std::array<unsigned, 3>> dialog;
     bool reset = false, risk = false, hidden = false, protectedMove = false, touch = false, drag = false;
 };
 
@@ -107,31 +112,112 @@ struct DeskCase {
         reset();
         proof.risk = true;
     }
-    void environment() {
-        const auto front = [&](std::uint64_t id, Area area) {
+    void environment(DeskPart part) {
+        const auto front = [&](unsigned id, int left, int width, Time dt) {
             WindowSnapshot rows;
-            rows.add(id, area, {0,0,1200,800}, {96});
-            step(200);
+            if (id) rows.add(id, {left,20,left + width,630}, {0,0,1200,800}, {96});
+            step(dt);
             auto input = clear();
             input.front = id;
             sample(input, &rows);
             check((state().flags & PV_DESK_SAFE) && !state().token &&
                   !(state().flags & PV_DESK_HIDE), "valid desktop change");
         };
-        front(1, {50,90,820,630});
-        front(1, {130,90,900,630});
-        front(1, {130,90,900,630});
-        front(1, {150,100,550,440});
-        tick();
-        check((state().flags & PV_DESK_SAFE) && !state().token, "missing foreground not rechecked");
-        proof.windows = true;
-        for (unsigned i = 0; i < 6; ++i) front(10 + i % 2, {120,60,880,600});
-        step(500);
-        check(!(state().flags & PV_DESK_SAFE) && !state().token, "stale front");
-        reset();
-        front(9, {140,60,870,600});
-        reset();
-        proof.switched = true;
+        front(1,200,600,0);
+        if (part == DeskPart::Move) {
+            front(1,260,600,100);
+            check(state().scene == PV_DESK_MOVE, "missed window move");
+            front(1,260,600,200);
+            check(state().scene == PV_DESK_STOP, "missed window stop");
+        } else if (part == DeskPart::Gone) {
+            front(0,0,0,100);
+            check(state().scene == PV_DESK_GONE, "guessed disappearance reason");
+        } else if (part == DeskPart::Shrink) {
+            front(1,200,300,100);
+            check(state().scene == PV_DESK_SHRINK, "missed window resize");
+            proof.windows = true;
+        } else {
+            front(2,200,600,100);
+            check(state().scene == PV_DESK_SWITCH, "missed foreground change");
+            for (unsigned i = 0; i < 6; ++i) {
+                front(1 + i % 2,200,600,100);
+                check(state().phase == PV_DESK_IDLE, "repeated switch caused disturbance");
+            }
+            step(500);
+            check(!(state().flags & PV_DESK_SAFE) && !state().token, "stale front");
+            reset();
+            front(9,140,730,200);
+            proof.switched = true;
+        }
+    }
+    void stroke(bool repeat) {
+        sample();
+        for (unsigned i = 0; i < (repeat ? 2u : 1u); ++i) {
+            if (i) for (int j = 0; j < 6; ++j) tick(100);
+            const auto ticket = core.probe(frame, {48,48}, 96);
+            check(ticket && core.commit(ticket) >= 0, "stroke receipt");
+            step(0);
+        }
+        const unsigned expected = repeat ? PV_DESK_REPEAT : PV_DESK_STROKE;
+        for (int i = 0; i < 25 && state().scene != expected; ++i) tick(100);
+        check(state().scene == expected && !state().token, "missing touch response");
+    }
+    void part(DeskPart part) {
+        switch (part) {
+        case DeskPart::Safety: safety(); break;
+        case DeskPart::Daily: sample(); daily(); break;
+        case DeskPart::Stroke: case DeskPart::Repeat: stroke(part == DeskPart::Repeat); break;
+        case DeskPart::Dialogue: sample(); dialogue(); break;
+        default: environment(part); break;
+        }
+    }
+    Ticket talk() {
+        for (int i = 0; i < 3000; ++i) {
+            tick();
+            check(!state().token, "talk before explicit invitation");
+            if (!(state().flags & PV_DESK_CONTEXT)) continue;
+            if (host.issue(core, now, PV_DESK_TALK) == PV_PACK_REJECTED) continue;
+            step(0);
+            check(state().phase == PV_DESK_QUESTION && (state().flags & PV_DESK_CHOICES) &&
+                  state().token && !core.deskText(epoch, state().token, PV_DESK_LINE).empty() &&
+                  !core.deskText(epoch, state().token, PV_DESK_LABEL_A).empty() &&
+                  !core.deskText(epoch, state().token, PV_DESK_LABEL_B).empty(), "missing context labels");
+            return state().token;
+        }
+        throw std::runtime_error("no dialogue context");
+    }
+    void dialogue() {
+        for (unsigned op : {PV_DESK_FIRST, PV_DESK_SECOND}) {
+            PvDesktopInput original{};
+            original.token = talk();
+            check(!host.issue(core, now, op, &original), "choose answer");
+            step(0);
+            const auto reply = state().token;
+            check(reply && reply != original.token && state().phase == PV_DESK_REPLY &&
+                  !(state().flags & PV_DESK_CHOICES) &&
+                  !core.deskText(epoch, reply, PV_DESK_LINE).empty(), "reply not replaced");
+            check(host.issue(core, now, op, &original) == PV_PACK_REJECTED && state().token == reply,
+                  "stale answer changed active reply");
+            if (op == PV_DESK_FIRST) {
+                for (int i = 0; i < 19; ++i) tick();
+                tick(199);
+                check(state().token == reply && state().left_ms == 1, "reply expired before 4000");
+                tick(1);
+                check(!state().token, "reply not expired at 4000");
+            }
+            reset();
+            original.token = reply;
+            check(host.issue(core, now, PV_DESK_DISMISS, &original) == PV_PACK_REJECTED &&
+                  !state().token, "expired reply dismissed");
+        }
+        proof.interrupted = true;
+        const auto question = talk();
+        for (int i = 0; i < 59; ++i) tick();
+        tick(199);
+        check(state().token == question && state().left_ms == 1, "question expired before 12000");
+        tick(1);
+        check(!state().token && !(state().flags & PV_DESK_CHOICES), "ignored prompt persisted");
+        proof.timeout = true;
     }
     void waitDaily() {
         for (int i = 0; i < 3000; ++i) {
@@ -148,7 +234,12 @@ struct DeskCase {
     void daily() {
         waitDaily();
         const auto scene = state().scene;
-        for (int i = 0; i < 300 && state().phase == PV_DESK_ACTIVITY; ++i) tick();
+        std::set<unsigned> stages;
+        for (int i = 0; i < 300 && state().phase == PV_DESK_ACTIVITY; ++i) {
+            stages.insert(state().stage);
+            tick(std::min(200u, state().left_ms));
+        }
+        check(stages == std::set<unsigned>{1,2,3}, "daily stages skipped");
         check(state().phase != PV_DESK_ACTIVITY && !state().token, "unfinished solo daily");
         proof.daily = scene;
         waitDaily();

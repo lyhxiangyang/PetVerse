@@ -73,7 +73,7 @@ void Prompt::configure() {
         require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "speech class");
         const DWORD style = WS_EX_CONTROLPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST |
                             (layout_.preview ? 0 : WS_EX_NOACTIVATE);
-        window_ = CreateWindowExW(style, promptClass, layout_.preview ? L"主动交流示例" : L"主动交流",
+        window_ = CreateWindowExW(style, promptClass, contextual_ ? L"情境回应" : layout_.preview ? L"主动交流示例" : L"主动交流",
             WS_POPUP | WS_CLIPCHILDREN, place.origin.x, place.origin.y, width, height,
             owner_->pet_, nullptr, instance, this);
         require(window_ != nullptr, "speech popup");
@@ -93,7 +93,8 @@ void Prompt::configure() {
     });
     const int shift = !layout_.preview ? 0 : layout_.asking ? 18 : 38;
     const auto body = layout_.body;
-    const auto text = owner_->core_.line(entry_.line_id, entry_.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT);
+    const auto text = contextual_ ? owner_->core_.deskText(epoch_, ticket_, PV_DESK_LINE) :
+        owner_->core_.line(entry_.line_id, entry_.kind == PV_PRO_REPLY ? PV_PRO_RESPONSE : PV_PRO_TEXT);
     std::wstring typeface;
     const auto textTop = layout_.top() + body.top + shift;
     require(drawParagraph(background_.dc(), scale, theme, typeface, text, body.left,
@@ -102,8 +103,10 @@ void Prompt::configure() {
             "proactive text did not fit");
     add(Action::Body, layout_.physical(body, shift), text);
     if (layout_.asking) {
-        add(Action::Accept, layout_.physical(layout_.accept, shift), owner_->core_.line(entry_.line_id, PV_PRO_ACCEPT));
-        add(Action::Later, layout_.physical(layout_.later, shift), owner_->core_.line(entry_.line_id, PV_PRO_DEFER));
+        add(Action::Accept, layout_.physical(layout_.accept, shift), contextual_ ?
+            owner_->core_.deskText(epoch_, ticket_, PV_DESK_LABEL_A) : owner_->core_.line(entry_.line_id, PV_PRO_ACCEPT));
+        add(Action::Later, layout_.physical(layout_.later, shift), contextual_ ?
+            owner_->core_.deskText(epoch_, ticket_, PV_DESK_LABEL_B) : owner_->core_.line(entry_.line_id, PV_PRO_DEFER));
     }
     if (layout_.preview) add(Action::Another, layout_.physical(layout_.another), L"示例 · 换一句");
     add(Action::Close, layout_.physical(layout_.close), L"关闭");
@@ -176,8 +179,8 @@ bool Prompt::paint(HWND window, HDC dc) {
         if (action != Action::Close) {
             const bool change = action == Action::Another;
             if (!drawLabel(button.dc(), scale, item.label, change ? 4 : 32, (state.pressed ? 2 : 0) - 1,
-                           change ? 106 : 70, static_cast<int>(std::lround(h)), change ? 13 : 15,
-                           art::rgb(color), FW_BOLD, DT_CENTER, 13)) return false;
+                           change ? 106 : contextual_ ? 77 : 70, static_cast<int>(std::lround(h)), change ? 13 : 15,
+                           art::rgb(color), FW_BOLD, DT_CENTER, contextual_ ? 12 : 13)) return false;
         }
         if (!copyPixels(dc, 0, 0, button, {0, 0, button.width(), button.height()})) return false;
         if (neutral) item.resting = std::move(surface);

@@ -8,7 +8,7 @@
 #include "chain.hpp"
 #include "companion.hpp"
 #include "status.hpp"
-#include "desktop_bridge.hpp"
+#include "desk_dialog.hpp"
 #include <wtsapi32.h>
 #include <exception>
 #include <tuple>
@@ -34,6 +34,7 @@ class App {
     friend struct AdoptionTest;
     friend struct PackReplay;
     friend struct PromptTest;
+    friend struct DesktopTest;
     friend class Prompt;
     friend class Drum;
     friend class BlowPanel;
@@ -49,6 +50,12 @@ class App {
     const bool preview_;
     Panel panel_;
     Prompt prompt_;
+    Prompt deskPrompt_;
+    std::optional<PromptLayout> deskLayout_;
+    bool deskBusy_ = false;
+    bool talkDesktop();
+    void syncDeskPrompt();
+    void deskAnswer(Epoch epoch, Ticket token, PromptAction action);
     Drum drum_;
     BlowPanel blow_;
     bool blowBusy_ = false;

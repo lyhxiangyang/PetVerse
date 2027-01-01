@@ -28,6 +28,12 @@ struct DeskSingle {
         return pv_desktop(ctx(), binding, op, input, list ? list->data() : nullptr,
                           list ? list->count() : 0, &out);
     }
+    std::string deskText(Epoch epoch, Ticket ticket, unsigned field, unsigned index = 0) {
+        char text[PV_DESK_TEXT_CAPACITY]{};
+        const auto n = pv_desktop_text(ctx(), epoch, ticket, field, index, text, sizeof(text));
+        check(n < sizeof(text) && !text[n], "desktop text capacity");
+        return {text, n};
+    }
     int event(Epoch epoch, Command choice) { return pv_command(ctx(), epoch, id(choice)); }
     Frame step(Time elapsed) {
         PvFrameEx raw{};
@@ -48,19 +54,24 @@ inline void ordinaryDesk(const Pack& pack, const std::filesystem::path& root, un
         const auto path = root / "single-desk.sqlite3";
         check(!std::filesystem::exists(path), "stale desk fixture");
         DeskEvidence proof;
-        {
-            DeskSingle library(pack, path);
-            DeskCase<DeskSingle> run(library, size, proof);
-            run.safety();
-            if (stage >= 3) run.environment();
-            if (stage >= 2) run.daily();
-            else run.protect();
+        for (auto part : {DeskPart::Safety, DeskPart::Daily, DeskPart::Move, DeskPart::Gone, DeskPart::Shrink,
+                          DeskPart::Switch, DeskPart::Stroke, DeskPart::Repeat, DeskPart::Dialogue}) {
+            if ((part == DeskPart::Daily && stage < 2) || (part >= DeskPart::Move && stage < 3) ||
+                (part == DeskPart::Dialogue && stage < 4)) continue;
+            {
+                DeskSingle library(pack, path);
+                DeskCase<DeskSingle> run(library, size, proof);
+                run.part(part);
+                if (stage < 2) run.protect();
+            }
+            check(std::filesystem::remove(path), "desk cleanup");
         }
-        check(std::filesystem::remove(path), "desk cleanup");
         std::cout << "PASS ENABLE " << pack.text(PV_TEXT_DISPLAY_NAME, 0) << ' ' << size
                   << " SAFE";
         for (const auto& s : proof.safety) std::cout << ' ' << s.age << '+' << s.elapsed << '=' << s.safe;
         std::cout << " exact=" << proof.exact << " protected=" << proof.protectedMove
+                  << " windows=" << proof.windows << " switch=" << proof.switched
+                  << " expired=" << proof.timeout << " interrupted=" << proof.interrupted
                   << " daily=" << proof.daily << " touch=" << proof.touch << " drag=" << proof.drag << '\n';
     }
 }

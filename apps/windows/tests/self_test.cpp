@@ -2,6 +2,7 @@
 #include "../src/welcome.hpp"
 #include "../src/panel_art.hpp"
 #include "motion.hpp"
+#include "desktop_cases.hpp"
 #include "play.hpp"
 #include "roam_contacts.hpp"
 #include "ledge_failures.hpp"
@@ -1825,12 +1826,15 @@ void SelfTest::startup(Core& core, Assets& assets, const fs::path& directory, Ev
 #include "blow_flow.hpp"
 #include "ground_flow.hpp"
 #include "management_flow.hpp"
+#include "desktop_flow.hpp"
 
 void selfTest(Core& core, Assets& assets, const fs::path& output) {
     checkPortable();
     const auto checked = checkTiles(assets, core.info());
     Evidence evidence;
     Profiles profiles(core, output);
+    DesktopTest desktop;
+    desktop.run(profiles.root, output);
     ManagementTest management(output);
     management.guides(profiles.root);
     management.matrix(profiles.root);

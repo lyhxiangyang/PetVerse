@@ -21,6 +21,9 @@ struct PromptTest {
     App& app;
     fs::path folder;
     SpeechEvidence& proof;
+    bool contextual = false;
+    Prompt& surface() const { return contextual ? app.deskPrompt_ : app.prompt_; }
+    void saveDesk(const std::string& name, std::ostream& positions) const;
     void catalogue();
     void checkControls() const;
     void save(const fs::path& path, const fs::path& dark = {}) const;

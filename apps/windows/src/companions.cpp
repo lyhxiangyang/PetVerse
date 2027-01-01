@@ -24,6 +24,8 @@ bool App::changeCompanion(Epoch epoch, const char* target, const std::wstring& n
 
 void App::resetCompanion() {
     changing_ = true;
+    deskPrompt_.close();
+    deskLayout_.reset();
     desk_ = {};
     deskBatch_.reset();
     deskCollect_ = deskRefresh_ = false;

@@ -38,6 +38,7 @@ App::~App() {
     setHand(false);
     blow_.close();
     drum_.close();
+    deskPrompt_.close();
     panel_.close();
     tray(false);
     if (cueWindow_) DestroyWindow(cueWindow_);
@@ -50,7 +51,8 @@ void App::start() {
     epoch_ = core_.identity().epoch;
     bindChain();
     bindLedge();
-    prompt_.owner_ = this;
+    prompt_.owner_ = deskPrompt_.owner_ = this;
+    deskPrompt_.contextual_ = true;
     if (const auto screen = monitorAt({0, 0})) screen_ = *screen;
     else visibility_.noScreen = true;
     bindGroundPlay();
@@ -112,7 +114,7 @@ int App::run() {
         if (!status) break;
         const auto binding = epoch_;
         dispatched_ = &message;
-        if (!prompt_.translate(message) && !panel_.translate(message)) {
+        if (!deskPrompt_.translate(message) && !prompt_.translate(message) && !panel_.translate(message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -249,6 +251,7 @@ void App::serviceTimer() {
 
 void App::advanceFrame(Awake sample, bool advance) {
     dismissedBlow_ = false;
+    const bool wasIdle = frame_.has(PV_FLAG_IDLE);
     const bool pressed = gesture_.held() && !gesture_.dragging();
     const bool running = play_.active() || discardedPlay_;
     const auto delta = consumeAwake(lastTick_, sample, (advance || running) && !inMenu_ &&
@@ -276,6 +279,10 @@ void App::advanceFrame(Awake sample, bool advance) {
     // necessary even when the same tile now has a different deadline.
     if (play_.press.ticket) settlePlayPress(sample);
     if (setRoam(safe && canRoam())) frame_ = core_.step();
+    // Busy clips can legitimately return next_ms=0. Re-sample exactly on
+    // the transition back to idle, including after a committed touch.
+    if (!wasIdle && frame_.has(PV_FLAG_IDLE) && desk_.enabled() && !desk_.state().next_ms)
+        deskRefresh_ = true;
     updateDesktop();
 }
 
@@ -298,6 +305,7 @@ void App::stepAt(Awake sample, bool advance) {
         syncChain();
         syncDeskMark();
     }
+    syncDeskPrompt();
     animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
         serviceSpeech(advance && speech_.due(current), advance && safety_.due(current));
@@ -472,6 +480,7 @@ void App::press(Point point) {
         else core_.cancel(gesture_.take());
         play_.press = {};
     }
+    if (deskPrompt_.window()) resetDesktop();
     cancelGroundPlay(); // always probe the actually displayed ordinary frame first
     if (chain_.watching()) {
         // A successful probe owns any pairing now. No reset or step before
@@ -768,7 +777,9 @@ void App::command(Epoch epoch, Command code) {
     if (!frame_.adopted) return;
     switch (code) {
     case Command::Open:
+        if (desk_.hidden()) return;
         core_.sync(calendar(), visibility_.mask());
+        if (talkDesktop() || desk_.hidden() || visibility_.hidden() || !current(epoch)) return;
         show(epoch, View::Chat);
         return;
     case Command::Another:

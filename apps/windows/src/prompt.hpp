@@ -31,6 +31,7 @@ class Prompt {
     Surface background_;
     std::array<Child, 5> controls_{};
     unsigned painted_ = 0;
+    bool contextual_ = false;
     bool changing_ = false;
     bool presented_ = false;
     bool failed_ = false;
