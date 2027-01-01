@@ -2,6 +2,7 @@
 // can request precise geometry. Never load a real user profile or desktop.
 #include "fixtures.hpp"
 #include "desk_single.hpp"
+#include "desk_automatic.hpp"
 #ifndef _WIN32
 #include "desk_lock.hpp"
 #endif
@@ -201,6 +202,7 @@ int main(int argc, char** argv) {
         const Pack rain("assets/qingya/manifest.json");
         const unsigned stage = argc == 3 ? static_cast<unsigned>(std::stoul(argv[2])) : 6u;
         for (const auto* pack : {&star, &rain}) ordinaryDesk(*pack, argv[1], stage);
+        if (stage >= 6) for (const auto* pack : {&star, &rain}) automaticDesk(*pack, argv[1]);
 #ifndef _WIN32
         if (stage >= 6) for (const auto* pack : {&star, &rain}) deskLock(*pack, argv[1]);
 #endif

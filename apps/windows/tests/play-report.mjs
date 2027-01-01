@@ -158,7 +158,7 @@ const journals = join(root, 'desktop-extra');
 assert.ok(lstatSync(journals).isDirectory());
 for (const pack of ['star','qingya']) {
   const views = [];
-  for (const page of ['collection','memory']) for (const variant of ['', '-dark']) {
+  for (const page of ['collection','consent','memory']) for (const variant of ['', '-dark']) {
     const path = join(journals, pack + '-' + page + variant + '.png');
     const file = lstatSync(path);
     assert.ok(file.isFile() && file.size < 8 * 1024 * 1024, path);
@@ -175,6 +175,7 @@ for (const pack of ['star','qingya']) {
     assert.ok(dark > 20 && light > 200, 'missing close control in ' + path);
     if (!variant) views.push(data);
   }
-  assert.ok(!views[0].equals(views[1]), 'unchanged journal view');
+  for (const [i,view] of views.entries()) for (const previous of views.slice(0,i))
+    assert.ok(!view.equals(previous), 'unchanged journal view');
 }
 console.log('PASS  Windows desktop dialogue, collections and local consent controls on', report.desktop.runtime);

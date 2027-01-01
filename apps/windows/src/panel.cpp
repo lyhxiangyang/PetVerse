@@ -195,7 +195,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
     info.lpfnWndProc = procedure;
     info.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     require(RegisterClassExW(&info) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "panel class");
-    std::wstring title = view == View::Journal ? L"收藏与陪伴 · " + name :
+    std::wstring title = view == View::Journal ? L"收藏 · " + name :
                        view == View::Identity ? L"伙伴身份卡 · " + name :
                        view == View::Another ? L"再领养一位，原伙伴会保留，可在「我的伙伴」切回" :
                        view == View::Adoption ? L"领养" + assets_.displayName : view == View::Rename ? renameTitle() :
@@ -233,6 +233,7 @@ void Panel::open(HWND owner, View view, const std::wstring& name, Monitor screen
         journal_ = *journal;
         privacyPending_ = privacyPending;
         createJournal();
+        refreshJournal(journal_, privacyPending_);
     } else if (view == View::Identity) {
         createNumbers(identity);
         addButton(Command::Close, L"收好身份卡");
@@ -282,6 +283,7 @@ void Panel::close() {
     composing_ = false;
     journal_ = {};
     privacyPending_ = false;
+    journalPage_ = JournalPage::Collection;
     journalNotice_.clear();
     confirmForget_ = false;
     view_ = View::Hidden;

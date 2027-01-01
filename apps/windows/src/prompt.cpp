@@ -110,7 +110,7 @@ void Prompt::configure() {
     }
     if (layout_.preview && owner_->formal()) {
         add(Action::Another, layout_.physical({43,32,139,62}), L"示例 · 换一句");
-        add(Action::Journal, layout_.physical({144,32,250,62}), L"收藏与记忆");
+        add(Action::Journal, layout_.physical({144,32,250,62}), L"查看收藏");
     } else if (layout_.preview) add(Action::Another, layout_.physical(layout_.another), L"示例 · 换一句");
     add(Action::Close, layout_.physical(layout_.close), L"关闭");
     Surface proof(width, height);

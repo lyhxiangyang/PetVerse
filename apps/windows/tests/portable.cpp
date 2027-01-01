@@ -1,4 +1,5 @@
 #include "../src/desktop.hpp"
+#include "../src/journal_page.hpp"
 #include "../src/echo_layout.hpp"
 #include "../src/menu_state.hpp"
 #include "../src/proactive.hpp"
@@ -34,6 +35,40 @@ void checkPortable() {
     const auto check = [](bool ok, const char* reason) {
         if (!ok) throw std::runtime_error(reason);
     };
+    {
+        for (int code = 80; code <= 83; ++code)
+            check(!journalCommand(static_cast<Command>(code)) &&
+                  !managementCommand(static_cast<unsigned>(code), false), "retired journal command");
+        for (unsigned saved = 0; saved <= PV_DESK_DEFAULT; ++saved) {
+            PvDesktopState state{};
+            state.flags = PV_DESK_ENABLED;
+            state.options = saved;
+            const auto allows = [&](JournalPage page, Command code, bool confirm = false) {
+                return journalAllows(page, code, state, confirm);
+            };
+            constexpr auto shelf = JournalPage::Collection, off = JournalPage::Consent, on = JournalPage::Memory;
+            check(journalPage(false, state) == shelf && journalPage(true, state) == off &&
+                  allows(shelf, Command::MemoryPage) && allows(off, Command::Remember) &&
+                  allows(off, Command::CollectionPage) && !allows(shelf, Command::Remember) &&
+                  allows(shelf, Command::Explore) == !!(saved & PV_DESK_TRIPS), "journal first use");
+            for (auto code : {Command::Share, Command::Playful, Command::Calm, Command::Automatic, Command::Forget})
+                check(!allows(shelf,code) && !allows(off,code) && !allows(on,code), "stale memory callback");
+            check(journalOptions(saved, Command::Share) == saved, "combined grant");
+            state.options = journalOptions(saved, Command::Remember);
+            check(state.options == (saved | PV_DESK_MEMORY) && journalPage(true, state) == on &&
+                  !allows(shelf, Command::Share) && allows(on, Command::Share) &&
+                  allows(on, Command::Automatic,true) && !allows(on, Command::Playful,true), "grant or clear");
+            state.options = journalOptions(state.options, Command::Share);
+            state.flags |= PV_DESK_DIRTY;
+            check(allows(on, Command::Share) && allows(on, Command::Remember) && allows(on, Command::Forget) &&
+                  !allows(on, Command::Calm) && !allows(shelf, Command::Explore), "busy privacy controls");
+            state.options = journalOptions(state.options, Command::Remember);
+            check(state.options == saved && journalPage(true,state) == off && !allows(off,Command::Remember) &&
+                  !allows(on, Command::Forget,true) && allows(off, Command::CollectionPage), "collapse on revoke");
+            state.flags = PV_DESK_ENABLED | PV_DESK_PENDING;
+            check(!allows(shelf,Command::Explore) && allows(off,Command::Remember), "pending trip");
+        }
+    }
     {
         Awake last = 0xfffffff0ULL;
         check(keyboardLifetime == 12000 && keyboardCurrent(last, last + 11999) &&

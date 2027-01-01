@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graphics.hpp"
+#include "journal_page.hpp"
 
 namespace pv {
 
@@ -38,12 +39,13 @@ class Panel {
     std::array<std::wstring, 3> itemNames_{};
     PvDesktopState journal_{};
     bool privacyPending_ = false;
+    JournalPage journalPage_ = JournalPage::Collection;
     std::wstring journalNotice_;
     bool confirmForget_ = false;
     void createJournal();
     void positionJournal();
     void journalArt();
-    void refreshJournal(const PvDesktopState& state, bool privacyPending);
+    void refreshJournal(const PvDesktopState& state, bool privacyPending, bool navigate = false);
     void journalNotice(const wchar_t* message);
     Ticket generation_ = 0;
     int sending_ = 0;
