@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "desk_art.hpp"
 
 namespace pv {
 namespace {
@@ -45,19 +46,12 @@ bool App::playAllowed() {
 }
 
 void App::hideCue() {
+    deskMark_ = false;
     play_.cue = {};
     if (cueWindow_ && IsWindowVisible(cueWindow_)) ShowWindow(cueWindow_, SW_HIDE);
 }
 
-bool App::paintCue(const PvCompanionState& s) {
-    const int side = sprite_.width();
-    const companion_art::Body body{side, frame_.size, frame_.facing_left != 0};
-    const auto& cells = core_.baseCells();
-    if (frame_.event != PV_EVT_POSE_BASE || frame_.has(PV_FLAG_TRANSITION) ||
-        (!play_.press.ticket && !frame_.has(PV_FLAG_TAPPABLE)) ||
-        side != screen_.scale.pixels(frame_.size) ||
-        !std::binary_search(cells.begin(), cells.end(), frame_.physical) ||
-        !body.supported(sprite_.pixels()) || chain_.visible() || prompt_.window()) return false;
+bool App::ensureCueWindow() {
     if (!cueWindow_) {
         constexpr DWORD style = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT |
                                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
@@ -69,6 +63,38 @@ bool App::paintCue(const PvCompanionState& s) {
             return false;
         }
     }
+    return true;
+}
+
+void App::syncDeskMark() {
+    if (play_.cue.token) return;
+    const auto& s = desk_.state();
+    const auto scene = desk_art::scene(s, frame_);
+    if (scene && desktopReady() && !chain_.visible() && !play_.active() && !gesture_.waiting() &&
+        ensureCueWindow()) {
+        const auto side = sprite_.width();
+        cueArt_.resize(side, side);
+        if (desk_art::paint(cueArt_.pixels(), sprite_.pixels(), side, scene, s.stage,
+                            frame_.facing_left != 0) && (testing_ || cueArt_.tryPresent(cueWindow_, origin_))) {
+            if (!testing_ && !IsWindowVisible(cueWindow_)) ShowWindow(cueWindow_, SW_SHOWNOACTIVATE);
+            deskMark_ = true;
+            return;
+        }
+    }
+    if (deskMark_) hideCue();
+}
+
+bool App::paintCue(const PvCompanionState& s) {
+    const int side = sprite_.width();
+    const companion_art::Body body{side, frame_.size, frame_.facing_left != 0};
+    const auto& cells = core_.baseCells();
+    if (frame_.event != PV_EVT_POSE_BASE || frame_.has(PV_FLAG_TRANSITION) ||
+        (!play_.press.ticket && !frame_.has(PV_FLAG_TAPPABLE)) ||
+        side != screen_.scale.pixels(frame_.size) ||
+        !std::binary_search(cells.begin(), cells.end(), frame_.physical) ||
+        !body.supported(sprite_.pixels()) || chain_.visible() || prompt_.window()) return false;
+    if (!ensureCueWindow()) return false;
+    deskMark_ = false;
     const Time elapsed = s.phase == PV_COMPANION_PHASE_BUBBLE_OFFER ? 4000 - s.left_ms :
                          s.phase == PV_COMPANION_PHASE_RHYTHM_OFFER ? 4500 - s.left_ms : 1000;
     cueArt_.resize(side, side);

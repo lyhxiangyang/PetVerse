@@ -1,6 +1,7 @@
 // Standalone off-screen replay. PREVIEW + FIXTURE is the only path that
 // can request precise geometry. Never load a real user profile or desktop.
 #include "fixtures.hpp"
+#include "desk_single.hpp"
 #include "../../src/desktop_bridge.hpp"
 #include <set>
 
@@ -154,7 +155,7 @@ void approach(const Pack& pack) {
     auto composition = newline;
     composition.flags |= PV_DESK_IME;
     composition.candidate = {250,642,700,730};
-    for (const auto sample : {in, in, beat, in, pause, in, newline, composition, DeskReplay::general()}) {
+    for (const auto& sample : {in, in, beat, in, pause, in, newline, composition, DeskReplay::general()}) {
         auto missing = sample;
         missing.gate = PV_PRO_UNKNOWN;
         run.observe(missing, 250, &run.front);
@@ -174,9 +175,12 @@ void approach(const Pack& pack) {
 int main(int argc, char** argv) {
     using namespace pv::test;
     try {
-        check(argc == 2 && pv_desktop_api_version() == PV_DESKTOP_API_VERSION, "desktop arguments or ABI");
+        check((argc == 2 || argc == 3) && pv_desktop_api_version() == PV_DESKTOP_API_VERSION, "desktop arguments or ABI");
         const Pack star("assets/starmoon/manifest.json");
         const Pack rain("assets/qingya/manifest.json");
+        const unsigned stage = argc == 3 ? static_cast<unsigned>(std::stoul(argv[2])) : 6u;
+        for (const auto* pack : {&star, &rain}) ordinaryDesk(*pack, argv[1], stage);
+        if (!stage) return 0; // safety-only against the early S1-guard ABI
         for (const auto* pack : {&star, &rain}) avoidance(*pack);
         for (const auto* pack : {&star, &rain}) approach(*pack);
         std::cout << "PASS desktop host off-screen replay in " << argv[1] << '\n';

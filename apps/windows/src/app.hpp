@@ -234,6 +234,9 @@ class App {
     void bindGroundPlay();
     bool supportedBody();
     bool playAllowed();
+    bool deskMark_ = false;
+    bool ensureCueWindow();
+    void syncDeskMark();
     void hideCue();
     bool paintCue(const PvCompanionState& s);
     void syncGroundPlay();

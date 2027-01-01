@@ -21,6 +21,7 @@ void App::readDesktop() {
 }
 
 void App::resetDesktop() {
+    if (deskMark_) hideCue();
     deskBatch_.reset();
     deskCollect_ = false;
     if (!desk_.enabled() || exitStarted_) return;

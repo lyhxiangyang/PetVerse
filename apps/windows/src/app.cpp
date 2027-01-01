@@ -296,6 +296,7 @@ void App::stepAt(Awake sample, bool advance) {
     if (!desk_.hidden()) {
         syncGroundPlay();
         syncChain();
+        syncDeskMark();
     }
     animation_.frame(current, before, frame_);
     if (!speechBusy_ && speechEnabled_)
