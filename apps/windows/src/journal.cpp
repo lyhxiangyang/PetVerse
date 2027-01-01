@@ -96,6 +96,7 @@ void Panel::refreshJournal(const PvDesktopState& state) {
     const bool pending = (state.flags & PV_DESK_PENDING) != 0;
     const bool enabled = (state.flags & PV_DESK_ENABLED) != 0;
     const bool dirty = (state.flags & PV_DESK_DIRTY) != 0;
+    if (!dirty && (journal_.flags & PV_DESK_DIRTY)) journalNotice_.clear();
     const auto text = [&](int code, const std::wstring& message) {
         const auto child = GetDlgItem(window_, code);
         wchar_t old[256]{};
@@ -121,11 +122,11 @@ void Panel::refreshJournal(const PvDesktopState& state) {
         const WPARAM check = (state.options & row.flag) ? BST_CHECKED : BST_UNCHECKED;
         if (static_cast<WPARAM>(SendMessageW(child, BM_GETCHECK, 0, 0)) != check)
             SendMessageW(child, BM_SETCHECK, check, 0);
-        enable(row.code, enabled);
+        enable(row.code, enabled && (!dirty || (state.options & row.flag)));
     }
     const bool memory = (state.options & PV_DESK_MEMORY) != 0;
     if (!memory) confirmForget_ = false;
-    enable(id(Command::Share), enabled && memory);
+    enable(id(Command::Share), enabled && memory && (!dirty || (state.options & PV_DESK_SHARE)));
     const wchar_t* const choices[]{L"未定", L"安静", L"玩耍"};
     text(observations, !memory ? L"记忆未启用。可以照常互动和收藏。" :
         L"抚摸 " + std::to_wstring(state.calm) + L" 次   玩耍 " + std::to_wstring(state.play) +
@@ -168,12 +169,24 @@ void App::journalAction(Command code) {
     if (panel_.view() != View::Journal || !current(panel_.epoch_) || !formal() || inMenu_ ||
         visibility_.hidden() || quitting_ || exitStarted_ || changing_ || syncing_ || deskBusy_) return;
     const auto owner = epoch_;
+    const auto generation = panel_.generation_;
+    const auto shown = panel_.journal_.options;
     deskBusy_ = true;
     step(true);
     const auto loaded = core_.sync(calendar(), visibility_.mask());
     readDesktop();
-    if (!loaded || !desk_.enabled() || !current(owner) || panel_.view() != View::Journal) {
-        panel_.journalNotice(unsaved);
+    if (!current(owner) || panel_.generation_ != generation || panel_.view() != View::Journal) {
+        deskBusy_ = false;
+        return;
+    }
+    // A failed sync can itself be a pending privacy change. Do not
+    // block revocation or deletion behind that same write lock.
+    const bool restrict = (code == Command::Remember && (shown & PV_DESK_MEMORY)) ||
+                          (code == Command::Share && (shown & PV_DESK_SHARE)) || code == Command::Forget ||
+                          (code == Command::Automatic && panel_.confirmForget_);
+    if (!desk_.enabled() || shown != desk_.state().options || (!loaded && !restrict)) {
+        panel_.refreshJournal(desk_.state());
+        panel_.journalNotice(!loaded ? unsaved : L"设置已变化，请重新核对。");
         deskBusy_ = false;
         return;
     }
@@ -236,7 +249,7 @@ void App::journalAction(Command code) {
         }
     }
     step();
-    panel_.journalNotice(result ? unsaved : L"");
+    panel_.journalNotice(result && !(desk_.state().flags & PV_DESK_DIRTY) ? unsaved : L"");
     deskBusy_ = false;
 }
 

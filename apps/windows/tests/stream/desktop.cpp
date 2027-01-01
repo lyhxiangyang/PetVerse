@@ -2,6 +2,9 @@
 // can request precise geometry. Never load a real user profile or desktop.
 #include "fixtures.hpp"
 #include "desk_single.hpp"
+#ifndef _WIN32
+#include "desk_lock.hpp"
+#endif
 #include "../../src/desktop_bridge.hpp"
 #include <set>
 
@@ -198,6 +201,9 @@ int main(int argc, char** argv) {
         const Pack rain("assets/qingya/manifest.json");
         const unsigned stage = argc == 3 ? static_cast<unsigned>(std::stoul(argv[2])) : 6u;
         for (const auto* pack : {&star, &rain}) ordinaryDesk(*pack, argv[1], stage);
+#ifndef _WIN32
+        if (stage >= 6) for (const auto* pack : {&star, &rain}) deskLock(*pack, argv[1]);
+#endif
         if (!stage) return 0; // safety-only against the early S1-guard ABI
         for (const auto* pack : {&star, &rain}) avoidance(*pack);
         for (const auto* pack : {&star, &rain}) approach(*pack);
