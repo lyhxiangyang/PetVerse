@@ -44,6 +44,7 @@ extension SelfTest {
                 try suite.checkDeskBond(in: temp, role: role)
                 try suite.checkDeskSaveFailure(in: temp)
                 try suite.checkDeskKeys(in: temp, role: role)
+                try suite.checkDeskPrivacyBoundary(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)

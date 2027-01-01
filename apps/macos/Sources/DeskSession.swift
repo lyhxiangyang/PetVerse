@@ -24,7 +24,8 @@ final class DeskSession {
     // when the state read fails, never reveal older habit counters instead.
     var displayPreference: UInt32? {
         guard engine.mode == PV_OPEN_SINGLE else { return nil }
-        guard let state, state.options & PV_DESK_SHARE != 0 else { return PV_DESK_AUTO }
+        guard let state, !engine.savePending, !state.has(PV_DESK_DIRTY),
+              state.options & PV_DESK_SHARE != 0 else { return PV_DESK_AUTO }
         return state.preference
     }
 

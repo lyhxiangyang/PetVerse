@@ -195,13 +195,21 @@ final class DeskBook: NSView {
             forget?.title = "清除记忆…"
             forget?.setAccessibilityLabel("清除记忆…")
         }
-        let failure = error ?? (state.has(PV_DESK_DIRTY) ? "还没有保存，请稍后再试。" : nil)
+        // Revocation is immediate in this process, but a pending write
+        // cannot be described as a permanent deletion.
+        let failure = state.has(PV_DESK_DIRTY) ? "仅本次生效，未保存。重开可能恢复。" : error
         status.stringValue = failure ?? message
         status.textColor = failure == nil ? Ink.secondary : Ink.error
     }
 
     func revoke() {
         action = nil
+        if page == .memory {
+            status.stringValue = ""
+            counts.forEach { $0.stringValue = "" }
+            controls.forEach { $0.state = .off }
+            shown = []
+        }
         for button in controls { button.isEnabled = false }
         setAccessibilityHidden(true)
     }

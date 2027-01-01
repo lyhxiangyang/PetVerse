@@ -71,6 +71,7 @@ final class DeskDialogue {
             return
         }
         let code = engine.desk(op, token: ticket)
+        if code == PV_LIFE_STORAGE && shown == ticket { dismiss() }
         if code == PV_PACK_OK, explicit, let reply = app.desk.state?.token, reply != 0 { requested = reply }
         app.render()
     }

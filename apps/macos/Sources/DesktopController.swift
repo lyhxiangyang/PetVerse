@@ -1688,6 +1688,13 @@ final class DesktopController: NSObject, PetInput {
         self.interaction = nil
         interaction.panel.onResign = nil
         interaction.panel.orderOut(nil)
+        if desk.enabled {
+            interaction.view.updateStatus(nil)
+            interaction.view.onReply = nil
+            interaction.view.onClose = nil
+            interaction.view.setAccessibilityHidden(true)
+            interaction.panel.contentView = nil
+        }
         engine.send(.closeChat)
         render()
     }

@@ -135,7 +135,8 @@ extension SelfTest {
         try r.check(r.app.desk.saveFailed && r.state.options == PV_DESK_DEFAULT && r.state.has(PV_DESK_DIRTY) &&
                     r.state.correction == 0 && r.app.desk.displayPreference == PV_DESK_AUTO &&
                     memory.state == .off && share.state == .off && !share.isEnabled &&
-                    page.view.status.stringValue.contains("保存失败"), "写忙撤销仍在使用记忆或没有提示")
+                    page.view.status.stringValue.contains("未保存") && page.view.status.stringValue.contains("重开可能恢复"),
+                    "写忙撤销仍在使用记忆或没有提示")
         try r.check(writer.unlock(), "释放撤销写锁失败")
         try r.check(r.engine.sync(0) && !r.state.has(PV_DESK_DIRTY) && !r.app.desk.saveFailed &&
                     r.state.options == PV_DESK_DEFAULT,
