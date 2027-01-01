@@ -102,9 +102,9 @@ public:
                 if (result == PV_LIFE_STORAGE && (state_.flags & PV_DESK_ENABLED)) {
                     const auto before = state_.options;
                     const auto after = op == PV_DESK_SET && input ? input->arg : before;
-                    const bool revoke = !(after & ~before) && !((after ^ before) & PV_DESK_DEFAULT) &&
+                    const bool revocationOnly = !(after & ~before) && !((after ^ before) & PV_DESK_DEFAULT) &&
                         (!(after & PV_DESK_SHARE) || (after & PV_DESK_MEMORY));
-                    pendingPrivacy(revoke ? before & ~after : 0u, forget);
+                    pendingPrivacy(revocationOnly ? before & ~after : 0u, forget);
                 }
                 const auto pending = privacy_;
                 *this = {};

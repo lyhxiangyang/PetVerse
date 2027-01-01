@@ -132,7 +132,7 @@ struct DeskCase {
         proof.risk = true;
     }
     void environment(DeskPart part) {
-        const auto front = [&](unsigned id, int left, int width, Time dt) {
+        const auto sampleForeground = [&](unsigned id, int left, int width, Time dt) {
             WindowSnapshot rows;
             if (id) rows.add(id, {left,20,left + width,630}, {0,0,1200,800}, {96});
             step(dt);
@@ -142,30 +142,30 @@ struct DeskCase {
             check((state().flags & PV_DESK_SAFE) && !state().token &&
                   !(state().flags & PV_DESK_HIDE), "valid desktop change");
         };
-        front(1,200,600,0);
+        sampleForeground(1,200,600,0);
         if (part == DeskPart::Move) {
-            front(1,260,600,100);
+            sampleForeground(1,260,600,100);
             check(state().scene == PV_DESK_MOVE, "missed window move");
-            front(1,260,600,200);
+            sampleForeground(1,260,600,200);
             check(state().scene == PV_DESK_STOP, "missed window stop");
         } else if (part == DeskPart::Gone) {
-            front(0,0,0,100);
+            sampleForeground(0,0,0,100);
             check(state().scene == PV_DESK_GONE, "guessed disappearance reason");
         } else if (part == DeskPart::Shrink) {
-            front(1,200,300,100);
+            sampleForeground(1,200,300,100);
             check(state().scene == PV_DESK_SHRINK, "missed window resize");
             proof.windows = true;
         } else {
-            front(2,200,600,100);
+            sampleForeground(2,200,600,100);
             check(state().scene == PV_DESK_SWITCH, "missed foreground change");
             for (unsigned i = 0; i < 6; ++i) {
-                front(1 + i % 2,200,600,100);
+                sampleForeground(1 + i % 2,200,600,100);
                 check(state().phase == PV_DESK_IDLE, "repeated switch caused disturbance");
             }
             step(500);
             check(!(state().flags & PV_DESK_SAFE) && !state().token, "stale front");
             reset();
-            front(9,140,730,200);
+            sampleForeground(9,140,730,200);
             proof.switched = true;
         }
     }
