@@ -180,6 +180,21 @@ MANAGEMENT = {
 }
 
 
+DESKTOP = {
+    "api": 1, "events": 102, "runtime": "macos", "input": "synthetic", "precision": "unavailable",
+    "packs": ["starmoon", "qingya"], "sizes": [96, 104], "exact_frames": 0,
+    "safety": [[100, 399, True], [100, 400, False], [101, 0, False], [0, 0, True]],
+    "reset": True, "risk": True, "hidden": True, "protected": True,
+    "daily": [7, 7], "touch": True, "drag": True, "windows": True, "switch": True,
+    "dialog": [[7, 1, 2], [8, 2, 0], [8, 2, 0], [0, 0, 0]], "stale": -7,
+    "timeout": True, "interrupt": True, "focus": True,
+    "trip": [[False, 0, 0, 0], [True, 0, 0, 0], [False, 0, 1, 0], [False, 0, 1, 0]],
+    "gift": 2, "collection": True,
+    "memory": [[15, 0, 0, 0], [31, 1, 0, 0], [63, 1, 0, 2], [63, 1, 0, 2], [15, 0, 0, 0]],
+    "forget": True, "isolated": True,
+}
+
+
 class MockVerifiers:
     def __init__(self, *, sig_error: str | None = None, self_test_error: str | None = None, running: bool = False) -> None:
         self.sig_error = sig_error
@@ -929,6 +944,43 @@ class PreviewInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(preview.PreviewError, name):
             validate({**report, "extra": True})
 
+    def test_desktop_replay_requires_typed_ordered_observations(self) -> None:
+        validate = preview._validate_desktop
+        validate(DESKTOP)
+        for key, value in DESKTOP.items():
+            wrong_text = value + " " if isinstance(value, str) else str(value)
+            for bad in ({k: v for k, v in DESKTOP.items() if k != key},
+                        *({**DESKTOP, key: item} for item in (None, False, wrong_text, 1.0))):
+                with self.subTest(key=key), self.assertRaisesRegex(preview.PreviewError, "desktop"):
+                    validate(bad)
+        for key in ("safety", "dialog", "trip", "memory"):
+            for i, row in enumerate(DESKTOP[key]):
+                for j, value in enumerate(row):
+                    for bad in (int(value) if type(value) is bool else float(value), int(value) + 1):
+                        altered = [list(r) for r in DESKTOP[key]]
+                        altered[i][j] = bad
+                        with self.subTest(key=key, row=i, col=j), self.assertRaisesRegex(
+                                preview.PreviewError, "desktop." + key):
+                            validate({**DESKTOP, key: altered})
+        for gift in (1, 2, 3):
+            paid = [False, 0, 0, 0]
+            paid[gift] = 1
+            validate({**DESKTOP, "daily": [3, 6], "gift": gift, "trip": [*DESKTOP["trip"][:2], paid, paid]})
+        for count, correction in ((20, 1), (0, 2), (21, 1), (1, 0), (3, 3)):
+            shared = [63, 0, count, correction]
+            off = [15, 0, 0, 0]
+            report = {**DESKTOP, "memory": [off, [31, 0, count, 0], shared, shared, off]}
+            if (count, correction) == (20, 1):
+                validate(report)
+            else:
+                with self.assertRaisesRegex(preview.PreviewError, "desktop.memory"):
+                    validate(report)
+        for change in ({"runtime": "wine"}, {"exact_frames": 1}, {"precision": "typing"}, {"daily": [2, 3]},
+                       {"daily": [7, 8]}, {"daily": [4.0, 4]}, {"gift": 0}, {"gift": 4}, {"gift": 3}, {"token": 9},
+                       {"memory": [[0]] * 5}, {"memory": [*DESKTOP["memory"][:4], [31, 0, 0, 0]]}):
+            with self.assertRaisesRegex(preview.PreviewError, "desktop"):
+                validate({**DESKTOP, **change})
+
     def test_unavailable_image_verifier_fails_closed(self) -> None:
         for problem in (FileNotFoundError(), preview.subprocess.TimeoutExpired("node", 30)):
             with patch.object(preview.subprocess, "run", side_effect=problem), self.assertRaisesRegex(
@@ -947,7 +999,8 @@ class PreviewInstallerTests(unittest.TestCase):
                                "reopened_active": True, "state_isolated": True, "stale_input_rejected": True,
                                "preview_isolated": True, "menu_switch": True, "framework_speech": True},
                 "native_store": True, "play": PLAY, "roam": ROAM, "ledge": LEDGE, "chain": CHAIN, "bubble": BUBBLE,
-                "companion": COMPANION, "management": MANAGEMENT, "atlas_frames": 258, "physical_tiles": 256,
+                "companion": COMPANION, "management": MANAGEMENT, "desktop": DESKTOP,
+                "atlas_frames": 258, "physical_tiles": 256,
                 "bubbles": {"welcome": 1, "replies": [[1, 6, 5, 3], [2, 6, 4, 2], [5, 4, 5, 3]],
                             "buttons_stable": True, "long_text_fits": True},
                 "proactive": {"variants": 6, "lines": 36, "invitations": 16, "default_off": True,
@@ -984,8 +1037,10 @@ class PreviewInstallerTests(unittest.TestCase):
         cues.mkdir()
         guides = self.root / "synthetic-management"
         guides.mkdir()
+        dialogs = self.root / "synthetic-desktop"
+        dialogs.mkdir()
         run_checker(["node", str(REPO / "tools/tests/roam-fixtures.mjs"), str(cells), str(scenes), str(chains),
-                     str(beats), str(cues), str(guides)],
+                     str(beats), str(cues), str(guides), str(dialogs)],
                     cwd=self.root, check=True, timeout=30)
         sprites = {image.name: image.read_bytes() for image in cells.iterdir()}
         self.assertEqual(len(sprites), 8)
@@ -999,11 +1054,13 @@ class PreviewInstallerTests(unittest.TestCase):
         self.assertEqual(len(hints), 16)
         pages = {image.name: image.read_bytes() for image in guides.iterdir()}
         self.assertEqual(len(pages), 4)
+        cards = {item.name: item.read_bytes() for item in dialogs.iterdir()}
+        self.assertEqual(len(cards), 5)
 
         def check(report: dict, pictures: dict | None = evidence, play: dict | None = panels,
                   roam: dict | None = sprites, ledge: dict | None = frames, chain: dict | None = marks,
                   bubble: dict | None = outcomes, companion: dict | None = hints,
-                  management: dict | None = pages) -> None:
+                  management: dict | None = pages, desktop: dict | None = cards) -> None:
             def run(command, **kwargs):
                 out = Path(command[-1])
                 if command[0] == "node":
@@ -1023,7 +1080,7 @@ class PreviewInstallerTests(unittest.TestCase):
                 (out / "results.json").write_text(json.dumps(report))
                 for group, images in (("adoption", pictures), ("play", play), ("roam", roam), ("ledge", ledge),
                                       ("chain", chain), ("bubble", bubble), ("companion", companion),
-                                      ("management", management)):
+                                      ("management", management), ("desktop", desktop)):
                     if images is None:
                         continue
                     folder = out / group
@@ -1037,12 +1094,21 @@ class PreviewInstallerTests(unittest.TestCase):
 
         check(good)
         for name in ("native_store", "companions", "adoption", "play", "roam", "ledge", "chain", "bubble", "companion",
-                     "management"):
+                     "management", "desktop"):
             with self.assertRaisesRegex(preview.PreviewError, name):
                 check({k: v for k, v in good.items() if k != name})
             for bad in (1, False, None, "true"):
                 with self.assertRaisesRegex(preview.PreviewError, name):
                     check({**good, name: bad})
+        with self.assertRaisesRegex(preview.PreviewError, "desktop"):
+            check({**good, "wine": True})
+        for change in ({"runtime": "wine"}, {"stale": 0}, {"exact_frames": 1}, {"gift": 1}, {"forget": False}):
+            with self.assertRaisesRegex(preview.PreviewError, "desktop"):
+                check({**good, "desktop": {**DESKTOP, **change}})
+        for invalid in (None, {}, {**cards, "star-reply.png": cards["star-ask.png"]},
+                        {**cards, "layout.json": b"{}"}, {k: v for k, v in cards.items() if k != "qingya-ask.png"}):
+            with self.assertRaisesRegex(preview.PreviewError, "desktop"):
+                check(good, desktop=invalid)
         for invalid in (good["companions"], {"menu": ["击掌"]}, {"management": MANAGEMENT},
                         {**MANAGEMENT, "menu_play_samples": False}, {**MANAGEMENT, "help_play_samples": 1},
                         {**MANAGEMENT, "items": [*MANAGEMENT["items"][:-1], "结束预览"]}):

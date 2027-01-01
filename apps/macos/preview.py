@@ -331,6 +331,53 @@ def _validate_management(management: object) -> None:
         raise PreviewError("隔离自测的 management 含有额外字段。")
 
 
+def _validate_desktop(desktop: object) -> None:
+    if not isinstance(desktop, dict):
+        raise PreviewError("隔离自测缺少 desktop 报告。")
+
+    # Python compares True, 1 and 1.0 as equal, even within nested rows.
+    def matches(value, expected) -> bool:
+        if type(value) is not type(expected):
+            return False
+        if isinstance(expected, list):
+            return len(value) == len(expected) and all(matches(a, b) for a, b in zip(value, expected))
+        return value == expected
+
+    daily = desktop.get("daily")
+    if (not isinstance(daily, list) or len(daily) != 2 or
+            any(type(scene) is not int or not 3 <= scene <= 7 for scene in daily)):
+        raise PreviewError("隔离自测的 desktop.daily 未确认双包日常场景。")
+    gift = desktop.get("gift")
+    if type(gift) is not int or not 1 <= gift <= 3:
+        raise PreviewError("隔离自测的 desktop.gift 不符合预期。")
+    settled = [False, 0, 0, 0]
+    settled[gift] = 1
+    memory = desktop.get("memory")
+    if (not isinstance(memory, list) or len(memory) != 5 or
+            any(not isinstance(row, list) or len(row) != 4 or any(type(n) is not int for n in row) for row in memory)):
+        raise PreviewError("隔离自测的 desktop.memory 缺少完整记录。")
+    calm, play, correction = memory[1][1], memory[1][2], memory[2][3]
+    if not (0 <= calm <= 20 and 0 <= play <= 20 and calm + play > 0 and correction in (1, 2)):
+        raise PreviewError("隔离自测的 desktop.memory 未确认授权后的观察与更正。")
+    off, corrected = [15, 0, 0, 0], [63, calm, play, correction]
+    fields = {
+        "api": 1, "events": 102, "runtime": "macos", "input": "synthetic", "precision": "unavailable",
+        "packs": list(BUILTINS), "sizes": [96, 104], "exact_frames": 0,
+        "safety": [[100, 399, True], [100, 400, False], [101, 0, False], [0, 0, True]],
+        "dialog": [[7, 1, 2], [8, 2, 0], [8, 2, 0], [0, 0, 0]], "stale": -7,
+        "trip": [[False, 0, 0, 0], [True, 0, 0, 0], settled, settled],
+        "memory": [off, [31, calm, play, 0], corrected, corrected, off],
+    }
+    for key in ("reset", "risk", "hidden", "protected", "touch", "drag", "windows", "switch",
+                "timeout", "interrupt", "focus", "collection", "forget", "isolated"):
+        fields[key] = True
+    for key, expected in fields.items():
+        if not matches(desktop.get(key), expected):
+            raise PreviewError(f"隔离自测的 desktop.{key} 不符合预期。")
+    if set(desktop) != {"daily", "gift", *fields}:
+        raise PreviewError("隔离自测的 desktop 含有额外字段。")
+
+
 def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
     # Reuse the project's bounded RGBA decoder, including CRC, alpha, contrast
     # and pairwise visual comparisons. Never run a script from the candidate.
@@ -340,9 +387,9 @@ def _validate_images(out_dir: Path, sandbox: dict[str, str]) -> None:
         result = subprocess.run(["node", str(checker), str(out_dir)], cwd=out_dir.parent, env=env,
                                 capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PreviewError("无法运行 adoption、play、roam、ledge、chain、bubble、companion 和 management 验图工具，请检查项目所需的 Node.js。") from exc
+        raise PreviewError("无法运行 adoption、play、roam、ledge、chain、bubble、companion、management 和 desktop 验图工具，请检查项目所需的 Node.js。") from exc
     if result.returncode != 0:
-        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain、bubble、companion 或 management 实绘证据未通过校验。")
+        raise PreviewError("隔离自测的 adoption、play、roam、ledge、chain、bubble、companion、management 或 desktop 实绘证据未通过校验。")
 
 
 def default_run_self_test(app_path: Path) -> None:
@@ -446,6 +493,9 @@ def default_run_self_test(app_path: Path) -> None:
         _validate_bubble(report.get("bubble"))
         _validate_companion(report.get("companion"))
         _validate_management(report.get("management"))
+        if report.get("wine", False) is not False:
+            raise PreviewError("隔离自测的 desktop 必须来自 macOS 宿主。")
+        _validate_desktop(report.get("desktop"))
         _validate_images(out_dir, sandbox)
 
 
