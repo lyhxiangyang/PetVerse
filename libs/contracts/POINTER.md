@@ -1,6 +1,8 @@
-# PetVerse 0.17 宿主输入、帧调度与物理契约
+# PetVerse 0.18 宿主输入、帧调度与物理契约
 
-本契约适用 0.17.0 构建 19。以 [pet_core.h](pet_core.h) 为跨语言入口，探查前核对 `pv_version() == 2`、`pv_pack_api_version() == 6`、`pv_life_api_version() == 1`、`pv_proactive_api_version() == 2`、`pv_echo_api_version() == 1`、`pv_ledge_api_version() == 1`、`pv_chain_api_version() == 1`、`pv_bubble_api_version() == 1`、`pv_companion_api_version() == 1` 和全部 55 个符号。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 88 字节，`PvLifeSnapshot` 为 48 字节，`PvEchoState`、`PvLedgeState` 与 `PvBubbleState` 各 24 字节，`PvChainState` 为 40 字节，`PvCompanionState` 为 32 字节。字符串用带尾零的 UTF-8。调用方拥有参数缓冲。逐会话串行调用，句柄各关闭一次。
+本契约适用 0.18.0 构建 20。以 [pet_core.h](pet_core.h) 为跨语言入口，探查前核对 `pv_version() == 2`、`pv_pack_api_version() == 6`、`pv_life_api_version() == 1`、`pv_proactive_api_version() == 2`、`pv_echo_api_version() == 1`、`pv_ledge_api_version() == 1`、`pv_chain_api_version() == 1`、`pv_bubble_api_version() == 1`、`pv_companion_api_version() == 1`、`pv_desktop_api_version() == 1` 和全部 58 个符号。按默认 C 对齐，`PvFrame` 为 56 字节，`PvWindow` 为 40 字节，`PvPackInfo` 为 104 字节，`PvFrameEx` 为 88 字节，`PvLifeSnapshot` 为 48 字节，`PvEchoState`、`PvLedgeState` 与 `PvBubbleState` 各 24 字节，`PvChainState` 为 40 字节，`PvCompanionState` 为 32 字节。`PvDesktopRect`、`PvDesktopInput`、`PvDesktopState` 分别为 32、128、88 字节。字符串用带尾零的 UTF-8。调用方拥有参数缓冲。逐会话串行调用，句柄各关闭一次。
+
+[桌面陪伴](DESKTOP.md)使用同一帧和时钟。在原有按下与几何处理后只结算一次清醒步长，提交当拍样本后取零步和状态。`PV_DESK_HIDE` 同步隐去绘制和命中，保留安全重采。双击先撤单击票，再由 `PV_DESK_CONTEXT` 决定是否尝试情境问答。没有有效情境时沿用手动交流。
 
 ## 从包到帧
 

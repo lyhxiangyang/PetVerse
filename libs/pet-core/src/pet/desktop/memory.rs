@@ -133,6 +133,8 @@ impl Pet {
         if let Ok(saved) = store.save_desktop(row) {
             self.desktop.record = saved;
             self.present_beat(BOND, ANNIVERSARY, 1, e, 3500);
+        } else {
+            self.desktop.save_after = self.now + 30_000;
         }
     }
 }

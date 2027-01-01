@@ -176,6 +176,8 @@ fn every_write_rechecks_the_open_mode_inside_its_transaction() {
         let bytes = std::fs::read(&file.0).unwrap();
         assert_eq!(s.try_rename("拒绝"), Err(StoreError::Version));
         assert!(s.save_life(70, 0, &before.life).is_err());
+        assert_eq!(s.save_desktop(before.desktop), Err(StoreError::Version));
+        assert_eq!(s.check_desktop(before.desktop), Err(StoreError::Version));
         assert!(
             s.save_proactive(&ProactiveRecord {
                 options: 1,
@@ -264,4 +266,31 @@ fn only_an_existing_companion_can_survive_a_damaged_speech_extension() {
     reopened.try_rename("手动").unwrap();
     db.execute_batch("DELETE FROM pet_life").unwrap();
     rejected(&file, StoreError::Corrupt);
+}
+
+#[test]
+fn desktop_schema_consent_and_collection_damage_never_become_fresh_adoptions() {
+    for sql in [
+        "DROP TABLE pet_desktop",
+        "DELETE FROM pet_desktop",
+        "UPDATE pet_desktop SET calm=1,revision=1",
+        "UPDATE pet_desktop SET options=32,revision=1",
+        "UPDATE pet_desktop SET options=16,play=21,revision=1",
+        "UPDATE pet_desktop SET options=16,correction=3,revision=1",
+        "UPDATE pet_desktop SET stars=1",
+        "UPDATE pet_desktop SET gift=1,revision=1",
+        "UPDATE pet_desktop SET due_ms=1700000000000,revision=1",
+        "UPDATE pet_desktop SET gift=1,due_ms=1700000000000,stars=4294967295,revision=1",
+        "UPDATE pet_desktop SET letters=4294967296,revision=1",
+        "UPDATE pet_desktop SET anniversary=7,revision=1",
+    ] {
+        let file = Fixture::new();
+        first(&mut single(&file), Some((START, 0)));
+        let db = file.connect();
+        db.execute_batch("PRAGMA ignore_check_constraints=ON")
+            .unwrap();
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        rejected(&file, StoreError::Corrupt);
+    }
 }

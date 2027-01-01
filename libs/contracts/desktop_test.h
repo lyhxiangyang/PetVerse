@@ -25,6 +25,43 @@ static PvDesktopState desktop_sample(void *s, uint32_t ms) {
     return d;
 }
 
+static void desktop_freshness(void *s, uint32_t size_command) {
+    const uint64_t e = epoch(s);
+    command(s, size_command);
+    command(s, PV_CMD_RECOVER);
+    PvDesktopState d;
+    PvDesktopInput i;
+    memset(&i, 0, sizeof i);
+    i.flags = PV_DESK_FRESH | PV_DESK_READY;
+    i.gate = PV_PRO_CLEAR;
+    i.age_ms = 100;
+    assert(!pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, &d));
+    assert(d.flags == (PV_DESK_ENABLED | PV_DESK_SAFE) && d.next_ms == 150);
+    step_ex(s, 399);
+    assert(!pv_desktop(s, e, PV_DESK_STATE, NULL, NULL, 0, &d) && (d.flags & PV_DESK_SAFE));
+    step_ex(s, 0);
+    step_ex(s, 1);
+    assert(!pv_desktop(s, e, PV_DESK_STATE, NULL, NULL, 0, &d) && d.flags == PV_DESK_ENABLED);
+    i.age_ms = 101;
+    assert(!pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, &d) && !(d.flags & PV_DESK_SAFE));
+    i.age_ms = 0;
+    assert(!pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, &d) && (d.flags & PV_DESK_SAFE));
+    const PvFrameEx old = step_ex(s, 0);
+    assert(old.base.size == (size_command == PV_CMD_SIZE_96 ? 96.0 : 104.0));
+    i.flags |= PV_DESK_RISK;
+    assert(!pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, &d));
+    assert((d.flags & PV_DESK_HIDE) && d.phase == PV_DESK_AVOID && !step_ex(s, 0).flags);
+    assert(!pv_probe_touch_v2(s, &old, .5, .5));
+    assert(!pv_desktop(s, e, PV_DESK_RESET, NULL, NULL, 0, &d));
+    assert(d.flags == (PV_DESK_ENABLED | PV_DESK_HIDE) && d.next_ms == 500);
+    i.flags &= ~PV_DESK_RISK;
+    assert(!pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, &d));
+    assert(d.flags == (PV_DESK_ENABLED | PV_DESK_SAFE) && step_ex(s, 0).flags);
+    assert(!pv_probe_touch_v2(s, &old, .5, .5));
+    assert(pv_desktop(s, e, PV_DESK_SAMPLE, &i, NULL, 0, NULL) == PV_PACK_INVALID_ARG);
+    assert(!pv_desktop(s, e, PV_DESK_STATE, NULL, NULL, 0, &d) && d.flags == PV_DESK_ENABLED);
+}
+
 static void desktop_single(const char *path, const PvPack *pack) {
     void *s = open_session(path, pack, PV_OPEN_SINGLE);
     const uint64_t e = epoch(s);
@@ -35,9 +72,16 @@ static void desktop_single(const char *path, const PvPack *pack) {
     command(s, PV_CMD_RECOVER);
     PvDesktopState d;
     assert(!pv_desktop(s, e, PV_DESK_ENABLE, NULL, NULL, 0, &d));
+    desktop_freshness(s, PV_CMD_SIZE_96);
+    desktop_freshness(s, PV_CMD_SIZE_104);
     desktop_sample(s, 0);
     d = desktop_sample(s, 1800);
     assert(d.scene == PV_DESK_NEAR && (d.flags & PV_DESK_CONTEXT) && !d.token);
+    const PvFrameEx displayed = step_ex(s, 0);
+    const uint64_t first_click = pv_probe_touch_v2(s, &displayed, .5, .5);
+    assert(first_click);
+    pv_cancel_touch(s, first_click);
+    assert(!pv_desktop(s, e, PV_DESK_STATE, NULL, NULL, 0, &d) && (d.flags & PV_DESK_CONTEXT));
     assert(!pv_desktop(s, e, PV_DESK_TALK, NULL, NULL, 0, &d));
     assert(d.phase == PV_DESK_QUESTION && (d.flags & PV_DESK_CHOICES) && d.token);
     char buf[PV_DESK_TEXT_CAPACITY];

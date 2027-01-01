@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     api::{INTERNAL, next_token},
     speech::Topic,
+    store::Store,
 };
 use Event::*;
 
@@ -45,6 +46,18 @@ impl Dialogue {
 }
 
 impl Pet {
+    pub(super) fn personal_card(&self) -> bool {
+        let d = &self.desktop;
+        let scene = d
+            .current
+            .filter(|_| d.dialogue.is_some())
+            .map(|b| b.scene)
+            .or_else(|| d.context.map(|(s, _)| s));
+        d.record.options & SHARE != 0
+            && d.record.preference() != 0
+            && matches!(scene, Some(NEAR | BOND))
+    }
+
     pub(crate) fn desktop_topic(&self) -> Option<Topic> {
         let (id, until) = self.desktop.context?;
         if until <= self.now {
@@ -70,11 +83,17 @@ impl Pet {
             return None;
         }
         let (question, style, a, b) = match scene {
-            WRITING => (
+            WRITING if self.desktop.quiet.moved => (
                 "我刚才走得够轻吧？",
                 1,
                 ("像朵云", "那我再轻一点，连云也听不见。", AnswerCozy),
                 ("还是听见啦", "嘘，我把脚步藏好了。", AnswerRest),
+            ),
+            WRITING => (
+                "我在这里安静地陪你，好吗？",
+                1,
+                ("好呀", "那我就靠在这儿歇一会儿。", AnswerRest),
+                ("抬头看看", "抬起头啦，刚好看见你。", AnswerLook),
             ),
             BOND => (
                 "今天是个纪念日。一起庆祝一下吗？",
@@ -183,9 +202,18 @@ impl Pet {
         ))
     }
 
-    pub(super) fn converse(&mut self, op: u32, token: u64) -> Result<(), i32> {
+    fn check_display_grant(&mut self, store: &Store) -> Result<(), i32> {
+        if self.personal_card() && store.check_desktop(self.desktop.record).is_err() {
+            self.reset_desktop();
+            return Err(STORAGE);
+        }
+        Ok(())
+    }
+
+    pub(super) fn converse(&mut self, store: &Store, op: u32, token: u64) -> Result<(), i32> {
         if op == TALK {
             let (scene, card) = self.card().ok_or(REJECTED)?;
+            self.check_display_grant(store)?;
             let token = next_token().ok_or(INTERNAL)?;
             self.finish_desktop();
             self.desktop.context = None;
@@ -209,6 +237,7 @@ impl Pet {
         if turn.choice.is_some() || !self.desktop.safe(self) {
             return Err(REJECTED);
         }
+        self.check_display_grant(store)?;
         let n = usize::from(op == SECOND);
         let scene = self.desktop.current.ok_or(REJECTED)?.scene;
         self.desktop.dialogue = Some(Dialogue {

@@ -1,6 +1,6 @@
-# PetVerse 0.17.0 角色包
+# PetVerse 0.18.0 角色包
 
-本文对应构建 19、清单 schema 7、[Pack API v6](pet_core.h)。仍可读取原版 schema 6，`PvPackInfo.schema` 报告包的实际值。schema 6 禁用 `chains`、`chain.*` 及 `bubble.*`。无泡泡组的原有合法 schema 6、7 清单可继续使用。旧版 v4 核心读取 schema 7 返回 `-3`。角色包提供原画、动作、反应、可触部位和表演短名。框架定义所有事件、触发条件、物理、冷却、奖励、语料和选句。语义见[输入和运动](POINTER.md)、[主动交流](PROACTIVE.md)、[生命与身份](LIFE.md)。
+本文对应构建 20、清单 schema 7、[Pack API v6](pet_core.h)。仍可读取原版 schema 6，`PvPackInfo.schema` 报告包的实际值。schema 6 禁用 `chains`、`chain.*` 及 `bubble.*`。无泡泡组的原有合法 schema 6、7 清单可继续使用。旧版 v4 核心读取 schema 7 返回 `-3`。角色包提供原画、动作、反应、可触部位和表演短名。框架定义所有事件、触发条件、物理、冷却、奖励、语料和选句。[桌面陪伴](DESKTOP.md)沿用原有 102 个事件。触发和结算不按包名、标识或个体称呼分支。动作只接受作者直绑或声明的同包替代，安全借图不充当表演能力。语义见[输入和运动](POINTER.md)、[主动交流](PROACTIVE.md)、[生命与身份](LIFE.md)。
 
 ## 从一个静态角色开始
 

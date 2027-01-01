@@ -8,12 +8,12 @@ pub(super) struct Visit {
     pub(super) paused: bool,
     beat: bool,
     pub(super) approached: bool,
+    pub(super) moved: bool,
     after: u64,
 }
 impl Visit {
     pub fn interrupt(&mut self) {
         self.started = false;
-        self.paused = false;
         self.beat = false;
     }
 }
@@ -34,20 +34,18 @@ impl Pet {
         self.present_beat(scene, REST, 3, self.quiet_pose(), hold);
     }
 
-    pub(super) fn observe_quiet(&mut self, i: Input, lane: Lane) {
+    pub(super) fn observe_quiet(&mut self, i: Input, lane: Lane, was_paused: bool) {
         if self.desktop.record.options & QUIET == 0 {
             return;
         }
-        let pause = i.flags & PAUSE != 0;
-        let paused = self.desktop.quiet.paused;
-        self.desktop.quiet.paused = pause;
+        let pause = self.desktop.quiet.paused;
         if self.desktop.quiet.started {
             if self
                 .desktop
                 .current
                 .is_some_and(|b| b.phase == REST && b.scene == WRITING)
             {
-                if pause && !paused && self.has_motion(Event::IdleLook) {
+                if pause && !was_paused && self.has_motion(Event::IdleLook) {
                     self.present_beat(WRITING, LOOK, 4, Event::IdleLook, 600);
                 } else if !pause
                     && !self.desktop.quiet.beat
@@ -57,7 +55,7 @@ impl Pet {
                     self.desktop.quiet.beat = true;
                     self.present_beat(WRITING, LOOK, 5, Event::IdleWave, 500);
                 }
-            } else if !pause && paused && self.desktop.current.is_some_and(|b| b.stage == 4) {
+            } else if !pause && was_paused && self.desktop.current.is_some_and(|b| b.stage == 4) {
                 self.lie_down(WRITING);
             }
             return;
@@ -115,6 +113,7 @@ impl Pet {
     pub(super) fn advance_quiet(&mut self, b: Beat) {
         match b.phase {
             LOOK if b.stage == 1 && b.end_x != b.start_x && !self.desktop.quiet.paused => {
+                self.desktop.quiet.moved = true;
                 self.left = b.end_x < b.start_x;
                 self.present_beat(b.scene, WALK, 2, Event::Walk, 1000);
                 if let Some(step) = &mut self.desktop.current {

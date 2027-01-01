@@ -1,6 +1,6 @@
-# PetVerse 0.17.0 自玩与加入
+# PetVerse 0.18.0 自玩与加入
 
-构建 19。采用 [Companion 1](pet_core.h)，沿用 ABI 2、Pack 6、Ledge 1、Echo 1、Chain 1、Bubble 1 和原有 102 项事件。地面玩法读 `pv_companion`，跨窗仍读 `pv_ledge`。键盘操作、鼓面、吹泡泡、接龙、击掌和普通触摸按[宿主输入](POINTER.md)处理。
+构建 20。采用 [Companion 1](pet_core.h)，沿用 ABI 2、Pack 6、Ledge 1、Echo 1、Chain 1、Bubble 1 和原有 102 项事件。地面玩法读 `pv_companion`，跨窗仍读 `pv_ledge`。键盘操作、鼓面、吹泡泡、接龙、击掌和普通触摸按[宿主输入](POINTER.md)处理。
 
 ## 接入与能力
 

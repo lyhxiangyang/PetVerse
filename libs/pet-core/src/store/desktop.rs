@@ -80,7 +80,10 @@ impl DesktopRecord {
                 )?;
                 ensure(match row.gift {
                     0 => row.due_ms == 0,
-                    1..=3 => (1000..=253_402_300_799_999).contains(&row.due_ms),
+                    1..=3 => {
+                        (1000..=253_402_300_799_999).contains(&row.due_ms)
+                            && row.items[(row.gift - 1) as usize] < u32::MAX
+                    }
                     _ => false,
                 })?;
                 Ok(row)
@@ -90,6 +93,18 @@ impl DesktopRecord {
 }
 
 impl Store {
+    // The caller is about to disclose remembered information. Recheck the
+    // consent-bearing revision at delivery, never on animation or idle ticks.
+    pub(crate) fn check_desktop(&self, record: DesktopRecord) -> Result<(), StoreError> {
+        let tx = self.db.unchecked_transaction()?;
+        let (row, _) = Self::bound(&tx, self.mode, self.active, self.expected.as_ref())?;
+        if row.is_none_or(|r| r.desktop != record) {
+            return Err(StoreError::Stale);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     // Never advertise a new permission or reward before COMMIT. A stale
     // session must not undo another process's revocation or issue two gifts.
     pub(crate) fn save_desktop(

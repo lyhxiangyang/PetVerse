@@ -984,3 +984,5 @@ fn identity_only_changes_are_inert_and_refused_speech_is_not_evidence() {
     };
     assert_eq!(run(pack::BUNDLED), run(&bytes));
 }
+
+mod guard;

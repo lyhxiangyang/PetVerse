@@ -205,14 +205,21 @@ impl Session {
                         return Err(code);
                     }
                     p.observe_desktop(i, rows, self.proactive.muted());
-                    if !self.host.save_pending && !self.proactive.muted() {
+                    if !self.host.save_pending
+                        && !self.proactive.muted()
+                        && p.now >= p.desktop.save_after
+                    {
                         p.mark_anniversary(&mut self.store);
-                        let _ = p.explore(&mut self.store, true);
+                        if p.now >= p.desktop.save_after
+                            && p.explore(&mut self.store, true) == Err(STORAGE)
+                        {
+                            p.desktop.save_after = p.now + 30_000;
+                        }
                     }
                 }
                 SET | CORRECT | FORGET => p.edit_memory(&mut self.store, op, i.arg)?,
                 TALK | FIRST | SECOND | DISMISS => {
-                    p.converse(op, i.token)?;
+                    p.converse(&self.store, op, i.token)?;
                     if op != DISMISS {
                         self.contact(true);
                     }
@@ -247,6 +254,14 @@ pub(crate) unsafe extern "C" fn pv_desktop(
     out: *mut State,
 ) -> i32 {
     if out.is_null() {
+        if op == SAMPLE {
+            return with_epoch(ctx, epoch, |s| {
+                if let Some(p) = &mut s.pet {
+                    p.reset_desktop();
+                }
+                INVALID
+            });
+        }
         return INVALID;
     }
     unsafe { out.write(State::default()) };
@@ -309,6 +324,13 @@ pub(crate) unsafe extern "C" fn pv_desktop_text(
     unsafe { buf.write(0) };
     with_session(ctx, 0, |s| {
         if s.epoch != epoch || !s.pet.as_ref().is_some_and(|p| p.desktop.enabled) {
+            return 0;
+        }
+        if field != ITEM_NAME
+            && s.pet.as_ref().is_some_and(|p| {
+                p.personal_card() && s.store.check_desktop(p.desktop.record).is_err()
+            })
+        {
             return 0;
         }
         let text = match (token, field, index) {

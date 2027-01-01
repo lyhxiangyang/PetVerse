@@ -102,7 +102,7 @@ impl Pet {
                 self.hover_after = p.entered + HOVER_COOLDOWN_MS;
                 self.set_mode(Mode::Hover { invite: p.invite });
             } else if p.invite {
-                self.invite();
+                self.invite(true);
             }
         }
     }
@@ -124,13 +124,15 @@ impl Pet {
             .then_some(self.since)
     }
 
-    pub(super) fn invite(&mut self) {
+    pub(super) fn invite(&mut self, from_hover: bool) {
+        self.desktop.hover_offer = from_hover;
         self.invite_after = self.now + INVITE_COOLDOWN_MS;
         self.set_mode(Mode::HighFive(Invitation::Offer));
     }
 
     pub(super) fn grounded(&self) -> bool {
         !self.silent
+            && !self.desktop.hidden
             && !matches!(
                 self.mode,
                 Mode::Held
@@ -157,7 +159,7 @@ impl Pet {
         let target = item.target;
         self.interrupt();
         match target {
-            MenuTarget::Invite => self.invite(),
+            MenuTarget::Invite => self.invite(false),
             MenuTarget::Clip(key) => self.set_mode(Mode::Show(Event::Manual, key, Origin::Manual)),
         }
         true

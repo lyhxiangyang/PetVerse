@@ -34,6 +34,7 @@ pub(super) struct Desktop {
     record: DesktopRecord,
     dirty: bool,
     observe_after: u64,
+    save_after: u64,
     until: u64,
     lane: Option<Lane>,
     exact: bool,
@@ -48,6 +49,7 @@ pub(super) struct Desktop {
     env: environment::Environment,
     trip: trip::Trip,
     pub(super) hidden: bool,
+    pub(super) hover_offer: bool,
 }
 
 impl Desktop {
@@ -123,19 +125,26 @@ impl Pet {
     // A direct user action may always take ownership of the current
     // position. A host reset, by contrast, cannot release a safety hide.
     pub(super) fn take_desktop_control(&mut self) {
-        self.finish_desktop();
+        self.desktop.quiet.moved = false;
         self.reset_desktop();
         self.desktop.hidden = false;
     }
 
-    pub(crate) fn reset_desktop(&mut self) {
-        if self
-            .desktop
-            .current
-            .is_some_and(|b| b.scene == WRITING && matches!(b.phase, WALK | REST))
-        {
-            self.desktop.hidden = true;
+    fn hide_desktop(&mut self) {
+        if !self.desktop.hidden && !self.roam.pressed {
+            self.renew_stamp();
         }
+        self.desktop.hidden = true;
+    }
+
+    pub(crate) fn reset_desktop(&mut self) {
+        // Ownership survives a beat, pause, reply and the end of Rest.
+        // A stale position cannot become safe just by changing animations.
+        if self.desktop.quiet.moved {
+            self.hide_desktop();
+        }
+        self.desktop.quiet.moved = false;
+        self.desktop.quiet.paused = false;
         self.finish_desktop();
         self.desktop.quiet.interrupt();
         self.desktop.quiet.approached = false;
@@ -193,6 +202,23 @@ impl Pet {
             && matches!(self.mode, Mode::Still(_))
     }
 
+    // K06. Never withdraw a menu request, a held ticket or a joined game.
+    fn withdraw_invitations(&mut self) {
+        self.pending = None;
+        if self.desktop.dialogue.is_some() {
+            self.finish_desktop();
+        }
+        if self.companion.offering() {
+            self.end_companion();
+        }
+        if matches!(self.mode, Mode::Hover { .. })
+            || (self.desktop.hover_offer
+                && matches!(self.mode, Mode::HighFive(super::Invitation::Offer)))
+        {
+            self.rest();
+        }
+    }
+
     fn observe_desktop(&mut self, i: Input, rows: &[PvWindow], muted: bool) {
         let precise = i.flags & PRECISE != 0;
         let risk = i.flags & (RISK | SECURE | IME) != 0;
@@ -203,20 +229,27 @@ impl Pet {
         }
         let lane = i.lane(self, rows);
         let Some(lane) = lane.filter(|_| !risk) else {
-            let took_stage = self.desktop.busy();
+            let took_stage = self.desktop.current.is_some();
             self.reset_desktop();
-            if (risk || took_stage)
-                && self.available_for_desktop()
+            if (took_stage || (risk && self.available_for_desktop()))
+                && !self.roam.pressed
                 && !muted
                 && self.desktop.record.options & 15 != 0
             {
-                self.desktop.hidden = true;
+                self.hide_desktop();
             }
             return;
         };
         // A verified clear origin restores the old surface even if the
         // feature has just been disabled or an activity has been paused.
         self.desktop.hidden = false;
+        if precise
+            && i.flags & TYPING != 0
+            && self.desktop.record.options & QUIET != 0
+            && !self.roam.pressed
+        {
+            self.withdraw_invitations();
+        }
         if muted
             || !self.autonomous()
             || self.now < self.routine.quiet_until
@@ -224,7 +257,7 @@ impl Pet {
             || !matches!(self.mode, Mode::Still(_))
             || self.desktop.record.options & 15 == 0
         {
-            self.reset_desktop();
+            self.take_desktop_control();
             return;
         }
         let reaction = self.observe_environment(rows, i);
@@ -238,8 +271,7 @@ impl Pet {
                 .current
                 .is_some_and(|b| !lane.admits(b.end_x, self.y))
         {
-            self.finish_desktop();
-            self.reset_desktop();
+            self.take_desktop_control();
         }
         if switch {
             self.desktop.env.invalidate();
@@ -252,27 +284,22 @@ impl Pet {
         self.desktop.lane = Some(lane);
         self.desktop.until = self.now + 500 - u64::from(i.age_ms);
         self.desktop.exact = precise;
+        let was_paused = std::mem::replace(&mut self.desktop.quiet.paused, i.flags & PAUSE != 0);
         if self.now < self.desktop.env.quiet_until && !precise {
             self.finish_desktop();
             return;
         }
-        if !self.available_for_desktop() {
-            return;
-        }
-        if self.desktop.dialogue.is_some() {
-            if precise && i.flags & TYPING != 0 {
-                self.finish_desktop();
-            }
-            return;
-        }
-        if self.desktop.record.gift != 0 {
+        if !self.available_for_desktop()
+            || self.desktop.dialogue.is_some()
+            || self.desktop.record.gift != 0
+        {
             return;
         }
         self.react_environment(reaction);
         if self.now < self.desktop.after {
             return;
         }
-        self.observe_quiet(i, lane);
+        self.observe_quiet(i, lane, was_paused);
         self.start_daily();
     }
 }

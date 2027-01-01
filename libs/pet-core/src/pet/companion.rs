@@ -88,6 +88,11 @@ impl Companion {
         self.round.is_some()
     }
 
+    pub(super) fn offering(&self) -> bool {
+        self.round
+            .is_some_and(|r| matches!(r.stage, Stage::Offer(_) | Stage::Demo(_)))
+    }
+
     pub(super) fn end(&self) -> u64 {
         self.round.map_or(u64::MAX, |round| round.end)
     }
@@ -149,6 +154,9 @@ impl Pet {
         displayed: &PvFrameEx,
         direct: bool,
     ) -> Option<PvFrameEx> {
+        if self.desktop.hidden {
+            return None;
+        }
         if self.companion.active() || self.auto_preflight() || self.pointing_only() {
             if self.companion.round.is_some_and(|r| r.ticket.is_some()) {
                 return None;
