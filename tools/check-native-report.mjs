@@ -13,6 +13,8 @@ import { checkBubble, checkBubbleImages } from './bubble-report.mjs';
 import { checkCompanion, checkCompanionImages } from './companion-report.mjs';
 import { checkManagement, checkManagementImages } from './management-report.mjs';
 import { checkDesktopReplay } from './desktop-report.mjs';
+import { checkJournalImages } from './journal-report.mjs';
+export { checkJournalImages };
 export { checkDesktop } from './desktop-report.mjs';
 export { checkManagement, checkManagementImages };
 export { checkCompanion, checkCompanionImages };
@@ -714,6 +716,7 @@ export function checkDefault(file, mac) {
   checkCompanionImages(join(directory, 'companion'), mac);
   checkManagementImages(join(directory, 'management'), mac);
   checkDesktopImages(join(directory, 'desktop'));
+  if (!mac) checkJournalImages(join(directory, 'desktop-extra'));
   // A compatibility host without system SQLite must still exercise every
   // other gate on the unmodified report before failing here.
   assert.equal(r.native_store, true, 'native_store');

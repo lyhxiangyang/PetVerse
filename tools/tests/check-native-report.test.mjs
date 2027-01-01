@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode, surface } from '../../assets/tools/png.mjs';
 import {
-  checkAdoptionImages, checkDefault, checkGrid, checkPlayImages, checkProactiveImages, proactiveLines,
+  checkAdoptionImages, checkDefault, checkGrid, checkJournalImages, checkPlayImages, checkProactiveImages, proactiveLines,
 } from '../check-native-report.mjs';
 import { bindings, checkBuiltinPlay } from '../native-pack.mjs';
 import { checkBuiltinEvents, events as eventTable } from '../builtin-events.mjs';
@@ -15,6 +15,7 @@ import { bubble, bubblePictures } from './bubble-fixtures.mjs';
 import { chain, chainPictures } from './chain-fixtures.mjs';
 import { companion, companionPictures } from './companion-fixtures.mjs';
 import { desktop, desktopPictures } from './desktop-fixtures.mjs';
+import { journalPair, journalPictures } from './journal-fixtures.mjs';
 import { management, managementPictures } from './management-fixtures.mjs';
 import { ledge, pictures, roam, sourceCells } from './roam-fixtures.mjs';
 
@@ -224,6 +225,7 @@ const beatPngs = bubblePictures();
 const cuePngs = companionPictures();
 const guidePngs = { mac: managementPictures(), win: managementPictures(false) };
 const desktopPngs = { mac: desktopPictures(), win: desktopPictures(1) };
+const journalPngs = journalPictures();
 
 function fixture(t, mac) {
   const dir = mkdtempSync(join(tmpdir(), 'petverse-report-'));
@@ -250,6 +252,10 @@ function fixture(t, mac) {
     mkdirSync(join(dir, group));
     for (const [name, bytes] of images) writeFileSync(join(dir, group, name), bytes);
   }
+  if (!mac) {
+    mkdirSync(join(dir, 'desktop-extra'));
+    for (const [name, bytes] of journalPngs) writeFileSync(join(dir, 'desktop-extra', name), bytes);
+  }
   mkdirSync(join(dir, 'bubbles', 'lines'), { recursive: true });
   const bubbleFile = name => join(dir, 'bubbles', name + '.png');
   styles.forEach((name, i) => writeFileSync(bubbleFile(name), bubblePngs[i]));
@@ -269,6 +275,61 @@ function fixture(t, mac) {
   check();
   return { check, dir, png, bubbleFile, lineFile, proactiveFile, companionFile, adoptionFile, playFile, geometry };
 }
+
+test('Windows 收藏、首次授权和已授权页在主门槛前逐一核验，缺图或旧开关表不能顶替', t => {
+  const { dir, check } = fixture(t, false);
+  const file = join(dir, 'desktop-extra', 'star-consent.png');
+  unlinkSync(file);
+  assert.throws(() => check({ native_store: false }), /star-consent/);
+  writeFileSync(file, journalPair('star', 'old')[0]);
+  assert.throws(() => check(), /star-consent/);
+});
+
+test('Windows 三页图允许缩放和文字位置差异，拒绝错页、重复、明暗互替与旧四开关', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'petverse-journal-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const put = (name, bytes) => writeFileSync(join(dir, name + '.png'), bytes);
+  for (const [name, bytes] of journalPictures(1.5, 2)) writeFileSync(join(dir, name), bytes);
+  checkJournalImages(dir);
+  for (const [name, bytes] of journalPngs) writeFileSync(join(dir, name), bytes);
+  const original = name => journalPngs.get(name + '.png');
+  const pair = (name, images) => {
+    put(name, images[0]);
+    put(name + '-dark', images[1]);
+  };
+  const saved = name => [original(name), original(name + '-dark')];
+  for (const [a, b] of [['star-collection', 'star-consent'], ['star-consent', 'star-memory'],
+    ['qingya-collection', 'qingya-memory']]) {
+    pair(a, saved(b));
+    pair(b, saved(a));
+    assert.throws(() => checkJournalImages(dir), /journal|star-|qingya-/);
+    pair(a, saved(a));
+    pair(b, saved(b));
+  }
+  for (const [dest, source] of [['star-consent', 'star-memory'], ['star-consent-dark', 'star-memory-dark'],
+    ['star-collection', 'star-collection-dark'], ['qingya-memory-dark', 'qingya-memory'],
+    ['qingya-collection-dark', 'star-collection-dark']]) {
+    put(dest, original(source));
+    assert.throws(() => checkJournalImages(dir), /star-|qingya-/);
+    put(dest, original(dest));
+  }
+  pair('qingya-consent', saved('star-consent'));
+  assert.throws(() => checkJournalImages(dir), /portrait/);
+  pair('qingya-consent', saved('qingya-consent'));
+  for (const [page, what] of [['collection', 'old'], ['collection', 'star'], ['collection', 'explore'],
+    ['consent', 'portrait'], ['consent', 'grant'], ['consent', 'early'], ['memory', 'share'],
+    ['memory', 'counts'], ['memory', 'forget'], ['memory', 'close']]) {
+    const name = 'star-' + page;
+    const bad = journalPair('star', what === 'old' ? 'old' : page, 1, what);
+    for (const i of [0, 1]) {
+      const variant = name + (i ? '-dark' : '');
+      put(variant, bad[i]);
+      assert.throws(() => checkJournalImages(dir), new RegExp(variant));
+      put(variant, original(variant));
+    }
+  }
+  checkJournalImages(dir);
+});
 
 test('宿主和锁文件为 0.18.0，星月与晴芽分别为 0.14.0 和 1.6.0', () => {
   assert.equal(star.version, '0.14.0');
