@@ -37,6 +37,8 @@ extension SelfTest {
                 try suite.checkDeskDialogue(in: temp, role: role)
                 if stage == "s4" { return }
                 try suite.checkDeskTrip(in: temp, role: role)
+                if stage == "s5" { return }
+                try suite.checkDeskMemory(in: temp, role: role)
             }
             packs.append(role.directory)
             includeAssertions(from: suite)

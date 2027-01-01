@@ -6,6 +6,7 @@ import AppKit
 final class DeskSession {
     private unowned let app: DesktopController
     private var engine: Engine { app.engine }
+    private var binding: UInt32?
     private var epoch: UInt64?
     private var fixture: (() -> PvDesktopInput)?
     private(set) var pending: RoamScene.Sample?
@@ -16,17 +17,31 @@ final class DeskSession {
     var enabled: Bool { epoch == engine.epoch }
     var state: PvDesktopState? { enabled ? engine.deskState : nil }
 
+    // nil keeps the legacy LOCAL/preview presentation. In SINGLE, even
+    // when the state read fails, never reveal older habit counters instead.
+    var displayPreference: UInt32? {
+        guard engine.mode == PV_OPEN_SINGLE else { return nil }
+        guard let state, state.options & PV_DESK_SHARE != 0 else { return PV_DESK_AUTO }
+        return state.preference
+    }
+
     init(_ app: DesktopController) { self.app = app }
 
-    func bind(replay: (() -> PvDesktopInput)?) {
+    func prepare(replay: (() -> PvDesktopInput)?) {
         guard !enabled, !app.offscreen || replay != nil else { return }
-        let op: UInt32
         if engine.mode == PV_OPEN_SINGLE {
-            op = PV_DESK_ENABLE
+            binding = PV_DESK_ENABLE
         } else if app.offscreen, engine.preview, let replay {
-            op = PV_DESK_FIXTURE
+            binding = PV_DESK_FIXTURE
             fixture = replay
-        } else { return }
+        }
+    }
+
+    /// The initial coverage read precedes bounds and may already provide a
+    /// complete first sample. Opt in once the first life sync and bounds exist.
+    func bind() {
+        guard let op = binding, engine.epoch != 0, engine.hostFlags == 0 else { return }
+        binding = nil
         guard engine.desk(op) == PV_PACK_OK, engine.deskState?.has(PV_DESK_ENABLED) == true else { return }
         epoch = engine.epoch
     }
@@ -45,7 +60,7 @@ final class DeskSession {
     /// Keep an observation only until the current pose is settled. A second
     /// ordinary window path in the same wake need not query the OS again.
     func offer(_ sample: RoamScene.Sample) {
-        guard enabled else { return }
+        guard enabled || binding != nil else { return }
         pending = sample
     }
 

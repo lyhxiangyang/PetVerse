@@ -90,7 +90,9 @@ class ActionPanel: NSPanel {
 }
 
 extension PvLifeSnapshot {
-    var statusLine: String {
+    var statusLine: String { statusLine(preference: nil) }
+
+    func statusLine(preference: UInt32?) -> String {
         let trait: String
         if activity >= 65 { trait = "爱热闹" }
         else if curiosity >= 60 { trait = "爱观察" }
@@ -99,8 +101,10 @@ extension PvLifeSnapshot {
 
         let state: String
         if mind == PV_MIND_RESTING { state = "想打个盹" }
-        else if play_habit >= 3 && play_habit > calm_habit { state = "最近爱击掌" }
-        else if calm_habit >= 3 && calm_habit > play_habit { state = "喜欢被摸摸" }
+        else if preference == PV_DESK_CALM { state = "喜欢安静陪伴" }
+        else if preference == PV_DESK_PLAY { state = "喜欢一起玩耍" }
+        else if preference == nil && play_habit >= 3 && play_habit > calm_habit { state = "最近爱击掌" }
+        else if preference == nil && calm_habit >= 3 && calm_habit > play_habit { state = "喜欢被摸摸" }
         else if mind == PV_MIND_PLAYFUL { state = "玩兴正浓" }
         else if mood >= 75 { state = "心情很好" }
         else { state = "悠闲自在" }
@@ -160,10 +164,11 @@ final class InteractionView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func updateStatus(_ snapshot: PvLifeSnapshot?) {
+    func updateStatus(_ snapshot: PvLifeSnapshot?, preference: UInt32? = nil) {
         statusLabel.isHidden = snapshot == nil
-        statusLabel.toolTip = snapshot?.statusLine
-        statusLabel.stringValue = snapshot?.statusLine ?? ""
+        let text = snapshot?.statusLine(preference: preference)
+        statusLabel.toolTip = text
+        statusLabel.stringValue = text ?? ""
         fitStatus()
     }
 

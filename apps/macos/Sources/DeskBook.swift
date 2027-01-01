@@ -4,11 +4,11 @@ import AppKit
 /// Repaint from the engine's current epoch after every operation.
 final class DeskBook: NSView {
     enum Page {
-        case collection
-        var title: String { "探索收藏" }
+        case collection, memory
+        var title: String { self == .collection ? "探索收藏" : "陪伴记忆" }
     }
     enum Command {
-        case explore, close
+        case explore, close, consent(UInt32, Bool), correct(UInt32), forget
     }
 
     let page: Page
@@ -19,7 +19,13 @@ final class DeskBook: NSView {
     private(set) var labels = [NSTextField]()
     private(set) var controls = [NSButton]()
     private(set) var status = NSTextField(labelWithString: "")
+    private weak var closeButton: PetButton?
     private(set) var explore: PetButton?
+    private(set) var memory: NSButton?
+    private(set) var share: NSButton?
+    private(set) var correction = [NSButton]()
+    private(set) var forget: NSButton?
+    private var confirming = false
     var action: ((Command) -> Void)?
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
@@ -29,12 +35,14 @@ final class DeskBook: NSView {
         self.names = names
         self.portrait = portrait
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: 386))
-        text(page.title, frame: CGRect(x: 72, y: 25, width: width - 98, height: 30),
+        text(page.title, frame: CGRect(x: 72, y: 25, width: width - 132, height: 30),
              size: 21, weight: .semibold, alignment: .left)
         let close = button("关闭", .close, rect: CGRect(x: width-53, y: 24, width: 30, height: 30), .close)
         switch page {
         case .collection: collection()
+        case .memory: memoryPage()
         }
+        closeButton = close
         controls.append(close)
         for (i, control) in controls.enumerated() { control.nextKeyView = controls[(i+1) % controls.count] }
         status = text("", frame: CGRect(x: 12, y: 279, width: width-24, height: 23),
@@ -70,12 +78,69 @@ final class DeskBook: NSView {
         explore = trip
     }
 
+    private final class Setting: NSButton {
+        override var acceptsFirstResponder: Bool { true }
+    }
+
+    private func setting(_ name: String, type: NSButton.ButtonType, rect: CGRect) -> NSButton {
+        let key = Setting(frame: rect)
+        key.title = name
+        key.setAccessibilityLabel(name)
+        key.setButtonType(type)
+        key.target = self
+        key.action = #selector(edit(_:))
+        if type == .momentaryPushIn { key.bezelStyle = .rounded }
+        controls.append(key)
+        addSubview(key)
+        return key
+    }
+
+    private func memoryPage() {
+        let width = bounds.width
+        text("互动偏好只保存在本机。停用记忆会", frame: CGRect(x: 6, y: 67, width: width-12, height: 19),
+             size: 13, color: Ink.secondary)
+        text("清除记录和更正，保留收藏。", frame: CGRect(x: 6, y: 86, width: width-12, height: 19),
+             size: 13, color: Ink.secondary)
+        memory = setting("记住我和这位伙伴的互动", type: .switch,
+                         rect: CGRect(x: 26, y: 120, width: width-52, height: 23))
+        share = setting("允许在气泡中提起这些记忆", type: .switch,
+                        rect: CGRect(x: 26, y: 149, width: width-52, height: 23))
+        counts.append(text("", frame: CGRect(x: 10, y: 182, width: width-20, height: 22),
+                           size: 14, weight: .medium, color: Ink.accent))
+        text("更正偏好", frame: CGRect(x: 25, y: 212, width: width-50, height: 19),
+             size: 12, weight: .semibold, color: Ink.secondary, alignment: .left)
+        let w = floor((width-50)/3)
+        for (i, name) in ["自动", "安静", "玩耍"].enumerated() {
+            correction.append(setting(name, type: .radio, rect: CGRect(x: 25 + CGFloat(i)*w, y: 239, width: w, height: 25)))
+        }
+        forget = setting("清除记忆…", type: .momentaryPushIn,
+                         rect: CGRect(x: width/2 - 82, y: 316, width: 164, height: 36))
+    }
+
+    @objc private func edit(_ sender: NSButton) {
+        guard sender.isEnabled, window != nil else { return }
+        if sender === memory { action?(.consent(PV_DESK_MEMORY, sender.state == .on)) }
+        else if sender === share { action?(.consent(PV_DESK_SHARE, sender.state == .on)) }
+        else if let i = correction.firstIndex(of: sender) { action?(.correct(UInt32(i))) }
+        else if sender === forget {
+            if confirming { action?(.forget) }
+            else {
+                confirming = true
+                sender.title = "确认清除记忆"
+                sender.setAccessibilityLabel(sender.title)
+                status.stringValue = "将清除记录和更正，保留当前授权。"
+                NSAccessibility.post(element: status, notification: .valueChanged)
+            }
+        }
+    }
+
     func sync(_ state: PvDesktopState) {
         if snapshot(state) != shown { refresh(state) }
     }
 
     private func snapshot(_ state: PvDesktopState) -> [UInt32] {
-        [state.options, state.flags & (PV_DESK_PENDING | PV_DESK_DIRTY), state.stars, state.leaves, state.letters]
+        [state.options, state.flags & (PV_DESK_PENDING | PV_DESK_DIRTY), state.stars, state.leaves, state.letters,
+         state.calm, state.play, state.preference, state.correction]
     }
 
     func refresh(_ state: PvDesktopState, error: String? = nil) {
@@ -91,6 +156,22 @@ final class DeskBook: NSView {
             message = pending ? "正在外面逛逛，回来就把礼物放在这里。" :
                 (trips ? "礼物一直保留，随时都能来看。" : "在「桌面陪伴」中开启本地探索。")
             explore?.isEnabled = !pending && trips
+        case .memory:
+            let allowed = state.options & PV_DESK_MEMORY != 0
+            memory?.state = allowed ? .on : .off
+            share?.isEnabled = allowed
+            share?.state = allowed && state.options & PV_DESK_SHARE != 0 ? .on : .off
+            for (i, key) in correction.enumerated() {
+                key.isEnabled = allowed
+                key.state = allowed && state.correction == UInt32(i) ? .on : .off
+            }
+            counts.first?.stringValue = allowed ? "安静互动 \(state.calm) 次    玩耍互动 \(state.play) 次" : "未开启长期记忆"
+            let preference = ["还在了解你的喜好", "喜欢安静陪伴", "喜欢一起玩耍"][Int(state.preference)]
+            message = allowed ? preference : "开启后可以查看、更正或清除记忆。"
+            confirming = false
+            forget?.isEnabled = allowed
+            forget?.title = "清除记忆…"
+            forget?.setAccessibilityLabel("清除记忆…")
         }
         let failure = error ?? (state.has(PV_DESK_DIRTY) ? "还没有保存，请稍后再试。" : nil)
         status.stringValue = failure ?? message
@@ -121,6 +202,11 @@ final class DeskBook: NSView {
         return false
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        closeButton?.skin = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .night : .mist
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let card = NSBezierPath.rounded(bounds.insetBy(dx: 1, dy: 1), 24)
         card.wash(Ink.cream, Ink.mist)
@@ -130,6 +216,8 @@ final class DeskBook: NSView {
         Ink.photo(portrait, in: badge)
         Ink.sparkle(CGPoint(x: 61, y: 19), 5, color: Ink.gold)
         switch page {
+        case .memory:
+            NSBezierPath.rounded(CGRect(x: 15, y: 112, width: bounds.width-30, height: 158), 14).paint(Ink.paper)
         case .collection:
             let icons = ["star.fill", "leaf.fill", "envelope.fill"]
             let colors = [NSColor.pair(0xBB6908, 0xFFD27E), .pair(0x247766, 0x7DE3AD), Ink.accent]

@@ -347,6 +347,7 @@ extension DesktopController: NSMenuDelegate {
                 entry.submenu = options
                 settings.addItem(entry)
                 item("探索收藏…", .book(.collection), symbol: "shippingbox", enabled: canOpenBook, parent: settings)
+                item("陪伴记忆…", .book(.memory), symbol: "hand.raised", enabled: canOpenBook, parent: settings)
             }
             branch.submenu = settings
             menu.addItem(branch)

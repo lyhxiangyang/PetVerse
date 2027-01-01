@@ -231,8 +231,7 @@ final class DesktopController: NSObject, PetInput {
             observeEnvironment()
         }
         if smoke == nil {
-            desk.bind(replay: deskReplay)
-            if desk.enabled { roam?.onCapture = { [weak desk] sample in desk?.offer(sample) } }
+            desk.prepare(replay: deskReplay)
         }
         updateDisplays(desktop, recover: recover)
         proactive.start()
@@ -290,6 +289,10 @@ final class DesktopController: NSObject, PetInput {
         if !engine.frame.hasPet && engine.mode != PV_OPEN_SINGLE && profile == nil { showProfile(.adopt) }
         if engine.frame.hasPet && (recover || (previous != nil && previous != next.id)) {
             engine.send(.recover)
+        }
+        if !desk.enabled {
+            desk.bind()
+            if desk.enabled { roam?.onCapture = { [weak desk] sample in desk?.offer(sample) } }
         }
         // A Space or display change can invalidate a support while next_ms is 0.
         lastSnapshot = nil
@@ -1368,7 +1371,23 @@ final class DesktopController: NSObject, PetInput {
         let origin = engine.epoch
         view.action = { [weak self, weak view] command in
             guard let self, let view, self.book?.view === view, self.accepts(origin), !self.dormant else { return }
+            @MainActor func edit(_ op: UInt32, _ argument: UInt32 = 0) {
+                let saved = self.desk.change(op, arg: argument, origin: origin)
+                guard let state = self.desk.state, self.book?.view === view else { return }
+                view.refresh(state, error: saved ? nil : "保存失败，请稍后重试。")
+                NSAccessibility.post(element: view.status, notification: .valueChanged)
+            }
             switch command {
+            case .consent(let flag, let allow):
+                guard view.page == .memory, let state = self.desk.state,
+                      flag == PV_DESK_MEMORY || (flag == PV_DESK_SHARE && state.options & PV_DESK_MEMORY != 0)
+                else { return }
+                let removing = flag == PV_DESK_MEMORY ? PV_DESK_MEMORY | PV_DESK_SHARE : flag
+                edit(PV_DESK_SET, allow ? state.options | flag : state.options & ~removing)
+            case .correct(let preference):
+                if view.page == .memory { edit(PV_DESK_CORRECT, preference) }
+            case .forget:
+                if view.page == .memory { edit(PV_DESK_FORGET) }
             case .close: self.closeBook(resuming: true)
             case .explore:
                 self.closeBook(resuming: true)
@@ -1607,7 +1626,7 @@ final class DesktopController: NSObject, PetInput {
         } else { engine.settleIdle() }
         engine.sync(hostFlags)
         if let interaction {
-            interaction.view.updateStatus(engine.life)
+            interaction.view.updateStatus(engine.life, preference: desk.displayPreference)
             if !offscreen { interaction.panel.makeKeyAndOrderFront(nil) }
             return
         }
@@ -1620,7 +1639,7 @@ final class DesktopController: NSObject, PetInput {
         engine.send(.openChat)
         let origin = engine.epoch
         let view = InteractionView(name: engine.name, portrait: art.portrait, copy: engine.speech)
-        view.updateStatus(engine.life)
+        view.updateStatus(engine.life, preference: desk.displayPreference)
         let window = ActionPanel(view: view, title: "本地互动", movable: false)
         interaction = Surface(panel: window, view: view)
         view.onClose = { [weak self, weak view] in
@@ -1631,7 +1650,7 @@ final class DesktopController: NSObject, PetInput {
             guard let self, let view, self.interaction?.view === view, self.accepts(origin),
                   !self.dormant, let message = self.engine.reply(category, origin: origin) else { return nil }
             self.engine.sync(self.hostFlags)
-            self.interaction?.view.updateStatus(self.engine.life)
+            self.interaction?.view.updateStatus(self.engine.life, preference: self.desk.displayPreference)
             self.render()
             return message
         }

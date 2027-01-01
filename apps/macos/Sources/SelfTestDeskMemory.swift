@@ -1,0 +1,125 @@
+import AppKit
+
+extension SelfTest {
+    func checkDeskMemory(in temp: URL, role: Builtin) throws {
+        for size in [96, 104] {
+            let file = temp.appendingPathComponent(UUID().uuidString + ".sqlite3")
+            let width = size == 96 ? 1200 : 308
+            var trace = [[UInt32]]()
+            var savedAt: Int64 = 0
+            let allowed = PV_DESK_DEFAULT | PV_DESK_MEMORY
+            func values(_ state: PvDesktopState) -> [UInt32] {
+                [state.options, state.calm, state.play, state.correction]
+            }
+            do {
+                let r = try DeskRun(self, file: file, size: size, width: width)
+                defer { r.app.stop() }
+                try r.run(1100)
+                try r.tap()
+                try r.run(800)
+                try r.check(values(r.state) == [PV_DESK_DEFAULT,0,0,0] &&
+                            r.app.desk.displayPreference == PV_DESK_AUTO, "未经同意已记录或展示")
+                trace.append(values(r.state))
+                try r.check(r.engine.desk(PV_DESK_SET, arg: allowed | PV_DESK_SHARE) != PV_PACK_OK &&
+                            values(r.state) == trace[0], "一次操作同时授予记忆和展示")
+                let page = try openDeskBook(r, page: .memory)
+                let consent = try require(page.view.memory, "缺少记忆开关")
+                let display = try require(page.view.share, "缺少单独展示开关")
+                try r.check(consent.state == .off && !display.isEnabled && display.state == .off &&
+                            page.view.correction.allSatisfy { !$0.isEnabled } &&
+                            page.panel.firstResponder === consent, "初始授权或键盘焦点错误")
+                let stale = page.view.action
+                try helpKey(49, page.panel, equivalent: true)
+                try r.check(r.state.options == allowed && r.state.calm == 0 && display.isEnabled &&
+                            display.state == .off && r.app.desk.displayPreference == PV_DESK_AUTO,
+                            "开启记忆同时开启了展示或回填旧互动")
+                try helpKey(48, page.panel, equivalent: true)
+                try r.check(page.panel.firstResponder === display, "Tab 没有到达展示设置")
+                try helpKey(53, page.panel, equivalent: true)
+                stale?(.consent(PV_DESK_SHARE, true))
+                try r.check(r.state.options == allowed && r.app.book == nil, "旧面板能授权展示")
+                try r.run(5200)
+                try r.tap()
+                try r.run(800)
+                try r.check(r.state.calm == 1 && r.state.play == 0 && r.state.preference == PV_DESK_AUTO,
+                            "首次有效抚摸没有记录或被当成长久偏好 \(values(r.state))")
+                try r.tap()
+                try r.run(800)
+                try r.check(r.state.calm == 1, "连续点按在合并窗内重复计数")
+                trace.append(values(r.state))
+                let update = try openDeskBook(r, page: .memory)
+                let share = try require(update.view.share, "缺少展示按钮")
+                try r.check(share.accessibilityLabel() == share.title && share.state == .off, "展示授权按钮无辅助名称")
+                share.performClick(nil)
+                try r.check(r.state.options == allowed | PV_DESK_SHARE && r.state.correction == PV_DESK_AUTO,
+                            "独立开启展示失败")
+                update.view.correction[2].performClick(nil)
+                try r.check(r.state.correction == PV_DESK_PLAY && r.state.preference == PV_DESK_PLAY &&
+                            r.app.desk.displayPreference == PV_DESK_PLAY && r.state.calm == 1 &&
+                            r.state.play == 0 && update.view.correction[2].state == .on, "更正未生效或伪造经历")
+                trace.append(values(r.state))
+                try bookImages(update.view, name: "memory-\(role.directory)-\(size)")
+                try sendButtonAction(try require(update.view.controls.last, "缺少记忆关闭键"))
+                try r.check(r.app.book == nil && values(r.state) == trace[2], "关闭窗口改变了授权、记忆或更正")
+                let escape = try openDeskBook(r, page: .memory)
+                try helpKey(53, escape.panel, equivalent: true)
+                try r.check(r.app.book == nil && values(r.state) == trace[2], "Esc 改变了授权、记忆或更正")
+                let visible = try openDeskBook(r, page: .memory)
+                r.app.environmentChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
+                try r.check(r.app.book == nil && visible.panel.contentView == nil &&
+                            visible.view.controls.allSatisfy { !$0.isEnabled }, "会话失活后仍显示记忆")
+                r.app.environmentChanged(Notification(name: NSWorkspace.sessionDidBecomeActiveNotification))
+                savedAt = r.source.clock.unixMS
+            }
+            do {
+                let other = try DeskRun(self, file: temp.appendingPathComponent(UUID().uuidString + ".sqlite3"))
+                defer { other.app.stop() }
+                try other.check(values(other.state) == trace[0] && other.state.preference == PV_DESK_AUTO,
+                                "同角色另一个体读到了其他记忆")
+                let r = try DeskRun(self, file: file, size: size, width: width, unix: savedAt + 2000)
+                defer { r.app.stop() }
+                try r.check(values(r.state) == trace[2] && r.app.desk.displayPreference == PV_DESK_PLAY,
+                            "同版重开丢失更正")
+                trace.append(values(r.state))
+                let page = try openDeskBook(r, page: .memory)
+                let memory = try require(page.view.memory, "没有撤销记忆入口")
+                let display = try require(page.view.share, "没有撤销展示入口")
+                display.performClick(nil)
+                try r.check(r.state.options == allowed && r.state.correction == PV_DESK_PLAY &&
+                            r.app.desk.displayPreference == PV_DESK_AUTO, "停止展示删除了记录或仍在展示")
+                display.performClick(nil)
+                memory.performClick(nil)
+                try r.check(values(r.state) == trace[0] && !display.isEnabled && r.state.preference == PV_DESK_AUTO,
+                            "撤销后未清除计数、展示与更正")
+                trace.append(values(r.state))
+                memory.performClick(nil)
+                try helpKey(53, page.panel, equivalent: true)
+                for n in 1...3 {
+                    try r.run(5300)
+                    try r.tap()
+                    try r.run(800)
+                    try r.check(r.state.calm == n && r.state.preference == (n < 3 ? PV_DESK_AUTO : PV_DESK_CALM) &&
+                                r.app.desk.displayPreference == PV_DESK_AUTO, "重复经历、最低门槛或单独展示边界不符")
+                }
+                let forget = try openDeskBook(r, page: .memory)
+                let clear = try require(forget.view.forget, "没有删除记忆入口")
+                forget.view.correction[2].performClick(nil)
+                forget.view.correction[0].performClick(nil)
+                try r.check(r.state.preference == PV_DESK_CALM && r.state.correction == 0, "取消更正未恢复观察结果")
+                clear.performClick(nil)
+                try r.check(r.state.calm == 3, "确认前已经删除记忆")
+                clear.performClick(nil)
+                try r.check(values(r.state) == [allowed,0,0,0] && r.state.preference == PV_DESK_AUTO &&
+                            forget.view.memory?.state == .on && values(other.state) == trace[0],
+                            "显式遗忘改变授权、保留计数或影响其他档案")
+                savedAt = r.source.clock.unixMS + 2000
+            }
+            let check = try DeskRun(self, file: file, size: size, unix: savedAt)
+            defer { check.app.stop() }
+            try check.check(values(check.state) == [allowed,0,0,0], "重开后已删除记录复现")
+            deskProof.report["memory"] = trace
+        }
+        deskProof.report["forget"] = true
+        deskProof.report["isolated"] = true
+    }
+}
