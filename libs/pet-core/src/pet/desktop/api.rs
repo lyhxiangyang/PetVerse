@@ -47,6 +47,13 @@ pub(crate) const STROKE: u32 = 14;
 pub(crate) const REPEAT: u32 = 15;
 pub(crate) const SPACE: u32 = 18;
 pub(crate) const CLOSE: u32 = 19;
+pub(crate) const CHOICES: u32 = 16;
+pub(crate) const CONTEXT: u32 = 64;
+pub(crate) const QUESTION: u32 = 7;
+pub(crate) const REPLY: u32 = 8;
+pub(crate) const LINE: u32 = 1;
+pub(crate) const LABEL_A: u32 = 2;
+pub(crate) const LABEL_B: u32 = 3;
 pub(crate) const DAILY: u32 = 2;
 pub(crate) const ACTIVITY: u32 = 5;
 pub(crate) const TIDY: u32 = 3;
@@ -130,6 +137,11 @@ impl Pet {
                 state.flags |= EXACT;
             }
         }
+        if let Some(turn) = d.dialogue {
+            turn.describe(&mut state);
+        } else if self.card().is_some() {
+            state.flags |= CONTEXT;
+        }
         if !self.silent {
             state.next_ms = if d.until != 0 {
                 d.until.saturating_sub(self.now + 250).max(1) as u32
@@ -207,7 +219,13 @@ impl Session {
                         }
                     }
                 }
-                TALK | FIRST | SECOND | DISMISS | EXPLORE | CORRECT | FORGET => {
+                TALK | FIRST | SECOND | DISMISS => {
+                    p.converse(op, i.token)?;
+                    if op != DISMISS {
+                        self.contact(true);
+                    }
+                }
+                EXPLORE | CORRECT | FORGET => {
                     return Err(REJECTED);
                 }
                 _ => return Err(INVALID),
@@ -302,6 +320,15 @@ pub(crate) unsafe extern "C" fn pv_desktop_text(
             (0, ITEM_NAME, 1) => "小星星",
             (0, ITEM_NAME, 2) => "叶子",
             (0, ITEM_NAME, 3) => "折好的信",
+            (_, LINE | LABEL_A | LABEL_B, 0) => match s
+                .pet
+                .as_ref()
+                .and_then(|p| p.desktop.dialogue)
+                .and_then(|t| t.text(token, field))
+            {
+                Some(text) => text,
+                None => return 0,
+            },
             _ => return 0,
         };
         unsafe { output(text, buf, capacity) }

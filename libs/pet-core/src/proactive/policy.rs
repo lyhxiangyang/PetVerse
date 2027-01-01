@@ -216,6 +216,7 @@ impl Proactive {
                 recent,
                 if recent { last } else { 0 },
                 i != Topic::Break as usize,
+                p.desktop_topic().is_some_and(|topic| topic as usize != i),
                 rank(seed, i),
             )
         })?;

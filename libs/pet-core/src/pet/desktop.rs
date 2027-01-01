@@ -2,6 +2,7 @@
 //! ticket, or changes support. Expiry wins a tie with a presentation beat.
 mod api;
 mod daily;
+mod dialogue;
 mod environment;
 mod geometry;
 mod quiet;
@@ -36,6 +37,8 @@ pub(super) struct Desktop {
     front: u64,
     since: u64,
     current: Option<Beat>,
+    dialogue: Option<dialogue::Dialogue>,
+    context: Option<(u32, u64)>,
     quiet: quiet::Visit,
     daily: daily::Daily,
     env: environment::Environment,
@@ -78,6 +81,9 @@ impl Pet {
 
     fn present_beat(&mut self, scene: u32, phase: u32, stage: u32, event: Event, duration: u64) {
         debug_assert!(self.has_motion(event) && duration > 0);
+        if !matches!(phase, QUESTION | REPLY) {
+            self.desktop.context = Some((scene, self.now + duration + 15_000));
+        }
         self.desktop.current = Some(Beat {
             scene,
             phase,
@@ -94,6 +100,7 @@ impl Pet {
     }
 
     pub(crate) fn finish_desktop(&mut self) {
+        self.desktop.dialogue = None;
         if let Some(b) = self.desktop.current.take() {
             if matches!(b.scene, NEAR | WRITING) {
                 self.desktop.quiet.interrupt(self.now);
@@ -120,6 +127,7 @@ impl Pet {
         }
         self.finish_desktop();
         self.desktop.quiet.interrupt(self.now);
+        self.desktop.context = None;
         self.desktop.until = 0;
         self.desktop.lane = None;
         self.desktop.env.invalidate();
@@ -139,6 +147,10 @@ impl Pet {
             self.x = b.start_x + (b.end_x - b.start_x) * t.clamp(0., 1.);
         }
         if self.now >= b.cue.end {
+            if matches!(b.phase, QUESTION | REPLY) {
+                self.finish_desktop();
+                return;
+            }
             match b.scene {
                 NEAR | WRITING => self.advance_quiet(b),
                 TIDY..=MISHAP => self.daily_beat(b.scene, b.stage + 1),
@@ -232,6 +244,12 @@ impl Pet {
             return;
         }
         if !self.available_for_desktop() {
+            return;
+        }
+        if self.desktop.dialogue.is_some() {
+            if precise && i.flags & TYPING != 0 {
+                self.finish_desktop();
+            }
             return;
         }
         self.react_environment(reaction);

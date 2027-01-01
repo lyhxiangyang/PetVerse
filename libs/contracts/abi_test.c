@@ -1637,6 +1637,10 @@ int main(int argc, char **argv) {
     test_desktop();
     test_instances(argv[1]);
     test_single_profiles(argv[1], argv[2], argv[3]);
+    desktop_single(argv[2], bundle);
+    PvPack *desktop_pack = load_manifest("assets/qingya/manifest.json", &info);
+    desktop_single(argv[3], desktop_pack);
+    pv_pack_close(desktop_pack);
     char buf[512];
     char tiny[7] = "xxxxxx";
     void *s;

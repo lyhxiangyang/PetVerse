@@ -5,7 +5,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Visit {
     started: bool,
-    paused: bool,
+    pub(super) paused: bool,
     beat: bool,
     after: u64,
 }

@@ -10,6 +10,22 @@ impl Drop for Host {
     }
 }
 impl Host {
+    fn single(file: &FileDb, bytes: &[u8]) -> Self {
+        let path = CString::new(file.0.to_str().unwrap()).unwrap();
+        let h = Host(TestPack::new(bytes).open(&path, api::SINGLE).unwrap());
+        h.setup();
+        h.op(ENABLE);
+        h
+    }
+
+    fn seeded(file: &FileDb, bytes: &[u8], seed: i64) -> Self {
+        drop(Self::single(file, bytes));
+        let db = file.connect();
+        db.execute("UPDATE pet SET seed=?1", [seed]).unwrap();
+        db.execute("UPDATE pet_life SET rng_state=?1", [seed])
+            .unwrap();
+        Self::single(file, bytes)
+    }
     fn fixture(bytes: &[u8]) -> Self {
         let h = Self(preview(bytes));
         h.setup();
@@ -367,7 +383,7 @@ fn unknown_is_stationary_and_missing_actions_are_not_safe_pose_permissions() {
     let rest = h.run(plain(), 900);
     assert_eq!(
         (rest.phase, rest.flags, rest.token),
-        (REST, ENABLED | SAFE, 0)
+        (REST, ENABLED | SAFE | CONTEXT, 0)
     );
     assert_eq!(h.step(0).base.x, x);
     let h = Host::fixture(GRID_A);
@@ -383,7 +399,8 @@ fn unknown_is_stationary_and_missing_actions_are_not_safe_pose_permissions() {
 #[test]
 fn complete_three_beat_daily_stories_and_interrupt_them_without_borrowing_gestures() {
     for pack in [pack::BUNDLED, pack::QINGYA] {
-        let h = Host::fixture(pack);
+        let file = FileDb::new();
+        let h = Host::seeded(&file, pack, 19);
         let first = h.run(plain(), 7000);
         assert_eq!(first.phase, ACTIVITY);
         assert_eq!(first.stage, 1);
@@ -408,7 +425,10 @@ fn complete_three_beat_daily_stories_and_interrupt_them_without_borrowing_gestur
                 break;
             }
         }
-        assert_eq!(seen.len(), 5);
+        assert_eq!(
+            seen,
+            std::collections::BTreeSet::from([TIDY, STUDY, GAME, NAP, MISHAP])
+        );
         for drag in [false, true] {
             let h = Host::fixture(pack);
             assert_eq!(h.run(plain(), 7000).phase, ACTIVITY);
@@ -516,4 +536,130 @@ fn stroke_and_repeat_follow_committed_pats_only() {
         api::pv_cancel_touch(h.0, t);
     }
     assert_eq!(h.run(plain(), 1000).phase, 0);
+}
+
+impl Host {
+    fn text(&self, token: u64, field: u32) -> String {
+        let mut b = [0xffu8; 512];
+        let n = unsafe {
+            pv_desktop_text(
+                self.0,
+                epoch(self.0),
+                token,
+                field,
+                0,
+                b.as_mut_ptr().cast(),
+                512,
+            )
+        } as usize;
+        assert_eq!(b[n], 0);
+        std::str::from_utf8(&b[..n]).unwrap().to_owned()
+    }
+    fn answer(&self, token: u64, op: u32) -> Result<State, i32> {
+        self.call(
+            op,
+            Some(Input {
+                token,
+                ..Default::default()
+            }),
+            &[],
+        )
+    }
+    fn question(&self) -> State {
+        assert_ne!(self.run(plain(), 1800).flags & CONTEXT, 0);
+        let q = self.op(TALK);
+        assert_eq!((q.phase, q.left_ms), (QUESTION, 12000));
+        assert_ne!(q.flags & CHOICES, 0);
+        assert!((1..=6).contains(&q.bubble));
+        assert_ne!(q.token, 0);
+        for field in [LINE, LABEL_A, LABEL_B] {
+            assert!(!self.text(q.token, field).is_empty());
+        }
+        q
+    }
+}
+
+#[test]
+fn explicit_context_exchange_rekeys_choices_and_stale_callbacks_cannot_close_replies() {
+    for pack in [pack::BUNDLED, pack::QINGYA] {
+        for op in [FIRST, SECOND] {
+            let h = Host::fixture(pack);
+            assert_eq!(h.call(TALK, None, &[]), Err(-7));
+            let q = h.question();
+            let line = h.text(q.token, LINE);
+            let r = h.answer(q.token, op).unwrap();
+            assert_ne!(r.token, q.token);
+            assert_eq!((r.phase, r.flags & CHOICES, r.left_ms), (REPLY, 0, 4000));
+            assert_eq!(r.event, h.step(0).event);
+            assert_ne!(h.text(r.token, LINE), line);
+            assert!(h.text(q.token, LINE).is_empty());
+            assert!(h.text(r.token, LABEL_A).is_empty());
+            assert_eq!(h.answer(q.token, FIRST), Err(-7));
+            assert_eq!(h.answer(q.token, DISMISS), Err(-7));
+            assert_eq!(h.op(STATE), r);
+            assert_eq!(h.op(RESET).token, 0);
+            assert_eq!(h.answer(r.token, DISMISS), Err(-7));
+            assert_eq!(h.call(TALK, None, &[]), Err(-7));
+            assert_eq!(command(h.0, 11), 0);
+        }
+    }
+}
+
+#[test]
+fn decline_timeout_interruption_and_return_to_writing_never_reopen_an_offer() {
+    for action in 0..5 {
+        let h = Host::fixture(pack::BUNDLED);
+        let q = h.question();
+        match action {
+            0 => {
+                assert_eq!(h.run(plain(), 11999).token, q.token);
+                h.step(1);
+            }
+            1 => {
+                h.answer(q.token, DISMISS).unwrap();
+            }
+            2 => unsafe { pv_drag(h.0, 600., 12.) },
+            3 => {
+                assert_eq!(command(h.0, 5), 0);
+            }
+            _ => {
+                h.step(500);
+            }
+        }
+        assert_eq!(h.op(STATE).token, 0);
+        assert_eq!(h.answer(q.token, SECOND), Err(-7));
+        assert_eq!(h.op(STATE).flags & CHOICES, 0);
+    }
+    let h = Host::fixture(pack::QINGYA);
+    h.run(typing(), 3500);
+    assert_eq!(h.call(TALK, None, &[]), Err(-7));
+    assert_ne!(
+        h.sample(Input {
+            flags: FRESH | READY | PRECISE | PAUSE,
+            ..typing()
+        })
+        .flags
+            & CONTEXT,
+        0
+    );
+    let q = h.op(TALK);
+    assert!(h.text(q.token, LINE).contains("走"));
+    assert_eq!(h.sample(typing()).token, 0);
+    assert_eq!(h.answer(q.token, FIRST), Err(-7));
+    let h = Host::fixture(GRID_A);
+    assert_eq!(h.run(plain(), 1800).flags & CONTEXT, 0);
+}
+
+#[test]
+fn daily_dialogue_matches_the_observed_action_and_fully_expires() {
+    let h = Host::fixture(pack::BUNDLED);
+    let s = h.run(plain(), 7000);
+    let q = h.op(TALK);
+    assert_eq!(q.scene, s.scene);
+    let marker = ["理", "折", "招", "梦", "一下"][(q.scene - TIDY) as usize];
+    assert!(h.text(q.token, LINE).contains(marker));
+    let r = h.answer(q.token, FIRST).unwrap();
+    assert_eq!(h.run(plain(), 3999).token, r.token);
+    h.step(1);
+    assert_eq!(h.op(STATE).token, 0);
 }
